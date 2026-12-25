@@ -11,7 +11,10 @@ import {
   buildClassSchedulesByOrg,
 } from '@iconicedu/live-sessions-core';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
-import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import {
+  requireOrgPermissionOn,
+  type PermissionTarget,
+} from '@iconicedu/api/lib/auth/team-access';
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
 import {
   createSupabaseServiceClient,
@@ -231,7 +234,9 @@ export class SchedulesService {
     accessToken: string,
     input: { orgId: string; scheduleId: string },
   ): Promise<ClassScheduleSessionContextVM> {
-    await this.requireOrgActor(accessToken, input.orgId);
+    await this.requireOrgActor(accessToken, input.orgId, {
+      scheduleId: input.scheduleId,
+    });
     const supabase = createSupabaseServiceClient();
     const activityContext = await this.loadRescheduleActivityContext(
       supabase,
@@ -269,7 +274,12 @@ export class SchedulesService {
   ): Promise<LearningSpaceEditContextVM> {
     // A read for the classroom edit form, which roles that cannot change
     // schedules also open (ADR-012).
-    await this.requireOrgActor(accessToken, input.orgId, 'classrooms.view');
+    await this.requireOrgActor(
+      accessToken,
+      input.orgId,
+      { classroomId: input.learningSpaceId },
+      'classrooms.view',
+    );
     const supabase = createSupabaseServiceClient();
 
     const [participantsResult, schedulesResult, channelResult] = await Promise.all([
@@ -471,7 +481,9 @@ export class SchedulesService {
     accessToken: string,
     dto: ReplaceSchedulesDto,
   ): Promise<{ scheduleIds: string[] }> {
-    const actor = await this.requireOrgActor(accessToken, dto.orgId);
+    const actor = await this.requireOrgActor(accessToken, dto.orgId, {
+      classroomId: dto.learningSpaceId,
+    });
     return this.replaceSchedulesForLearningSpaceAs(dto, actor.profileId ?? dto.createdBy);
   }
 
@@ -680,7 +692,9 @@ export class SchedulesService {
     accessToken: string,
     dto: DeleteSchedulesDto,
   ): Promise<{ success: true }> {
-    const actor = await this.requireOrgActor(accessToken, dto.orgId);
+    const actor = await this.requireOrgActor(accessToken, dto.orgId, {
+      classroomId: dto.learningSpaceId,
+    });
     const supabase = createSupabaseServiceClient();
 
     await this.cascadeDeleteSchedulesForLearningSpace(
@@ -695,7 +709,9 @@ export class SchedulesService {
 
   /** Staff cancelling a session from the calendar; booked lessons go through booking instead. */
   async cancelUnbookedSession(accessToken: string, dto: CancelSessionDto) {
-    await this.requireOrgActor(accessToken, dto.orgId);
+    await this.requireOrgActor(accessToken, dto.orgId, {
+      scheduleId: dto.scheduleId,
+    });
     await this.bookingConflictGuard?.refuseBookedSession(dto.orgId, dto.scheduleId);
     return dto.scope === 'occurrence' || !dto.scope
       ? this.cancelScheduleSession(accessToken, dto)
@@ -705,7 +721,9 @@ export class SchedulesService {
   /** Staff moving one session, or every coming one, from the calendar. */
   async rescheduleFromCalendar(accessToken: string, dto: RescheduleSessionDto) {
     if (dto.scope === 'all') {
-      await this.requireOrgActor(accessToken, dto.orgId);
+      await this.requireOrgActor(accessToken, dto.orgId, {
+        scheduleId: dto.scheduleId,
+      });
       await this.bookingConflictGuard?.refuseBookedSeries(dto.orgId, dto.scheduleId);
     }
     return this.rescheduleScheduleSession(accessToken, dto);
@@ -713,7 +731,9 @@ export class SchedulesService {
 
   /** Staff moving a session and the ones after it from the calendar. */
   async splitFromCalendar(accessToken: string, dto: SplitRecurringSessionDto) {
-    await this.requireOrgActor(accessToken, dto.orgId);
+    await this.requireOrgActor(accessToken, dto.orgId, {
+      scheduleId: dto.scheduleId,
+    });
     await this.bookingConflictGuard?.refuseBookedSeries(dto.orgId, dto.scheduleId);
     return this.splitRecurringSeries(accessToken, dto);
   }
@@ -728,7 +748,9 @@ export class SchedulesService {
     accessToken: string,
     dto: CancelSessionDto,
   ): Promise<{ success: true; mode: 'recurring' }> {
-    const actor = await this.requireOrgActor(accessToken, dto.orgId);
+    const actor = await this.requireOrgActor(accessToken, dto.orgId, {
+      scheduleId: dto.scheduleId,
+    });
     const supabase = createSupabaseServiceClient();
     const { context, series } = await this.loadSeries(supabase, dto);
     const cut = cutSeries(series, this.seriesEditDate(series, dto));
@@ -790,7 +812,9 @@ export class SchedulesService {
     accessToken: string,
     dto: CancelSessionDto,
   ): Promise<{ success: true; mode: 'single' | 'recurring' }> {
-    const actor = await this.requireOrgActor(accessToken, dto.orgId);
+    const actor = await this.requireOrgActor(accessToken, dto.orgId, {
+      scheduleId: dto.scheduleId,
+    });
     const supabase = createSupabaseServiceClient();
     const now = new Date().toISOString();
     await this.assertScheduleEditable(supabase, dto.orgId, dto.scheduleId);
@@ -900,7 +924,9 @@ export class SchedulesService {
         futureExceptionCount: number;
       }
   > {
-    const actor = await this.requireOrgActor(accessToken, dto.orgId);
+    const actor = await this.requireOrgActor(accessToken, dto.orgId, {
+      scheduleId: dto.scheduleId,
+    });
     const supabase = createSupabaseServiceClient();
     const now = new Date().toISOString();
     const activityContext = await this.loadRescheduleActivityContext(
@@ -1139,7 +1165,9 @@ export class SchedulesService {
     | { success: true; oldScheduleId: string; newScheduleId: string }
     | SeriesEditConfirmation
   > {
-    const actor = await this.requireOrgActor(accessToken, dto.orgId);
+    const actor = await this.requireOrgActor(accessToken, dto.orgId, {
+      scheduleId: dto.scheduleId,
+    });
     const supabase = createSupabaseServiceClient();
     if (!dto.byWeekday || dto.byWeekday.length !== 1) {
       throw new BadRequestException('byWeekday must contain exactly one weekday');
@@ -1225,6 +1253,8 @@ export class SchedulesService {
   private async requireOrgActor(
     accessToken: string,
     orgId: string,
+    // ADR-037: the role, or a team that looks after the schedule's classroom.
+    target: PermissionTarget,
     permission: OrgPermissionKey = 'classrooms.schedule',
   ) {
     const sessionSupabase = createSupabaseSessionClient(accessToken);
@@ -1252,8 +1282,8 @@ export class SchedulesService {
       throw new ForbiddenException('Not a member of this organization');
     }
 
-    // Owners, and admins or staff whose role includes it (ADR-012).
-    await requireOrgPermission(user.id, orgId, permission);
+    // Owners, admins or staff whose role includes it (ADR-012), or a team (ADR-037).
+    await requireOrgPermissionOn(user.id, orgId, permission, target);
 
     const profileId =
       account.active_profile_id ??

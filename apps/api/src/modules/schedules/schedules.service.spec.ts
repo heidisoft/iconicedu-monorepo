@@ -7,7 +7,7 @@ import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
 import { SchedulesService } from '@iconicedu/api/modules/schedules/schedules.service';
-import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import { requireOrgPermissionOn } from '@iconicedu/api/lib/auth/team-access';
 
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
@@ -24,8 +24,8 @@ jest.mock('@iconicedu/api/lib/activity-feed/activity-publisher', () => ({
 // Stands in for the org permission check with a roles-only one that reads the next
 // mocked service client, so each test's `user_roles` mock is consumed where the old
 // inline role check read it. org-access.spec.ts covers the real resolution.
-jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
-  requireOrgPermission: jest.fn(async () => {
+jest.mock('@iconicedu/api/lib/auth/team-access', () => ({
+  requireOrgPermissionOn: jest.fn(async () => {
     const { createSupabaseServiceClient: client } = jest.requireMock(
       '@iconicedu/api/lib/supabase/service',
     );
@@ -90,9 +90,10 @@ describe('SchedulesService authorization', () => {
         requireOrgActor(
           accessToken: string,
           orgId: string,
+          target: unknown,
         ): Promise<{ accountId: string; profileId: string | null }>;
       }
-    ).requireOrgActor('token-1', 'org-1');
+    ).requireOrgActor('token-1', 'org-1', { scheduleId: 'schedule-1' });
   }
 
   beforeEach(() => {
@@ -476,10 +477,11 @@ describe('SchedulesService authorization', () => {
 
   it('asks for the change-schedules permission, not just an admin role', async () => {
     await requireOrgActorWithRoles(['staff']);
-    expect(requireOrgPermission).toHaveBeenCalledWith(
+    expect(requireOrgPermissionOn).toHaveBeenCalledWith(
       'auth-user-1',
       'org-1',
       'classrooms.schedule',
+      { scheduleId: 'schedule-1' },
     );
   });
 
@@ -503,20 +505,22 @@ describe('SchedulesService authorization', () => {
         requireOrgActor(
           token: string,
           orgId: string,
+          target: unknown,
           permission: string,
         ): Promise<unknown>;
       }
-    ).requireOrgActor('token-1', 'org-1', 'classrooms.view');
-    expect(requireOrgPermission).toHaveBeenLastCalledWith(
+    ).requireOrgActor('token-1', 'org-1', { classroomId: 'space-1' }, 'classrooms.view');
+    expect(requireOrgPermissionOn).toHaveBeenLastCalledWith(
       'auth-user-1',
       'org-1',
       'classrooms.view',
+      { classroomId: 'space-1' },
     );
   });
 
   it('refuses staff whose role does not include changing schedules', async () => {
     jest
-      .mocked(requireOrgPermission)
+      .mocked(requireOrgPermissionOn)
       .mockRejectedValueOnce(
         new ForbiddenException('Change schedules permission required'),
       );
@@ -562,9 +566,10 @@ describe('SchedulesService authorization', () => {
         requireOrgActor(
           accessToken: string,
           orgId: string,
+          target: unknown,
         ): Promise<{ accountId: string; profileId: string | null }>;
       }
-    ).requireOrgActor('token-1', 'org-1');
+    ).requireOrgActor('token-1', 'org-1', { scheduleId: 'schedule-1' });
 
     expect(actor).toEqual({
       accountId: 'account-1',

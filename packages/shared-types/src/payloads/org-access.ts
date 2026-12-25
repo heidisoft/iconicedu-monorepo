@@ -785,6 +785,11 @@ export type OrgAccessVM = {
   isPrimaryOwner: boolean;
   customRole: { id: string; name: string } | null;
   permissions: OrgPermissionKey[];
+  /**
+   * ADR-037: keys held only through a staff team, so only on what that team looks after.
+   * They open an area; the API decides record by record. Never part of `permissions`.
+   */
+  teamPermissions?: OrgPermissionKey[];
 };
 
 export type OrgCustomRoleVM = {

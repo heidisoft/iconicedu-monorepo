@@ -49,6 +49,7 @@ function setup(role: string, sessionExists = true) {
         })),
       };
     }),
+    rpc: async () => ({ data: [], error: null }),
   } as never);
   return { events, filters, qualityRead };
 }

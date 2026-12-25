@@ -118,5 +118,7 @@ export function createFakeSupabase(tables: FakeTables) {
     };
     return query;
   };
-  return { from };
+  // No staff teams in these tests.
+  const rpc = async () => ({ data: [], error: null });
+  return { from, rpc };
 }

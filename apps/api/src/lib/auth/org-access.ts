@@ -1,6 +1,7 @@
 import { ForbiddenException, InternalServerErrorException } from '@nestjs/common';
 import {
   ORG_PERMISSION_DETAILS,
+  STAFF_TEAM_GRANTABLE_PERMISSION_KEYS,
   isEditableBuiltinRoleKey,
   resolveOrgPermissions,
   type BuiltinRoleOverrides,
@@ -89,7 +90,40 @@ export async function loadOrgAccess(
   if (!account) throw new ForbiddenException('Not a member of this organization');
   const access = await resolveAccountAccess(supabase, orgId, account, options);
   // As in the database: a suspended account keeps its roles but may use none of them.
-  return account.status === 'active' ? access : { ...access, permissions: [] };
+  if (account.status !== 'active') return { ...access, permissions: [] };
+  return {
+    ...access,
+    teamPermissions: await loadTeamPermissions(supabase, orgId, authUserId, access),
+  };
+}
+
+const TEAM_ROLES: readonly RoleKey[] = ['owner', 'admin', 'staff'];
+
+/** ADR-037: the keys the person holds through teams and not through their role. */
+async function loadTeamPermissions(
+  supabase: ServiceClient,
+  orgId: string,
+  authUserId: string,
+  access: OrgAccessVM,
+): Promise<OrgPermissionKey[]> {
+  // Only staff can be on a team (is_active_org_staff).
+  if (!access.roles.some((role) => TEAM_ROLES.includes(role))) return [];
+  // A team can add nothing to a role that already holds every key a team can give.
+  if (
+    STAFF_TEAM_GRANTABLE_PERMISSION_KEYS.every((key) => access.permissions.includes(key))
+  )
+    return [];
+  const { data, error } = await supabase.rpc('team_permissions_for_user', {
+    _org_id: orgId,
+    _auth_user_id: authUserId,
+  });
+  if (error) fail('Could not load team permissions');
+  const held = new Set<string>(access.permissions);
+  const viaTeams = new Set<string>((data as string[] | null) ?? []);
+  // In the catalogue's order, as `permissions` is.
+  return (Object.keys(ORG_PERMISSION_DETAILS) as OrgPermissionKey[]).filter(
+    (key) => viaTeams.has(key) && !held.has(key),
+  );
 }
 
 /**

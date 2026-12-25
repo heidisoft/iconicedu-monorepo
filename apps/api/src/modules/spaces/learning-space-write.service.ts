@@ -1,16 +1,16 @@
 import { randomUUID } from 'crypto';
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
-import {
-  ORG_PERMISSION_DETAILS,
-  type LearningSpaceWriteResult,
-} from '@iconicedu/shared-types';
+import type { LearningSpaceWriteResult } from '@iconicedu/shared-types';
 import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import {
+  assertPermissionOn,
+  requireOrgPermissionOn,
+} from '@iconicedu/api/lib/auth/team-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { SchedulesService } from '@iconicedu/api/modules/schedules/schedules.service';
 import type { LearningSpaceWriteInput } from './learning-space-write.dto';
@@ -156,16 +156,16 @@ export class LearningSpaceWriteService {
     learningSpaceId: string,
     input: LearningSpaceWriteInput,
   ): Promise<LearningSpaceWriteResult> {
-    const access = await requireOrgPermission(
+    // ADR-037: the role, or a team that looks after this classroom.
+    const target = { classroomId: learningSpaceId };
+    const access = await requireOrgPermissionOn(
       authUserId,
       input.orgId,
       'classrooms.update',
+      target,
     );
-    if (input.schedules && !access.permissions.includes('classrooms.schedule')) {
-      throw new ForbiddenException(
-        `${ORG_PERMISSION_DETAILS['classrooms.schedule'].label} permission required`,
-      );
-    }
+    if (input.schedules)
+      await assertPermissionOn(authUserId, access, 'classrooms.schedule', target);
     const supabase = createSupabaseServiceClient();
     const orgId = input.orgId;
     const actor = await this.actorProfileId(supabase, orgId, access.accountId);

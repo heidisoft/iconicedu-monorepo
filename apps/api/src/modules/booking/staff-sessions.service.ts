@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { StaffSessionVM } from '@iconicedu/shared-types';
-import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import { requireOrgPermissionOn } from '@iconicedu/api/lib/auth/team-access';
 import {
   findOccurrenceByKey,
   listScheduledOccurrences,
@@ -31,7 +31,15 @@ export class StaffSessionsService {
     scheduleId: string,
     occurrence: string,
   ): Promise<StaffSessionVM> {
-    const access = await requireOrgPermission(authUserId, orgId, 'classrooms.schedule');
+    // ADR-037: the role, or a team that looks after the session's classroom.
+    const access = await requireOrgPermissionOn(
+      authUserId,
+      orgId,
+      'classrooms.schedule',
+      {
+        scheduleId,
+      },
+    );
     const [schedule] = await this.prisma.$queryRaw<
       Array<{
         title: string;

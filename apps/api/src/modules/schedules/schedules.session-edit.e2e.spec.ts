@@ -145,7 +145,11 @@ function mockCreateQuery(table: string) {
   return query;
 }
 
-const mockServiceClient = { from: (table: string) => mockCreateQuery(table) };
+const mockServiceClient = {
+  from: (table: string) => mockCreateQuery(table),
+  // No staff teams here.
+  rpc: async () => ({ data: [], error: null }),
+};
 
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: () => mockServiceClient,

@@ -36,7 +36,7 @@ import * as billingStaff from './require-billing-staff';
 import { readApprovedCancellationTerms } from './tutor-cancellation-terms';
 import { TutorCancellationTermsService } from './tutor-cancellation-terms.service';
 import * as supabaseService from '@iconicedu/api/lib/supabase/service';
-import * as orgAccess from '@iconicedu/api/lib/auth/org-access';
+import * as teamAccess from '@iconicedu/api/lib/auth/team-access';
 import { billingAudit } from '../../../test/billing-audit';
 
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
@@ -1700,7 +1700,7 @@ describeDb('lesson changes through billing (database)', () => {
         minutesAfter(FIRST, -60),
       );
       const permission = jest
-        .spyOn(orgAccess, 'requireOrgPermission')
+        .spyOn(teamAccess, 'requireOrgPermissionOn')
         .mockResolvedValue({ permissions: ['classrooms.schedule'] } as never);
       const sessions = new StaffSessionsService(scoped, changes);
       sessions.listOccurrences = changes.listOccurrences;
@@ -1717,7 +1717,9 @@ describeDb('lesson changes through billing (database)', () => {
           familyCancellation: null,
         },
       });
-      expect(permission).toHaveBeenCalledWith('staff', ids.org, 'classrooms.schedule');
+      expect(permission).toHaveBeenCalledWith('staff', ids.org, 'classrooms.schedule', {
+        scheduleId: ids.schedule,
+      });
       expect(await findBookedEnrollment(tx, ids.org, recurrence)).toBe(ids.enrollment);
 
       permission.mockResolvedValue({

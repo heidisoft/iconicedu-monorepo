@@ -73,7 +73,10 @@ function mockClient(handlers: Record<string, () => unknown>) {
     if (!handler) throw new Error(`Unexpected table ${table}`);
     return handler();
   });
-  createSupabaseServiceClientMock.mockReturnValue({ from } as never);
+  createSupabaseServiceClientMock.mockReturnValue({
+    from,
+    rpc: async () => ({ data: [], error: null }),
+  } as never);
   return from;
 }
 

@@ -21,6 +21,8 @@ jest.mock('@iconicedu/api/lib/supabase/session', () => ({
 }));
 jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
   resolveAccountAccess: jest.fn(),
+  // Nobody here is on a team.
+  loadOrgAccess: jest.fn(async () => ({ permissions: [], teamPermissions: [] })),
 }));
 jest.mock('@iconicedu/api/lib/actor/resolve-actor-profile', () => ({
   loadAndAuthorizeProfile: jest.fn(),

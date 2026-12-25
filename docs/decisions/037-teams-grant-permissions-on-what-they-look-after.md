@@ -1,7 +1,7 @@
 # ADR-037 — Teams grant permissions on what they look after
 
 **Date:** 2026-12-25
-**Status:** Accepted (step 1 of §8 built 2026-12-25; steps 2–4 to come)
+**Status:** Accepted (step 1 of §8 and the API checks of step 2 built 2026-12-25; the rest of step 2 and steps 3–4 to come)
 
 Amends [ADR-012](012-granular-permissions-and-editable-builtin-roles.md) (access comes from roles
 alone) and supersedes §4 and the team-creating part of §5 of
@@ -182,6 +182,30 @@ used, and the frontend table-access baseline is not extended.
 - Nothing reads the permissions yet, so step 1 sends no notice of access gained or lost and shows
   no "where this comes from". Both come with step 2, when a grant first means something.
 
+**Step 2, the API's checks, as built.** Step 2 is built in three parts: the API's classroom checks;
+moving the admin classroom list and detail into the API and tightening the classroom RLS helpers;
+then messages, live sessions, the two mobile screens, the notice and "where this comes from".
+
+- Migration `20261229210000_team_permission_checks.sql` adds `has_permission_on_for_user`,
+  `team_scope_for_user` and `team_permissions_for_user` (service role) and `has_permission_on`
+  (the signed-in person, for RLS). A team counts only while the person is an active member, the
+  team isn't archived, the record's row hasn't ended and the person is active staff
+  (`is_active_org_staff`), so a parent put on a team gains nothing.
+- The API's helpers are in `apps/api/src/lib/auth/team-access.ts`: `requireOrgPermissionOn(user,
+org, key, target)` (§7's target, kept apart from `requireOrgPermission`, which still never counts
+  teams), `holdsPermissionOn`, `permissionScope` and `requireOrgPermissionScope` for lists. A target
+  is a classroom, a schedule (its `source_learning_space_id`), a channel (its classroom's), a family
+  or a tutor. A schedule or channel with no classroom is role-only.
+- `loadOrgAccess` (and `GET /org-access/:orgId/me`) returns `teamPermissions`: the keys held only
+  through teams. They open an area; the API decides record by record. They are skipped for anyone
+  whose role already holds every key a team can give.
+- Now per classroom: schedules (every edit, cancel, move, split and the edit contexts), attendance
+  (confirm, dispute, undo and the staff overrides, by schedule), the completed sessions list and its
+  tutor and parent pickers (scoped to the team's classrooms and the people in them), editing a
+  classroom (and its schedules), meeting options, meeting quality, the staff session page, the
+  classroom list in Spaces, and the classroom and reported-session counts on staff Home. Creating
+  classrooms, booking settings and other organization-wide actions stay role-only.
+
 ## Alternatives considered
 
 | Option                                               | Why rejected                                                                                                                                    |
@@ -236,3 +260,4 @@ used, and the frontend table-access baseline is not extended.
 - Permission catalogue: `packages/shared-types/src/payloads/org-access.ts`
 - Current check: `has_org_permission_for_user()`; API module `apps/api/src/modules/staff-teams`
 - Step 1: migration `20261229200000_team_permissions.sql`
+- Step 2: migration `20261229210000_team_permission_checks.sql`; API `apps/api/src/lib/auth/team-access.ts`

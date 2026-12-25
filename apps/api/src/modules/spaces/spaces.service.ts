@@ -4,6 +4,7 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
+import { permissionScope } from '@iconicedu/api/lib/auth/team-access';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 
 const STAFF_ENGAGEMENT_PAGE_SIZE = 1000;
@@ -43,14 +44,22 @@ export class SpacesService {
   private async classroomViewer(
     supabase: ReturnType<typeof createSupabaseSessionClient>,
     orgId: string,
-  ): Promise<{ accountId: string; staff: boolean }> {
+  ): Promise<{ accountId: string; staff: boolean; teamSpaceIds: string[] }> {
     const auth = await supabase.auth.getUser();
     if (auth.error || !auth.data.user)
       throw new ForbiddenException('Authentication required');
     const access = await loadOrgAccess(auth.data.user.id, orgId);
+    // ADR-037: the classrooms the person's teams look after, as well as their own.
+    const scope = await permissionScope(
+      auth.data.user.id,
+      access,
+      'classrooms.view',
+      'classroom',
+    );
     return {
       accountId: access.accountId,
-      staff: access.permissions.includes('classrooms.view'),
+      staff: scope.all,
+      teamSpaceIds: scope.all ? [] : scope.ids,
     };
   }
 
@@ -62,6 +71,8 @@ export class SpacesService {
   ) {
     const supabase = createSupabaseSessionClient(accessToken);
     const viewer = await this.classroomViewer(supabase, orgId);
+    // Watching classrooms they may not be in: their own read state, as staff.
+    const observer = viewer.staff || viewer.teamSpaceIds.length > 0;
     let userSpaceIds: string[] = [];
     if (!viewer.staff) {
       const { data: mySpaces, error: spError } = await supabase
@@ -71,11 +82,16 @@ export class SpacesService {
         .eq('org_id', orgId)
         .is('deleted_at', null);
       if (spError) throw new InternalServerErrorException(spError.message);
-      if (!mySpaces?.length) return [];
-      userSpaceIds = mySpaces.map((space) => space.learning_space_id);
+      userSpaceIds = [
+        ...new Set([
+          ...(mySpaces ?? []).map((space) => space.learning_space_id),
+          ...viewer.teamSpaceIds,
+        ]),
+      ];
+      if (!userSpaceIds.length) return [];
     }
     // Staff read state belongs to the authenticated account, never a query-supplied account.
-    const readAccountId = viewer.staff ? viewer.accountId : accountId;
+    const readAccountId = observer ? viewer.accountId : accountId;
     let query = supabase
       .from('learning_space_channels')
       .select(
@@ -148,8 +164,8 @@ export class SpacesService {
         ];
     if (readError) throw new InternalServerErrorException(readError.message);
     if (threadReadError) throw new InternalServerErrorException(threadReadError.message);
-    // Staff see every classroom; mark the ones they actually take part in.
-    const engagedChannelIds = viewer.staff
+    // Staff see every classroom (or their teams'); mark the ones they take part in.
+    const engagedChannelIds = observer
       ? await this.staffEngagedChannelIds(supabase, {
           orgId,
           accountId: viewer.accountId,

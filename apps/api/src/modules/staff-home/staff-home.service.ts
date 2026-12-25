@@ -6,6 +6,10 @@ import type {
   StaffHomeVM,
 } from '@iconicedu/shared-types';
 import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
+import {
+  permissionScope,
+  type PermissionScope,
+} from '@iconicedu/api/lib/auth/team-access';
 import { isDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { BillingAdjustmentsService } from '@iconicedu/api/modules/billing/billing-adjustments.service';
 import { BillingStaffAreaService } from '@iconicedu/api/modules/billing/billing-staff-area.service';
@@ -21,6 +25,8 @@ type AttentionCheck = {
   kind: StaffHomeAttentionKind;
   /** All needed by the page the count opens, so nobody is sent somewhere they cannot go. */
   permissions: OrgPermissionKey[];
+  /** For a check that teams can open too (ADR-037), in place of the role's permissions. */
+  available?: boolean;
   count: () => Promise<number>;
 };
 
@@ -39,13 +45,20 @@ export class StaffHomeService {
     if (!access.roles.some((role) => STAFF_ROLES.includes(role)))
       throw new ForbiddenException('Staff access required');
     const can = (permission: OrgPermissionKey) => access.permissions.includes(permission);
+    // ADR-037: classroom counts also cover what the person's teams look after.
+    const [classrooms, attendance] = await Promise.all([
+      permissionScope(authUserId, access, 'classrooms.view', 'classroom'),
+      permissionScope(authUserId, access, 'classrooms.attendance', 'classroom'),
+    ]);
+    const some = (scope: PermissionScope) => scope.all || scope.ids.length > 0;
 
     // In the order staff should look at them.
     const checks: AttentionCheck[] = [
       {
         kind: 'disputed_sessions',
-        permissions: ['classrooms.attendance'],
-        count: () => this.countDisputedSessions(orgId, now),
+        permissions: [],
+        available: some(attendance),
+        count: () => this.countDisputedSessions(orgId, now, attendance),
       },
       {
         kind: 'billing_exceptions',
@@ -86,15 +99,19 @@ export class StaffHomeService {
     ];
 
     const [activeClassrooms, people, counts] = await Promise.all([
-      can('classrooms.view')
-        ? this.orNull('classrooms', orgId, () => this.countActiveClassrooms(orgId))
+      some(classrooms)
+        ? this.orNull('classrooms', orgId, () =>
+            this.countActiveClassrooms(orgId, classrooms),
+          )
         : null,
       can('users.view')
         ? this.orNull('people', orgId, () => this.countPeople(orgId))
         : null,
       Promise.all(
         checks
-          .filter(({ permissions }) => permissions.every(can))
+          .filter(
+            ({ permissions, available = true }) => available && permissions.every(can),
+          )
           .map(async ({ kind, count }) => ({
             kind,
             count: await this.orNull(kind, orgId, count),
@@ -130,7 +147,13 @@ export class StaffHomeService {
   }
 
   /** Sessions reported as a problem that nobody has confirmed, as the sessions page marks them. */
-  private async countDisputedSessions(orgId: string, now: Date): Promise<number> {
+  private async countDisputedSessions(
+    orgId: string,
+    now: Date,
+    scope: PermissionScope,
+  ): Promise<number> {
+    const all = scope.all;
+    const ids = scope.all ? [] : scope.ids;
     const since = new Date(now);
     since.setUTCMonth(since.getUTCMonth() - DISPUTE_WINDOW_MONTHS);
     const [row] = await this.prisma.$queryRaw<Array<{ count: number }>>`
@@ -139,6 +162,7 @@ export class StaffHomeService {
           from public.class_session_completions
          where org_id = ${orgId}::uuid and deleted_at is null
            and session_end_at >= ${since} and session_end_at < ${now}
+           and (${all} or learning_space_id = any(${ids}::uuid[]))
          group by schedule_id, occurrence_key
         having bool_or(status = 'disputed')
            and not bool_or(status in ('confirmed', 'auto_confirmed'))
@@ -176,10 +200,16 @@ export class StaffHomeService {
     return row?.count ?? 0;
   }
 
-  private async countActiveClassrooms(orgId: string): Promise<number> {
+  private async countActiveClassrooms(
+    orgId: string,
+    scope: PermissionScope,
+  ): Promise<number> {
+    const all = scope.all;
+    const ids = scope.all ? [] : scope.ids;
     const [row] = await this.prisma.$queryRaw<Array<{ count: number }>>`
       select count(*)::int as count from public.learning_spaces
-       where org_id = ${orgId}::uuid and deleted_at is null and status = 'active'`;
+       where org_id = ${orgId}::uuid and deleted_at is null and status = 'active'
+         and (${all} or id = any(${ids}::uuid[]))`;
     return row?.count ?? 0;
   }
 

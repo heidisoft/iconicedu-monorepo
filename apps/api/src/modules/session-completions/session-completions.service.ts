@@ -35,7 +35,10 @@ import {
   createSupabaseServiceClient,
   type SupabaseServiceClient,
 } from '@iconicedu/api/lib/supabase/service';
-import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import {
+  requireOrgPermissionOn,
+  requireOrgPermissionScope,
+} from '@iconicedu/api/lib/auth/team-access';
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
 import {
   familyIdsOfProfiles,
@@ -1251,7 +1254,10 @@ export class SessionCompletionsService {
 
     const supabase = createSupabaseServiceClient();
     const account = await this.resolveAccount(supabase, authUserId, body.orgId);
-    await requireOrgPermission(authUserId, body.orgId, 'classrooms.attendance');
+    // ADR-037: the role, or a team that looks after the session's classroom.
+    await requireOrgPermissionOn(authUserId, body.orgId, 'classrooms.attendance', {
+      scheduleId: body.scheduleId,
+    });
 
     const { data: rows, error } = await supabase
       .from('class_session_completions')
@@ -1363,7 +1369,10 @@ export class SessionCompletionsService {
 
     const supabase = createSupabaseServiceClient();
     const account = await this.resolveAccount(supabase, authUserId, body.orgId);
-    await requireOrgPermission(authUserId, body.orgId, 'classrooms.attendance');
+    // ADR-037: the role, or a team that looks after the session's classroom.
+    await requireOrgPermissionOn(authUserId, body.orgId, 'classrooms.attendance', {
+      scheduleId: body.scheduleId,
+    });
 
     const { data: rows, error } = await supabase
       .from('class_session_completions')
@@ -1476,7 +1485,10 @@ export class SessionCompletionsService {
 
     const supabase = createSupabaseServiceClient();
     const account = await this.resolveAccount(supabase, authUserId, body.orgId);
-    await requireOrgPermission(authUserId, body.orgId, 'classrooms.attendance');
+    // ADR-037: the role, or a team that looks after the session's classroom.
+    await requireOrgPermissionOn(authUserId, body.orgId, 'classrooms.attendance', {
+      scheduleId: body.scheduleId,
+    });
 
     const { data: staffProfile, error: staffProfileError } = await supabase
       .from('profiles')
@@ -1612,7 +1624,10 @@ export class SessionCompletionsService {
 
     const supabase = createSupabaseServiceClient();
     const account = await this.resolveAccount(supabase, authUserId, body.orgId);
-    await requireOrgPermission(authUserId, body.orgId, 'classrooms.attendance');
+    // ADR-037: the role, or a team that looks after the session's classroom.
+    await requireOrgPermissionOn(authUserId, body.orgId, 'classrooms.attendance', {
+      scheduleId: body.scheduleId,
+    });
 
     const { data: staffProfile, error: staffProfileError } = await supabase
       .from('profiles')
@@ -1690,7 +1705,10 @@ export class SessionCompletionsService {
 
     const supabase = createSupabaseServiceClient();
     const account = await this.resolveAccount(supabase, authUserId, body.orgId);
-    await requireOrgPermission(authUserId, body.orgId, 'classrooms.attendance');
+    // ADR-037: the role, or a team that looks after the session's classroom.
+    await requireOrgPermissionOn(authUserId, body.orgId, 'classrooms.attendance', {
+      scheduleId: body.scheduleId,
+    });
 
     const { data: schedule, error: scheduleError } = await supabase
       .from('class_schedules')
@@ -1801,22 +1819,43 @@ export class SessionCompletionsService {
     }
 
     const supabase = createSupabaseServiceClient();
-    await requireOrgPermission(authUserId, params.orgId, 'classrooms.attendance');
+    const { scope } = await requireOrgPermissionScope(
+      authUserId,
+      params.orgId,
+      'classrooms.attendance',
+      'classroom',
+    );
+    // Through a team: only the people in the classrooms it looks after.
+    let onlyProfileIds: string[] | null = null;
+    if (!scope.all) {
+      if (!scope.ids.length) return [];
+      const { data: members, error: membersError } = await supabase
+        .from('learning_space_participants')
+        .select('profile_id')
+        .eq('org_id', params.orgId)
+        .in('learning_space_id', scope.ids)
+        .is('deleted_at', null)
+        .returns<Array<{ profile_id: string }>>();
+      if (membersError) throw new InternalServerErrorException(membersError.message);
+      onlyProfileIds = [...new Set((members ?? []).map((row) => row.profile_id))];
+      if (!onlyProfileIds.length) return [];
+    }
 
-    const { data, error } = await supabase
+    let rosterQuery = supabase
       .from('profiles')
       .select('id, display_name, first_name, last_name')
       .eq('org_id', params.orgId)
       .eq('kind', params.kind)
-      .is('deleted_at', null)
-      .returns<
-        Array<{
-          id: string;
-          display_name: string | null;
-          first_name: string | null;
-          last_name: string | null;
-        }>
-      >();
+      .is('deleted_at', null);
+    if (onlyProfileIds) rosterQuery = rosterQuery.in('id', onlyProfileIds);
+    const { data, error } = await rosterQuery.returns<
+      Array<{
+        id: string;
+        display_name: string | null;
+        first_name: string | null;
+        last_name: string | null;
+      }>
+    >();
     if (error) throw new InternalServerErrorException(error.message);
 
     return (data ?? [])
@@ -1843,7 +1882,14 @@ export class SessionCompletionsService {
     }
 
     const supabase = createSupabaseServiceClient();
-    await requireOrgPermission(authUserId, params.orgId, 'classrooms.attendance');
+    const { scope } = await requireOrgPermissionScope(
+      authUserId,
+      params.orgId,
+      'classrooms.attendance',
+      'classroom',
+    );
+    // Through a team: only the classrooms it looks after.
+    if (!scope.all && !scope.ids.length) return [];
 
     // Clamp every admin read to the rolling three-month reporting window,
     // including callers that omit bounds or request an older month.
@@ -1877,13 +1923,15 @@ export class SessionCompletionsService {
     const completionRows: ClassSessionCompletionRow[] = [];
     const pageSize = 500;
     for (let offset = 0; ; offset += pageSize) {
-      const { data, error } = await supabase
+      let page = supabase
         .from('class_session_completions')
         .select('*')
         .eq('org_id', params.orgId)
         .is('deleted_at', null)
         .gte('session_end_at', new Date(since).toISOString())
-        .lt('session_end_at', new Date(until).toISOString())
+        .lt('session_end_at', new Date(until).toISOString());
+      if (!scope.all) page = page.in('learning_space_id', scope.ids);
+      const { data, error } = await page
         .order('session_end_at', { ascending: false })
         .order('id', { ascending: true })
         .range(offset, offset + pageSize - 1)
