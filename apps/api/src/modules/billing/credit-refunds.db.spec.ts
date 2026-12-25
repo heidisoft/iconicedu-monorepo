@@ -308,6 +308,81 @@ describeDb('credit refunds (database)', () => {
       });
     }));
 
+  it('returns the card fee with the portion that finishes a payment refunded in parts (ADR-035 phase 2b)', () =>
+    inRollback(async (service, tx, ids) => {
+      const account = await ensureBillingAccount(tx, {
+        orgId: ids.org,
+        familyId: ids.family,
+        currency: 'USD',
+      });
+      const posted = await postLedgerOperation(tx, {
+        orgId: ids.org,
+        billingAccountId: account.id,
+        operationKey: 'purchase:pi_parts',
+        operation: { type: 'purchase', amountMinor: 3000 },
+        actor: { kind: 'stripe', id: null },
+        externalReference: 'pi_parts',
+      });
+      await tx.familyPayment.create({
+        data: {
+          orgId: ids.org,
+          billingAccountId: account.id,
+          currency: 'USD',
+          provider: 'stripe',
+          origin: 'checkout',
+          status: 'paid',
+          quoteVersion: 'e'.repeat(64),
+          amountMinor: 3000n,
+          cardFeeMinor: 117n,
+          cardFeeTaxMinor: 12n,
+          stripeAccountId: 'acct_org',
+          stripePaymentIntentId: 'pi_parts',
+          paidAt: new Date('2027-01-03T10:00:00Z'),
+          settledAt: new Date('2027-01-03T10:00:00Z'),
+          purchasePostingId: posted.postingId,
+        },
+      });
+      gateway.createRefund
+        .mockResolvedValueOnce({
+          id: 're_part_1',
+          status: 'pending',
+          failureReason: null,
+        })
+        .mockResolvedValueOnce({
+          id: 're_part_2',
+          status: 'pending',
+          failureReason: null,
+        });
+
+      // The first part keeps the fee.
+      const first = await service.refundByStaff('auth', ids.org, {
+        familyId: ids.family,
+        currency: 'USD',
+        amountMinor: 1000,
+        reason: 'Fewer lessons',
+      });
+      expect(first.portions).toEqual([
+        expect.objectContaining({ amountMinor: 1000, cardFeeRefundMinor: 0 }),
+      ]);
+      expect(gateway.createRefund).toHaveBeenLastCalledWith(
+        expect.objectContaining({ paymentIntentId: 'pi_parts', amountMinor: 1000 }),
+      );
+
+      // The part that finishes the payment returns its fee and tax, once.
+      const last = await service.refundByStaff('auth', ids.org, {
+        familyId: ids.family,
+        currency: 'USD',
+        amountMinor: 2000,
+        reason: 'Family withdrew',
+      });
+      expect(last.portions).toEqual([
+        expect.objectContaining({ amountMinor: 2000, cardFeeRefundMinor: 129 }),
+      ]);
+      expect(gateway.createRefund).toHaveBeenLastCalledWith(
+        expect.objectContaining({ paymentIntentId: 'pi_parts', amountMinor: 2129 }),
+      );
+    }));
+
   it('refunds a payment kept as credit once it has gone unused for 7 days, against that payment only', () =>
     inRollback(async (service, tx, ids) => {
       const settledAt = new Date('2027-01-02T10:00:00Z');

@@ -1,7 +1,7 @@
 # ADR-035 — One family pricing rule, families billed in their own currency, and the card fee on the bill
 
 **Date:** 2026-12-24
-**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24 behind `enable-family-card-fee`; phase 2b and phase 3 not started)
+**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24 behind `enable-family-card-fee`; phase 2b built 2026-12-25; phase 3 not started)
 
 This supersedes:
 
@@ -283,7 +283,7 @@ own default-off flag: `enable-family-card-fee` and `enable-family-currencies`.
   `amount + fee + fee tax`. Refunds compare the portion plus `card_fee_refund_minor`.
 - **Refunds.** A refund portion that returns everything a card payment bought also returns
   that payment's fee and tax, unless staff untick **Return the card fee** (`include_card_fee`).
-  Partial refunds keep the fee.
+  Partial refunds keep the fee. (Phase 2b makes this cumulative; see below.)
 - **Not built.** Bills are issued before anyone knows how the family will pay, so the fee is on
   the payment, never a line on the bill document.
 
@@ -310,6 +310,22 @@ payment, and the fee is always taxed.
    - A fee is returned at most once per payment: what earlier portions already returned is
      subtracted.
    - Refunds already sent are not changed.
+
+**Phase 2b as built (2026-12-25):**
+
+- The fee sentences moved to `packages/shared-types` (`cardFeeSentence`,
+  `cardFeeChargedTodayLabel`), so web and mobile word the fee the same way.
+- Mobile's `CardFeeNote` shows the fee in these places:
+  - "Owed now", before **Pay** for all due;
+  - **Pay the items from your notice**;
+  - Add credit, for the chosen amount;
+  - Auto-reload ("Each reload");
+  - Autopay ("Each automatic charge");
+  - the booking charge line.
+- `cardFeeRefundFor` takes what earlier portions refunded from the same purchase posting,
+  summed from `credit_refund_portions`. The portion that reaches the payment's `amount_minor`
+  returns the fee, minus what earlier portions already returned.
+- No migration was needed.
 
 ## Alternatives considered
 

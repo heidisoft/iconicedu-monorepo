@@ -104,3 +104,37 @@ export function describeCardFeePolicy(
       : '';
   return `${parts.join(' + ')} per card payment${tax}`;
 }
+
+/**
+ * ADR-035: the sentence shown before a card payment, the same on web and
+ * mobile. With an amount it names the fee and the total charged; without one
+ * it describes how the fee is worked out. Null when no fee applies.
+ */
+export function cardFeeSentence(
+  policy: CardFeePolicyVM,
+  amountMinor: number | null,
+  what: string,
+  money: (minor: number) => string,
+): string | null {
+  if (amountMinor === null || amountMinor <= 0)
+    return `${what} adds a card processing fee: ${describeCardFeePolicy(policy, money)}.`;
+  const fee = cardFeeFor(amountMinor, policy);
+  if (fee.chargeMinor <= 0) return null;
+  const tax = fee.taxMinor > 0 ? ' including tax' : '';
+  return `${what} adds a ${money(fee.chargeMinor)} card processing fee${tax}, so the card is charged ${money(amountMinor + fee.chargeMinor)}.`;
+}
+
+/**
+ * ADR-035: what a booking charges the card today, with the card processing fee
+ * named, so the total matches the payment page.
+ */
+export function cardFeeChargedTodayLabel(
+  amountMinor: number,
+  policy: CardFeePolicyVM | null | undefined,
+  money: (minor: number) => string,
+): string {
+  const fee = policy ? cardFeeFor(amountMinor, policy) : null;
+  if (!fee?.chargeMinor) return `Charged today: ${money(amountMinor)}`;
+  const tax = fee.taxMinor > 0 ? ' and its tax' : '';
+  return `Charged today: ${money(amountMinor + fee.chargeMinor)}, including a ${money(fee.chargeMinor)} card processing fee${tax}. ${money(amountMinor)} becomes credit.`;
+}

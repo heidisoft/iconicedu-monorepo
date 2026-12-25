@@ -3,8 +3,10 @@ import { Text, TouchableOpacity, View } from 'react-native';
 import {
   AUTOPAY_CONSENT_TEXT,
   nextAutopayCharge,
+  type CardFeePolicyVM,
   type FamilyBillingAccountVM,
 } from '@iconicedu/shared-types';
+import { CardFeeNote } from '@/components/billing/card-fee-note';
 import { formatMinor } from '@/lib/billing/billing-format';
 import type { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
 
@@ -24,9 +26,12 @@ export function AutopayCard({
   busy,
   onSetAutopay,
   onSaveCardOnWeb,
+  cardFee = null,
   s,
 }: {
   account: FamilyBillingAccountVM;
+  /** ADR-035: the card fee each automatic charge adds. */
+  cardFee?: CardFeePolicyVM | null;
   busy: boolean;
   onSetAutopay: (enabled: boolean) => void;
   onSaveCardOnWeb: () => void;
@@ -77,6 +82,7 @@ export function AutopayCard({
         Pays monthly bills and top-ups from your saved card
         {card?.last4 ? ` ending ${card.last4}` : ''} on their due date.
       </Text>
+      <CardFeeNote policy={cardFee} what="Each automatic charge" style={s.muted} />
       {!card ? (
         <TouchableOpacity
           accessibilityRole="button"

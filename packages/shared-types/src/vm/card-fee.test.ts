@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { cardFeeFor, describeCardFeePolicy } from './card-fee';
+import {
+  cardFeeChargedTodayLabel,
+  cardFeeFor,
+  cardFeeSentence,
+  describeCardFeePolicy,
+} from './card-fee';
 
 const policy = {
   currency: 'USD',
@@ -54,5 +59,26 @@ describe('card fee (ADR-035 phase 2)', () => {
         taxInclusive: true,
       }),
     ).toBe('USD 0.30 per card payment, tax included');
+  });
+});
+
+describe('card fee sentences, shared by web and mobile (ADR-035 phase 2b)', () => {
+  const taxed = { ...policy, taxBasisPoints: 1000, taxLabel: 'GST' };
+  const money = (minor: number) => `$${(minor / 100).toFixed(2)}`;
+
+  it('names the fee and the total, or how the fee is worked out', () => {
+    expect(cardFeeSentence(taxed, 3000, 'Paying by card', money)).toBe(
+      'Paying by card adds a $1.29 card processing fee including tax, so the card is charged $31.29.',
+    );
+    expect(cardFeeSentence(taxed, null, 'Each automatic charge', money)).toBe(
+      'Each automatic charge adds a card processing fee: 2.9% + $0.30 per card payment, plus tax.',
+    );
+  });
+
+  it('labels what a booking charges today', () => {
+    expect(cardFeeChargedTodayLabel(4500, null, money)).toBe('Charged today: $45.00');
+    expect(cardFeeChargedTodayLabel(3000, taxed, money)).toBe(
+      'Charged today: $31.29, including a $1.29 card processing fee and its tax. $30.00 becomes credit.',
+    );
   });
 });

@@ -235,7 +235,7 @@ function RefundForm({
         <AdminToggleField
           id={`${fid}-card-fee`}
           label="Return the card fee"
-          description="When the refund returns everything a card payment bought, its card processing fee and tax go back too."
+          description="When this refund finishes returning everything a card payment bought, its card processing fee and tax go back too."
         >
           <AdminNativeCheckbox
             id={`${fid}-card-fee`}

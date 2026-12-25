@@ -335,13 +335,15 @@ behind `enable-family-card-fee`, which is evaluated per organization (distinct i
   - Webhook verification and provider reconciliation compare Stripe's amount with the full
     charge.
 - **What families see.**
-  - Billing, Add credit, Automatic payments and booking review name the fee and the total.
+  - Billing, Add credit, Automatic payments and booking review name the fee and the total, on
+    web and mobile, in the same words (`cardFeeSentence` in `packages/shared-types`).
   - Receipts and failure notices give the charged total.
   - Turning on autopay accepts the fee in its consent text.
-- **Refunds.** A refund portion that returns everything a card payment bought also returns its
-  fee and tax (`card_fee_refund_minor`), unless staff untick **Return the card fee**
-  (`include_card_fee` on `POST /billing/:orgId/refunds`). Guardian requests always include it.
-  Partial refunds keep the fee.
+- **Refunds.** The refund portion that brings a card payment's refunded amount up to everything
+  it bought also returns its fee and tax (`card_fee_refund_minor`), unless staff untick
+  **Return the card fee** (`include_card_fee` on `POST /billing/:orgId/refunds`). Guardian
+  requests always include it. Earlier, smaller portions keep the fee. A fee goes back at most
+  once per payment (ADR-035 phase 2b).
 
 ## Lesson-Credit Checkout
 

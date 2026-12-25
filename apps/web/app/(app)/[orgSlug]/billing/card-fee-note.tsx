@@ -1,9 +1,7 @@
-import {
-  cardFeeFor,
-  describeCardFeePolicy,
-  type CardFeePolicyVM,
-} from '@iconicedu/shared-types';
+import { cardFeeSentence, type CardFeePolicyVM } from '@iconicedu/shared-types';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
+
+export { cardFeeSentence };
 
 /**
  * ADR-035: the card processing fee a card payment adds, shown before the family
@@ -26,18 +24,4 @@ export function CardFeeNote({
   const money = (minor: number) => formatMinor(minor, policy.currency);
   const text = cardFeeSentence(policy, amountMinor, what, money);
   return text ? <p className={className}>{text}</p> : null;
-}
-
-export function cardFeeSentence(
-  policy: CardFeePolicyVM,
-  amountMinor: number | null,
-  what: string,
-  money: (minor: number) => string,
-) {
-  if (amountMinor === null || amountMinor <= 0)
-    return `${what} adds a card processing fee: ${describeCardFeePolicy(policy, money)}.`;
-  const fee = cardFeeFor(amountMinor, policy);
-  if (fee.chargeMinor <= 0) return null;
-  const tax = fee.taxMinor > 0 ? ' including tax' : '';
-  return `${what} adds a ${money(fee.chargeMinor)} card processing fee${tax}, so the card is charged ${money(amountMinor + fee.chargeMinor)}.`;
 }

@@ -6,6 +6,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft } from 'lucide-react-native';
 import {
   AUTOPAY_CONSENT_TEXT,
+  cardFeeChargedTodayLabel,
+  cardFeeFor,
   classRequestSubjectFields,
   LATE_CANCEL_ALLOWANCE_COPY,
   LESSON_CREDIT_SAFETY_COPY,
@@ -706,7 +708,16 @@ export default function BookScreen() {
                   <Text style={s.body}>
                     {coveredByCredit
                       ? `Nothing to pay today: ${formatMinor(selectedPurchase.availableCreditAppliedMinor, hold.currency)} of your credit covers ${selectedPurchase.lessonCount} lesson(s).`
-                      : `Charged today ${formatMinor(selectedPurchase.chargeTodayMinor, hold.currency)} for ${selectedPurchase.lessonCount} lesson(s).`}
+                      : hold.cardFee &&
+                          cardFeeFor(selectedPurchase.chargeTodayMinor, hold.cardFee)
+                            .chargeMinor > 0
+                        ? // ADR-035: name the card fee so the total matches Stripe's page.
+                          cardFeeChargedTodayLabel(
+                            selectedPurchase.chargeTodayMinor,
+                            hold.cardFee,
+                            (minor) => formatMinor(minor, hold.currency),
+                          )
+                        : `Charged today ${formatMinor(selectedPurchase.chargeTodayMinor, hold.currency)} for ${selectedPurchase.lessonCount} lesson(s).`}
                   </Text>
                   {cardOffer}
                   <TouchableOpacity

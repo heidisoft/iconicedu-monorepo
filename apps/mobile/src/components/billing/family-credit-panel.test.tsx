@@ -56,6 +56,33 @@ function renderPanel(acct = account()) {
 }
 
 describe('FamilyCreditPanel', () => {
+  it('names the card fee a top-up adds before the family pays (ADR-035)', () => {
+    render(
+      <FamilyCreditPanel
+        account={account()}
+        busy={false}
+        s={s}
+        cardFee={{
+          currency: 'USD',
+          rateBasisPoints: 290,
+          fixedMinor: 30,
+          taxBasisPoints: 1000,
+          taxInclusive: false,
+          taxLabel: 'GST',
+        }}
+        onAddCredit={jest.fn()}
+        onSaveAutoReload={jest.fn()}
+        onSaveCardOnWeb={jest.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'Paying by card adds a $6.07 card processing fee including tax, so the card is charged $186.07.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/^Each reload adds a card processing fee/)).toBeTruthy();
+  });
+
   it('adds a suggested amount of credit', () => {
     const { onAddCredit } = renderPanel();
     fireEvent.press(screen.getByText('$90.00'));

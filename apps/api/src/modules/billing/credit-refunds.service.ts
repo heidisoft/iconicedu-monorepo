@@ -115,16 +115,35 @@ function creditPaymentOf(row: {
 }
 
 /**
- * ADR-035: a refund that returns everything a card payment bought returns its
- * card fee and tax too, unless staff chose to keep it. A part refund keeps it.
+ * ADR-035 phase 2b: the refund portion that brings a card payment's refunded
+ * amount up to everything it bought returns its card fee and tax too, unless
+ * staff chose to keep it. Earlier, smaller portions keep the fee, and a fee is
+ * returned at most once: what earlier portions returned is subtracted.
  */
 export function cardFeeRefundFor(
   payment: Pick<CreditPayment, 'amountMinor' | 'cardFeeChargedMinor'> | null,
   portionMinor: number,
   includeCardFee: boolean,
+  earlier: { refundedMinor: number; cardFeeRefundedMinor: number } = {
+    refundedMinor: 0,
+    cardFeeRefundedMinor: 0,
+  },
 ) {
   if (!payment || !includeCardFee || payment.cardFeeChargedMinor <= 0) return 0;
-  return portionMinor >= payment.amountMinor ? payment.cardFeeChargedMinor : 0;
+  if (earlier.refundedMinor + portionMinor < payment.amountMinor) return 0;
+  return Math.max(0, payment.cardFeeChargedMinor - earlier.cardFeeRefundedMinor);
+}
+
+/** What earlier refund portions already returned from one purchase posting. */
+async function refundedFrom(tx: Tx, orgId: string, sourcePostingId: string) {
+  const earlier = await tx.creditRefundPortion.aggregate({
+    where: { orgId, sourcePostingId },
+    _sum: { amountMinor: true, cardFeeRefundMinor: true },
+  });
+  return {
+    refundedMinor: Number(earlier._sum.amountMinor ?? 0),
+    cardFeeRefundedMinor: Number(earlier._sum.cardFeeRefundMinor ?? 0),
+  };
 }
 
 function errorMessage(error: unknown) {
@@ -707,7 +726,12 @@ export class CreditRefundsService implements OnModuleInit {
           });
           const online = Boolean(payment?.stripePaymentIntentId);
           const cardFeeRefundMinor = online
-            ? cardFeeRefundFor(payment, portion.amount, request.includeCardFee)
+            ? cardFeeRefundFor(
+                payment,
+                portion.amount,
+                request.includeCardFee,
+                await refundedFrom(tx, orgId, portion.sourcePostingId),
+              )
             : 0;
           await tx.creditRefundPortion.create({
             data: {

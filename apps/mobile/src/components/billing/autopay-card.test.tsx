@@ -46,6 +46,40 @@ function renderCard(savedCard: SavedCardVM | null) {
 }
 
 describe('AutopayCard', () => {
+  it('says each automatic charge adds the card fee (ADR-035)', () => {
+    render(
+      <AutopayCard
+        account={{
+          currency: 'USD',
+          availableCreditMinor: 0,
+          promoCreditMinor: 0,
+          reservedCreditMinor: 0,
+          totalDueMinor: 0,
+          openItems: [],
+          documents: [],
+          payments: [],
+          savedCard: CARD,
+        }}
+        busy={false}
+        s={s}
+        cardFee={{
+          currency: 'USD',
+          rateBasisPoints: 290,
+          fixedMinor: 30,
+          taxBasisPoints: 0,
+          taxInclusive: false,
+        }}
+        onSetAutopay={jest.fn()}
+        onSaveCardOnWeb={jest.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'Each automatic charge adds a card processing fee: 2.9% + $0.30 per card payment.',
+      ),
+    ).toBeTruthy();
+  });
+
   it('turns on only after consent', () => {
     const { onSetAutopay } = renderCard(CARD);
     fireEvent.press(screen.getByText('Turn on autopay'));
