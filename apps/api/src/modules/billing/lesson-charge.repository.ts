@@ -196,12 +196,14 @@ export async function applyLessonEvaluation(
 
       if (!target && !standing) return finish(current?.version ?? null, false);
       // TASK-015: the fingerprint covers what the lesson costs, not who pays, so
-      // a billing-family change is compared separately. A new version moves the
+      // a billing-family or currency change is compared separately. A new version moves the
       // lesson (and any draft line) to the family in force on its date.
       if (
         target &&
         standing?.inputsFingerprint === fingerprint &&
-        standing.billingFamilyId === enrollment.billingFamilyId
+        standing.billingFamilyId === enrollment.billingFamilyId &&
+        // ADR-035: a currency change moves the lesson to the new account.
+        standing.currency === enrollment.currency
       )
         return finish(standing.version, false);
 

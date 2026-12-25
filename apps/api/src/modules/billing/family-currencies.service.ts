@@ -11,6 +11,7 @@ import type {
   PublishFamilyCurrencyPayload,
   SetFamilyBillingCurrencyPayload,
 } from '@iconicedu/shared-types';
+import type { Prisma } from '@prisma/client';
 import { isCurrencyCode } from '@iconicedu/utils';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireGuardianForFamily } from '@iconicedu/api/modules/booking/booking-access';
@@ -83,6 +84,19 @@ export async function readFamilyCurrenciesVM(
  * reason. Classes already booked keep billing in the currency they were booked
  * in; new bookings, top-ups and bills use the new one.
  */
+/** Moves a family's booked classes to its new currency (ADR-035 phase 3a-2). */
+export type MoveClasses = (
+  tx: Prisma.TransactionClient,
+  input: {
+    orgId: string;
+    familyId: string;
+    currency: string;
+    reason: string;
+    staffId: string;
+    operationKey: string;
+  },
+) => Promise<string[]>;
+
 @Injectable()
 export class FamilyCurrenciesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -175,21 +189,29 @@ export class FamilyCurrenciesService {
    * Staff change a family's currency with a reason, even with classes active
    * (ADR-035 question 3). Those classes keep billing in their booked currency.
    */
+  /**
+   * Staff can move a family at any time. `moveClasses` (phase 3a-2) moves its
+   * booked classes to the new currency in the same transaction, so the family
+   * and its classes never disagree.
+   */
   async setByStaff(
     authUserId: string,
     orgId: string,
     familyId: string,
     input: SetFamilyBillingCurrencyPayload,
+    moveClasses?: MoveClasses,
   ) {
     const actorId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     await this.requireFlag(orgId);
     const reason = input.reason?.trim();
     if (!reason) throw new BadRequestException('A reason is required');
-    return this.change(orgId, familyId, input.currency, {
-      kind: 'staff',
-      accountId: actorId,
-      reason,
-    });
+    return this.change(
+      orgId,
+      familyId,
+      input.currency,
+      { kind: 'staff', accountId: actorId, reason },
+      moveClasses,
+    );
   }
 
   private async change(
@@ -197,6 +219,7 @@ export class FamilyCurrenciesService {
     familyId: string,
     requested: string,
     by: { kind: 'guardian' | 'staff'; accountId: string; reason: string | null },
+    moveClasses?: MoveClasses,
   ): Promise<FamilyBillingCurrencyVM> {
     const currency = requested.toUpperCase();
     const academyCurrency = await this.academyCurrency(orgId);
@@ -207,49 +230,66 @@ export class FamilyCurrenciesService {
     );
     if (!settings.get(currency)?.enabled)
       throw new BadRequestException('Families cannot pay in that currency.');
-    await this.prisma.$transaction(async (tx) => {
-      // One change at a time per family.
-      await tx.$queryRaw`
+    let movedClassCount = 0;
+    await this.prisma.$transaction(
+      async (tx) => {
+        // One change at a time per family.
+        await tx.$queryRaw`
         select id from public.families
          where org_id = ${orgId}::uuid and id = ${familyId}::uuid for update
       `;
-      const before = (await storedFamilyCurrency(tx, orgId, familyId)) ?? academyCurrency;
-      if (before === currency) return;
-      if (by.kind === 'guardian') {
-        const blockedBy = await this.blockers(tx, orgId, familyId);
-        if (blockedBy.length)
-          throw new ConflictException({
-            code: 'currency_change_blocked',
-            message:
-              'Your billing currency can change only when no class is active, no booking is waiting for payment and no bill is unpaid. Ask the academy to change it.',
-            blockedBy,
-          });
-      }
-      const row = await tx.familyBillingCurrency.create({
-        data: {
-          orgId,
-          familyId,
-          currency,
-          changedByKind: by.kind,
-          reason: by.reason,
-          createdByAccountId: by.accountId,
-        },
-        select: { id: true },
-      });
-      if (by.kind === 'staff')
-        await recordBillingAudit(tx, {
-          orgId,
-          actorId: by.accountId,
-          actorKind: 'staff',
-          action: 'family_currency_changed',
-          targetId: row.id,
-          reason: by.reason!,
-          requestSource: 'billing-api',
-          beforeValues: { familyId, currency: before },
-          afterValues: { familyId, currency },
+        const before =
+          (await storedFamilyCurrency(tx, orgId, familyId)) ?? academyCurrency;
+        if (before === currency) return;
+        if (by.kind === 'guardian') {
+          const blockedBy = await this.blockers(tx, orgId, familyId);
+          if (blockedBy.length)
+            throw new ConflictException({
+              code: 'currency_change_blocked',
+              message:
+                'Your billing currency can change only when no class is active, no booking is waiting for payment and no bill is unpaid. Ask the academy to change it.',
+              blockedBy,
+            });
+        }
+        const row = await tx.familyBillingCurrency.create({
+          data: {
+            orgId,
+            familyId,
+            currency,
+            changedByKind: by.kind,
+            reason: by.reason,
+            createdByAccountId: by.accountId,
+          },
+          select: { id: true },
         });
-    });
-    return this.familyVM(orgId, familyId);
+        const moved =
+          by.kind === 'staff' && moveClasses
+            ? await moveClasses(tx, {
+                orgId,
+                familyId,
+                currency,
+                reason: by.reason!,
+                staffId: by.accountId,
+                operationKey: `family-currency:${row.id}`,
+              })
+            : [];
+        movedClassCount = moved.length;
+        if (by.kind === 'staff')
+          await recordBillingAudit(tx, {
+            orgId,
+            actorId: by.accountId,
+            actorKind: 'staff',
+            action: 'family_currency_changed',
+            targetId: row.id,
+            reason: by.reason!,
+            requestSource: 'billing-api',
+            beforeValues: { familyId, currency: before },
+            afterValues: { familyId, currency, movedEnrollmentIds: moved },
+          });
+      },
+      { timeout: 120_000, maxWait: 10_000 },
+    );
+    return { ...(await this.familyVM(orgId, familyId)), movedClassCount };
   }
 
   private async familyVM(

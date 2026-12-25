@@ -3,6 +3,7 @@ import type { LessonPriceSnapshot } from './lesson-charge-plan';
 import { enrollmentTermsOn, readEnrollmentChanges } from './lesson-change-terms';
 import { priceEnrolledLesson } from './lesson-charge.reader';
 import { payOn, type PayModels } from './tutor-pay-fx';
+import { familyPricingForBooked } from './family-currency';
 
 /**
  * The tutor of one lesson and what they would be paid for it, for the share a
@@ -10,7 +11,14 @@ import { payOn, type PayModels } from './tutor-pay-fx';
  * price on file, so a family can always cancel.
  */
 export async function readLessonTutorPay(
-  db: Pick<Prisma.TransactionClient, '$queryRaw' | 'tutoringPricingSetting' | PayModels>,
+  db: Pick<
+    Prisma.TransactionClient,
+    | '$queryRaw'
+    | 'tutoringPricingSetting'
+    | 'orgBillingSetting'
+    | 'familyCurrencySetting'
+    | PayModels
+  >,
   input: {
     orgId: string;
     enrollmentId: string;
@@ -59,18 +67,28 @@ export async function readLessonTutorPay(
   let tutorPayMinor = 0;
   let local: { payCurrency: string; tutorPayMinor: number } | undefined;
   try {
+    // ADR-035: a family currency reads academy settings and its locked rate.
+    const familyPricing = await familyPricingForBooked(db, {
+      orgId: input.orgId,
+      currency: terms.currency,
+      lessonDates: [input.billingDate],
+      now: input.now,
+      lock: true,
+    });
     const { snapshot } = await priceEnrolledLesson(db.tutoringPricingSetting, {
+      familyPricing,
       // Stored like a charge, so at the month's locked rate (ADR-026).
       pay: await payOn(db, {
         orgId: input.orgId,
         tutorProfileId: terms.pricingTutorProfileId,
-        billingCurrency: row.currency,
+        billingCurrency: terms.currency,
+        academyCurrency: familyPricing.academy?.currency,
         lessonDate: input.billingDate,
         now: input.now,
         lock: true,
       }),
       orgId: input.orgId,
-      currency: row.currency,
+      currency: terms.currency,
       subjectId: terms.pricingSubjectId,
       tutorProfileId: terms.pricingTutorProfileId,
       classroomId: row.classroomId,
@@ -96,7 +114,7 @@ export async function readLessonTutorPay(
   }
   return {
     tutorProfileId: terms.tutorProfileId,
-    currency: row.currency,
+    currency: terms.currency,
     tutorPayMinor,
     ...(local ? { local } : {}),
   };

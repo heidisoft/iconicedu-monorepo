@@ -204,6 +204,7 @@ export class ClassroomActivationService {
               orgId,
               tutorProfileId: preview.tutorProfileId,
               billingCurrency: currency,
+              academyCurrency: config.settings.currency,
               lessonDates,
               now,
             })
@@ -383,6 +384,7 @@ export class ClassroomActivationService {
           data: {
             orgId,
             holdId: hold.id,
+            billingCurrency: hold.currency,
             billingFamilyId: input.billingFamilyId,
             learnerProfileId: preview.learnerProfileId!,
             tutorProfileId: preview.tutorProfileId!,
@@ -607,6 +609,7 @@ export class ClassroomActivationService {
                   orgId,
                   tutorProfileId,
                   billingCurrency: currency,
+                  academyCurrency: config.settings.currency,
                   lessonDates: [startDate],
                   now,
                 })

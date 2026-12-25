@@ -2006,11 +2006,20 @@ export class FamilyBillingService implements OnModuleInit {
       >
     >`
       select enrollment.id as "enrollmentId", enrollment.classroom_id as "classroomId",
-             space.title as "classroomTitle", hold.currency,
+             space.title as "classroomTitle", enrollment.billing_currency as currency,
              coalesce(nullif(learner.display_name, ''), learner.first_name) as "learnerName",
              enrollment.learner_profile_id::text as "learnerProfileId",
              enrollment.payment_option as "paymentOption", enrollment.status,
-             enrollment.quote -> 'lessons' -> -1 ->> 'priceMinor' as "lessonPrice",
+             -- ADR-035: a class moved to another currency shows its re-quoted price.
+             case when enrollment.billing_currency = hold.currency
+                  then enrollment.quote -> 'lessons' -> -1 ->> 'priceMinor'
+                  else (select change.preview -> 'lessons' -> 0 ->> 'newPriceMinor'
+                          from public.tutoring_enrollment_changes change
+                         where change.org_id = enrollment.org_id
+                           and change.enrollment_id = enrollment.id
+                           and change.kind = 'billing_currency'
+                         order by change.created_at desc limit 1)
+             end as "lessonPrice",
              coalesce((
                select sum(line.amount) from public.billing_ledger_postings posting
                  join public.billing_ledger_lines line on line.posting_id = posting.id

@@ -45,6 +45,7 @@ import {
 } from './tutor-earnings.reader';
 import { parsePricingDate, readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { payToBillingMinor, readTutorPay } from './tutor-pay-fx';
+import { familyPricingForBooked } from './family-currency';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 const SOURCE = 'billing-api';
@@ -825,11 +826,19 @@ export class TutorEarningsService {
           // Another tutor earns the missing minutes at their own rate (REQ-019);
           // the academy margin absorbs any difference.
           const baseMinutes = cover.baseMinutes ?? cover.scheduledMinutes;
+          // ADR-035: a family currency reads academy settings and its locked rate.
+          const familyPricing = await familyPricingForBooked(tx, {
+            orgId,
+            currency: cover.currency,
+            lessonDates: [today],
+            now,
+            lock: true,
+          });
           const quotes = await readEffectiveLessonQuotes(
             tx.tutoringPricingSetting,
             {
               orgId,
-              currency: cover.currency,
+              ...familyPricing,
               subjectId: cover.subjectId,
               qualifiedTutorProfileId: covering,
               quotedAt: now,
@@ -839,6 +848,7 @@ export class TutorEarningsService {
                 orgId,
                 tutorProfileId: covering,
                 billingCurrency: cover.currency,
+                academyCurrency: familyPricing.academy?.currency,
                 lessonDates: [today],
                 now,
                 lock: true,

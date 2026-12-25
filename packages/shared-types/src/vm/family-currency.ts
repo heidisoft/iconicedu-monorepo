@@ -47,6 +47,8 @@ export interface FamilyBillingCurrencyVM {
   options: string[];
   /** Empty when the family may change it now. Staff may change it anyway. */
   blockedBy: FamilyCurrencyChangeBlock[];
+  /** Staff changes only: booked classes moved to the new currency (ADR-035 phase 3a-2). */
+  movedClassCount?: number;
 }
 
 /** A guardian or staff changes a family's billing currency. Staff give a reason. */

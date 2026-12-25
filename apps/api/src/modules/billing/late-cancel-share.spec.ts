@@ -25,6 +25,8 @@ const read = (rows: unknown[] = [booking]) =>
       $queryRaw: jest.fn().mockResolvedValue(rows),
       tutoringPricingSetting: {},
       tutorPayCurrency: { findFirst: jest.fn().mockResolvedValue(null) },
+      // No billing settings: no family currency (ADR-035).
+      orgBillingSetting: { findFirst: jest.fn().mockResolvedValue(null) },
     } as never,
     {
       orgId: 'org',

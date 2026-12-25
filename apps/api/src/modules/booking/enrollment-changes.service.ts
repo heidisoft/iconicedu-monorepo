@@ -5,6 +5,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { familyPricingForBooked } from '@iconicedu/api/modules/billing/family-currency';
+import { familyPayableMinor } from '@iconicedu/api/modules/billing/effective-lesson-quote';
 import type { Prisma } from '@prisma/client';
 import { expandRecurringEvents } from '@iconicedu/live-sessions-core';
 import { toUtcFromLocal } from '@iconicedu/utils';
@@ -221,6 +222,7 @@ export class EnrollmentChangesService {
         resumeOn:
           input.kind === 'pause' ? new Date(`${input.resumeOn}T00:00:00.000Z`) : null,
         creditChoice: input.kind === 'withdrawal' ? input.creditChoice : null,
+        currency: input.kind === 'billing_currency' ? input.currency! : null,
         releasedCreditMinor: BigInt(preview.releasedCreditMinor),
         releasedLessonCount: planned.released.length,
         slotReleasedOn: preview.slotReleasedOn
@@ -252,7 +254,14 @@ export class EnrollmentChangesService {
     // re-evaluated now, so their charge (and any draft bill line) moves to
     // the new family. A day early covers timezones; unchanged lessons
     // write nothing.
-    if (input.kind === 'billing_family')
+    // ADR-035: the class bills in the new currency from now; the database
+    // accepts it only with the change just recorded.
+    if (input.kind === 'billing_currency')
+      await tx.$executeRaw`
+        update public.tutoring_enrollments set billing_currency = ${input.currency!}
+         where org_id = ${orgId}::uuid and id = ${enrollmentId}::uuid
+      `;
+    if (input.kind === 'billing_family' || input.kind === 'billing_currency')
       await tx.$executeRaw`
         update public.lesson_billing_states
            set next_check_at = now()
@@ -271,9 +280,11 @@ export class EnrollmentChangesService {
         tutorProfileId: context.tutorProfileId,
         subjectId: context.subjectId,
         billingFamilyId: context.familyId,
+        currency: context.currency,
       },
       afterValues: {
         changeId: change.id,
+        currency: change.currency ?? context.currency,
         kind: input.kind,
         effectiveFrom: input.effectiveFrom,
         tutorProfileId: change.tutorProfileId,
@@ -511,6 +522,78 @@ export class EnrollmentChangesService {
     }
   }
 
+  /**
+   * ADR-035 phase 3a-2: staff moved the family to another billing currency,
+   * inside the caller's transaction. Every class the family pays for today
+   * (active or paused) gets a dated `billing_currency` change from today in
+   * its billing timezone: credit reserved for lessons from then goes back to
+   * the old currency's balance, and those lessons are priced again and
+   * charged in the new currency. A class that cannot be priced in it stops
+   * the whole move. Returns the classes moved.
+   */
+  async moveFamilyToCurrency(
+    tx: Tx,
+    input: {
+      orgId: string;
+      familyId: string;
+      currency: string;
+      reason: string;
+      staffId: string;
+      /** Unique per move, such as the new currency row's id. */
+      operationKey: string;
+    },
+  ): Promise<string[]> {
+    const candidates = await tx.$queryRaw<Array<{ id: string }>>`
+      select enrollment.id from public.tutoring_enrollments enrollment
+       where enrollment.org_id = ${input.orgId}::uuid
+         and enrollment.status in ('active', 'paused')
+         and enrollment.classroom_id is not null
+         and enrollment.billing_currency <> ${input.currency}
+         and (enrollment.billing_family_id = ${input.familyId}::uuid
+              or exists (
+                select 1 from public.tutoring_enrollment_changes change
+                 where change.org_id = enrollment.org_id
+                   and change.enrollment_id = enrollment.id
+                   and change.kind = 'billing_family'
+                   and change.billing_family_id = ${input.familyId}::uuid))
+       order by enrollment.created_at, enrollment.id
+    `;
+    const moved: string[] = [];
+    for (const { id } of candidates) {
+      const context = await readClassroomContext(tx, input.orgId, id);
+      const today = localDateOf(this.now(), context.timezone);
+      const changes = (await readEnrollmentChanges(tx, input.orgId, [id])).get(id) ?? [];
+      const terms = enrollmentTermsOn(
+        {
+          tutorProfileId: context.tutorProfileId,
+          subjectId: context.subjectId,
+          billingFamilyId: context.familyId,
+          currency: context.bookedCurrency,
+        },
+        changes,
+        today,
+      );
+      // Only classes this family pays for from today.
+      if (terms.billingFamilyId !== input.familyId) continue;
+      await this.commit(
+        tx,
+        input.orgId,
+        id,
+        {
+          kind: 'billing_currency',
+          effectiveFrom: today,
+          currency: input.currency,
+          reason: input.reason,
+          operationKey: `${input.operationKey}:${id}`,
+        },
+        '',
+        { kind: 'staff', id: input.staffId },
+      );
+      moved.push(id);
+    }
+    return moved;
+  }
+
   /** Today's date in the classroom's timezone, for changes that start now. */
   async classroomToday(orgId: string, enrollmentId: string) {
     const context = await readClassroomContext(this.prisma, orgId, enrollmentId);
@@ -538,6 +621,7 @@ export class EnrollmentChangesService {
         tutorProfileId: context.tutorProfileId,
         subjectId: context.subjectId,
         billingFamilyId: context.familyId,
+        currency: context.bookedCurrency,
       },
       changes,
       input.effectiveFrom,
@@ -546,6 +630,7 @@ export class EnrollmentChangesService {
       tutorProfileId: terms.tutorProfileId,
       subjectId: terms.subjectId,
       familyId: terms.billingFamilyId,
+      currency: terms.currency,
     };
     const scheduleTimezone = await this.scheduleTimezone(db, context);
     const newStartLocalDate =
@@ -599,6 +684,7 @@ export class EnrollmentChangesService {
       !refusal &&
       !affected.length &&
       input.kind !== 'billing_family' &&
+      input.kind !== 'billing_currency' &&
       input.kind !== 'subject'
     )
       refusal = 'no_lessons_affected';
@@ -613,7 +699,8 @@ export class EnrollmentChangesService {
       input.kind === 'time' ||
       input.kind === 'pause' ||
       input.kind === 'withdrawal' ||
-      input.kind === 'billing_family';
+      input.kind === 'billing_family' ||
+      input.kind === 'billing_currency';
     const allReserved = releasing
       ? await readReservationsFrom(db, context, context.billingAccountId, from)
       : [];
@@ -648,9 +735,14 @@ export class EnrollmentChangesService {
       if (conflicts.length) refusal = 'schedule_conflict';
     }
 
-    // Prices before and after, for tutor and subject changes.
+    // Prices before and after, for tutor, subject and currency changes.
     const prices = new Map<number, { current: number | null; next: number | null }>();
-    if (!refusal && (input.kind === 'tutor' || input.kind === 'subject')) {
+    if (
+      !refusal &&
+      (input.kind === 'tutor' ||
+        input.kind === 'subject' ||
+        input.kind === 'billing_currency')
+    ) {
       const basis = await this.pricingBasis(db, context);
       try {
         for (const lesson of affected.slice(0, PREVIEW_WEEKS)) {
@@ -662,47 +754,51 @@ export class EnrollmentChangesService {
             tutorProfileId: string,
             subjectId: string,
             repriced: boolean,
+            currency = context.currency,
           ) =>
             priceEnrolledLesson(db.tutoringPricingSetting, {
-              // ADR-035: lessons booked in a family currency read academy settings too.
-              familyPricing: await familyPricingForBooked(db, {
+              ...(await this.familyPricingAndPay(db, {
                 orgId,
-                currency: context.currency,
-                lessonDates: [billingDate],
-                now: this.now(),
-              }),
-              pay: await payOn(db, {
-                orgId,
+                currency,
                 tutorProfileId,
-                billingCurrency: context.currency,
-                lessonDate: billingDate,
-                now: this.now(),
-              }),
+                billingDate,
+              })),
               orgId,
-              currency: context.currency,
+              currency,
               subjectId,
               tutorProfileId,
               classroomId: context.classroomId,
-              pricedAt: repriced ? this.now() : basis.pricedAt,
+              // A rate staff applied earlier, or a currency change, already
+              // replaced the booking quote from its date.
+              pricedAt: repriced ? this.now() : (terms.repricedAt ?? basis.pricedAt),
               baseMinutes: basis.baseMinutes,
-              quotePricing: repriced ? undefined : basis.quote.pricing,
+              quotePricing:
+                repriced || terms.repricedAt ? undefined : basis.quote.pricing,
               startAt: lesson.occurrenceKey,
               billingDate,
               scheduledMinutes: minutes,
               now: this.now(),
-            }).then((result) => result.snapshot.familySubtotalMinor);
+            }).then((result) =>
+              // A currency change shows what the family pays, as booking quotes do.
+              input.kind === 'billing_currency'
+                ? familyPayableMinor(result.snapshot)
+                : result.snapshot.familySubtotalMinor,
+            );
           const before = await price(
             terms.pricingTutorProfileId,
             terms.pricingSubjectId,
             false,
           );
-          const after = input.applyNewRate
-            ? await price(
-                input.kind === 'tutor' ? input.tutorProfileId! : terms.tutorProfileId,
-                input.kind === 'subject' ? input.subjectId! : terms.subjectId,
-                true,
-              )
-            : before;
+          const after =
+            input.kind === 'billing_currency'
+              ? await price(terms.tutorProfileId, terms.subjectId, true, input.currency!)
+              : input.applyNewRate
+                ? await price(
+                    input.kind === 'tutor' ? input.tutorProfileId! : terms.tutorProfileId,
+                    input.kind === 'subject' ? input.subjectId! : terms.subjectId,
+                    true,
+                  )
+                : before;
           prices.set(lesson.occurrenceKey.getTime(), { current: before, next: after });
         }
       } catch (error) {
@@ -755,6 +851,9 @@ export class EnrollmentChangesService {
         currency: context.currency,
         kind: input.kind,
         effectiveFrom: input.effectiveFrom,
+        ...(input.kind === 'billing_currency' && input.currency
+          ? { newCurrency: input.currency }
+          : {}),
         lessons,
         releasedCreditMinor,
         refundableCreditMinor,
@@ -764,6 +863,33 @@ export class EnrollmentChangesService {
         history: db === this.prisma ? await this.history(orgId, enrollmentId) : [],
       },
     };
+  }
+
+  /** ADR-035: a family currency reads academy settings, and pays a tutor in the academy's. */
+  private async familyPricingAndPay(
+    db: Tx | PrismaService,
+    input: {
+      orgId: string;
+      currency: string;
+      tutorProfileId: string;
+      billingDate: string;
+    },
+  ) {
+    const familyPricing = await familyPricingForBooked(db, {
+      orgId: input.orgId,
+      currency: input.currency,
+      lessonDates: [input.billingDate],
+      now: this.now(),
+    });
+    const pay = await payOn(db, {
+      orgId: input.orgId,
+      tutorProfileId: input.tutorProfileId,
+      billingCurrency: input.currency,
+      academyCurrency: familyPricing.academy?.currency,
+      lessonDate: input.billingDate,
+      now: this.now(),
+    });
+    return { familyPricing, pay };
   }
 
   // ─── Applying ─────────────────────────────────────────────────────────────
@@ -873,6 +999,7 @@ export class EnrollmentChangesService {
       }
       case 'subject':
       case 'billing_family':
+      case 'billing_currency':
         return;
     }
   }

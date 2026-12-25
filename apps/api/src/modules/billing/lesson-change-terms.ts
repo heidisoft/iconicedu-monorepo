@@ -47,6 +47,8 @@ export interface EnrollmentChangeRecord {
   subjectId: string | null;
   billingFamilyId: string | null;
   applyNewRate: boolean;
+  /** ADR-035: the new billing currency, for a `billing_currency` change. */
+  currency?: string | null;
   createdAt: Date;
 }
 
@@ -54,6 +56,8 @@ export interface EnrollmentTerms {
   tutorProfileId: string;
   subjectId: string;
   billingFamilyId: string;
+  /** The currency the lesson is billed in (ADR-035): the hold's until a currency change. */
+  currency: string;
   /** Whose rate prices the lesson: the classroom's unless staff applied the new one. */
   pricingTutorProfileId: string;
   pricingSubjectId: string;
@@ -66,9 +70,15 @@ export interface EnrollmentTerms {
  * (TASK-016, DEP-006). Each dated change applies from its effective date, so
  * earlier lessons keep their tutor, family and rate. A tutor or subject change
  * keeps the classroom's rate unless staff chose to apply the new one (REQ-019).
+ * A billing currency change (ADR-035) moves later lessons to the new currency.
  */
 export function enrollmentTermsOn(
-  base: { tutorProfileId: string; subjectId: string; billingFamilyId: string },
+  base: {
+    tutorProfileId: string;
+    subjectId: string;
+    billingFamilyId: string;
+    currency: string;
+  },
   changes: readonly EnrollmentChangeRecord[],
   billingDate: string,
 ): EnrollmentTerms {
@@ -102,6 +112,14 @@ export function enrollmentTermsOn(
       }
     } else if (change.kind === 'billing_family' && change.billingFamilyId) {
       terms.billingFamilyId = change.billingFamilyId;
+    } else if (change.kind === 'billing_currency' && change.currency) {
+      // ADR-035: the booking quote is in the old currency, so lessons from the
+      // date are priced from the settings as of the change, for the current
+      // tutor and subject.
+      terms.currency = change.currency;
+      terms.pricingTutorProfileId = terms.tutorProfileId;
+      terms.pricingSubjectId = terms.subjectId;
+      terms.repricedAt = change.createdAt;
     }
   }
   return terms;
@@ -122,7 +140,7 @@ export async function readEnrollmentChanges(
            to_char(effective_from, 'YYYY-MM-DD') as "effectiveFrom",
            tutor_profile_id as "tutorProfileId", subject_id as "subjectId",
            billing_family_id as "billingFamilyId", apply_new_rate as "applyNewRate",
-           created_at as "createdAt"
+           currency, created_at as "createdAt"
       from public.tutoring_enrollment_changes
      where org_id = ${orgId}::uuid and enrollment_id = any(${[...enrollmentIds]}::uuid[])
   `;

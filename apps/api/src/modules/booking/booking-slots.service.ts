@@ -570,6 +570,7 @@ export class BookingSlotsService {
             orgId,
             tutorProfileId: tutor.tutorProfileId,
             billingCurrency: currency,
+            academyCurrency: settings.currency,
             lessonDates: [...dates],
             now,
           }),

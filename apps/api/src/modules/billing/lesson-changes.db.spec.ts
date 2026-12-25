@@ -26,6 +26,8 @@ import { findBookedEnrollment } from '../booking/booked-session';
 import { StaffSessionsService } from '../booking/staff-sessions.service';
 import { EnrollmentChangesService } from '../booking/enrollment-changes.service';
 import { CreditRefundsService } from './credit-refunds.service';
+import { FamilyCurrenciesService } from './family-currencies.service';
+import * as familyCurrency from './family-currency';
 import { approveTutorRateWithAudit } from './tutor-rate-approval';
 import { priceEnrolledLesson } from './lesson-charge.reader';
 import { readEarningFacts } from './tutor-earnings.reader';
@@ -1864,6 +1866,139 @@ describeDb('lesson changes through billing (database)', () => {
         // The classroom keeps its rate under the new tutor (REQ-019).
         [ids.otherFamily, ids.otherTutor, 4500],
       ]);
+    }));
+
+  it('moves a class to the family’s new currency from today: credit back in the old one, later lessons priced again in the new (ADR-035)', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      const now = minutesAfter(FIRST, 24 * 60);
+      jest.spyOn(billingStaff, 'requireBillingStaff').mockResolvedValue(ids.staff);
+      jest.spyOn(familyCurrency, 'familyCurrenciesFlagOn').mockResolvedValue(true);
+      const usd = await fundLesson(tx, ids, SECOND);
+      // In force from before today's real date, which the currency screens read.
+      await tx.$executeRaw`insert into public.org_billing_settings
+          (org_id, effective_from, currency, billing_timezone, created_by_account_id)
+        values (${ids.org}::uuid, '2026-01-01', 'USD', 'UTC', ${ids.staff}::uuid)`;
+      await tx.familyCurrencySetting.create({
+        data: {
+          orgId: ids.org,
+          currency: 'AUD',
+          enabled: true,
+          createdByAccountId: ids.staff,
+        },
+      });
+      // January's locked rate: 0.65 USD per AUD.
+      await tx.tutorPayFxRate.create({
+        data: {
+          orgId: ids.org,
+          periodMonth: new Date('2038-01-01T00:00:00Z'),
+          billingCurrency: 'AUD',
+          payCurrency: 'USD',
+          rate: '0.65',
+          source: 'feed',
+        },
+      });
+      const changes = new EnrollmentChangesService(
+        scoped,
+        {} as never,
+        new CreditRefundsService(scoped, {} as never, { register: jest.fn() } as never),
+        { reconcileAllSchedulesForLearningSpace: jest.fn() } as never,
+      );
+      changes.now = () => now;
+      changes.listOccurrences = async (_org, _schedules, from, to) =>
+        [FIRST, SECOND]
+          .filter((key) => key >= from && key < to)
+          .map((key) => ({
+            scheduleId: ids.schedule,
+            occurrenceKey: key,
+            startAt: key,
+            endAt: minutesAfter(key, 60),
+          }));
+      const currencies = new FamilyCurrenciesService(scoped);
+      const move = () =>
+        currencies.setByStaff(
+          'auth',
+          ids.org,
+          ids.family,
+          { currency: 'AUD', reason: 'The family moved to Australia' },
+          (inner, input) => changes.moveFamilyToCurrency(inner, input),
+        );
+      await expect(move()).resolves.toMatchObject({
+        currency: 'AUD',
+        movedClassCount: 1,
+      });
+      // Asking again changes nothing.
+      await expect(move()).resolves.toMatchObject({
+        currency: 'AUD',
+        movedClassCount: 0,
+      });
+
+      expect(
+        await tx.tutoringEnrollment.findUniqueOrThrow({ where: { id: ids.enrollment } }),
+      ).toMatchObject({ billingCurrency: 'AUD' });
+      const [change] = await tx.tutoringEnrollmentChange.findMany({
+        where: { orgId: ids.org, enrollmentId: ids.enrollment },
+      });
+      expect(change).toMatchObject({
+        kind: 'billing_currency',
+        currency: 'AUD',
+        effectiveFrom: new Date('2038-01-06T00:00:00Z'),
+        releasedCreditMinor: 4500n,
+      });
+      // The USD credit for the next lesson is the family's again, in USD.
+      expect(await readBalances(tx, usd.id)).toMatchObject({
+        paid_available: 4500,
+        paid_reserved: 0,
+      });
+
+      for (const key of [FIRST, SECOND])
+        await completion(
+          tx,
+          ids,
+          ids.tutor,
+          'educator',
+          key,
+          'auto_confirmed',
+          minutesAfter(key, 65),
+        );
+      await service.sweep(minutesAfter(SECOND, 120));
+      const charges = await tx.lessonCharge.findMany({
+        where: { orgId: ids.org },
+        orderBy: { occurrenceKey: 'asc' },
+      });
+      expect(
+        charges.map((row) => ({
+          currency: row.currency,
+          account: row.billingAccountId === usd.id ? 'usd' : 'other',
+          family: Number(row.familyPriceMinor),
+          tutor: Number(row.tutorPayMinor),
+          academyCurrency: row.academyCurrency,
+        })),
+      ).toEqual([
+        // Taught before the move: the booked USD price.
+        {
+          currency: 'USD',
+          account: 'usd',
+          family: 4500,
+          tutor: 4000,
+          academyCurrency: null,
+        },
+        // After it: US$40.00 pay is A$61.54, the US$5.00 margin A$7.69, rounded up to A$69.50.
+        {
+          currency: 'AUD',
+          account: 'other',
+          family: 6950,
+          tutor: 6154,
+          academyCurrency: 'USD',
+        },
+      ]);
+
+      // The class's currency changes only through a currency change.
+      await tx.$executeRaw`savepoint direct_currency`;
+      await expect(
+        tx.$executeRaw`update public.tutoring_enrollments set billing_currency = 'LKR'
+          where id = ${ids.enrollment}::uuid`,
+      ).rejects.toThrow('only through a billing currency change');
+      await tx.$executeRaw`rollback to savepoint direct_currency`;
     }));
 
   it('ends a class after its free lesson and requests back only that class’s paid credit (ADR-017)', () =>

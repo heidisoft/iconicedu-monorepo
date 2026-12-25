@@ -763,6 +763,9 @@ model TutoringEnrollment {
   tutorCodeId                String?   @map("tutor_code_id") @db.Uuid
   /// The tutor's class offer, copied from the hold by a trigger (ADR-032 §7).
   classOfferId               String?   @map("class_offer_id") @db.Uuid
+  /// ADR-035: the currency the class bills in now; starts as the hold's and
+  /// changes only through a `billing_currency` enrollment change.
+  billingCurrency            String    @map("billing_currency")
 
   @@unique([orgId, holdId])
   @@unique([orgId, id])
@@ -848,6 +851,8 @@ model TutoringEnrollmentChange {
   releasedCreditMinor BigInt    @default(0) @map("released_credit_minor")
   releasedLessonCount Int       @default(0) @map("released_lesson_count")
   slotReleasedOn      DateTime? @map("slot_released_on") @db.Date
+  /// ADR-035: the new billing currency, for a `billing_currency` change.
+  currency            String?
   preview             Json      @default("{}")
   reason              String
   actorAccountId      String    @map("actor_account_id") @db.Uuid

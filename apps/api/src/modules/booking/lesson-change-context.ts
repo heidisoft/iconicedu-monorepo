@@ -30,7 +30,10 @@ export interface ClassroomContext {
   subjectId: string;
   familyId: string;
   booked: TutoringPaymentOption;
+  /** The currency the class bills in now, and its account (ADR-035). */
   currency: string;
+  /** The hold's currency: lessons before any currency change bill in it. */
+  bookedCurrency: string;
   timezone: string;
   policySnapshot: Record<string, unknown>;
   billingAccountId: string | null;
@@ -54,7 +57,8 @@ export async function readClassroomContext(
            enrollment.learner_profile_id as "learnerProfileId",
            enrollment.tutor_profile_id as "tutorProfileId", enrollment.subject_id as "subjectId",
            enrollment.billing_family_id as "familyId", enrollment.payment_option as booked,
-           hold.currency, enrollment.policy_snapshot ->> 'billingTimezone' as timezone,
+           enrollment.billing_currency as currency, hold.currency as "bookedCurrency",
+           enrollment.policy_snapshot ->> 'billingTimezone' as timezone,
            enrollment.policy_snapshot as "policySnapshot", account.id as "billingAccountId"
       from public.tutoring_enrollments enrollment
       join public.booking_holds hold
@@ -64,7 +68,7 @@ export async function readClassroomContext(
       left join public.family_billing_accounts account
         on account.org_id = enrollment.org_id
        and account.family_id = enrollment.billing_family_id
-       and account.currency = hold.currency
+       and account.currency = enrollment.billing_currency
      where enrollment.org_id = ${orgId}::uuid and enrollment.id = ${enrollmentId}::uuid
        and (${familyId ?? null}::uuid is null or enrollment.billing_family_id = ${familyId ?? null}::uuid)
        and enrollment.classroom_id is not null

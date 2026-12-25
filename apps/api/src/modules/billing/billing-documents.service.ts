@@ -311,10 +311,17 @@ export class BillingDocumentsService {
       select distinct account.id, account.org_id as "orgId", account.family_id as "familyId",
              account.currency
         from public.tutoring_enrollments enrollment
-        join public.booking_holds hold on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
         join public.family_billing_accounts account
           on account.org_id = enrollment.org_id and account.family_id = enrollment.billing_family_id
-         and account.currency = hold.currency
+         -- ADR-035: the class's currency now, and any it left while its last
+         -- lessons there are still being billed.
+         and (account.currency = enrollment.billing_currency
+              or exists (
+                select 1 from public.lesson_charges charge
+                 where charge.org_id = enrollment.org_id
+                   and charge.billing_account_id = account.id
+                   and charge.enrollment_id = enrollment.id
+                   and charge.billing_date >= current_date - 62))
        where enrollment.org_id = ${orgId}::uuid
          -- A classroom staff paused for a past-due bill (TASK-017) is still billed
          -- for the lessons it had; top-ups read only active classrooms.
@@ -1110,7 +1117,7 @@ export class BillingDocumentsService {
           join public.booking_holds hold on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
          where enrollment.org_id = ${account.orgId}::uuid
            and enrollment.billing_family_id = ${account.familyId}::uuid
-           and hold.currency = ${account.currency}
+           and ${account.currency} in (hold.currency, enrollment.billing_currency)
            and enrollment.billing_start_date < ${monthStart(month, 1)}::date
          limit 1
       `;

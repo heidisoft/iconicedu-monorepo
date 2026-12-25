@@ -348,7 +348,13 @@ export const ENROLLMENT_CHANGE_KINDS = [
   'withdrawal',
   'billing_family',
 ] as const;
-export type EnrollmentChangeKind = (typeof ENROLLMENT_CHANGE_KINDS)[number];
+/**
+ * ADR-035: `billing_currency` is recorded only when staff move the family to
+ * another billing currency; it is not offered as a classroom change.
+ */
+export type EnrollmentChangeKind =
+  | (typeof ENROLLMENT_CHANGE_KINDS)[number]
+  | 'billing_currency';
 
 export interface EnrollmentChangeInput {
   kind: EnrollmentChangeKind;
@@ -365,6 +371,8 @@ export interface EnrollmentChangeInput {
   resumeOn?: string;
   /** Withdrawal: refund unused credit, or keep it for other classrooms. */
   creditChoice?: 'refund' | 'keep';
+  /** Billing currency change (ADR-035): the family's new currency. */
+  currency?: string;
 }
 
 export interface ApplyEnrollmentChangePayload extends EnrollmentChangeInput {
@@ -398,6 +406,8 @@ export interface EnrollmentChangePreviewVM {
   currency: string;
   kind: EnrollmentChangeKind;
   effectiveFrom: string;
+  /** Billing currency change: the currency of `newPriceMinor` (ADR-035). */
+  newCurrency?: string;
   lessons: EnrollmentChangeLessonVM[];
   /** Credit returned to the family's available credit (no Stripe refund). */
   releasedCreditMinor: number;

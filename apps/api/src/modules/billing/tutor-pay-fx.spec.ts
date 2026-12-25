@@ -166,6 +166,32 @@ describe('readTutorPay', () => {
     expect(pay.get('2026-12-20')).toBeNull();
   });
 
+  it('pays a tutor with no pay currency in the academy currency for a family billed in another (ADR-035)', async () => {
+    const { client } = db({ currency: null, inForce: { id: 'dec', rate: '0.0031' } });
+    const pay = await readTutorPay(client, {
+      ...input,
+      billingCurrency: 'LKR',
+      academyCurrency: 'USD',
+      lessonDates: ['2026-12-20'],
+    });
+    expect(pay.get('2026-12-20')).toEqual({
+      payCurrency: 'USD',
+      billingCurrency: 'LKR',
+      rate: '0.0031',
+      rateId: 'dec',
+    });
+    // A tutor with their own pay currency keeps it.
+    const own = db({ currency: 'LKR' });
+    await expect(
+      readTutorPay(own.client, {
+        ...input,
+        billingCurrency: 'LKR',
+        academyCurrency: 'USD',
+        lessonDates: ['2026-12-20'],
+      }),
+    ).resolves.toEqual(new Map([['2026-12-20', null]]));
+  });
+
   it('uses the month rate in force', async () => {
     const { client } = db({ currency: 'LKR', inForce: { id: 'dec', rate: '300' } });
     const pay = await readTutorPay(client, { ...input, lessonDates: ['2026-12-20'] });

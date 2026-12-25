@@ -22,6 +22,8 @@ interface CreditEnrollment {
   tutorProfileId: string;
   subjectId: string;
   billingFamilyId: string;
+  /** The hold's currency: lessons bill in it until a currency change (ADR-035). */
+  currency: string;
   billingStartDate: Date;
   pricedAt: Date;
   policySnapshot: { billingTimezone?: string; baseMinutes?: number };
@@ -63,7 +65,7 @@ export async function readUpcomingCreditLessons(
            enrollment.classroom_id as "classroomId",
            enrollment.learner_profile_id as "learnerProfileId",
            enrollment.tutor_profile_id as "tutorProfileId", enrollment.subject_id as "subjectId",
-           enrollment.billing_family_id as "billingFamilyId",
+           enrollment.billing_family_id as "billingFamilyId", hold.currency,
            enrollment.billing_start_date as "billingStartDate",
            date_trunc('milliseconds', hold.created_at) + interval '1 millisecond' as "pricedAt",
            enrollment.policy_snapshot as "policySnapshot", enrollment.quote
@@ -79,7 +81,12 @@ export async function readUpcomingCreditLessons(
                  and change.billing_family_id = ${scope.familyId}::uuid))
        and enrollment.status = 'active'
        and enrollment.provisioning_status = 'provisioned'
-       and hold.currency = ${scope.currency}
+       -- ADR-035: or moved to this currency from a date; each lesson is checked below.
+       and (hold.currency = ${scope.currency}
+            or exists (
+              select 1 from public.tutoring_enrollment_changes change
+               where change.org_id = enrollment.org_id and change.enrollment_id = enrollment.id
+                 and change.kind = 'billing_currency' and change.currency = ${scope.currency}))
   `;
   if (!enrollments.length) return [];
   // TASK-010: a classroom's option can change on a date; each lesson is read
@@ -152,21 +159,25 @@ export async function readUpcomingCreditLessons(
     );
     // Lessons from a reassignment date belong to the new family (DEP-006).
     if (terms.billingFamilyId !== scope.familyId) continue;
+    // ADR-035: and lessons from a currency change to that currency's account.
+    if (terms.currency !== scope.currency) continue;
     const scheduledMinutes = Math.round(
       (occurrence.endAt.getTime() - occurrence.startAt.getTime()) / 60_000,
     );
+    // ADR-035: lessons booked in a family currency read academy settings too.
+    const familyPricing = await familyPricingForBooked(prisma, {
+      orgId: scope.orgId,
+      currency: scope.currency,
+      lessonDates: [billingDate],
+      now: scope.now,
+    });
     const { snapshot } = await priceEnrolledLesson(prisma.tutoringPricingSetting, {
-      // ADR-035: lessons booked in a family currency read academy settings too.
-      familyPricing: await familyPricingForBooked(prisma, {
-        orgId: scope.orgId,
-        currency: scope.currency,
-        lessonDates: [billingDate],
-        now: scope.now,
-      }),
+      familyPricing,
       pay: await payOn(prisma, {
         orgId: scope.orgId,
         tutorProfileId: terms.pricingTutorProfileId,
         billingCurrency: scope.currency,
+        academyCurrency: familyPricing.academy?.currency,
         lessonDate: billingDate,
         now: scope.now,
       }),

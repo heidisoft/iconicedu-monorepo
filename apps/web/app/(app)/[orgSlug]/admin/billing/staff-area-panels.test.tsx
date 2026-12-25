@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { BillingStaffOps } from '@iconicedu/web/lib/billing/billing-staff-area.api';
 import { billingStaffAreaApi } from '@iconicedu/web/lib/billing/billing-staff-area.api';
+import { AdminMenuProvider } from '@iconicedu/web/components/admin/admin-area-menu';
 import { BillingActionsProvider } from './billing-actions';
 import {
   DocumentFileActions,
@@ -249,6 +250,69 @@ it('searches families by filter and opens one family’s billing', async () => {
   await user.click(screen.getByRole('button', { name: 'Open' }));
   expect(await screen.findByLabelText('Rivera family billing')).toBeInTheDocument();
   expect(ops.familyDetail).toHaveBeenCalledWith('family-1');
+});
+
+it('moves a family and its booked classes to another currency, and says how many moved (ADR-035)', async () => {
+  const currency = {
+    familyId: 'family-1',
+    currency: 'USD',
+    academyCurrency: 'USD',
+    options: ['USD', 'AUD'],
+    blockedBy: ['active_class'],
+  };
+  const ops = fakeOps({
+    searchFamilies: vi.fn().mockResolvedValue({
+      families: [
+        {
+          familyId: 'family-1',
+          familyName: 'Rivera family',
+          learnerNames: [],
+          flags: [],
+        },
+      ],
+    }),
+    familyDetail: vi.fn().mockResolvedValue({
+      familyId: 'family-1',
+      familyName: 'Rivera family',
+      learners: [],
+      classrooms: [],
+      optionHistory: [],
+      ledger: [],
+      documents: [],
+      payments: [],
+      refunds: [],
+      summary: {
+        familyId: 'family-1',
+        classrooms: [],
+        accounts: [],
+        onlinePayments: false,
+      },
+    }),
+    familyCurrency: vi.fn().mockResolvedValue(currency),
+    setFamilyCurrency: vi
+      .fn()
+      .mockResolvedValue({ ...currency, currency: 'AUD', movedClassCount: 2 }),
+  });
+  const user = userEvent.setup();
+  render(
+    <AdminMenuProvider value={{ familyCurrencies: true } as never}>
+      <FamiliesPanel ops={ops} />
+    </AdminMenuProvider>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Open' }));
+  expect(
+    await screen.findByText(/Changing it moves the family’s booked classes too/),
+  ).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText(/^Currency/), 'AUD');
+  await user.type(screen.getByLabelText(/^Reason/), 'Moved to Australia');
+  await user.click(screen.getByRole('button', { name: 'Change currency' }));
+  expect(ops.setFamilyCurrency).toHaveBeenCalledWith('family-1', {
+    currency: 'AUD',
+    reason: 'Moved to Australia',
+  });
+  expect(
+    await screen.findByText(/2 booked classes bill in AUD from today, at AUD prices/),
+  ).toBeInTheDocument();
 });
 
 it('shows one queue with the family status and the allowed next action', async () => {

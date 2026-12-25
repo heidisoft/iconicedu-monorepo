@@ -195,14 +195,14 @@ export async function readFamilyStatement(
            enrollment.payment_option as "paymentOption", enrollment.status,
            family.display_name as "familyName"
       from public.tutoring_enrollments enrollment
-      join public.booking_holds hold on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
       left join public.learning_spaces space on space.id = enrollment.classroom_id
       left join public.profiles learner on learner.id = enrollment.learner_profile_id
       left join public.families family on family.org_id = enrollment.org_id
        and family.id = enrollment.billing_family_id
      where enrollment.org_id = ${account.orgId}::uuid
        and enrollment.billing_family_id = ${account.familyId}::uuid
-       and enrollment.status <> 'withdrawn' and hold.currency = ${account.currency}
+       and enrollment.status <> 'withdrawn'
+       and enrollment.billing_currency = ${account.currency}
      order by learner.display_name nulls last, space.title nulls last
   `;
   // TASK-010: a classroom is shown under the option its next month runs on.
@@ -333,11 +333,10 @@ export async function enqueueComingUp(
   `;
   const [payAfter] = await tx.$queryRaw<Array<{ count: bigint }>>`
     select count(*)::bigint as count from public.tutoring_enrollments enrollment
-      join public.booking_holds hold on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
      where enrollment.org_id = ${account.orgId}::uuid
        and enrollment.billing_family_id = ${account.familyId}::uuid
        and enrollment.status <> 'withdrawn' and enrollment.payment_option = 'pay_after'
-       and hold.currency = ${account.currency}
+       and enrollment.billing_currency = ${account.currency}
   `;
   const due = topUp?.status === 'issued' ? Number(topUp.totalDueMinor) : 0;
   // Nothing to say: no top-up for next month and no pay-after classroom.

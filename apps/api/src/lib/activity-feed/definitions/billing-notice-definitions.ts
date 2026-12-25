@@ -99,6 +99,8 @@ const CLASSROOM_CHANGE_COPY: Record<string, string> = {
   resume: 'lessons start again.',
   withdrawal: 'the class ends and no further lessons are charged.',
   billing_family: 'lessons are billed to another family account.',
+  billing_currency:
+    'lessons are billed in your new billing currency, at its prices. Credit set aside for them goes back to your balance in the old currency.',
 };
 
 export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec> = {

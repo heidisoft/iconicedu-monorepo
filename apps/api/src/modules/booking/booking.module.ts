@@ -5,6 +5,7 @@ import { PaymentProvidersModule } from '@iconicedu/api/modules/payments/payment-
 import { SchedulesModule } from '@iconicedu/api/modules/schedules/schedules.module';
 import { RemindersModule } from '@iconicedu/api/modules/reminders/reminders.module';
 import { EnrollmentChangesService } from './enrollment-changes.service';
+import { StaffFamilyCurrencyController } from './staff-family-currency.controller';
 import { PastDueEnforcementService } from './past-due-enforcement.service';
 import {
   FamilyExtraLessonsController,
@@ -63,6 +64,7 @@ import { TutorBookingService } from './tutor-booking.service';
     RemindersModule,
   ],
   controllers: [
+    StaffFamilyCurrencyController,
     BookingController,
     BookingAdminController,
     ClassroomProvisioningDispatchController,

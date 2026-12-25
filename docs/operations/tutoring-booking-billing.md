@@ -367,9 +367,21 @@ already priced in another currency keep it.
   bill. Staff with `billing.operate` can change it at any time from the staff billing area, with
   a reason (`PUT /billing/:orgId/staff/families/:familyId/currency`, audited as
   `billing.family_currency_changed`). Each change is a dated `family_billing_currencies` row.
-- **What a change does.** New bookings are quoted in the new currency. Classes already booked
-  keep billing in the currency they were booked in, and credit stays in its own currency's
-  account, used up there or refunded. It is never converted.
+- **What a staff change does (phase 3a-2).** New bookings are quoted in the new currency. Every
+  class the family pays for (active or paused) moves too, from today in its billing timezone, as a
+  dated `billing_currency` enrollment change:
+  - lessons before today keep their currency and charges;
+  - lessons from today are priced again in the new currency and charged to its account;
+  - credit set aside for them goes back to the old currency's balance, where the family can use
+    it or staff can refund it. It is never converted.
+
+  The family's change and every class's change are one transaction. If a class can't be priced
+  in the new currency (no exchange rate), nothing changes. `tutoring_enrollments.billing_currency`
+  is the class's currency now; a trigger refuses any other way of changing it. Monthly bills
+  still run for the old account while it has charges from the last 62 days.
+
+- **Tutors.** A tutor with no pay currency of their own is paid in the academy currency,
+  converted at the month's locked rate.
 - **Prices.** Rules set in the family's currency win. Otherwise the academy's fixed amounts,
   family prices and fixed discounts are converted at the lesson month's locked rate in
   `tutor_pay_fx_rates` (family currency → academy currency). Percentages and tax carry over. If

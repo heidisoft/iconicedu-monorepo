@@ -590,6 +590,7 @@ export class BookingHoldsService {
                 orgId,
                 tutorProfileId: tutor.tutorProfileId,
                 billingCurrency: currency,
+                academyCurrency: settings.currency,
                 lessonDates,
                 now,
               }),
@@ -1022,6 +1023,7 @@ export class BookingHoldsService {
           data: {
             orgId,
             holdId,
+            billingCurrency: hold.currency,
             billingFamilyId: hold.billingFamilyId,
             learnerProfileId: hold.learnerProfileId,
             tutorProfileId: hold.tutorProfileId,
@@ -1496,6 +1498,7 @@ export class BookingHoldsService {
         data: {
           orgId,
           holdId,
+          billingCurrency: hold.currency,
           billingFamilyId: hold.billingFamilyId,
           learnerProfileId: hold.learnerProfileId,
           tutorProfileId: hold.tutorProfileId,

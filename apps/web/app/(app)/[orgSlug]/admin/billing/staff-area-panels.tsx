@@ -607,7 +607,11 @@ function FamilyCurrencyForm({
       () => ops.setFamilyCurrency(familyId, { currency, reason }),
       {
         fallback: 'Could not change the billing currency.',
-        done: `Billed in ${currency} from now on.`,
+        done: (moved) => {
+          const count = moved.movedClassCount ?? 0;
+          if (!count) return `Billed in ${currency} from now on.`;
+          return `Billed in ${currency} from now on. ${count} booked ${count === 1 ? 'class bills' : 'classes bill'} in ${currency} from today, at ${currency} prices.`;
+        },
       },
     );
     if (result) {
@@ -620,8 +624,8 @@ function FamilyCurrencyForm({
       <h4 className="font-medium">Billing currency</h4>
       <p className="text-sm text-muted-foreground">
         Billed in {current.currency}.
-        {current.blockedBy.length
-          ? ' Classes already booked keep billing in the currency they were booked in.'
+        {current.blockedBy.includes('active_class')
+          ? ' Changing it moves the family’s booked classes too: lessons from today are priced again in the new currency. Credit already set aside for them goes back to the family’s balance in the old currency, where it can be used or refunded.'
           : ''}
       </p>
       <form className={adminFieldRowClass} onSubmit={(event) => void submit(event)}>

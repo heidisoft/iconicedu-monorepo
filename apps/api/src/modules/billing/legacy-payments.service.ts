@@ -455,13 +455,12 @@ export class LegacyPaymentsService {
           billingStart: Date | null;
         }>
       >`
-        select space.title, enrollment.billing_family_id as "familyId", hold.currency,
+        select space.title, enrollment.billing_family_id as "familyId",
+               enrollment.billing_currency as currency,
                enrollment.billing_start_date as "billingStart"
           from public.learning_spaces space
           left join public.tutoring_enrollments enrollment
             on enrollment.org_id = space.org_id and enrollment.classroom_id = space.id
-          left join public.booking_holds hold
-            on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
          where space.org_id = ${orgId}::uuid and space.id = ${input.classroomId}::uuid
            and space.deleted_at is null
          order by enrollment.created_at desc nulls last

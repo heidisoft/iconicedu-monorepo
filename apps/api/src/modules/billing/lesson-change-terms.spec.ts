@@ -36,6 +36,7 @@ describe('enrollmentTermsOn (TEST-005)', () => {
     tutorProfileId: 'tutor-a',
     subjectId: 'math',
     billingFamilyId: 'family-a',
+    currency: 'USD',
   };
   const change = (
     kind: string,
@@ -83,6 +84,26 @@ describe('enrollmentTermsOn (TEST-005)', () => {
     expect(enrollmentTermsOn(base, changes, '2027-02-08')).toMatchObject({
       pricingTutorProfileId: 'tutor-b',
       repricedAt: t('2027-02-01T00:00:00Z'),
+    });
+  });
+
+  it('bills lessons from a currency change in the new currency, priced again (ADR-035)', () => {
+    const changes = [
+      change('tutor', '2027-02-01', { tutorProfileId: 'tutor-b' }),
+      change('billing_currency', '2027-03-01', { currency: 'AUD' }),
+    ];
+    expect(enrollmentTermsOn(base, changes, '2027-02-28')).toMatchObject({
+      currency: 'USD',
+      pricingTutorProfileId: 'tutor-a',
+      repricedAt: null,
+    });
+    // The booking quote is in USD, so the new tutor's rate prices AUD lessons.
+    expect(enrollmentTermsOn(base, changes, '2027-03-01')).toMatchObject({
+      currency: 'AUD',
+      tutorProfileId: 'tutor-b',
+      pricingTutorProfileId: 'tutor-b',
+      pricingSubjectId: 'math',
+      repricedAt: t('2027-03-01T00:00:00Z'),
     });
   });
 });

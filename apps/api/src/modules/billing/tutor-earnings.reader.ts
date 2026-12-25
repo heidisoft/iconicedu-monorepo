@@ -18,8 +18,16 @@ import {
 } from './tutor-earnings-plan';
 import { resolvePayTiming } from './tutor-pay.repository';
 import { payOn, type PayModels } from './tutor-pay-fx';
+import { familyPricingForBooked } from './family-currency';
 
-type Reader = Pick<PrismaClient, '$queryRaw' | 'tutoringPricingSetting' | PayModels>;
+type Reader = Pick<
+  PrismaClient,
+  | '$queryRaw'
+  | 'tutoringPricingSetting'
+  | 'orgBillingSetting'
+  | 'familyCurrencySetting'
+  | PayModels
+>;
 
 /** First day of a YYYY-MM month, `offset` months on. */
 export function monthStartDate(month: string, offset = 0) {
@@ -545,11 +553,20 @@ async function readOpenOccurrences(
       let payCurrency: string | null = null;
       let estimatedPayBillingMinor = 0;
       try {
+        // ADR-035: a family currency reads academy settings too.
+        const familyPricing = await familyPricingForBooked(prisma, {
+          orgId: scope.orgId,
+          currency: enrollment.currency,
+          lessonDates: [billingDate],
+          now: scope.now,
+        });
         const { snapshot } = await priceEnrolledLesson(prisma.tutoringPricingSetting, {
+          familyPricing,
           pay: await payOn(prisma, {
             orgId: scope.orgId,
             tutorProfileId: enrollment.tutorProfileId,
             billingCurrency: enrollment.currency,
+            academyCurrency: familyPricing.academy?.currency,
             lessonDate: billingDate,
             now: scope.now,
           }),

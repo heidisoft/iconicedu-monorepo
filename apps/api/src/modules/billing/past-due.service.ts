@@ -85,7 +85,9 @@ export class PastDueService {
          and enrollment.billing_family_id = past_due.family_id
          and enrollment.status <> 'withdrawn'
         join public.booking_holds hold on hold.org_id = enrollment.org_id
-         and hold.id = enrollment.hold_id and hold.currency = past_due.currency
+         and hold.id = enrollment.hold_id
+         -- ADR-035: a class moved to another currency still answers for its old bills.
+         and past_due.currency in (hold.currency, enrollment.billing_currency)
         left join public.families family on family.org_id = enrollment.org_id
          and family.id = enrollment.billing_family_id
         left join public.profiles learner on learner.id = enrollment.learner_profile_id

@@ -56,7 +56,6 @@ import { TutorPayRequestsController } from './tutor-pay-requests.controller';
 import {
   FamilyCurrencyController,
   FamilyCurrencySettingsController,
-  StaffFamilyCurrencyController,
 } from './family-currencies.controller';
 import { FamilyCurrenciesService } from './family-currencies.service';
 import { TutorPayRequestsService } from './tutor-pay-requests.service';
@@ -91,7 +90,6 @@ import { TutorPayRequestsService } from './tutor-pay-requests.service';
     StaffFamilyPaymentsController,
     FamilyCurrencySettingsController,
     FamilyCurrencyController,
-    StaffFamilyCurrencyController,
   ],
   providers: [
     AutomaticOffersService,
@@ -116,6 +114,7 @@ import { TutorPayRequestsService } from './tutor-pay-requests.service';
     FamilyCurrenciesService,
   ],
   exports: [
+    FamilyCurrenciesService,
     BillingAdjustmentsService,
     BillingStaffAreaService,
     BillingSettingsService,

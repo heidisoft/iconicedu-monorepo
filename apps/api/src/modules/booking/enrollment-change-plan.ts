@@ -19,14 +19,24 @@ export function enrollmentChangeRefusal(input: {
   change: EnrollmentChangeInput;
   today: string;
   status: string;
-  current: { tutorProfileId: string; subjectId: string; familyId: string };
+  current: {
+    tutorProfileId: string;
+    subjectId: string;
+    familyId: string;
+    /** The currency the class bills in on the date (ADR-035). */
+    currency?: string;
+  };
   /** The learner's families with a billing guardian (DEP-006). */
   eligibleFamilyIds?: readonly string[];
   /** Local date of the first new lesson, for a time change. */
   newStartLocalDate?: string | null;
 }): EnrollmentChangeRefusal | null {
   const { change } = input;
-  if (input.status !== 'active') return 'classroom_not_active';
+  // A paused class moves currency too, so it resumes in the family's currency.
+  const movable =
+    input.status === 'active' ||
+    (change.kind === 'billing_currency' && input.status === 'paused');
+  if (!movable) return 'classroom_not_active';
   if (change.effectiveFrom < input.today) return 'effective_date_past';
   switch (change.kind) {
     case 'tutor':
@@ -61,6 +71,10 @@ export function enrollmentChangeRefusal(input: {
       if (!change.creditChoice) return 'missing_detail';
       return null;
     case 'resume':
+      return null;
+    case 'billing_currency':
+      if (!change.currency) return 'missing_detail';
+      if (change.currency === input.current.currency) return 'no_change';
       return null;
   }
 }

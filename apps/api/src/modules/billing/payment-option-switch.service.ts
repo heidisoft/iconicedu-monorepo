@@ -259,18 +259,17 @@ export class PaymentOptionSwitchService {
              enrollment.billing_family_id as "familyId",
              enrollment.learner_profile_id as "learnerProfileId",
              enrollment.classroom_id as "classroomId", space.title as "classroomTitle",
-             enrollment.status, enrollment.payment_option as booked, hold.currency,
+             enrollment.status, enrollment.payment_option as booked,
+             enrollment.billing_currency as currency,
              enrollment.policy_snapshot ->> 'billingTimezone' as timezone,
              account.id as "billingAccountId"
         from public.tutoring_enrollments enrollment
-        join public.booking_holds hold
-          on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
         left join public.learning_spaces space
           on space.org_id = enrollment.org_id and space.id = enrollment.classroom_id
         left join public.family_billing_accounts account
           on account.org_id = enrollment.org_id
          and account.family_id = enrollment.billing_family_id
-         and account.currency = hold.currency
+         and account.currency = enrollment.billing_currency
        where enrollment.org_id = ${orgId}::uuid and enrollment.id = ${enrollmentId}::uuid
     `;
     if (!row) throw new NotFoundException('Classroom booking not found');

@@ -38,6 +38,7 @@ describe('BillingPricingService', () => {
       findFirst: jest.fn().mockResolvedValue(null),
       findMany: findRateBounds,
     },
+    orgBillingSetting: { findFirst: jest.fn().mockResolvedValue(null) },
     auditEvent: fakeBillingAuditWriter(jest.fn()),
     tutorBookingTerm: { create: jest.fn() },
   };

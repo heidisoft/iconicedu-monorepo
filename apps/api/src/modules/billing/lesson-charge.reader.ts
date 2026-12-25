@@ -384,6 +384,7 @@ export async function readLessonEvaluation(
       tutorProfileId: enrollment.tutorProfileId,
       subjectId,
       billingFamilyId: enrollment.billingFamilyId,
+      currency: enrollment.currency,
     },
     (await readEnrollmentChanges(prisma, scope.orgId, [enrollment.id])).get(
       enrollment.id,
@@ -392,6 +393,8 @@ export async function readLessonEvaluation(
   );
   enrollmentVM.tutorProfileId = terms.tutorProfileId;
   enrollmentVM.billingFamilyId = terms.billingFamilyId;
+  // ADR-035: a currency change moves the lesson to that currency's account.
+  enrollmentVM.currency = terms.currency;
   const base = {
     cancelled: Boolean(cancelled),
     scope,
@@ -488,20 +491,21 @@ export async function readLessonEvaluation(
   let price: LessonChargePrice | null = null;
   let pricing: Record<string, unknown> = {};
   if (outcome.status === 'billable') {
-    // A charge always uses the lesson month's locked rate (ADR-026).
-    const pay = await readTutorPay(prisma, {
+    // ADR-035: a family currency's charge also locks the month's academy rate.
+    const familyPricing = await familyPricingForBooked(prisma, {
       orgId: scope.orgId,
-      tutorProfileId: terms.pricingTutorProfileId,
-      billingCurrency: enrollment.currency,
+      currency: enrollmentVM.currency,
       lessonDates: [billingDate],
       now,
       lookup: fxLookup,
       lock: true,
     });
-    // ADR-035: a family currency's charge also locks the month's academy rate.
-    const familyPricing = await familyPricingForBooked(prisma, {
+    // A charge always uses the lesson month's locked rate (ADR-026).
+    const pay = await readTutorPay(prisma, {
       orgId: scope.orgId,
-      currency: enrollment.currency,
+      tutorProfileId: terms.pricingTutorProfileId,
+      billingCurrency: enrollmentVM.currency,
+      academyCurrency: familyPricing.academy?.currency,
       lessonDates: [billingDate],
       now,
       lookup: fxLookup,
@@ -511,7 +515,7 @@ export async function readLessonEvaluation(
       familyPricing,
       pay: pay.get(billingDate) ?? null,
       orgId: scope.orgId,
-      currency: enrollment.currency,
+      currency: enrollmentVM.currency,
       subjectId: terms.pricingSubjectId,
       tutorProfileId: terms.pricingTutorProfileId,
       classroomId: enrollment.classroomId,
@@ -537,7 +541,7 @@ export async function readLessonEvaluation(
       price = lessTutorShare(price, shareMinor);
       pricing = { ...pricing, lateCancelShareMinor: shareMinor };
     }
-    price = withAcademyMargin(price, enrollment.currency, familyPricing, billingDate);
+    price = withAcademyMargin(price, enrollmentVM.currency, familyPricing, billingDate);
   }
 
   return {

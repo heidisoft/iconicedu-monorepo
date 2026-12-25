@@ -73,6 +73,10 @@ describe('readClassroomRateChange', () => {
     tutoringPricingSetting: { findMany },
     // Every tutor here is paid in the billing currency (ADR-026).
     tutorPayCurrency: { findFirst: jest.fn().mockResolvedValue(null) },
+    // ADR-035: the month's locked rate for a family billed in AUD.
+    tutorPayFxRate: {
+      findFirst: jest.fn().mockResolvedValue({ id: 'fx-1', rate: '0.65' }),
+    },
     orgBillingSetting: { findFirst: findSettings },
   } as unknown as Prisma.TransactionClient;
   const enrollment = {
@@ -84,6 +88,7 @@ describe('readClassroomRateChange', () => {
     billingStartDate: '2026-12-01',
     pricedAt: new Date('2026-12-01T00:00:00.000Z'),
     currency: 'USD',
+    billingCurrency: 'USD',
     policySnapshot: { billingTimezone: 'America/New_York', baseMinutes: 60 },
     quote: { pricing: [{ startAt: '2027-01-05T17:00:00.000Z' }] },
     scheduleIds: ['schedule'],
@@ -126,6 +131,7 @@ describe('readClassroomRateChange', () => {
     await expect(read()).resolves.toMatchObject({
       familyId: 'family',
       classroomTitle: 'Algebra',
+      currency: 'USD',
       requestedFrom: '2026-12-20',
       effectiveFrom: '2027-01-12',
       before: { familyMinor: 4500, tutorPayMinor: 4000, marginMinor: 500 },
@@ -148,7 +154,7 @@ describe('readClassroomRateChange', () => {
     }));
     queryRaw
       .mockReset()
-      .mockResolvedValueOnce([{ ...enrollment, currency: 'AUD' }])
+      .mockResolvedValueOnce([{ ...enrollment, currency: 'AUD', billingCurrency: 'AUD' }])
       .mockResolvedValue([]);
     await read({ currency: 'AUD' });
     expect(familyPricingForBooked).toHaveBeenCalledWith(db, {

@@ -5,7 +5,12 @@ import {
   weekdayOf,
 } from './enrollment-change-plan';
 
-const current = { tutorProfileId: 'tutor-a', subjectId: 'math', familyId: 'family-a' };
+const current = {
+  tutorProfileId: 'tutor-a',
+  subjectId: 'math',
+  familyId: 'family-a',
+  currency: 'USD',
+};
 const refusal = (change: EnrollmentChangeInput, extra: Record<string, unknown> = {}) =>
   enrollmentChangeRefusal({
     change,
@@ -50,6 +55,24 @@ describe('enrollmentChangeRefusal', () => {
     expect(
       refusal({ kind: 'withdrawal', effectiveFrom: '2027-01-05', creditChoice: 'keep' }),
     ).toBeNull();
+  });
+
+  it('moves an active or paused class to another currency (ADR-035)', () => {
+    const move = { kind: 'billing_currency' as const, effectiveFrom: '2027-01-05' };
+    expect(refusal(move)).toBe('missing_detail');
+    expect(refusal({ ...move, currency: 'USD' })).toBe('no_change');
+    expect(refusal({ ...move, currency: 'AUD' })).toBeNull();
+    expect(refusal({ ...move, currency: 'AUD' }, { status: 'paused' })).toBeNull();
+    expect(refusal({ ...move, currency: 'AUD' }, { status: 'withdrawn' })).toBe(
+      'classroom_not_active',
+    );
+    // Other changes still need an active class.
+    expect(
+      refusal(
+        { kind: 'tutor', effectiveFrom: '2027-01-05', tutorProfileId: 'tutor-b' },
+        { status: 'paused' },
+      ),
+    ).toBe('classroom_not_active');
   });
 
   it('only reassigns billing to a family the learner belongs to (DEP-006)', () => {

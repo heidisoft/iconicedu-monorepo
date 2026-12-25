@@ -40,7 +40,7 @@ class PublishFamilyCurrencyDto implements PublishFamilyCurrencyPayload {
   @IsString() @Length(1, 1000) @Matches(/\S/) reason!: string;
 }
 
-class SetFamilyCurrencyDto implements SetFamilyBillingCurrencyPayload {
+export class SetFamilyCurrencyDto implements SetFamilyBillingCurrencyPayload {
   @Matches(/^[A-Z]{3}$/) currency!: string;
   @IsOptional() @IsString() @Length(1, 1000) @Matches(/\S/) reason?: string;
 }
@@ -95,32 +95,5 @@ export class FamilyCurrencyController {
     @Body() body: SetFamilyCurrencyDto,
   ) {
     return this.currencies.setByGuardian(req.user.id, orgId, familyId, body);
-  }
-}
-
-/** ADR-035 phase 3: staff read or change a family's billing currency, with a reason. */
-@Controller('billing/:orgId/staff/families/:familyId/currency')
-@UseGuards(AuthGuard)
-export class StaffFamilyCurrencyController {
-  constructor(private readonly currencies: FamilyCurrenciesService) {}
-
-  @Get()
-  @Header('Cache-Control', 'no-store')
-  get(
-    @Req() req: AuthenticatedRequest,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Param('familyId', ParseUUIDPipe) familyId: string,
-  ) {
-    return this.currencies.forStaff(req.user.id, orgId, familyId);
-  }
-
-  @Put()
-  set(
-    @Req() req: AuthenticatedRequest,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Param('familyId', ParseUUIDPipe) familyId: string,
-    @Body() body: SetFamilyCurrencyDto,
-  ) {
-    return this.currencies.setByStaff(req.user.id, orgId, familyId, body);
   }
 }

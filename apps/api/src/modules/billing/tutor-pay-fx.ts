@@ -88,13 +88,18 @@ export async function payCurrencyFor(
   tutorProfileId: string,
   month: Date,
   billingCurrency: string,
+  /**
+   * ADR-035: who has no pay currency of their own is paid in the academy
+   * currency, also for a family billed in another one.
+   */
+  academyCurrency?: string,
 ) {
   const row = await db.tutorPayCurrency.findFirst({
     where: { orgId, tutorProfileId, effectiveMonth: { lte: month } },
     orderBy: { effectiveMonth: 'desc' },
     select: { currency: true },
   });
-  return row?.currency ?? billingCurrency;
+  return row?.currency ?? academyCurrency ?? billingCurrency;
 }
 
 /** The rate in force for a pay month: the newest row for it. */
@@ -155,6 +160,8 @@ export async function readTutorPay(
     orgId: string;
     tutorProfileId: string;
     billingCurrency: string;
+    /** ADR-035: set when billing in a family currency; the default pay currency. */
+    academyCurrency?: string;
     lessonDates: readonly string[];
     now: Date;
     lookup?: FxLookup;
@@ -192,6 +199,7 @@ async function resolveMonth(
     input.tutorProfileId,
     month,
     billingCurrency,
+    input.academyCurrency,
   );
   if (payCurrency === billingCurrency) return null;
   return resolvePairMonth(

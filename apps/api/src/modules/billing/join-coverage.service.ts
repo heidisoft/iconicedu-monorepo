@@ -98,13 +98,11 @@ export class JoinCoverageService {
   ): Promise<JoinCoverageVM> {
     const [enrollment] = await this.prisma.$queryRaw<EnrollmentRow[]>`
       select enrollment.id, enrollment.status, enrollment.billing_family_id as "familyId",
-             enrollment.classroom_id as "classroomId", hold.currency,
+             enrollment.classroom_id as "classroomId", enrollment.billing_currency as currency,
              enrollment.policy_snapshot ->> 'billingTimezone' as timezone
         from public.learning_space_channels link
         join public.tutoring_enrollments enrollment
           on enrollment.org_id = link.org_id and enrollment.classroom_id = link.learning_space_id
-        join public.booking_holds hold
-          on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
        where link.org_id = ${orgId}::uuid and link.channel_id = ${channelId}::uuid
          and enrollment.learner_profile_id = ${learnerProfileId}::uuid
          and enrollment.status in ('active', 'paused') and enrollment.provisioning_status = 'provisioned'

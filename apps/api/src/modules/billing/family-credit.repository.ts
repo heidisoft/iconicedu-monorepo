@@ -49,13 +49,24 @@ export async function readCreditBounds(
 /** What the family's active weekly classrooms cost in one week, in this currency. */
 export async function readWeeklyLessonsMinor(db: Db, account: Account) {
   const [row] = await db.$queryRaw<Array<{ total: bigint | null }>>`
-    select coalesce(sum((enrollment.quote -> 'lessons' -> -1 ->> 'priceMinor')::bigint), 0)::bigint as total
+    -- ADR-035: a class moved to another currency counts at its re-quoted price.
+    select coalesce(sum((
+             case when enrollment.billing_currency = hold.currency
+                    then enrollment.quote -> 'lessons' -> -1 ->> 'priceMinor'
+                    else (select change.preview -> 'lessons' -> 0 ->> 'newPriceMinor'
+                            from public.tutoring_enrollment_changes change
+                           where change.org_id = enrollment.org_id
+                             and change.enrollment_id = enrollment.id
+                             and change.kind = 'billing_currency'
+                           order by change.created_at desc limit 1)
+             end
+           )::bigint), 0)::bigint as total
       from public.tutoring_enrollments enrollment
       join public.booking_holds hold on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
      where enrollment.org_id = ${account.orgId}::uuid
        and enrollment.billing_family_id = ${account.familyId}::uuid
        and enrollment.status = 'active'
-       and hold.currency = ${account.currency}
+       and enrollment.billing_currency = ${account.currency}
   `;
   return Number(row?.total ?? 0);
 }

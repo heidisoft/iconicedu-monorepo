@@ -194,6 +194,7 @@ export async function settleVerifiedCheckout(
           data: {
             orgId,
             holdId: hold.id,
+            billingCurrency: hold.currency,
             billingFamilyId: hold.billingFamilyId,
             learnerProfileId: hold.learnerProfileId,
             tutorProfileId: hold.tutorProfileId,

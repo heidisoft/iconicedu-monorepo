@@ -52,7 +52,12 @@ const CHANGE_KINDS: Record<EnrollmentChangeKind, string> = {
   resume: 'Resume a pause early',
   withdrawal: 'Withdraw from the class',
   billing_family: 'Bill another family',
+  // ADR-035: recorded when staff move the family's currency; not offered here.
+  billing_currency: 'Bill in the family’s new currency',
 };
+const OFFERED_KINDS = Object.entries(CHANGE_KINDS).filter(
+  ([kind]) => kind !== 'billing_currency',
+);
 
 const REFUSALS: Record<NonNullable<EnrollmentChangePreviewVM['refusal']>, string> = {
   effective_date_past: 'The date has passed. Choose today or later.',
@@ -362,7 +367,7 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
                 setPreview(undefined);
               }}
             >
-              {Object.entries(CHANGE_KINDS).map(([value, label]) => (
+              {OFFERED_KINDS.map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>

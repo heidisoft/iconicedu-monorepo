@@ -1,7 +1,7 @@
 # ADR-035 — One family pricing rule, families billed in their own currency, and the card fee on the bill
 
 **Date:** 2026-12-24
-**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24 behind `enable-family-card-fee`; phase 2b built 2026-12-25; phase 3a built 2026-12-25 behind `enable-family-currencies`; re-quoting booked classes on a currency change and phase 3b not started)
+**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24 behind `enable-family-card-fee`; phase 2b built 2026-12-25; phase 3a and 3a-2 built 2026-12-25 behind `enable-family-currencies`; phase 3b not started)
 
 This supersedes:
 
@@ -348,8 +348,8 @@ payment, and the fee is always taxed.
   `billing.operate` can change it at any time, with a reason (audited as
   `billing.family_currency_changed`). New bookings are then priced in the new currency.
   **Classes already booked keep billing in the currency they were booked in** (the hold's
-  currency), and their credit stays in that currency's account. Re-quoting them in the new
-  currency is phase 3a-2.
+  currency), and their credit stays in that currency's account. Phase 3a-2 (below) moves
+  them too.
 - **Amounts in rules.** A rule set in the family's currency wins. Otherwise fixed amounts,
   family prices and fixed discounts set in the academy currency are converted at the lesson
   month's locked rate (pair: family currency → academy currency in `tutor_pay_fx_rates`), and a
@@ -366,7 +366,44 @@ payment, and the fee is always taxed.
 - **Classroom rate change notices** price an enrollment billed in another currency the way its
   charges are, so the notice and the bill agree.
 - **Not changed.** Late-cancel shares, tutor earnings and the staff pricing preview stay in the
-  academy currency.
+  academy currency. (Phase 3a-2 corrects the first two; see below.)
+
+**Phase 3a-2 as built (2026-12-25), behind `enable-family-currencies`:**
+
+- **A staff change moves booked classes.** When staff move a family to another currency, every
+  class the family pays for that day (active or paused) gets a dated enrollment change of the
+  new kind `billing_currency`, from today in its billing timezone. It goes through the same
+  path as other classroom changes: a preview, audit, a family notice, and an operation key per
+  class (`family-currency:<row id>:<enrollment id>`). The family's currency row and every class
+  change are one transaction. If any class can't be priced in the new currency (`no_rate`),
+  nothing changes. Guardians are still blocked while a class is active.
+- **Lessons before the date** keep their currency, price and charges. **Lessons from the date**
+  are priced again from the settings in force at the change, for the current tutor and subject,
+  because the booking quote is in the old currency. They are charged to the new currency's
+  account. Lessons already evaluated from the date are evaluated again, so their charge moves
+  account, like a billing-family change.
+- **Credit.** Credit reserved for lessons from the date is released in the old currency's
+  account, where it stays available or can be refunded. It is never converted.
+- **Where the currency lives.**
+  - `tutoring_enrollment_changes.currency` holds the change.
+  - `tutoring_enrollments.billing_currency` holds the class's currency now. It starts as the
+    hold's (set on insert, backfilled for existing classes), and a trigger accepts a new value
+    only when it matches the class's latest `billing_currency` change.
+  - Charges, upcoming lessons, late-cancel shares, cover-up pay, earnings forecasts and
+    rate-change notices read each lesson's currency from its date (`enrollmentTermsOn`).
+  - Readers that look forward read `billing_currency`: statements, the classroom summary,
+    auto-reload's weekly cost, past-due, join coverage, payment option switches, legacy payment
+    matching and tutor proposals.
+  - Monthly bills also run for an account the class left, while it has charges from the last
+    62 days there.
+- **Prices shown for a moved class.** The family's classroom summary and auto-reload's weekly
+  cost use the re-quoted price stored on the change's preview, not the old quote.
+- **Two corrections to phase 3a:**
+  - A tutor with no pay currency of their own is paid in the academy currency, also for a
+    family billed in another one. Before, they defaulted to the billing currency, so a
+    family-currency lesson ignored the tutor's academy-currency rate.
+  - A rate-change notice gives its amounts in the family's billing currency, not the pricing
+    row's.
 
 ## Alternatives considered
 

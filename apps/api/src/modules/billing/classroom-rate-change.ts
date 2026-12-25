@@ -7,7 +7,7 @@ import { familyPayableMinor } from './effective-lesson-quote';
 import { enrollmentTermsOn, readEnrollmentChanges } from './lesson-change-terms';
 import { parsePricingDate, readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { payOn, readTutorPay, type PayModels } from './tutor-pay-fx';
-import { familyPricingForBooked } from './family-currency';
+import { academyCurrencyOf, familyPricingForBooked } from './family-currency';
 
 type Db = Pick<
   Prisma.TransactionClient,
@@ -42,6 +42,8 @@ export interface ClassroomRateChange {
   enrollmentId: string;
   familyId: string;
   classroomTitle: string | null;
+  /** The currency of `before` and `after`: the family's billing currency on the date. */
+  currency: string;
   noticeDays: number;
   requestedFrom: string;
   /** When the change starts: the requested date, or the notice date for an increase. */
@@ -65,7 +67,9 @@ interface EnrolledClassroom {
   billingFamilyId: string;
   billingStartDate: string;
   pricedAt: Date;
+  /** The hold's currency; `billingCurrency` is the class's currency now (ADR-035). */
   currency: string;
+  billingCurrency: string;
   policySnapshot: { billingTimezone?: string; baseMinutes?: number };
   quote: { pricing?: Array<{ startAt: string }> };
   scheduleIds: string[];
@@ -113,7 +117,8 @@ export async function readClassroomRateChange(
            enrollment.billing_family_id as "billingFamilyId",
            to_char(enrollment.billing_start_date, 'YYYY-MM-DD') as "billingStartDate",
            date_trunc('milliseconds', hold.created_at) + interval '1 millisecond' as "pricedAt",
-           hold.currency, enrollment.policy_snapshot as "policySnapshot", enrollment.quote,
+           hold.currency, enrollment.billing_currency as "billingCurrency",
+           enrollment.policy_snapshot as "policySnapshot", enrollment.quote,
            coalesce((select array_agg(schedule.id::text) from public.class_schedules schedule
               where schedule.org_id = enrollment.org_id and schedule.deleted_at is null
                 and schedule.source_kind = 'class_session'
@@ -137,7 +142,7 @@ export async function readClassroomRateChange(
   if (!enrollment) return null;
   // Prices and margins are in the billing currency; a rate may be in the
   // tutor's pay currency instead (ADR-026), which is set by the month.
-  if (candidate.currency !== enrollment.currency) {
+  if (candidate.currency !== enrollment.billingCurrency) {
     if (
       candidate.kind === 'classroom_margin' ||
       candidate.kind === 'classroom_family_price'
@@ -146,7 +151,9 @@ export async function readClassroomRateChange(
     const pay = await payOn(db, {
       orgId,
       tutorProfileId: candidate.tutorProfileId ?? enrollment.tutorProfileId,
-      billingCurrency: enrollment.currency,
+      billingCurrency: enrollment.billingCurrency,
+      // ADR-035: a tutor with no pay currency of their own is paid in the academy's.
+      academyCurrency: (await academyCurrencyOf(db, orgId, now)) ?? undefined,
       lessonDate: now.toISOString().slice(0, 10),
       now,
     });
@@ -171,7 +178,7 @@ export async function readClassroomRateChange(
     // charges will be, with the academy's rules converted at the month's rate.
     const familyPricing = await familyPricingForBooked(db, {
       orgId,
-      currency: enrollment.currency,
+      currency: terms.currency,
       lessonDates: [date],
       now,
     });
@@ -209,7 +216,7 @@ export async function readClassroomRateChange(
         { findMany },
         {
           orgId,
-          currency: enrollment.currency,
+          currency: terms.currency,
           ...(familyPricing.academy
             ? {
                 academy: familyPricing.academy,
@@ -227,7 +234,8 @@ export async function readClassroomRateChange(
           pay: await readTutorPay(db, {
             orgId,
             tutorProfileId: terms.pricingTutorProfileId,
-            billingCurrency: enrollment.currency,
+            billingCurrency: terms.currency,
+            academyCurrency: familyPricing.academy?.currency,
             lessonDates: [date],
             now,
           }),
@@ -294,6 +302,7 @@ export async function readClassroomRateChange(
     enrollmentId: enrollment.id,
     familyId: applied.terms.billingFamilyId,
     classroomTitle: enrollment.classroomTitle,
+    currency: applied.terms.currency,
     noticeDays,
     requestedFrom,
     effectiveFrom,
@@ -348,7 +357,9 @@ export async function notifyClassroomRateChange(
     dedupeKey: `billing_notice:rate_change:${settingId}`,
     amountMinor: change.after.familyMinor,
     previousAmountMinor: change.before.familyMinor,
-    currency,
+    // The amounts are the family's, in its billing currency, whatever the
+    // pricing row's own currency.
+    currency: change.currency ?? currency,
     effectiveFrom: change.effectiveFrom,
     classroomTitle: change.classroomTitle,
     classroomId,
