@@ -215,13 +215,10 @@ export function StaffTeamForm({
   orgId,
   orgSlug,
   teamId,
-  teamPermissions = false,
 }: {
   orgId: string;
   orgSlug: string;
   teamId?: string;
-  /** enable-team-permissions: the team's kind and what it may do (ADR-037). */
-  teamPermissions?: boolean;
 }) {
   const router = useRouter();
   const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
@@ -364,7 +361,8 @@ export function StaffTeamForm({
         : draft.classrooms,
       familyIds: draft.families,
       tutorProfileIds: draft.tutors,
-      ...(teamPermissions ? { kind: draft.kind, permissions: draft.permissions } : {}),
+      kind: draft.kind,
+      permissions: draft.permissions,
     };
     try {
       if (team) {
@@ -471,9 +469,7 @@ export function StaffTeamForm({
                   icon: Users,
                 },
                 { id: 'looks-after', label: 'Looks after', icon: Building2 },
-                ...(teamPermissions
-                  ? [{ id: 'permissions', label: 'What it may do', icon: ShieldCheck }]
-                  : []),
+                { id: 'permissions', label: 'What it may do', icon: ShieldCheck },
               ],
             ]}
           />
@@ -650,91 +646,89 @@ export function StaffTeamForm({
             ) : null}
           </TabsContent>
 
-          {teamPermissions ? (
-            <TabsContent
-              value="permissions"
-              forceMount
-              className={ADMIN_EDITOR_TAB_CONTENT_CLASS}
+          <TabsContent
+            value="permissions"
+            forceMount
+            className={ADMIN_EDITOR_TAB_CONTENT_CLASS}
+          >
+            <AdminEditorCard
+              title="What it may do"
+              description="What the team’s members may do on the classrooms, families and tutors it looks after, on top of their own role. Saved now, these don’t give access yet: each area starts using them as it is switched over."
             >
-              <AdminEditorCard
-                title="What it may do"
-                description="What the team’s members may do on the classrooms, families and tutors it looks after, on top of their own role. Saved now, these don’t give access yet: each area starts using them as it is switched over."
-              >
-                <div className="flex flex-col gap-5">
-                  <AdminField
+              <div className="flex flex-col gap-5">
+                <AdminField
+                  id={`${ids}-kind`}
+                  label="Kind"
+                  description={STAFF_TEAM_KIND_DETAILS[draft.kind].description}
+                >
+                  <AdminNativeSelect
                     id={`${ids}-kind`}
-                    label="Kind"
-                    description={STAFF_TEAM_KIND_DETAILS[draft.kind].description}
+                    className="sm:max-w-xs"
+                    value={draft.kind}
+                    disabled={!canManage}
+                    onChange={(event) => {
+                      if (isStaffTeamKind(event.target.value)) {
+                        chooseKind(event.target.value);
+                      }
+                    }}
                   >
-                    <AdminNativeSelect
-                      id={`${ids}-kind`}
-                      className="sm:max-w-xs"
-                      value={draft.kind}
-                      disabled={!canManage}
-                      onChange={(event) => {
-                        if (isStaffTeamKind(event.target.value)) {
-                          chooseKind(event.target.value);
-                        }
-                      }}
-                    >
-                      {STAFF_TEAM_KINDS.map((kind) => (
-                        <option key={kind} value={kind}>
-                          {STAFF_TEAM_KIND_DETAILS[kind].label}
-                        </option>
-                      ))}
-                    </AdminNativeSelect>
-                  </AdminField>
-                  {canManage && kindLeftOut.length ? (
-                    <p className="text-sm text-muted-foreground">
-                      Left out, as you don’t hold{' '}
-                      {kindLeftOut.length === 1 ? 'it' : 'them'}:{' '}
-                      {kindLeftOut
-                        .map((key) => ORG_PERMISSION_DETAILS[key].label)
-                        .join(', ')}
-                      .
-                    </p>
-                  ) : null}
-                  {PERMISSION_GROUPS.map((group) => (
-                    <fieldset key={group.id} className="space-y-2">
-                      <legend className="text-sm font-medium">{group.label}</legend>
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        {group.keys.map((key) => {
-                          const id = `${ids}-permission-${key}`;
-                          const why =
-                            canManage && !mayGive(key)
-                              ? isOwnerGrantedPermissionKey(key)
-                                ? 'Only owners can give this.'
-                                : 'You don’t hold this, so you can’t give or take it away.'
-                              : undefined;
-                          return (
-                            <AdminToggleField
-                              key={key}
-                              id={id}
-                              label={ORG_PERMISSION_DETAILS[key].label}
-                              description={why}
-                            >
-                              <AdminNativeCheckbox
-                                id={id}
-                                checked={draft.permissions.includes(key)}
-                                disabled={!mayGive(key)}
-                                onChange={(event) =>
-                                  togglePermission(key, event.target.checked)
-                                }
-                              />
-                            </AdminToggleField>
-                          );
-                        })}
-                      </div>
-                    </fieldset>
-                  ))}
+                    {STAFF_TEAM_KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {STAFF_TEAM_KIND_DETAILS[kind].label}
+                      </option>
+                    ))}
+                  </AdminNativeSelect>
+                </AdminField>
+                {canManage && kindLeftOut.length ? (
                   <p className="text-sm text-muted-foreground">
-                    Adding people to a team, or giving it more to look after, needs every
-                    permission it gives.
+                    Left out, as you don’t hold {kindLeftOut.length === 1 ? 'it' : 'them'}
+                    :{' '}
+                    {kindLeftOut
+                      .map((key) => ORG_PERMISSION_DETAILS[key].label)
+                      .join(', ')}
+                    .
                   </p>
-                </div>
-              </AdminEditorCard>
-            </TabsContent>
-          ) : null}
+                ) : null}
+                {PERMISSION_GROUPS.map((group) => (
+                  <fieldset key={group.id} className="space-y-2">
+                    <legend className="text-sm font-medium">{group.label}</legend>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {group.keys.map((key) => {
+                        const id = `${ids}-permission-${key}`;
+                        const why =
+                          canManage && !mayGive(key)
+                            ? isOwnerGrantedPermissionKey(key)
+                              ? 'Only owners can give this.'
+                              : 'You don’t hold this, so you can’t give or take it away.'
+                            : undefined;
+                        return (
+                          <AdminToggleField
+                            key={key}
+                            id={id}
+                            label={ORG_PERMISSION_DETAILS[key].label}
+                            description={why}
+                          >
+                            <AdminNativeCheckbox
+                              id={id}
+                              checked={draft.permissions.includes(key)}
+                              disabled={!mayGive(key)}
+                              onChange={(event) =>
+                                togglePermission(key, event.target.checked)
+                              }
+                            />
+                          </AdminToggleField>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                ))}
+                <p className="text-sm text-muted-foreground">
+                  Adding people to a team, or giving it more to look after, needs every
+                  permission it gives.
+                </p>
+              </div>
+            </AdminEditorCard>
+          </TabsContent>
         </Tabs>
 
         <AdminFormStatus error={formError} />

@@ -41,10 +41,7 @@ import {
 } from '@iconicedu/shared-types';
 import { loadOrgAccess, requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import { listOrgAdminMembers } from '@iconicedu/api/lib/org/permission-holders';
-import {
-  assertDedicatedStaffEnabled,
-  isTeamPermissionsEnabled,
-} from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
+import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
 import {
@@ -317,13 +314,6 @@ export class StaffTeamsService {
   ): Promise<OrgAccessVM> {
     await assertDedicatedStaffEnabled(authUserId);
     return requireOrgPermission(authUserId, orgId, permission);
-  }
-
-  /** Kinds and permissions are changed only while enable-team-permissions is on. */
-  private async assertTeamPermissionsEnabled(authUserId: string): Promise<void> {
-    if (!(await isTeamPermissionsEnabled(authUserId))) {
-      throw new ForbiddenException('Team permissions are not available yet.');
-    }
   }
 
   async list(authUserId: string, orgIdInput: unknown): Promise<StaffTeamsResponse> {
@@ -838,9 +828,6 @@ export class StaffTeamsService {
     }
     const kind = input.kind ?? 'custom';
     const permissions = input.permissions ?? [];
-    if (kind !== 'custom' || permissions.length) {
-      await this.assertTeamPermissionsEnabled(authUserId);
-    }
     assertMayGive(access, permissions, 'give a team these permissions');
     this.assertMayChangeClassrooms(access, input.learningSpaceIds, []);
     await this.assertMembers(input.orgId, input.memberProfileIds, []);
@@ -898,10 +885,6 @@ export class StaffTeamsService {
       requireHeld(access, 'teams.manage');
     }
     const seesClassrooms = access.permissions.includes('classrooms.view');
-    const flagOn =
-      input.kind !== undefined || input.permissions !== undefined
-        ? await isTeamPermissionsEnabled(authUserId)
-        : false;
     try {
       await this.prisma.$transaction(async (tx) => {
         const [team] = await tx.$queryRaw<TeamRow[]>`
@@ -954,9 +937,6 @@ export class StaffTeamsService {
           kind !== team.kind ||
           permissionsAdded.length > 0 ||
           permissionsRemoved.length > 0;
-        if (grantsChanged && !flagOn) {
-          throw new ForbiddenException('Team permissions are not available yet.');
-        }
         const membersAdded = input.memberProfileIds.filter(
           (id) => !current.memberProfileIds.includes(id),
         );

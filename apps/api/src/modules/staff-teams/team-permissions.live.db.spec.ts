@@ -2,7 +2,6 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import {
-  platformFeatureFlagKeys,
   type OrgPermissionKey,
   type StaffTeamSavePayload,
   type StaffTeamVM,
@@ -15,11 +14,9 @@ import {
 } from '../../../test/live-conversations';
 import { StaffTeamsService } from './staff-teams.service';
 
-const mockFlags: Record<string, boolean> = {};
 jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
-  evaluateApiBooleanFlag: async ({ flagKey }: { flagKey: string }) =>
-    mockFlags[flagKey] ?? true,
+  evaluateApiBooleanFlag: async () => true,
 }));
 jest.mock('@iconicedu/api/lib/activity-feed/activity-publisher', () => ({
   publishActivityEvent: async () => null,
@@ -129,9 +126,6 @@ describeLive('team permissions (live)', () => {
     await prisma?.$disconnect();
     await world?.stop();
   }, 60_000);
-  beforeEach(() => {
-    for (const key of Object.keys(mockFlags)) delete mockFlags[key];
-  });
 
   it('stores a team’s kind and permissions, in the catalogue’s order, and records them', async () => {
     const team = await create(owner, {
@@ -182,23 +176,6 @@ describeLive('team permissions (live)', () => {
         update public.staff_teams set permissions = array['roles.manage']
          where org_id = ${world.orgId}::uuid`,
     ).rejects.toThrow(/staff_teams_permissions_check/);
-  });
-
-  it('keeps kinds and permissions as they are while the flag is off', async () => {
-    mockFlags[platformFeatureFlagKeys.enableTeamPermissions] = false;
-    await refused(create(owner, { kind: 'billing' }), /not available yet/);
-    const team = await create(owner);
-    await refused(
-      update(owner, team, { permissions: ['classrooms.view'] }),
-      /not available yet/,
-    );
-    // Saving the same values, or leaving them out, still works.
-    const renamed = await update(owner, team, {
-      name: `${team.name} renamed`,
-      kind: 'custom',
-      permissions: [],
-    });
-    expect(renamed.name).toMatch(/renamed$/);
   });
 
   it('needs teams.manage to make or staff a team, and staff.assign for what it looks after', async () => {

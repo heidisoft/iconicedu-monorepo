@@ -18,11 +18,7 @@ export default async function StaffTeamsPage({
 
   return (
     <AdminPageShell title="Teams" menu={<AdminAreaMenu area="users" activeId="teams" />}>
-      <StaffTeamsManager
-        orgId={org.id}
-        orgSlug={orgSlug}
-        teamPermissions={org.teamPermissions}
-      />
+      <StaffTeamsManager orgId={org.id} orgSlug={orgSlug} />
     </AdminPageShell>
   );
 }

@@ -339,23 +339,6 @@ export const enableDedicatedStaff = flag<boolean, { profileId?: string | null }>
   },
 });
 
-export const enableTeamPermissions = flag<boolean, { profileId?: string | null }>({
-  key: platformFeatureFlagKeys.enableTeamPermissions,
-  description:
-    'Team permissions (ADR-037): a team’s kind and what its members may do on what it looks after. Needs enable-dedicated-staff. The API checks it too.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableTeamPermissions,
-      profileId: entities?.profileId,
-    });
-  },
-});
-
 export const enableActivityHistory = flag<boolean, { profileId?: string | null }>({
   key: platformFeatureFlagKeys.enableActivityHistory,
   description:

@@ -73,8 +73,8 @@ menu or its page, after a confirmation.
   (409). There is no picker for people on a classroom; anyone added directly before shows under
   **Added directly** and can be removed. **Manage teams** links to the Teams page.
 - Being on a team gives no access yet, and sends no notice.
-- **Kinds and permissions** ([ADR-037](../decisions/037-teams-grant-permissions-on-what-they-look-after.md),
-  behind `enable-team-permissions`). A team's page has a **What it may do** tab: a **Kind** (Home pod,
+- **Kinds and permissions** ([ADR-037](../decisions/037-teams-grant-permissions-on-what-they-look-after.md)).
+  A team's page has a **What it may do** tab: a **Kind** (Home pod,
   Classroom support, Scheduling, Billing, Payouts or Custom), which fills in the permissions it starts
   with, and the permissions its members are to have on what it looks after. Only per-record
   permissions can be chosen. They are stored but **not used for access yet**; later steps switch each
@@ -387,10 +387,6 @@ change. Removing someone sends nothing.
 
 `enable-dedicated-staff`, off by default. While it is off the screens (Teams included) are hidden and
 the API refuses `/staff-assignments` and `/staff-teams`. The tables and permission exist either way.
-
-`enable-team-permissions`, off by default, shows teams' kinds and **What it may do**. While it is off
-the API refuses changes to a team's kind or permissions; the checks on who may add people or give a
-team more to look after still apply to what is stored.
 
 Routing does not depend on the flag: it follows any assignments that exist. Turning the flag off after
 assigning people hides the screens but keeps sending work to them. It also leaves contacts set to

@@ -149,10 +149,11 @@ start kept to their team when routed. Confidential requests keep their own rule 
 - Direct assignments still give nothing. Choosing a lead who can't see the family or classrooms
   shows the existing warning, now naming the missing team access.
 
-### 8. Rolled out in steps, behind its own flag
+### 8. Rolled out in steps
 
-The flag `enable-team-permissions` (off by default; needs `enable-dedicated-staff`) turns team
-grants on. While it is off, teams grant nothing and the team permission editor is hidden.
+There is no flag of its own: none of this is live yet, and the Teams pages and `/staff-teams` are
+already behind `enable-dedicated-staff`. (Proposed with an `enable-team-permissions` flag; dropped
+the day it was accepted for that reason.)
 
 1. `teams.manage`, kinds, the permission editor and the escalation checks (§4–§5). Grants are
    stored but not yet used.
@@ -178,9 +179,6 @@ used, and the frontend table-access baseline is not extended.
   its permissions, adding members, giving it a classroom, family or tutor on its page or from a
   classroom's, family's or tutor's own teams, and choosing it as the team for new families or
   tutors. For a billing team, taking people off and archiving it are owner-only too.
-- While `enable-team-permissions` is off the API refuses any change to a kind or permissions, and
-  the checks above still run on what is stored, so turning the flag on later can't release access
-  given in the meantime.
 - Nothing reads the permissions yet, so step 1 sends no notice of access gained or lost and shows
   no "where this comes from". Both come with step 2, when a grant first means something.
 
@@ -237,4 +235,4 @@ used, and the frontend table-access baseline is not extended.
   [ADR-029](029-dedicated-staff-for-families-and-classrooms.md), [ADR-036](036-staff-teams-for-classrooms.md)
 - Permission catalogue: `packages/shared-types/src/payloads/org-access.ts`
 - Current check: `has_org_permission_for_user()`; API module `apps/api/src/modules/staff-teams`
-- Step 1: migration `20261229200000_team_permissions.sql`; flag `enable-team-permissions`
+- Step 1: migration `20261229200000_team_permissions.sql`

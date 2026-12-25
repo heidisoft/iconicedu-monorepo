@@ -149,7 +149,7 @@ INSERT INTO public.staff_teams (id, org_id, name, description, created_by) VALUE
 ON CONFLICT DO NOTHING;
 
 -- Kinds, with the permissions each kind starts with (ADR-037). Stored only: they give no
--- access yet. Shown under "What it may do" with enable-team-permissions on.
+-- access yet. Shown under "What it may do" on each team's page.
 UPDATE public.staff_teams AS t
    SET kind = v.kind, permissions = v.permissions
   FROM (VALUES

@@ -239,11 +239,13 @@ it('lets someone who only assigns staff open a team, but not make or archive one
   expect(push).toHaveBeenCalledWith('/acme/admin/users/teams/t1');
 });
 
-it('shows a team’s kind only with team permissions on', async () => {
+it('shows a team’s kind beside its name, but not Custom', async () => {
   data.teams[0]!.kind = 'scheduling';
-  const { unmount } = render(<StaffTeamsManager orgId="org" orgSlug="acme" />);
-  expect((await teamsTable()).queryByText('Scheduling')).toBeNull();
-  unmount();
-  render(<StaffTeamsManager orgId="org" orgSlug="acme" teamPermissions />);
+  renderList();
   expect((await teamsTable()).getByText('Scheduling')).toBeInTheDocument();
+});
+
+it('shows no kind for a custom team', async () => {
+  renderList();
+  expect((await teamsTable()).queryByText('Custom')).toBeNull();
 });

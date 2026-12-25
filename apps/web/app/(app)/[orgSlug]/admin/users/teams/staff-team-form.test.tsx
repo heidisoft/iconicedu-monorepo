@@ -72,6 +72,8 @@ it('creates a team, then goes back to Teams', async () => {
       learningSpaceIds: ['physics'],
       familyIds: [],
       tutorProfileIds: [],
+      kind: 'custom',
+      permissions: [],
     }),
   );
   expect(push).toHaveBeenCalledWith('/acme/admin/users/teams');
@@ -96,6 +98,8 @@ it('edits a team, sending the version it was opened at', async () => {
       learningSpaceIds: ['algebra'],
       familyIds: [],
       tutorProfileIds: [],
+      kind: 'custom',
+      permissions: [],
       version: 'v1',
     }),
   );
@@ -200,22 +204,10 @@ it('offers no form to someone who can’t change teams', async () => {
   expect(get).toHaveBeenCalledTimes(1);
 });
 
-const openWithPermissions = async (teamId?: string) => {
-  render(<StaffTeamForm orgId="org" orgSlug="acme" teamId={teamId} teamPermissions />);
-  return within(
-    await screen.findByRole('form', { name: teamId ? 'Edit Maths support' : 'New team' }),
-  );
-};
-
-it('hides what a team may do while team permissions are off', async () => {
-  const form = await openTeam('t1');
-  expect(form.queryByRole('tab', { name: 'What it may do' })).toBeNull();
-});
-
 it('fills a team’s permissions from its kind, and sends them', async () => {
   const user = userEvent.setup();
   post.mockResolvedValue({});
-  const form = await openWithPermissions();
+  const form = await openTeam();
   await user.type(form.getByLabelText('Name'), 'Timetable');
   await user.click(form.getByRole('tab', { name: 'What it may do' }));
   await user.selectOptions(form.getByLabelText('Kind'), 'scheduling');
@@ -237,7 +229,7 @@ it('fills a team’s permissions from its kind, and sends them', async () => {
 
 it('leaves out what the reader can’t give, and says why', async () => {
   const user = userEvent.setup();
-  const form = await openWithPermissions();
+  const form = await openTeam();
   await user.click(form.getByRole('tab', { name: 'What it may do' }));
   await user.selectOptions(form.getByLabelText('Kind'), 'billing');
   expect(form.getByLabelText('View users & families')).toBeChecked();
@@ -253,7 +245,7 @@ it('leaves out what the reader can’t give, and says why', async () => {
 
 it('ticks the view with an action, and takes the action away with the view', async () => {
   const user = userEvent.setup();
-  const form = await openWithPermissions();
+  const form = await openTeam();
   await user.click(form.getByRole('tab', { name: 'What it may do' }));
   await user.click(form.getByLabelText('Change schedules'));
   expect(form.getByLabelText('View classrooms')).toBeChecked();
@@ -266,7 +258,7 @@ it('lets someone who only assigns staff change what a team looks after, and noth
   data.canManage = false;
   data.grantablePermissions = [];
   put.mockResolvedValue({});
-  const form = await openWithPermissions('t1');
+  const form = await openTeam('t1');
   expect(form.getByLabelText('Name')).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull();
   await user.click(form.getByRole('tab', { name: 'What it may do' }));

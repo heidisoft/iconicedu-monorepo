@@ -298,12 +298,9 @@ function MemberNames({ team }: { team: StaffTeamVM }) {
 export function StaffTeamsManager({
   orgId,
   orgSlug,
-  teamPermissions = false,
 }: {
   orgId: string;
   orgSlug: string;
-  /** enable-team-permissions: show each team's kind (ADR-037). */
-  teamPermissions?: boolean;
 }) {
   const router = useRouter();
   const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
@@ -463,7 +460,7 @@ export function StaffTeamsManager({
                       ) : (
                         <p className="font-medium">{team.name}</p>
                       )}
-                      {teamPermissions && team.kind !== 'custom' ? (
+                      {team.kind !== 'custom' ? (
                         <Badge variant="outline" className="ml-2 align-middle">
                           {STAFF_TEAM_KIND_DETAILS[team.kind].label}
                         </Badge>
