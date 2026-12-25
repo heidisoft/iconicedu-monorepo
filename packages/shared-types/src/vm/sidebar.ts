@@ -18,7 +18,8 @@ export type SidebarIconKey =
   | 'send'
   | 'assessments'
   | 'billing'
-  | 'book';
+  | 'book'
+  | 'gift';
 
 export type SidebarIconComponent = React.ComponentType<{ className?: string }>;
 

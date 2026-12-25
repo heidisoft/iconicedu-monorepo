@@ -11,6 +11,7 @@ import {
   CalendarPlus,
   ClipboardList,
   CreditCard,
+  Gift,
   Earth,
   Home,
   Languages,
@@ -110,6 +111,7 @@ const ICONS = {
   assessments: ClipboardList,
   billing: CreditCard,
   book: CalendarPlus,
+  gift: Gift,
 } as const;
 
 function resolveDashboardBasePath(activePath?: string | null): string {

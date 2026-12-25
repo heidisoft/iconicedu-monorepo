@@ -178,6 +178,8 @@ export interface StripeConnectEvent {
   refundUpdate?: ProviderRefundUpdate;
   familyPayment?: FamilyPaymentEvent;
   savedPaymentMethod?: SavedPaymentMethodEvent;
+  /** ADR-033: a gift to a tutor was paid. */
+  tutorGift?: TutorGiftEvent;
 }
 
 /** A family payment's result: Checkout or an automatic charge (TASK-011, TASK-013). */
@@ -259,6 +261,47 @@ export function familyPaymentEvent(event: Stripe.Event): FamilyPaymentEvent | un
   }
 }
 
+/**
+ * ADR-033: a paid gift checkout. Gifts take cards and Link only, which settle at
+ * once, so a completed, paid session carrying the gift's id is the only event.
+ */
+export interface TutorGiftEvent {
+  giftId: string;
+  paymentIntentId: string;
+  amountMinor: number;
+  currency: string;
+}
+
+export function tutorGiftEvent(event: Stripe.Event): TutorGiftEvent | undefined {
+  if (!event.account) return;
+  if (
+    event.type !== 'checkout.session.completed' &&
+    event.type !== 'checkout.session.async_payment_succeeded'
+  )
+    return;
+  const session = event.data.object;
+  const giftId = session.metadata?.tutor_gift_id;
+  if (
+    !giftId ||
+    !UUID.test(giftId) ||
+    session.client_reference_id !== giftId ||
+    session.mode !== 'payment' ||
+    session.payment_status !== 'paid' ||
+    typeof session.payment_intent !== 'string' ||
+    typeof session.amount_total !== 'number' ||
+    !Number.isSafeInteger(session.amount_total) ||
+    session.amount_total <= 0 ||
+    !session.currency
+  )
+    return;
+  return {
+    giftId,
+    paymentIntentId: session.payment_intent,
+    amountMinor: session.amount_total,
+    currency: session.currency.toUpperCase(),
+  };
+}
+
 export function savedPaymentMethodEvent(
   event: Stripe.Event,
 ): SavedPaymentMethodEvent | undefined {
@@ -278,6 +321,43 @@ export function savedPaymentMethodEvent(
     };
   if (session.mode !== 'setup' || typeof session.setup_intent !== 'string') return;
   return { methodId, setupSessionId: session.id, setupIntentId: session.setup_intent };
+}
+
+/** ADR-033: a gift and its processing fee, as two lines on one payment. */
+export interface GiftCheckoutInput {
+  giftId: string;
+  accountId: string;
+  currency: string;
+  giftMinor: number;
+  feeMinor: number;
+  tutorName: string;
+  customerEmail?: string;
+  successUrl: string;
+  cancelUrl: string;
+  ui?: CheckoutUi;
+}
+
+export function giftCheckoutLines(input: GiftCheckoutInput) {
+  const currency = input.currency.toLowerCase();
+  const lines = [
+    { name: `Gift for ${input.tutorName}`.slice(0, 250), amountMinor: input.giftMinor },
+    ...(input.feeMinor > 0
+      ? [
+          {
+            name: 'Processing fee, so your tutor receives the whole gift',
+            amountMinor: input.feeMinor,
+          },
+        ]
+      : []),
+  ];
+  return lines.map((line) => ({
+    quantity: 1,
+    price_data: {
+      currency,
+      unit_amount: line.amountMinor,
+      product_data: { name: line.name },
+    },
+  }));
 }
 
 export interface FamilyCheckoutInput {
@@ -535,6 +615,8 @@ export interface StripeConnectGateway {
   }): Promise<{ id: string; status: ProviderRefundStatus; failureReason: string | null }>;
   /** Checkout for a family payment of open items (TASK-011). */
   createFamilyCheckoutSession(input: FamilyCheckoutInput): Promise<CheckoutSessionHandle>;
+  /** ADR-033: checkout for a gift to a tutor, with its processing fee. */
+  createGiftCheckoutSession(input: GiftCheckoutInput): Promise<CheckoutSessionHandle>;
   /** The family's Stripe customer on the organization's account (CON-002), created once. */
   ensureCustomer(input: {
     accountId: string;
@@ -1176,6 +1258,26 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
     return checkoutSessionHandle(session, input.ui);
   }
 
+  async createGiftCheckoutSession(input: GiftCheckoutInput) {
+    const stripe = await this.on(input.accountId);
+    const session = await stripe.checkout.sessions.create(
+      {
+        mode: 'payment',
+        allowed_payment_method_types: ['card', 'link'],
+        ...(input.customerEmail ? { customer_email: input.customerEmail } : {}),
+        payment_intent_data: { metadata: { tutor_gift_id: input.giftId } },
+        ...checkoutUiParams(input.ui, input),
+        client_reference_id: input.giftId,
+        metadata: { tutor_gift_id: input.giftId },
+        line_items: giftCheckoutLines(input),
+        // Stripe's shortest lifetime: an abandoned gift doesn't linger.
+        expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
+      },
+      { idempotencyKey: uiKey(`tutor-gift:${input.giftId}`, input.ui) },
+    );
+    return checkoutSessionHandle(session, input.ui);
+  }
+
   async ensureCustomer(input: {
     accountId: string;
     billingAccountId: string;
@@ -1359,5 +1461,6 @@ function toConnectEvent(event: Stripe.Event): StripeConnectEvent {
     refundUpdate: refundUpdate(event),
     familyPayment: familyPaymentEvent(event),
     savedPaymentMethod: savedPaymentMethodEvent(event),
+    tutorGift: tutorGiftEvent(event),
   };
 }

@@ -75,6 +75,11 @@ export interface BillingNoticeEventV1 {
   subjectName?: string | null;
   /** The child the family chose, for the tutor. */
   learnerName?: string | null;
+  /** ADR-033: the gift, who reads it (for where it links), who it is from, and the note. */
+  giftId?: string | null;
+  giftFor?: 'tutor' | 'family' | null;
+  fromName?: string | null;
+  notePreview?: string | null;
 }
 
 export type BillingNoticeInput = Omit<
@@ -286,6 +291,10 @@ export async function publishBillingNoticeActivity(
         tutorName: event.tutorName ?? null,
         rateFor: event.rateFor ?? null,
         declineReason: event.declineReason ?? null,
+        giftId: event.giftId ?? null,
+        giftFor: event.giftFor ?? null,
+        fromName: event.fromName ?? null,
+        notePreview: event.notePreview ?? null,
       },
       dedupeKey: `${outboxDedupeKey}:${profileId}`,
       throwOnError: true,

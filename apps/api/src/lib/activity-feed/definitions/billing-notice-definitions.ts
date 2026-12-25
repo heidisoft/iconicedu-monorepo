@@ -25,6 +25,8 @@ type BillingNoticeSpec = {
   headline: (notice: BillingNoticeCopyInput) => string;
   summary: (notice: BillingNoticeCopyInput) => string;
   action: string;
+  /** The inbox icon; billing notices default to a card. */
+  iconKey?: 'Star' | 'MessageSquareHeart' | 'CheckCircle2';
 };
 
 export type BillingNoticeCopyInput = {
@@ -70,6 +72,9 @@ export type BillingNoticeCopyInput = {
   /** A tutor's new class offer (ADR-032 §7). */
   subjectName: string | null;
   learnerName: string | null;
+  /** ADR-033: who a gift's card is from, and the start of a thank-you note. */
+  fromName: string | null;
+  notePreview: string | null;
 };
 
 const lessons = (n: BillingNoticeCopyInput) =>
@@ -425,6 +430,35 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
       }${n.estimate ? `Pay-after lessons this month come to about ${n.estimate} so far; that bill follows after the month ends.` : ''}`.trim(),
     action: 'View billing',
   },
+  'billing.gift.received': {
+    mandatory: false,
+    tone: 'success',
+    importance: 'important',
+    iconKey: 'Star',
+    headline: (n) => `${n.fromName ?? 'A family'} sent you a gift`,
+    summary: (n) =>
+      `${n.amount ? `${n.amount}, with a card. ` : 'With a card. '}It comes to you in full with your next pay. Write them a thank-you note.`,
+    action: 'Open the card',
+  },
+  'billing.gift.thanked': {
+    mandatory: false,
+    tone: 'success',
+    importance: 'important',
+    iconKey: 'MessageSquareHeart',
+    headline: (n) => `${n.tutorName ?? 'Your tutor'} sent you a thank-you note`,
+    summary: (n) =>
+      n.notePreview ? `“${n.notePreview}”` : 'Open it to read what they wrote.',
+    action: 'Read the note',
+  },
+  'billing.gift.passed_on': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'normal',
+    iconKey: 'CheckCircle2',
+    headline: (n) => `${n.amount ?? 'Your gifts'} in gifts came with your pay`,
+    summary: () => 'The academy has paid you the gifts families sent.',
+    action: 'View gifts',
+  },
   'billing.card.expiring': {
     mandatory: false,
     tone: 'warning',
@@ -562,6 +596,15 @@ export function formatBillingAmount(amountMinor: unknown, currency: unknown) {
   }
 }
 
+/** The start of a thank-you note, cut at a word, for the notice summary. */
+function notePreviewOf(value: unknown) {
+  const text = asText(value)?.replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  if (text.length <= 140) return text;
+  const cut = text.slice(0, 140);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 100))}…`;
+}
+
 function asText(value: unknown) {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
@@ -598,6 +641,8 @@ export function billingNoticeCopy(
         : null,
     lessonCount: typeof payload.lessonCount === 'number' ? payload.lessonCount : null,
     subjectName: asText(payload.subjectName),
+    fromName: asText(payload.fromName),
+    notePreview: notePreviewOf(payload.notePreview),
     learnerName: asText(payload.learnerName),
   };
 }
@@ -633,8 +678,22 @@ const CLASS_OFFER_PATHS: Record<string, string> = {
   staff: 'admin/billing/proposals',
 };
 
+/** ADR-033: the tutor opens the gifts they received; the family, the gifts they sent. */
+const GIFT_PATHS: Record<string, string> = {
+  tutor: 'gifts?tab=received',
+  family: 'gifts',
+};
+
 function billingHref(payload: Record<string, unknown>) {
   const orgSlug = asText(payload.orgSlug);
+  const giftPath = GIFT_PATHS[asText(payload.giftFor) ?? ''];
+  if (giftPath) {
+    const giftId = asText(payload.giftId);
+    const path = giftId
+      ? `${giftPath}${giftPath.includes('?') ? '&' : '?'}gift=${encodeURIComponent(giftId)}`
+      : giftPath;
+    return `${orgSlug ? `/${orgSlug}` : '..'}/${path}`;
+  }
   const proposalPath =
     LESSON_PROPOSAL_PATHS[asText(payload.proposalFor) ?? ''] ??
     CLASS_OFFER_PATHS[asText(payload.classOfferFor) ?? ''];
@@ -740,7 +799,11 @@ export function buildBillingNoticeDefinitions(): Record<string, BillingDefinitio
         const copy = billingNoticeCopy(payload);
         return {
           verb,
-          leading: { kind: 'icon', iconKey: 'CreditCard', tone: spec.tone },
+          leading: {
+            kind: 'icon',
+            iconKey: spec.iconKey ?? 'CreditCard',
+            tone: spec.tone,
+          },
           headline: {
             primary: spec.headline(copy),
             ...(copy.familyName ? { secondary: copy.familyName } : {}),

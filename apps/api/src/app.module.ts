@@ -22,6 +22,7 @@ import { OrgProfileModule } from '@iconicedu/api/modules/org-profile/org-profile
 import { BillingPricingModule } from '@iconicedu/api/modules/billing/billing-pricing.module';
 import { BookingModule } from '@iconicedu/api/modules/booking/booking.module';
 import { PaymentProvidersModule } from '@iconicedu/api/modules/payments/payment-providers.module';
+import { GiftsModule } from '@iconicedu/api/modules/gifts/gifts.module';
 import { ReportsModule } from '@iconicedu/api/modules/reports/reports.module';
 import { StaffHomeModule } from '@iconicedu/api/modules/staff-home/staff-home.module';
 import { FxModule } from '@iconicedu/api/modules/fx/fx.module';
@@ -89,6 +90,7 @@ import { RequestLoggingInterceptor } from '@iconicedu/api/observability/request-
     BillingPricingModule,
     BookingModule,
     PaymentProvidersModule,
+    GiftsModule,
     FxModule,
     MessagePinsModule,
     MessageSearchModule,

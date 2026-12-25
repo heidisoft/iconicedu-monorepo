@@ -33,6 +33,7 @@ export const platformFeatureFlagKeys = {
   enableMobileInstantSend: 'enable-mobile-instant-send',
   enableMobileAppTour: 'enable-mobile-app-tour',
   enableWorkspaceCreation: 'enable-workspace-creation',
+  enableTutorGifts: 'enable-tutor-gifts',
   mobileMinAppVersion: 'mobile-min-app-version',
 } as const;
 

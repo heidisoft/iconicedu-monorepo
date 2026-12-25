@@ -46,6 +46,7 @@ import {
   recordFamilyPaymentResult,
   recordSavedPaymentMethod,
 } from './verified-family-payment';
+import { recordTutorGiftPayment } from './verified-tutor-gift';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type Tx = Prisma.TransactionClient;
@@ -677,6 +678,11 @@ export class PaymentProvidersService {
       const { accountId, familyPayment } = event;
       await this.prisma.$transaction((tx) =>
         recordFamilyPaymentResult(tx, accountId, familyPayment),
+      );
+    } else if (event.accountId && event.tutorGift) {
+      const { accountId, tutorGift } = event;
+      await this.prisma.$transaction((tx) =>
+        recordTutorGiftPayment(tx, accountId, tutorGift),
       );
     } else if (event.accountId && event.savedPaymentMethod) {
       await this.saveCard(event.accountId, event.savedPaymentMethod);

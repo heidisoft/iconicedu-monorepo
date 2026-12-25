@@ -57,6 +57,7 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [030](030-in-page-payments-on-the-academys-own-stripe.md)     | In-page payments on the academy's own Stripe account, with no platform fee or Stripe Connect     | Proposed |
 | [031](031-one-audit-log-for-everyone.md)                      | One audit log for the whole product, shown to admins, staff and everyone else, with pino logs    | Proposed |
 | [032](032-tutor-self-service-switched-on-by-scope.md)         | Tutor self-service: invites, extra lessons and lesson counts, switched on by scope               | Proposed |
+| [033](033-gifts-to-tutors-through-the-academy.md)             | Gifts to tutors through the academy, paid out with the tutor's pay                               | Proposed |
 
 ## Creating a new ADR
 

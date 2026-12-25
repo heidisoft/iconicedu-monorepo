@@ -144,7 +144,7 @@ export type CheckoutStartVM =
  * never on the form's word alone.
  */
 export interface CheckoutStateVM {
-  kind: 'booking' | 'payment' | 'card';
+  kind: 'booking' | 'payment' | 'card' | 'gift';
   state: 'pending' | 'settled' | 'failed' | 'expired';
   /** Booking only, once settled: booked, or kept as credit because the time was gone. */
   bookingOutcome: 'confirmed' | 'credit_only' | null;

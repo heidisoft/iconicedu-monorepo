@@ -79,6 +79,9 @@ export type BillingNoticeVerbVM =
   | 'billing.cancellation_terms.submitted'
   | 'billing.cancellation_terms.approved'
   | 'billing.cancellation_terms.declined'
+  | 'billing.gift.received'
+  | 'billing.gift.thanked'
+  | 'billing.gift.passed_on'
   | 'billing.coming_up'
   | 'billing.card.expiring';
 

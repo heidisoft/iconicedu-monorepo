@@ -17,6 +17,7 @@ const {
   buildAdminMenuSectionsMock,
   enableAssessmentsRunMock,
   enableWorkspaceCreationRunMock,
+  enableTutorGiftsRunMock,
   getOrgAccessMock,
   shouldRedirectToAuthResumeMock,
   resolveOrgDashboardPathMock,
@@ -38,6 +39,7 @@ const {
   buildAdminMenuSectionsMock: vi.fn(),
   enableAssessmentsRunMock: vi.fn(),
   enableWorkspaceCreationRunMock: vi.fn(),
+  enableTutorGiftsRunMock: vi.fn(),
   getOrgAccessMock: vi.fn(),
   shouldRedirectToAuthResumeMock: vi.fn(),
   resolveOrgDashboardPathMock: vi.fn(),
@@ -119,6 +121,9 @@ vi.mock('@iconicedu/web/flags', () => ({
   enableWorkspaceCreation: {
     run: (...args: unknown[]) => enableWorkspaceCreationRunMock(...args),
   },
+  enableTutorGifts: {
+    run: (...args: unknown[]) => enableTutorGiftsRunMock(...args),
+  },
 }));
 
 vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
@@ -163,6 +168,8 @@ describe('org layout persona flags', () => {
     buildAdminMenuSectionsMock.mockReset();
     enableAssessmentsRunMock.mockReset();
     enableWorkspaceCreationRunMock.mockReset();
+    enableTutorGiftsRunMock.mockReset();
+    enableTutorGiftsRunMock.mockResolvedValue(false);
     shouldRedirectToAuthResumeMock.mockReset();
     resolveOrgDashboardPathMock.mockReset();
     redirectMock.mockReset();
@@ -314,6 +321,46 @@ describe('org layout persona flags', () => {
       },
     });
   });
+
+  it.each([
+    [false, []],
+    [true, [{ title: 'Gifts', url: '/iconic-academy/gifts', icon: 'gift' }]],
+  ])(
+    'adds Gifts for guardians only when enable-tutor-gifts is %s',
+    async (flag, gifts) => {
+      enableTutorGiftsRunMock.mockResolvedValue(flag);
+      resolveEffectiveProfileForAccountInOrgMock.mockResolvedValue({
+        effectiveProfile: { id: 'profile-1', account_id: 'account-1', org_id: 'org-1' },
+        guardianProfile: { id: 'profile-1' },
+        familySwitchOptions: [],
+        isViewingAsChild: false,
+        viewingAsProfileId: null,
+      });
+      loadSidebarContextMock.mockResolvedValue({
+        sidebarData: {
+          user: { profile: { ids: { id: 'profile-1', orgId: 'org-1' } } },
+          navigation: {
+            navMain: [{ title: 'Home', url: '/iconic-academy', icon: 'home' }],
+          },
+        },
+        onboardingStatus: null,
+      });
+      const element = await Layout({
+        children: null,
+        params: Promise.resolve({ orgSlug: 'iconic-academy' }),
+      });
+      const shell = (element as { props?: { children?: { props?: { data?: unknown } } } })
+        .props?.children;
+      expect(enableTutorGiftsRunMock).toHaveBeenCalledWith({
+        identify: { profileId: 'profile-1' },
+      });
+      expect(
+        (
+          shell?.props?.data as { navigation: { navMain: Array<{ title: string }> } }
+        ).navigation.navMain.filter((item) => item.title === 'Gifts'),
+      ).toEqual(gifts);
+    },
+  );
 
   it('shows billing operations to staff for eligible users', async () => {
     await Layout({

@@ -36,6 +36,7 @@ import {
   enableMessageReports,
   enableCommunityChannels,
   enableConversationAudit,
+  enableTutorGifts,
   enableDedicatedStaff,
   enableActivityHistory,
   enableWorkspaceCreation,
@@ -132,6 +133,12 @@ export default async function Layout({
     familyViewResolution.effectiveProfile.kind === 'child';
   // "≈" estimates in a preferred currency sit beside billing and teaching amounts, so they follow those flags.
   const currencyEstimatesEnabled = billingEnabled || teachingEnabled;
+  // ADR-033: gifts to tutors, behind `enable-tutor-gifts` (default off).
+  const tutorGiftsEnabled =
+    (classRequestsInBooking || teachingEnabled) &&
+    (await enableTutorGifts.run({
+      identify: { profileId: familyViewResolution.effectiveProfile.id },
+    }));
   const extraNav = [
     ...(billingEnabled
       ? [
@@ -148,6 +155,17 @@ export default async function Layout({
           },
           // TASK-031: estimated pay, payable lessons and cover-ups owed.
           { title: 'Earnings', url: `/${orgSlug}/earnings`, icon: 'billing' as const },
+        ]
+      : []),
+    // ADR-033: families send cards and gifts, tutors read them and thank them.
+    // The academy's own switch lives in its gift settings; the page says when it is off.
+    ...(tutorGiftsEnabled
+      ? [
+          {
+            title: 'Gifts',
+            url: teachingEnabled ? `/${orgSlug}/gifts?tab=received` : `/${orgSlug}/gifts`,
+            icon: 'gift' as const,
+          },
         ]
       : []),
   ];

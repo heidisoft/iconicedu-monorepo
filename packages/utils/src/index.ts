@@ -124,3 +124,10 @@ export {
 } from './currency';
 
 export { isEmailShape } from './email';
+
+export { giftProcessingFeeMinor } from './gift-fee';
+export {
+  CONTACT_DETAILS_MESSAGE,
+  findContactDetails,
+  type ContactDetailKind,
+} from './contact-details';

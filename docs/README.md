@@ -63,6 +63,7 @@ Internal engineers, operators, and AI assistants.
 - [New Class Offers](operations/new-class-offers.md)
 - [Message Reports And Moderation](operations/message-reports.md)
 - [Community Channels](operations/community-channels.md)
+- [Gifts To Tutors](operations/tutor-gifts.md)
 - [Local Event Pipeline Testing](operations/local-event-pipeline-testing.md)
 
 ### AI Agent

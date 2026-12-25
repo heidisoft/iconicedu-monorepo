@@ -1788,3 +1788,70 @@ model TutorPayFxRate {
   @@index([orgId, payCurrency, billingCurrency, periodMonth, createdAt(sort: Desc)])
   @@map("tutor_pay_fx_rates")
 }
+
+/// ADR-033: how an academy runs gifts to tutors. One row per academy; none means the defaults.
+model OrgGiftSetting {
+  orgId              String   @id @map("org_id") @db.Uuid
+  enabled            Boolean  @default(true)
+  presetAmountsMinor BigInt[] @default([1000, 2500, 5000]) @map("preset_amounts_minor")
+  minAmountMinor     BigInt   @default(500) @map("min_amount_minor")
+  maxAmountMinor     BigInt   @default(50000) @map("max_amount_minor")
+  feeBasisPoints     Int      @default(290) @map("fee_basis_points")
+  feeFixedMinor      BigInt   @default(30) @map("fee_fixed_minor")
+  updatedByAccountId String?  @map("updated_by_account_id") @db.Uuid
+  updatedAt          DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("org_gift_settings")
+}
+
+/// ADR-033: a time of year the academy invites families to send a gift.
+model GiftMoment {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String    @map("org_id") @db.Uuid
+  title              String
+  prompt             String?
+  startsOn           DateTime  @map("starts_on") @db.Date
+  endsOn             DateTime  @map("ends_on") @db.Date
+  createdByAccountId String    @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt          DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@unique([orgId, id])
+  @@map("gift_moments")
+}
+
+/// ADR-033: a family's gift to a tutor, paid on the academy's Stripe and passed on with their pay.
+model TutorGift {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                 String    @map("org_id") @db.Uuid
+  familyId              String    @map("family_id") @db.Uuid
+  giverAccountId        String    @map("giver_account_id") @db.Uuid
+  giverProfileId        String    @map("giver_profile_id") @db.Uuid
+  tutorProfileId        String    @map("tutor_profile_id") @db.Uuid
+  learnerProfileId      String?   @map("learner_profile_id") @db.Uuid
+  currency              String
+  giftMinor             BigInt    @map("gift_minor")
+  feeMinor              BigInt    @map("fee_minor")
+  cardDesign            String    @map("card_design")
+  message               String?
+  momentId              String?   @map("moment_id") @db.Uuid
+  status                String    @default("open")
+  stripeAccountId       String    @map("stripe_account_id")
+  stripeSessionId       String?   @unique @map("stripe_session_id")
+  stripePaymentIntentId String?   @map("stripe_payment_intent_id")
+  failureReason         String?   @map("failure_reason")
+  paidAt                DateTime? @map("paid_at") @db.Timestamptz(6)
+  thankYouNote          String?   @map("thank_you_note")
+  thankedAt             DateTime? @map("thanked_at") @db.Timestamptz(6)
+  passedOnAt            DateTime? @map("passed_on_at") @db.Timestamptz(6)
+  passedOnByAccountId   String?   @map("passed_on_by_account_id") @db.Uuid
+  passedOnPayoutId      String?   @map("passed_on_payout_id") @db.Uuid
+  passedOnNote          String?   @map("passed_on_note")
+  operationKey          String    @map("operation_key")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([orgId, operationKey])
+  @@index([orgId, familyId, createdAt(sort: Desc)])
+  @@map("tutor_gifts")
+}

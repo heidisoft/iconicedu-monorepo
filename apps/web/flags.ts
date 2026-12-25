@@ -549,6 +549,23 @@ export const enableWorkspaceCreation = flag<boolean, { authUserId?: string | nul
   },
 });
 
+export const enableTutorGifts = flag<boolean, { profileId?: string | null }>({
+  key: platformFeatureFlagKeys.enableTutorGifts,
+  description:
+    'Lets families send tutors a card and a gift through the academy, and tutors write back (ADR-033). The API refuses new gifts and notes while it is off.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableTutorGifts,
+      profileId: entities?.profileId,
+    });
+  },
+});
+
 export const webFlags = {
   enableAdminJobStorage,
   enableClassroomWhiteboard,
@@ -580,6 +597,7 @@ export const webFlags = {
   enableSessionCompletionReports,
   enableThreadReplyFocus,
   enableWorkspaceCreation,
+  enableTutorGifts,
 } as const;
 
 export type WebFlagKey = keyof typeof webFlags;
