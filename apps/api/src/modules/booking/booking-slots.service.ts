@@ -1,6 +1,5 @@
 import {
   familyBillingCurrency,
-  familyCurrenciesFlagOn,
   familyPricingFor,
 } from '@iconicedu/api/modules/billing/family-currency';
 import { parseGradeLevel, type BookingOptionsVM } from '@iconicedu/shared-types';
@@ -461,7 +460,6 @@ export class BookingSlotsService {
       orgId,
       familyId: offerBase.billingFamilyId,
       academyCurrency: settings.currency,
-      flagOn: await familyCurrenciesFlagOn(orgId),
     });
 
     const horizonEnd = bookingHorizonEnd(

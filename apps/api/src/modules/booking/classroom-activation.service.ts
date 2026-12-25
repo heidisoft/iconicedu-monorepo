@@ -1,6 +1,5 @@
 import {
   familyBillingCurrency,
-  familyCurrenciesFlagOn,
   familyPricingFor,
 } from '@iconicedu/api/modules/billing/family-currency';
 import { createHash } from 'node:crypto';
@@ -179,7 +178,6 @@ export class ClassroomActivationService {
       familyId:
         preview.billingFamilyIds.length === 1 ? preview.billingFamilyIds[0]! : null,
       academyCurrency: config.settings.currency,
-      flagOn: await familyCurrenciesFlagOn(orgId),
     });
     const lessonDates = [...new Set(billingDates)];
     const quotes = await readEffectiveLessonQuotes(
@@ -330,7 +328,6 @@ export class ClassroomActivationService {
       orgId,
       familyId: input.billingFamilyId,
       academyCurrency: settings.currency,
-      flagOn: await familyCurrenciesFlagOn(orgId),
     });
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -553,7 +550,6 @@ export class ClassroomActivationService {
         `
       : [];
 
-    const currenciesOn = await familyCurrenciesFlagOn(orgId);
     const previews: ClassroomActivationPreview[] = [];
     for (const row of rows) {
       const learnerProfileId =
@@ -583,7 +579,6 @@ export class ClassroomActivationService {
             orgId,
             familyId: billingFamilyIds.length === 1 ? billingFamilyIds[0]! : null,
             academyCurrency: config.settings.currency,
-            flagOn: currenciesOn,
           })
         : null;
       if (config && currency && startDate && row.subjectId) {

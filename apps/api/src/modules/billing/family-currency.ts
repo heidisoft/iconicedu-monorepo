@@ -1,11 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { currencyMinorDigits } from '@iconicedu/utils';
-import {
-  defaultFamilyRoundingStepMinor,
-  platformFeatureFlagKeys,
-} from '@iconicedu/shared-types';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
+import { defaultFamilyRoundingStepMinor } from '@iconicedu/shared-types';
 import { readAcademyFx, type FxLookup, type PayFx } from './tutor-pay-fx';
 
 /**
@@ -13,24 +9,13 @@ import { readAcademyFx, type FxLookup, type PayFx } from './tutor-pay-fx';
  *
  * Staff enable the currencies families may pay in; the academy currency is
  * always enabled. A family's billing currency is its newest
- * `family_billing_currencies` row, or the academy currency without one. While
- * `enable-family-currencies` is off every family is billed in the academy
- * currency, whatever is stored.
+ * `family_billing_currencies` row, or the academy currency without one.
  */
 
 type Db = Pick<
   Prisma.TransactionClient,
   'familyCurrencySetting' | 'familyBillingCurrency'
 >;
-
-/** Whether `enable-family-currencies` is on for an organization (default off). */
-export function familyCurrenciesFlagOn(orgId: string) {
-  return evaluateApiBooleanFlag({
-    flagKey: platformFeatureFlagKeys.enableFamilyCurrencies,
-    distinctId: `org:${orgId}`,
-    personProperties: { org_id: orgId },
-  });
-}
 
 export interface FamilyCurrencySettingState {
   currency: string;
@@ -94,20 +79,16 @@ export async function storedFamilyCurrency(
   return row?.currency ?? null;
 }
 
-/**
- * The currency a family is quoted and billed in. `flagOn` comes from
- * `familyCurrenciesFlagOn`, asked before any transaction (it may ask PostHog).
- */
+/** The currency a family is quoted and billed in. */
 export async function familyBillingCurrency(
   db: Pick<Db, 'familyBillingCurrency'>,
   input: {
     orgId: string;
     familyId: string | null;
     academyCurrency: string;
-    flagOn: boolean;
   },
 ) {
-  if (!input.flagOn || !input.familyId) return input.academyCurrency;
+  if (!input.familyId) return input.academyCurrency;
   return (
     (await storedFamilyCurrency(db, input.orgId, input.familyId)) ?? input.academyCurrency
   );
@@ -211,9 +192,9 @@ export async function assertFamilyPricingCurrency(
 ) {
   const academyCurrency = await academyCurrencyOf(db, orgId, now);
   if (!academyCurrency || currency === academyCurrency) return;
-  const enabled =
-    (await familyCurrenciesFlagOn(orgId)) &&
-    (await readFamilyCurrencySettings(db, orgId, academyCurrency)).get(currency)?.enabled;
+  const enabled = (await readFamilyCurrencySettings(db, orgId, academyCurrency)).get(
+    currency,
+  )?.enabled;
   if (!enabled)
     throw new BadRequestException(
       `Set family pricing in ${academyCurrency}, or enable ${currency} for families first.`,

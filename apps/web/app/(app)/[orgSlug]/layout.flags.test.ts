@@ -124,8 +124,6 @@ vi.mock('@iconicedu/web/flags', () => ({
   enableTutorGifts: {
     run: (...args: unknown[]) => enableTutorGiftsRunMock(...args),
   },
-  enableFamilyCardFee: { run: async () => false },
-  enableFamilyCurrencies: { run: async () => false },
 }));
 
 vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({

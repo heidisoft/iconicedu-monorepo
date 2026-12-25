@@ -80,8 +80,6 @@ type FamilyBillingScreenProps = {
   api?: FamilyBillingApi;
   /** Leaves the app for Stripe. Replaceable in tests. */
   navigate?: (url: string) => void;
-  /** ADR-035 phase 3: `enable-family-currencies` is on, so the family can choose its currency. */
-  familyCurrencies?: boolean;
   /** Lesson counts. Replaceable in tests. */
   loadTally?: (period: { from: string; to: string }) => Promise<LessonTallyVM>;
 };
@@ -126,7 +124,6 @@ export function FamilyBillingScreen({
   api: injectedApi,
   navigate = (url) => window.location.assign(url),
   loadTally: injectedTally,
-  familyCurrencies = false,
 }: FamilyBillingScreenProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -372,8 +369,7 @@ export function FamilyBillingScreen({
             refreshBilling={() => load(familyId)}
           />
         ))}
-      {familyCurrencies &&
-      families.some(
+      {families.some(
         (family) => family.familyId === familyId && family.canManageBilling,
       ) ? (
         <FamilyCurrencyCard

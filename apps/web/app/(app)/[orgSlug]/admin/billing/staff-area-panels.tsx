@@ -1,9 +1,6 @@
 'use client';
 
-import {
-  ADMIN_LIST_CLASS,
-  ADMIN_SURFACE_CLASS,
-} from '@iconicedu/web/components/admin/admin-table';
+import { ADMIN_SURFACE_CLASS } from '@iconicedu/web/components/admin/admin-table';
 
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import {
@@ -66,7 +63,6 @@ import {
   AdminToggleField,
   adminFieldRowClass,
 } from '@iconicedu/web/components/admin/admin-form';
-import { useAdminMenuOptions } from '@iconicedu/web/components/admin/admin-area-menu';
 import { operationKey } from '@iconicedu/web/lib/billing/billing-operations.api';
 import {
   downloadFile,
@@ -117,9 +113,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 export function OverviewPanel({ ops }: PanelProps) {
   const [overview, setOverview] = useState<BillingOverviewVM>();
   const { error, notice, run } = useStaffAction();
-  // ADR-035 phase 3b: only while families can be billed in their own currency.
-  const familyCurrencies = Boolean(useAdminMenuOptions()?.familyCurrencies);
-  const lessons = familyCurrencies ? overview?.lessonsInAcademy : undefined;
+  const lessons = overview?.lessonsInAcademy;
   useEffect(() => {
     void run(() => ops.overview(), { fallback: 'Could not load the overview.' }).then(
       (result) => result && setOverview(result),
@@ -217,14 +211,12 @@ function RefundForm({
 }) {
   const fid = useId();
   const { busy, error, notice, run } = useStaffAction();
-  // ADR-035: only while card fees are on is there a fee to return or keep.
-  const cardFees = Boolean(useAdminMenuOptions()?.familyCardFee);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const amountMinor = parseMajorToMinor(String(data.get('amount') ?? ''), currency);
     const reason = String(data.get('reason') ?? '').trim();
-    const includeCardFee = cardFees ? data.get('includeCardFee') === 'true' : undefined;
+    const includeCardFee = data.get('includeCardFee') === 'true';
     const result = await run(
       async () => {
         if (!amountMinor) throw new Error('invalid');
@@ -233,7 +225,7 @@ function RefundForm({
           currency,
           amountMinor,
           reason,
-          ...(includeCardFee === undefined ? {} : { includeCardFee }),
+          includeCardFee,
         });
       },
       {
@@ -262,20 +254,18 @@ function RefundForm({
           maxLength={1000}
         />
       </AdminField>
-      {cardFees ? (
-        <AdminToggleField
+      <AdminToggleField
+        id={`${fid}-card-fee`}
+        label="Return the card fee"
+        description="When this refund finishes returning everything a card payment bought, its card processing fee and tax go back too."
+      >
+        <AdminNativeCheckbox
           id={`${fid}-card-fee`}
-          label="Return the card fee"
-          description="When this refund finishes returning everything a card payment bought, its card processing fee and tax go back too."
-        >
-          <AdminNativeCheckbox
-            id={`${fid}-card-fee`}
-            name="includeCardFee"
-            value="true"
-            defaultChecked
-          />
-        </AdminToggleField>
-      ) : null}
+          name="includeCardFee"
+          value="true"
+          defaultChecked
+        />
+      </AdminToggleField>
       <AdminSubmitButton pending={busy} size="sm">
         Refund
       </AdminSubmitButton>
@@ -694,8 +684,6 @@ function FamilyCurrencyForm({
 function FamilyDetail({ ops, familyId }: { ops: BillingStaffOps; familyId: string }) {
   const [detail, setDetail] = useState<StaffFamilyDetailVM>();
   const { error, notice, run } = useStaffAction();
-  // ADR-035 phase 3: only while families can be billed in their own currency.
-  const familyCurrencies = Boolean(useAdminMenuOptions()?.familyCurrencies);
   const load = useCallback(async () => {
     const result = await run(() => ops.familyDetail(familyId), {
       fallback: 'Could not load this family.',
@@ -714,9 +702,7 @@ function FamilyDetail({ ops, familyId }: { ops: BillingStaffOps; familyId: strin
     >
       <h3 className="text-sm font-semibold">{detail.familyName}</h3>
       <ActionStatus error={error} notice={notice} />
-      {familyCurrencies ? (
-        <FamilyCurrencyForm ops={ops} familyId={familyId} onDone={() => void load()} />
-      ) : null}
+      <FamilyCurrencyForm ops={ops} familyId={familyId} onDone={() => void load()} />
       {detail.summary.accounts.map((account) => (
         <p key={account.currency} className="text-sm">
           {account.currency}: credit{' '}

@@ -9,7 +9,6 @@ import { Prisma } from '@prisma/client';
 import { familyPricingVersions } from '@iconicedu/shared-types';
 import {
   assertFamilyPricingCurrency,
-  familyCurrenciesFlagOn,
   readFamilyCurrencySettings,
 } from './family-currency';
 import type {
@@ -490,11 +489,11 @@ export class BillingPricingService {
     const currency = pricing.billingCurrency ?? pricing.currency;
     const date = requirePricingDate(asOf);
     // ADR-035: the tutor's overrides in each enabled family currency too.
-    const familyCurrencies = (await familyCurrenciesFlagOn(orgId))
-      ? [...(await readFamilyCurrencySettings(this.prisma, orgId, currency)).values()]
-          .filter((setting) => setting.enabled && setting.currency !== currency)
-          .map((setting) => setting.currency)
-      : [];
+    const familyCurrencies = [
+      ...(await readFamilyCurrencySettings(this.prisma, orgId, currency)).values(),
+    ]
+      .filter((setting) => setting.enabled && setting.currency !== currency)
+      .map((setting) => setting.currency);
     const allRows = await this.prisma.tutoringPricingSetting.findMany({
       where: {
         orgId,

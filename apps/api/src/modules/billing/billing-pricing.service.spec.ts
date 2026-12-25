@@ -10,7 +10,6 @@ import {
 } from './tutor-rate-approval';
 import { notifyTutorRateSubmitted } from './tutor-rate-notices';
 import { fakeBillingAuditWriter } from '../../../test/billing-audit';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 
 jest.mock('@iconicedu/api/lib/auth/org-access');
 jest.mock('@iconicedu/api/lib/supabase/service');
@@ -20,9 +19,6 @@ jest.mock('./tutor-rate-approval', () => ({
   declineTutorRateWithAudit: jest.fn(),
 }));
 jest.mock('./tutor-rate-notices');
-jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
-  evaluateApiBooleanFlag: jest.fn().mockResolvedValue(false),
-}));
 
 describe('BillingPricingService', () => {
   const query = {
@@ -958,7 +954,6 @@ describe('BillingPricingService', () => {
     });
 
     it("gives staff the tutor's rules in each enabled family currency (phase 3b)", async () => {
-      jest.mocked(evaluateApiBooleanFlag).mockResolvedValueOnce(true);
       jest.mocked(prisma.familyCurrencySetting.findMany).mockResolvedValueOnce([
         { currency: 'AUD', enabled: true, roundingStepMinor: null },
         { currency: 'GBP', enabled: false, roundingStepMinor: null },

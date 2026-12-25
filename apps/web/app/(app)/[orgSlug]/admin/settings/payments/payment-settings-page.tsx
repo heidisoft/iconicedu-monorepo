@@ -16,7 +16,6 @@ import {
   type PaymentSettingsSection,
 } from './payment-settings-sections';
 import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
-import { enableFamilyCardFee, enableFamilyCurrencies } from '@iconicedu/web/flags';
 
 export async function PaymentSettingsPage({
   params,
@@ -36,17 +35,6 @@ export async function PaymentSettingsPage({
   if (!adminContext.ok) notFound();
 
   const selectedBillingSection = BILLING_SECTIONS.find(({ id }) => id === section);
-  // ADR-035: the card fee page exists only while its flag is on for this organization.
-  if (
-    section === 'card-fees' &&
-    !(await enableFamilyCardFee.run({ identify: { orgId: org.id } }))
-  )
-    notFound();
-  if (
-    section === 'currencies' &&
-    !(await enableFamilyCurrencies.run({ identify: { orgId: org.id } }))
-  )
-    notFound();
 
   const stripeTax = section === 'tax';
 

@@ -19,11 +19,6 @@ jest.mock('./require-billing-staff', () => ({ requireBillingStaff: jest.fn() }))
 const { requireBillingStaff } = jest.requireMock('./require-billing-staff') as {
   requireBillingStaff: jest.Mock;
 };
-const mockCurrenciesFlag = jest.fn();
-jest.mock('./family-currency', () => ({
-  ...jest.requireActual('./family-currency'),
-  familyCurrenciesFlagOn: () => mockCurrenciesFlag(),
-}));
 
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
 const describeDb = databaseUrl ? describe : describe.skip;
@@ -41,7 +36,6 @@ describeDb('family currencies (database)', () => {
   afterAll(() => prisma.$disconnect());
   beforeEach(() => {
     jest.clearAllMocks();
-    mockCurrenciesFlag.mockResolvedValue(true);
   });
 
   async function inRollback(
@@ -137,18 +131,8 @@ describeDb('family currencies (database)', () => {
           orgId: ids.org,
           familyId: ids.family,
           academyCurrency: 'USD',
-          flagOn: true,
         }),
       ).resolves.toBe('AUD');
-      // With the flag off, every family is billed in the academy currency.
-      await expect(
-        familyBillingCurrency(tx, {
-          orgId: ids.org,
-          familyId: ids.family,
-          academyCurrency: 'USD',
-          flagOn: false,
-        }),
-      ).resolves.toBe('USD');
 
       // An unpaid AUD bill stops the guardian, but staff can still move the family.
       const account = await ensureBillingAccount(tx, {
@@ -180,15 +164,6 @@ describeDb('family currencies (database)', () => {
         where: { orgId: ids.org, action: 'billing.family_currency_changed' },
       });
       expect(audits).toHaveLength(1);
-    }));
-
-  it('is refused while the flag is off', () =>
-    inRollback(async (service, _tx, ids) => {
-      mockCurrenciesFlag.mockResolvedValue(false);
-      await expect(service.overview('auth', ids.org)).rejects.toThrow('not available');
-      await expect(
-        service.setByGuardian(ids.guardianAuth, ids.org, ids.family, { currency: 'AUD' }),
-      ).rejects.toThrow('not available');
     }));
 });
 

@@ -28,7 +28,6 @@ import { EnrollmentChangesService } from '../booking/enrollment-changes.service'
 import { CreditRefundsService } from './credit-refunds.service';
 import { FamilyCurrenciesService } from './family-currencies.service';
 import { BillingStaffAreaService } from './billing-staff-area.service';
-import * as familyCurrency from './family-currency';
 import { approveTutorRateWithAudit } from './tutor-rate-approval';
 import { priceEnrolledLesson } from './lesson-charge.reader';
 import { readEarningFacts } from './tutor-earnings.reader';
@@ -1873,7 +1872,6 @@ describeDb('lesson changes through billing (database)', () => {
     inRollback(async (service, tx, ids, scoped) => {
       const now = minutesAfter(FIRST, 24 * 60);
       jest.spyOn(billingStaff, 'requireBillingStaff').mockResolvedValue(ids.staff);
-      jest.spyOn(familyCurrency, 'familyCurrenciesFlagOn').mockResolvedValue(true);
       const usd = await fundLesson(tx, ids, SECOND);
       // In force from before today's real date, which the currency screens read.
       await tx.$executeRaw`insert into public.org_billing_settings

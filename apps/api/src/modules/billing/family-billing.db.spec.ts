@@ -42,20 +42,6 @@ jest.mock('./require-billing-staff', () => ({
 const { requireBillingStaff } = jest.requireMock('./require-billing-staff') as {
   requireBillingStaff: jest.Mock;
 };
-// ADR-035: `enable-family-card-fee` is on only where a test turns it on.
-let mockCardFeeFlag = false;
-jest.mock('@iconicedu/api/lib/flags/feature-flags', () => {
-  const actual = jest.requireActual('@iconicedu/api/lib/flags/feature-flags');
-  return {
-    ...actual,
-    evaluateApiBooleanFlag: jest.fn((input: { flagKey: string }) =>
-      input.flagKey === 'enable-family-card-fee'
-        ? Promise.resolve(mockCardFeeFlag)
-        : actual.evaluateApiBooleanFlag(input),
-    ),
-  };
-});
-
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
 const describeDb = databaseUrl ? describe : describe.skip;
 
@@ -86,7 +72,6 @@ describeDb('family billing (database)', () => {
   afterAll(() => prisma.$disconnect());
   beforeEach(() => {
     jest.clearAllMocks();
-    mockCardFeeFlag = false;
   });
 
   async function inRollback(
@@ -1218,9 +1203,10 @@ describeDb('family billing (database)', () => {
           taxInclusive: false,
         },
       });
-      gateway.createFamilyCheckoutSession
-        .mockResolvedValueOnce({ id: 'cs_plain', url: 'https://checkout.example/plain' })
-        .mockResolvedValueOnce({ id: 'cs_fee', url: 'https://checkout.example/fee' });
+      gateway.createFamilyCheckoutSession.mockResolvedValueOnce({
+        id: 'cs_fee',
+        url: 'https://checkout.example/fee',
+      });
       const addCredit = () =>
         billing.addCredit(ids.guardianAuth, ids.org, ids.family, {
           currency: 'USD',
@@ -1228,19 +1214,7 @@ describeDb('family billing (database)', () => {
           returnPath: '/i/billing',
         });
 
-      // Flag off: the setting is ignored and the family pays the amount alone.
-      await addCredit();
-      const plain = await tx.familyPayment.findFirstOrThrow({
-        where: { billingAccountId: account.id },
-      });
-      expect(plain).toMatchObject({ cardFeeMinor: 0n, cardFeeTaxMinor: 0n });
-      await tx.familyPayment.update({
-        where: { id: plain.id },
-        data: { status: 'expired' },
-      });
-
-      // Flag on: 2.9% of 30.00 is 0.87, plus 0.30, and 10% GST on that fee.
-      mockCardFeeFlag = true;
+      // 2.9% of 30.00 is 0.87, plus 0.30, and 10% GST on that fee.
       await addCredit();
       const charged = await tx.familyPayment.findFirstOrThrow({
         where: { billingAccountId: account.id, status: 'open' },

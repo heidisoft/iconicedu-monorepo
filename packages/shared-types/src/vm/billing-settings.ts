@@ -254,9 +254,9 @@ export interface BillingSettingsOverviewVM {
   automaticOffers?: AutomaticOfferRowVM[];
   offerCombinations?: OfferCombinationRowVM[];
   taxRates: TaxRateRowVM[];
-  /** ADR-035 phase 2: card fee settings; absent while `enable-family-card-fee` is off. */
-  cardFees?: CardFeeSettingRowVM[];
-  /** ADR-035 phase 3: currencies families may pay in; absent while `enable-family-currencies` is off. */
+  /** ADR-035 phase 2: card fee settings. */
+  cardFees: CardFeeSettingRowVM[];
+  /** ADR-035 phase 3: currencies families may pay in; absent until billing has a currency. */
   familyCurrencies?: FamilyCurrenciesVM;
   receiptIdentities: ReceiptIdentityRowVM[];
   receiptDefaults: {

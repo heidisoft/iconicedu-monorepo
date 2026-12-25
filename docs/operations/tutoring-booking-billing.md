@@ -302,10 +302,8 @@ Guardians ask for a refund of unused paid credit at `billing/:orgId/families/:fa
 
 ## Card Processing Fee (ADR-035 Phase 2)
 
-An organization can pass its card processing cost on to families. It is off by default and
-behind `enable-family-card-fee`, which is evaluated per organization (distinct id
-`org:<orgId>`). While the flag is off, no fee is charged, the **Card fees** page is hidden, and
-`POST /billing/:orgId/pricing/card-fee` is refused.
+An organization can pass its card processing cost on to families. Nothing is charged until
+staff publish a card fee for a currency.
 
 - **Setting.** Settings → Payments → **Card fees** publishes a dated `family_card_fee_settings`
   row per currency: on or off, a rate (at most 10%) and a fixed amount per payment. It is
@@ -347,11 +345,9 @@ behind `enable-family-card-fee`, which is evaluated per organization (distinct i
 
 ## Family Currencies (ADR-035 Phase 3)
 
-An organization can bill families in currencies other than its own. It is off by default and
-behind `enable-family-currencies`, evaluated per organization (distinct id `org:<orgId>`). While
-the flag is off, every family is quoted and billed in the academy currency, the **Currencies**
-page and the family's currency card are hidden, and the routes below refuse changes. Bookings
-already priced in another currency keep it.
+An organization can bill families in currencies other than its own. Until staff enable another
+currency, every family is quoted and billed in the academy currency, and the family's and the
+staff currency card stay hidden.
 
 - **Enabling a currency.** Settings → Payments → **Currencies** publishes a dated
   `family_currency_settings` row: on or off, and an optional rounding step
@@ -391,7 +387,7 @@ already priced in another currency keep it.
   level the newer rule wins, so publishing a newer academy rule later replaces a family-currency
   rule for those families (converted). A subject's page and a tutor's **Family pricing for
   this tutor** section have the same picker. The API refuses a family price or margin, at any
-  level, in a currency that isn't enabled, or while the flag is off.
+  level, in a currency that isn't enabled.
 - **Charges and reports.** Each charge in a family currency also stores the margin in the
   academy currency and the rate used (`margin_academy_minor`, `academy_fx_rate_id`). A rate a
   charge used can't be replaced.
@@ -852,6 +848,7 @@ The database-backed Jest specs skip unless `LEDGER_TEST_DATABASE_URL` is set. Th
   - Student: `iconicedudev+student1@gmail.com` (Noah H, guardian1's child).
   - Every seed user's password is `Seed123!`.
 - **A booked classroom** (from `supabase/seeds/basic-scenarios.sql`): Noah's weekly pay-after English Language Arts class with Barbara Y, already provisioned. Use it to test classroom, lesson-change and billing views without booking first.
+- **Card fee and family currencies** (also from `basic-scenarios.sql`): a 2.9% + $0.30 card fee on USD card payments; AUD and LKR enabled for families; guardian2's family billed in AUD; family pricing rules in AUD (academy), LKR (Math) and AUD (Barbara Y's English); this month's AUD rate locked at US$0.65 per A$.
 
 `supabase db reset` reloads the seed and **erases all local data**.
 

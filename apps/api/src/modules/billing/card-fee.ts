@@ -1,11 +1,9 @@
 import type { Prisma } from '@prisma/client';
 import {
   cardFeeFor,
-  platformFeatureFlagKeys,
   type CardFeePolicyVM,
   type CardFeeVM,
 } from '@iconicedu/shared-types';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 
 /**
  * ADR-035 phase 2: the card processing fee an organization passes on to
@@ -25,32 +23,11 @@ type Db = Pick<
 
 const NO_FEE: CardFeeVM = { feeMinor: 0, taxMinor: 0, chargeMinor: 0 };
 
-/** Whether `enable-family-card-fee` is on for an organization (default off). */
-export function cardFeeFlagOn(orgId: string) {
-  return evaluateApiBooleanFlag({
-    flagKey: platformFeatureFlagKeys.enableFamilyCardFee,
-    distinctId: `org:${orgId}`,
-    personProperties: { org_id: orgId },
-  });
-}
-
 /**
  * The card fee in force for an organization's currency on `at`, with its tax
- * rate; null when the flag is off, no setting exists, or it is switched off.
- * Read it before a payment's transaction: it may ask PostHog.
+ * rate; null when no setting exists or it is switched off.
  */
 export async function readCardFeePolicy(
-  db: Db,
-  orgId: string,
-  currency: string,
-  at = new Date(),
-): Promise<CardFeePolicyVM | null> {
-  if (!(await cardFeeFlagOn(orgId))) return null;
-  return readCardFeePolicyIgnoringFlag(db, orgId, currency, at);
-}
-
-/** The policy as stored, without asking PostHog. */
-export async function readCardFeePolicyIgnoringFlag(
   db: Db,
   orgId: string,
   currency: string,

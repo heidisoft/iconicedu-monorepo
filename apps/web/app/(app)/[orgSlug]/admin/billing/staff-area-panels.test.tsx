@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { BillingStaffOps } from '@iconicedu/web/lib/billing/billing-staff-area.api';
 import { billingStaffAreaApi } from '@iconicedu/web/lib/billing/billing-staff-area.api';
-import { AdminMenuProvider } from '@iconicedu/web/components/admin/admin-area-menu';
 import { BillingActionsProvider } from './billing-actions';
 import {
   DocumentFileActions,
@@ -17,7 +16,13 @@ import {
 } from './staff-area-panels';
 
 function fakeOps(overrides: Record<string, unknown> = {}) {
-  return new Proxy(overrides, {
+  // ADR-035: only the academy currency unless a test says otherwise.
+  const defaults = {
+    familyCurrency: vi
+      .fn()
+      .mockResolvedValue({ currency: 'USD', options: ['USD'], blockedBy: [] }),
+  };
+  return new Proxy({ ...defaults, ...overrides } as Record<string, unknown>, {
     get: (target, key: string) => {
       if (!(key in target)) target[key] = vi.fn();
       return target[key];
@@ -90,7 +95,7 @@ it('shows this month’s figures on the overview', async () => {
   expect(screen.getByText('2')).toBeInTheDocument();
 });
 
-it('shows the month’s lessons in the academy currency while family currencies are on (ADR-035)', async () => {
+it('shows the month’s lessons in the academy currency when some are in a family currency (ADR-035)', async () => {
   const overview = {
     month: '2038-01',
     billingTimezone: 'UTC',
@@ -108,15 +113,7 @@ it('shows the month’s lessons in the academy currency while family currencies 
     },
   };
   const ops = fakeOps({ overview: vi.fn().mockResolvedValue(overview) });
-  const { unmount } = render(<OverviewPanel ops={ops} />);
-  expect(await screen.findByText('Next statement')).toBeInTheDocument();
-  expect(screen.queryByText(/Lessons this month in USD/)).not.toBeInTheDocument();
-  unmount();
-  render(
-    <AdminMenuProvider value={{ familyCurrencies: true } as never}>
-      <OverviewPanel ops={ops} />
-    </AdminMenuProvider>,
-  );
+  render(<OverviewPanel ops={ops} />);
   expect(await screen.findByText('Lessons this month in USD')).toBeInTheDocument();
   expect(screen.getByText(/1 lesson waits for its month’s rate/)).toBeInTheDocument();
   expect(screen.getByText('Exchange gain or loss')).toBeInTheDocument();
@@ -193,6 +190,8 @@ it('lists payments with their split and refunds unused credit from one', async (
     currency: 'USD',
     amountMinor: 2_000,
     reason: 'Lesson cancelled',
+    // ADR-035: the card fee goes back too unless staff untick it.
+    includeCardFee: true,
   });
 });
 
@@ -326,11 +325,7 @@ it('moves a family and its booked classes to another currency, and says how many
       .mockResolvedValue({ ...currency, currency: 'AUD', movedClassCount: 2 }),
   });
   const user = userEvent.setup();
-  render(
-    <AdminMenuProvider value={{ familyCurrencies: true } as never}>
-      <FamiliesPanel ops={ops} />
-    </AdminMenuProvider>,
-  );
+  render(<FamiliesPanel ops={ops} />);
   await user.click(await screen.findByRole('button', { name: 'Open' }));
   expect(
     await screen.findByText(/Changing it moves the family’s booked classes too/),

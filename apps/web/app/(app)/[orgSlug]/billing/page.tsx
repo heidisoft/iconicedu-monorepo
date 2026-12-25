@@ -11,7 +11,6 @@ import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { FamilyBillingSkeleton } from './billing-skeleton';
 import { FamilyBillingScreen } from './family-billing-screen';
-import { enableFamilyCurrencies } from '@iconicedu/web/flags';
 
 export const metadata: Metadata = {
   title: 'Billing',
@@ -30,10 +29,6 @@ export default async function FamilyBillingPage({
   // Lesson times as the calendar shows them: in the viewer's profile timezone.
   const { account } = await getDashboardAccountContext(orgSlug);
   const { currentUserProfile } = await getDashboardProfileContext(supabase, account.id);
-  // ADR-035 phase 3: families choose their billing currency only while this is on.
-  const familyCurrencies = await enableFamilyCurrencies.run({
-    identify: { orgId: org.id },
-  });
 
   return (
     <div className="flex flex-1 flex-col">
@@ -44,7 +39,6 @@ export default async function FamilyBillingPage({
             orgId={org.id}
             orgSlug={org.slug ?? orgSlug}
             timezone={currentUserProfile?.prefs.timezone ?? null}
-            familyCurrencies={familyCurrencies}
           />
         </Suspense>
       </main>

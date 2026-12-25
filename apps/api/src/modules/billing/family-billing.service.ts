@@ -84,7 +84,6 @@ import {
   cardFeeOn,
   chargedMinor,
   readCardFeePolicy,
-  readCardFeePolicyIgnoringFlag,
 } from './card-fee';
 
 type Tx = Prisma.TransactionClient;
@@ -514,13 +513,8 @@ export class FamilyBillingService implements OnModuleInit {
         description: input.description,
         lines: [{ name: input.description, amountMinor }],
         taxLabel:
-          (
-            await readCardFeePolicyIgnoringFlag(
-              this.prisma,
-              account.orgId,
-              account.currency,
-            )
-          )?.taxLabel ?? null,
+          (await readCardFeePolicy(this.prisma, account.orgId, account.currency))
+            ?.taxLabel ?? null,
         // A page that can't be reopened leaves the payment expired; the caller starts again.
         retry: async () => {
           throw new ConflictException({

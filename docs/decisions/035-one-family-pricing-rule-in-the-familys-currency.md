@@ -1,7 +1,7 @@
 # ADR-035 — One family pricing rule, families billed in their own currency, and the card fee on the bill
 
 **Date:** 2026-12-24
-**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24 behind `enable-family-card-fee`; phase 2b built 2026-12-25; phase 3a, 3a-2 and 3b built 2026-12-25 behind `enable-family-currencies`)
+**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24; phase 2b built 2026-12-25; phase 3a, 3a-2 and 3b built 2026-12-25; the phase 2 and 3 flags removed 2026-12-25, so card fees and family currencies are on for every organization)
 
 This supersedes:
 
@@ -241,7 +241,8 @@ Each phase ships on its own:
 
 Tutoring billing isn't live in production yet, so phase 1 ships without a flag (the standing
 exemption for tutoring billing). Phases 2 and 3 move money in new ways, so each goes behind its
-own default-off flag: `enable-family-card-fee` and `enable-family-currencies`.
+own default-off flag: `enable-family-card-fee` and `enable-family-currencies`. Both flags were
+removed on 2026-12-25, before any organization was live (see **Flags removed** below).
 
 **Phase 2 as built (2026-12-24), behind `enable-family-card-fee`:**
 
@@ -426,14 +427,28 @@ payment, and the fee is always taxed.
   currency prices that currency's families. Within a level the newer rule wins, so a later
   academy-currency rule applies to them again, converted; the screen says so.
 - **The API checks the currency of every family price and margin.** The academy currency is
-  always accepted. Another currency is accepted only while the flag is on for the organization
-  and the currency is enabled; otherwise the publish is refused (400).
+  always accepted. Another currency is accepted only while it is enabled for families;
+  otherwise the publish is refused (400).
 - **Subject rules and tutor overrides per currency.** The subject page and the tutor's
   **Family pricing for this tutor** section have the same picker. Staff see the tutor's
   overrides in each enabled family currency (`familyPricingInCurrencies` on the staff tutor
   rates response). The worked example of the hourly split is shown only in the academy
   currency, because the tutor's pay is not in the family currency. The pricing reader already
   merged family-currency rows at every level, so no pricing change was needed.
+
+**Flags removed (2026-12-25):** tutoring billing still had no live organization, so
+`enable-family-card-fee` and `enable-family-currencies` were removed rather than rolled out.
+What stays off is now configuration, not a flag:
+
+- **No card fee** until staff publish one under Card fees. Without a setting, no payment
+  carries a fee.
+- **One currency** until staff enable another under Currencies. With only the academy
+  currency enabled, the family's and the staff currency card hide themselves, and every family
+  is billed in it.
+
+The code paths that existed only for a flag that was off went too: the flag checks in the API
+and the refusals they caused, the hidden menu entries and pages, and the
+`familyBillingCurrency` argument that forced the academy currency.
 
 ## Alternatives considered
 

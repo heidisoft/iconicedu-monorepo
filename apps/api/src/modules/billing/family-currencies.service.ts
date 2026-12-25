@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import type {
   FamilyBillingCurrencyVM,
   FamilyCurrenciesVM,
@@ -19,7 +14,6 @@ import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 import { requireBillingStaff } from './require-billing-staff';
 import {
   academyCurrencyOf,
-  familyCurrenciesFlagOn,
   readFamilyCurrencySettings,
   storedFamilyCurrency,
 } from './family-currency';
@@ -103,14 +97,12 @@ export class FamilyCurrenciesService {
 
   async overview(authUserId: string, orgId: string): Promise<FamilyCurrenciesVM> {
     await requireBillingStaff(authUserId, orgId, 'billing.view');
-    await this.requireFlag(orgId);
     return readFamilyCurrenciesVM(this.prisma, orgId, await this.academyCurrency(orgId));
   }
 
   /** Staff enable or disable a currency, or change its rounding step. */
   async publish(authUserId: string, orgId: string, input: PublishFamilyCurrencyPayload) {
     const actorId = await requireBillingStaff(authUserId, orgId, 'billing.settings');
-    await this.requireFlag(orgId);
     const currency = input.currency.toUpperCase();
     if (!isCurrencyCode(currency)) throw new BadRequestException('Unknown currency');
     const academyCurrency = await this.academyCurrency(orgId);
@@ -155,13 +147,11 @@ export class FamilyCurrenciesService {
   /** A family's currency and what it may switch to, for its guardian. */
   async forGuardian(authUserId: string, orgId: string, familyId: string) {
     await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
-    await this.requireFlag(orgId);
     return this.familyVM(orgId, familyId);
   }
 
   async forStaff(authUserId: string, orgId: string, familyId: string) {
     await requireBillingStaff(authUserId, orgId, 'billing.view');
-    await this.requireFlag(orgId);
     return this.familyVM(orgId, familyId);
   }
 
@@ -177,7 +167,6 @@ export class FamilyCurrenciesService {
       orgId,
       familyId,
     });
-    await this.requireFlag(orgId);
     return this.change(orgId, familyId, input.currency, {
       kind: 'guardian',
       accountId: guardianId,
@@ -202,7 +191,6 @@ export class FamilyCurrenciesService {
     moveClasses?: MoveClasses,
   ) {
     const actorId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
-    await this.requireFlag(orgId);
     const reason = input.reason?.trim();
     if (!reason) throw new BadRequestException('A reason is required');
     return this.change(
@@ -349,13 +337,6 @@ export class FamilyCurrenciesService {
     if (row?.bookingHold) blocks.push('booking_hold');
     if (row?.unpaidBill) blocks.push('unpaid_bill');
     return blocks;
-  }
-
-  private async requireFlag(orgId: string) {
-    if (!(await familyCurrenciesFlagOn(orgId)))
-      throw new ForbiddenException(
-        'Family currencies are not available for this organization',
-      );
   }
 
   private async academyCurrency(orgId: string) {

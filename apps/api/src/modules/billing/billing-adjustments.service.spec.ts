@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import {
   BillingAdjustmentsService,
@@ -11,8 +11,6 @@ jest.mock('./require-billing-staff', () => ({
 jest.mock('@iconicedu/api/modules/audit/billing-audit', () => ({
   recordBillingAudit: jest.fn().mockResolvedValue(undefined),
 }));
-jest.mock('./card-fee', () => ({ cardFeeFlagOn: jest.fn() }));
-const { cardFeeFlagOn } = jest.requireMock('./card-fee') as { cardFeeFlagOn: jest.Mock };
 const { recordBillingAudit } = jest.requireMock(
   '@iconicedu/api/modules/audit/billing-audit',
 ) as { recordBillingAudit: jest.Mock };
@@ -51,7 +49,6 @@ describe('publishCardFee (ADR-035)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    cardFeeFlagOn.mockResolvedValue(true);
   });
 
   it('records a dated setting in the currency and audits it', async () => {
@@ -72,14 +69,6 @@ describe('publishCardFee (ADR-035)', () => {
       tx,
       expect.objectContaining({ action: 'card_fee_published', targetId: 'fee-1' }),
     );
-  });
-
-  it('is refused while enable-family-card-fee is off', async () => {
-    cardFeeFlagOn.mockResolvedValue(false);
-    await expect(service.publishCardFee('auth', 'org-1', input)).rejects.toThrow(
-      ForbiddenException,
-    );
-    expect(create).not.toHaveBeenCalled();
   });
 
   it('refuses a rate above 10%, and an enabled fee of nothing', async () => {

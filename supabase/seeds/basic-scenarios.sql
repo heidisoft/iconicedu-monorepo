@@ -21,6 +21,10 @@
 --      Harold B (staff1).
 --   6. A pending child invitation sent by Jessica K that expires in 7 days.
 --   7. A completed assessment: Noah's attempt at the Grade 4 check-in.
+--   8. Card fees and family currencies (ADR-035): a 2.9% + $0.30 card fee,
+--      AUD and LKR enabled for families (GBP switched off), Jessica K's
+--      family billed in AUD, rules set in AUD and LKR, and this month's AUD
+--      rate locked.
 --
 -- Times are relative to the moment of the reset, so "upcoming" lessons and the
 -- invitation stay current however long ago the database was reset.
@@ -472,6 +476,79 @@ INSERT INTO public.assessment_results (
 ) VALUES
   ('d7000000-0000-0000-0000-000000000002', 'd7000000-0000-0000-0000-000000000001', 'a9000000-0000-0000-0000-000000000001',
    'd1000000-0000-0000-0000-000000000020', 7, 9, 77.78, true, false, now() - interval '4 days')
+ON CONFLICT DO NOTHING;
+
+-- ===========================================================================
+-- 8. Card fees and family currencies (ADR-035)
+-- ===========================================================================
+-- Settings -> Payments -> Card fees: card payments in USD add 2.9% + $0.30,
+-- with tax at the academy's rate. Bank transfers and credit never do.
+INSERT INTO public.family_card_fee_settings (
+  id, org_id, currency, enabled, rate_basis_points, fixed_minor, effective_from, created_by_account_id
+) VALUES
+  ('d8000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'USD', true, 290, 30,
+   '2026-01-01', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+ON CONFLICT DO NOTHING;
+
+-- Settings -> Payments -> Currencies: families may pay in USD (the academy
+-- currency), AUD (rounded up to the built-in A$0.50) or LKR (rounded up to
+-- LKR 100, set by staff). GBP was enabled once and is switched off again.
+INSERT INTO public.family_currency_settings (
+  id, org_id, currency, enabled, rounding_step_minor, created_by_account_id, created_at
+) VALUES
+  ('d8000000-0000-0000-0000-000000000010', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'AUD', true, NULL,
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', '2026-01-01'),
+  ('d8000000-0000-0000-0000-000000000011', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'LKR', true, 10000,
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', '2026-01-01'),
+  ('d8000000-0000-0000-0000-000000000012', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'GBP', true, NULL,
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', '2026-01-01'),
+  ('d8000000-0000-0000-0000-000000000013', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'GBP', false, NULL,
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', '2026-02-01')
+ON CONFLICT DO NOTHING;
+
+-- Jessica K (guardian2) chose AUD on Billing, so the Klein family is quoted,
+-- billed and refunded in AUD. It has no classes yet, so nothing moved.
+INSERT INTO public.family_billing_currencies (
+  id, org_id, family_id, currency, changed_by_kind, created_by_account_id, created_at
+) VALUES
+  ('d8000000-0000-0000-0000-000000000020', '6d121c93-6deb-4130-8fb0-fb449999d21b',
+   '0365ccc2-e2d8-49c1-a20a-ef1308c81681', 'AUD', 'guardian',
+   'efb4fd26-82fa-45b8-a27c-f717a1749c87', now() - interval '10 days')
+ON CONFLICT DO NOTHING;
+
+-- Exchange rates for family currencies. The academy's manual rates are used
+-- until a month is locked: A$1.54 and LKR 310 per US$. This month's AUD rate
+-- is locked by staff at US$0.65 per A$, so its charges and the revenue
+-- report's exchange gain or loss use it.
+INSERT INTO public.org_fx_rates (org_id, base_currency, quote_currency, rate, updated_by_account_id) VALUES
+  ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'USD', 'AUD', 1.54, 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO public.tutor_pay_fx_rates (
+  id, org_id, period_month, billing_currency, pay_currency, rate, source, rate_as_of, reason,
+  created_by_account_id
+)
+SELECT
+  'd8000000-0000-0000-0000-000000000030', '6d121c93-6deb-4130-8fb0-fb449999d21b',
+  date_trunc('month', now() AT TIME ZONE 'America/New_York')::date, 'AUD', 'USD', 0.65, 'staff', now(),
+  'Seed: this month''s AUD rate', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c'
+ON CONFLICT DO NOTHING;
+
+-- Rules set in a family currency win over the academy's USD rule, converted:
+--   * every subject, for AUD families: tutor rate + A$8.00 a lesson
+--     (instead of the $5 margin converted, A$7.69);
+--   * Math, for LKR families: LKR 4,500 an hour whoever teaches;
+--   * English with Barbara Y, for AUD families: A$85.00 an hour (her own
+--     override, ahead of her 20% margin).
+INSERT INTO public.tutoring_pricing_settings (
+  id, org_id, subject_id, tutor_profile_id, kind, currency, effective_from, amount, margin_unit, created_at
+) VALUES
+  ('d8000000-0000-0000-0000-000000000040', '6d121c93-6deb-4130-8fb0-fb449999d21b', NULL, NULL,
+   'organization_margin', 'AUD', '2026-01-01', 800, 'fixed', '2026-01-01'),
+  ('d8000000-0000-0000-0000-000000000041', '6d121c93-6deb-4130-8fb0-fb449999d21b', '391c8024-5fd4-41ce-afd2-8b2cd90cf22e', NULL,
+   'subject_family_price', 'LKR', '2026-01-01', 450000, NULL, '2026-01-01'),
+  ('d8000000-0000-0000-0000-000000000042', '6d121c93-6deb-4130-8fb0-fb449999d21b', '3d320137-d9a4-4242-b007-250508d6253c',
+   'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b', 'tutor_subject_family_price', 'AUD', '2026-01-01', 8500, NULL, '2026-01-01')
 ON CONFLICT DO NOTHING;
 
 DROP TABLE pg_temp.seed_clock;

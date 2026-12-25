@@ -82,10 +82,6 @@ export type AdminMenuOptions = {
   payments: boolean;
   /** Tutoring billing settings (payments and booking on). */
   billingOperations: boolean;
-  /** ADR-035: the Card fees settings page (`enable-family-card-fee`). */
-  familyCardFee?: boolean;
-  /** ADR-035 phase 3: families billed in their own currency (`enable-family-currencies`). */
-  familyCurrencies?: boolean;
   /** Sign-up rules and the organization audit log. */
   memberPolicies?: boolean;
   /** The screen for auditing direct messages (in Channels). */
@@ -240,13 +236,7 @@ export function buildAdminAreaGroups(
                 // Billing has its own entry in the main admin menu.
                 items: [
                   { id: 'methods' as const, label: 'Payment methods', icon: CreditCard },
-                  ...(options.billingOperations
-                    ? BILLING_SECTIONS.filter(
-                        ({ id }) =>
-                          (id !== 'card-fees' || options.familyCardFee) &&
-                          (id !== 'currencies' || options.familyCurrencies),
-                      )
-                    : []),
+                  ...(options.billingOperations ? BILLING_SECTIONS : []),
                   { id: 'audit' as const, label: 'Audit log', icon: History },
                 ].map((item) => ({
                   ...item,

@@ -87,6 +87,10 @@ function summary(
 
 function fakeApi(overrides: Partial<Api> = {}): Api {
   return {
+    // ADR-035: only the academy currency, so the currency card stays hidden.
+    billingCurrency: vi
+      .fn()
+      .mockResolvedValue({ currency: 'USD', options: ['USD'], blockedBy: [] }),
     myFamilies: vi.fn().mockResolvedValue({
       families: [{ familyId: 'family-1', displayName: 'Lee', canManageBilling: true }],
     }),

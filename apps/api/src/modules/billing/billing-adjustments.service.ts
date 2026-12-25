@@ -1,16 +1,10 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-} from '@nestjs/common';
-import { Prisma, type PrismaClient } from '@prisma/client';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import {
   MAX_CARD_FEE_RATE_BASIS_POINTS,
   type PublishCardFeeSettingPayload,
 } from '@iconicedu/shared-types';
 import type {
-  BillingDocumentIssuerVM,
   BillingSettingsOverviewVM,
   DiscountScopeVM,
   PriceAdjustmentUnit,
@@ -21,8 +15,7 @@ import { requireBillingStaff } from './require-billing-staff';
 import { bookableTutorExistsSql, subjectSetupGaps } from './subject-setup';
 import { parsePricingDate } from './tutoring-pricing-reader';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
-import { cardFeeFlagOn } from './card-fee';
-import { academyCurrencyOf, familyCurrenciesFlagOn } from './family-currency';
+import { academyCurrencyOf } from './family-currency';
 import { readFamilyCurrenciesVM } from './family-currencies.service';
 
 export interface DiscountSubmission {
@@ -259,9 +252,6 @@ export class BillingAdjustmentsService {
     input: PublishCardFeeSettingPayload,
   ) {
     const actorId = await requireBillingStaff(authUserId, orgId, 'billing.settings');
-    // ADR-035: refused while `enable-family-card-fee` is off, as the page is hidden.
-    if (!(await cardFeeFlagOn(orgId)))
-      throw new ForbiddenException('Card fees are not available for this organization');
     const effectiveFrom = requireDate(input.effectiveFrom);
     if (
       input.rateBasisPoints < 0 ||
@@ -418,15 +408,12 @@ export class BillingAdjustmentsService {
         where: { orgId },
         select: { meetingProvider: true },
       }),
-      // ADR-035 phase 2: shown only while `enable-family-card-fee` is on.
-      cardFeeFlagOn(orgId).then((on) =>
-        on ? this.prisma.familyCardFeeSetting.findMany({ where: { orgId } }) : null,
+      // ADR-035 phase 2: the card fee settings.
+      this.prisma.familyCardFeeSetting.findMany({ where: { orgId } }),
+      // ADR-035 phase 3: the currencies families may pay in, once billing has a currency.
+      academyCurrencyOf(this.prisma, orgId, now).then((academy) =>
+        academy ? readFamilyCurrenciesVM(this.prisma, orgId, academy) : null,
       ),
-      // ADR-035 phase 3: shown only while `enable-family-currencies` is on.
-      familyCurrenciesFlagOn(orgId).then(async (on) => {
-        const academy = on ? await academyCurrencyOf(this.prisma, orgId, now) : null;
-        return academy ? readFamilyCurrenciesVM(this.prisma, orgId, academy) : null;
-      }),
     ]);
     const settingRows = currentAndScheduled(
       settings.map((row) => ({
@@ -566,24 +553,20 @@ export class BillingAdjustmentsService {
         today,
       ),
       ...(familyCurrencies ? { familyCurrencies } : {}),
-      ...(cardFees
-        ? {
-            cardFees: currentAndScheduled(
-              cardFees
-                .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-                .map((row) => ({
-                  id: row.id,
-                  effectiveFrom: isoDate(row.effectiveFrom),
-                  currency: row.currency,
-                  enabled: row.enabled,
-                  rateBasisPoints: row.rateBasisPoints,
-                  fixedMinor: Number(row.fixedMinor),
-                })),
-              (row) => row.currency,
-              today,
-            ),
-          }
-        : {}),
+      cardFees: currentAndScheduled(
+        cardFees
+          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+          .map((row) => ({
+            id: row.id,
+            effectiveFrom: isoDate(row.effectiveFrom),
+            currency: row.currency,
+            enabled: row.enabled,
+            rateBasisPoints: row.rateBasisPoints,
+            fixedMinor: Number(row.fixedMinor),
+          })),
+        (row) => row.currency,
+        today,
+      ),
       receiptDefaults: issuerDefaults[0] ?? null,
       receiptIdentities: currentAndScheduled(
         identities.map((row) => ({

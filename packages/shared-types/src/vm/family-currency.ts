@@ -20,7 +20,7 @@ export interface FamilyCurrencyRowVM {
   familyCount: number;
 }
 
-/** The staff Currencies section; absent while `enable-family-currencies` is off. */
+/** The staff Currencies section. */
 export interface FamilyCurrenciesVM {
   academyCurrency: string;
   currencies: FamilyCurrencyRowVM[];

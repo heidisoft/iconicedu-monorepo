@@ -206,7 +206,7 @@ export class BookingCheckoutService implements OnModuleInit {
     if (!returnUrl)
       throw new BadRequestException('Return path must be a path on the web app');
 
-    // ADR-035 phase 2: read before the transaction, since it may ask PostHog.
+    // ADR-035 phase 2: the card fee in force for the hold's currency.
     const heldIn = await this.prisma.bookingHold.findFirst({
       where: { orgId, id: holdId },
       select: { currency: true },

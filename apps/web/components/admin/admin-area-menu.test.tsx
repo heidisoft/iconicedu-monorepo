@@ -146,24 +146,12 @@ it('folds payment settings into the Settings menu and follows the flags', () => 
   });
   expect(withoutBooking[1]!.items.map(({ id }) => id)).toEqual(['methods', 'audit']);
 
-  // ADR-035: the Card fees page only while `enable-family-card-fee` is on.
-  expect(payments.some(({ id }) => id === 'card-fees')).toBe(false);
-  const withCardFees = buildAdminAreaGroups('settings', {
-    ...OPTIONS,
-    familyCardFee: true,
-  });
-  expect(withCardFees[1]!.items.find(({ id }) => id === 'card-fees')).toMatchObject({
+  // ADR-035: the Card fees and Currencies pages.
+  expect(payments.find(({ id }) => id === 'card-fees')).toMatchObject({
     label: 'Card fees',
     href: '/i/admin/settings/payments/card-fees',
   });
-
-  // ADR-035 phase 3: the Currencies page only while `enable-family-currencies` is on.
-  expect(payments.some(({ id }) => id === 'currencies')).toBe(false);
-  const withCurrencies = buildAdminAreaGroups('settings', {
-    ...OPTIONS,
-    familyCurrencies: true,
-  });
-  expect(withCurrencies[1]!.items.find(({ id }) => id === 'currencies')).toMatchObject({
+  expect(payments.find(({ id }) => id === 'currencies')).toMatchObject({
     label: 'Currencies',
     href: '/i/admin/settings/payments/currencies',
   });

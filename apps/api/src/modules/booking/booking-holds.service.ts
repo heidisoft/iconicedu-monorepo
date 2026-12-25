@@ -1,6 +1,5 @@
 import {
   familyBillingCurrency,
-  familyCurrenciesFlagOn,
   familyPricingFor,
 } from '@iconicedu/api/modules/billing/family-currency';
 import {
@@ -478,8 +477,6 @@ export class BookingHoldsService {
       });
     }
 
-    // ADR-035 phase 3: asked before the transaction, since it may ask PostHog.
-    const currenciesOn = await familyCurrenciesFlagOn(orgId);
     try {
       const hold = await this.prisma.$transaction(
         async (tx) => {
@@ -566,7 +563,6 @@ export class BookingHoldsService {
             orgId,
             familyId: billingFamilyId,
             academyCurrency: settings.currency,
-            flagOn: currenciesOn,
           });
           const familyPricing = await familyPricingFor(tx, {
             orgId,

@@ -164,7 +164,7 @@ export interface TutorPricingWithBoundsVM extends TutorPricingVM {
   familyPricing?: FamilyPricingRuleVersionsVM;
   /**
    * Staff only (ADR-035 phase 3b): the tutor's overrides set in each enabled
-   * family currency. Absent while `enable-family-currencies` is off.
+   * family currency. Absent when none is enabled.
    */
   familyPricingInCurrencies?: TutorFamilyPricingInCurrencyVM[];
   /** Staff only (ADR-026 step 2): a pay currency starting from a later month. */
