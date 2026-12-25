@@ -20,6 +20,10 @@ import {
   staffAssignmentCopy,
   staffAssignmentPath,
 } from '@iconicedu/api/lib/staff-assignments/staff-assignment-notices';
+import {
+  supportRoutedCopy,
+  supportRoutedPath,
+} from '@iconicedu/api/lib/support/support-routed-copy';
 import { formatSessionReminderStartCopy } from '@iconicedu/api/lib/notifications/session-reminder-copy';
 import { buildSessionCompletionCopy } from '@iconicedu/api/lib/notifications/session-completion-copy';
 import { buildBillingNoticeDefinitions } from '@iconicedu/api/lib/activity-feed/definitions/billing-notice-definitions';
@@ -935,6 +939,33 @@ export const ACTIVITY_EVENT_DEFINITIONS: Record<string, ActivityEventDefinition>
               label: 'Open',
               variant: 'outline',
               href: `/${orgSlug}${staffAssignmentPath(payload)}`,
+            }
+          : undefined,
+      } satisfies ActivityRenderResult;
+    },
+  },
+  // A question moved into a category this person's team answers (ADR-036 §9).
+  'support.request.routed': {
+    eventType: 'support.request.routed',
+    tabKey: 'all',
+    importance: 'normal',
+    notification: { defaultChannels: ['push'], timing: 'standard' },
+    resolveRecipients: DEFAULT_RECIPIENTS,
+    render: (event) => {
+      const payload = asRecord(event.payload);
+      const orgSlug = asOptionalString(payload.orgSlug);
+      const { title, summary } = supportRoutedCopy(payload);
+      return {
+        verb: 'support.request.routed',
+        leading: { kind: 'icon', iconKey: 'MessagesSquare', tone: 'info' },
+        headline: { primary: title },
+        summary,
+        preview: { text: summary },
+        actionButton: orgSlug
+          ? {
+              label: 'Open',
+              variant: 'outline',
+              href: `/${orgSlug}${supportRoutedPath(payload)}`,
             }
           : undefined,
       } satisfies ActivityRenderResult;

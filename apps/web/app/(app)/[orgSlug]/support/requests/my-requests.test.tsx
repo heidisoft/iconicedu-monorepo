@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { MySupportRequestVM } from '@iconicedu/shared-types';
@@ -27,6 +27,7 @@ const request: MySupportRequestVM = {
   snippet: 'My invoice is wrong',
   createdAt: '2026-12-10T10:00:00Z',
   resolvedAt: '2026-12-11T10:00:00Z',
+  topics: ['general', 'billing', 'scheduling', 'confidential'],
 };
 
 beforeEach(() => {
@@ -83,4 +84,19 @@ it('says so when there is nothing yet', async () => {
   get.mockResolvedValue([]);
   renderList();
   expect(await screen.findByText('You haven’t asked support anything yet.')).toBeTruthy();
+});
+
+it('offers only the topics the API gives this requester', async () => {
+  render(<MyRequests orgId="org" orgSlug="acme" profileId="mum" />);
+  const topic = await screen.findByRole('combobox');
+  const labels = within(topic)
+    .getAllByRole('option')
+    .map((option) => option.textContent);
+  expect(labels).toEqual([
+    'General',
+    'Payments and invoices',
+    'Scheduling',
+    'Confidential',
+  ]);
+  expect(labels).not.toContain('Tutor pay');
 });

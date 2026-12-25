@@ -21,8 +21,10 @@ import {
   type SupportRoutableCategory,
   type SupportRoutingSavePayload,
   type StaffTeamClassroomVM,
+  type StaffTeamFamilyOptionVM,
   type StaffTeamFamilyVM,
   type StaffTeamSavePayload,
+  type StaffTeamTutorOptionVM,
   type StaffTeamTutorVM,
   type StaffTeamVM,
   type StaffTeamsResponse,
@@ -775,19 +777,46 @@ export class StaffTeamsService {
     }));
   }
 
-  private async familyOptions(orgId: string): Promise<StaffTeamFamilyVM[]> {
-    const rows = await this.prisma.$queryRaw<Omit<FamilyRow, 'team_id'>[]>`
-      select id, display_name from public.families
-       where org_id = ${orgId}::uuid and deleted_at is null
-       order by lower(display_name), id`;
-    return rows.map(familyOf);
+  /** Families, each with the classrooms its parents or children are in now (§8). */
+  private async familyOptions(orgId: string): Promise<StaffTeamFamilyOptionVM[]> {
+    const rows = await this.prisma.$queryRaw<
+      Array<Omit<FamilyRow, 'team_id'> & { classroom_ids: string[] }>
+    >`
+      select f.id, f.display_name,
+             coalesce(array_agg(distinct ls.id) filter (where ls.id is not null),
+                      '{}')::text[] as classroom_ids
+        from public.families f
+        left join public.family_links l on l.family_id = f.id and l.deleted_at is null
+        left join public.profiles p
+          on p.org_id = f.org_id and p.deleted_at is null
+         and ((p.kind = 'guardian' and p.account_id = l.guardian_account_id)
+              or (p.kind = 'child' and p.account_id = l.child_account_id))
+        left join public.learning_space_participants sp
+          on sp.profile_id = p.id and sp.org_id = f.org_id and sp.deleted_at is null
+        left join public.learning_spaces ls
+          on ls.id = sp.learning_space_id and ls.deleted_at is null and ls.status <> 'archived'
+       where f.org_id = ${orgId}::uuid and f.deleted_at is null
+       group by f.id, f.display_name
+       order by lower(f.display_name), f.id`;
+    return rows.map((row) => ({ ...familyOf(row), classroomIds: row.classroom_ids }));
   }
 
-  private async tutorOptions(orgId: string): Promise<StaffTeamTutorVM[]> {
-    const rows = await this.prisma.$queryRaw<Omit<TutorRow, 'team_id'>[]>`
-      select id, display_name, first_name, last_name, avatar_url from public.profiles
-       where org_id = ${orgId}::uuid and kind = 'educator' and deleted_at is null
-       order by lower(coalesce(display_name, first_name, '')), id`;
-    return rows.map(tutorOf);
+  /** Tutors, each with the classrooms they are in now (§8). */
+  private async tutorOptions(orgId: string): Promise<StaffTeamTutorOptionVM[]> {
+    const rows = await this.prisma.$queryRaw<
+      Array<Omit<TutorRow, 'team_id'> & { classroom_ids: string[] }>
+    >`
+      select p.id, p.display_name, p.first_name, p.last_name, p.avatar_url,
+             coalesce(array_agg(distinct ls.id) filter (where ls.id is not null),
+                      '{}')::text[] as classroom_ids
+        from public.profiles p
+        left join public.learning_space_participants sp
+          on sp.profile_id = p.id and sp.org_id = p.org_id and sp.deleted_at is null
+        left join public.learning_spaces ls
+          on ls.id = sp.learning_space_id and ls.deleted_at is null and ls.status <> 'archived'
+       where p.org_id = ${orgId}::uuid and p.kind = 'educator' and p.deleted_at is null
+       group by p.id
+       order by lower(coalesce(p.display_name, p.first_name, '')), p.id`;
+    return rows.map((row) => ({ ...tutorOf(row), classroomIds: row.classroom_ids }));
   }
 }

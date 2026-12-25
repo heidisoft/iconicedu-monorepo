@@ -34,6 +34,12 @@ export type StaffTeamFamilyVM = {
   name: string;
 };
 
+/**
+ * A family a team can be given, with the classrooms it is in now, so adding it can bring
+ * them too (§8).
+ */
+export type StaffTeamFamilyOptionVM = StaffTeamFamilyVM & { classroomIds: string[] };
+
 /** A tutor the team looks after, as their home team (§7). Never a member. */
 export type StaffTeamTutorVM = {
   profileId: string;
@@ -53,6 +59,9 @@ export type StaffTeamVM = {
   version: string;
 };
 
+/** A tutor a team can be given, with the classrooms they teach now (§8). */
+export type StaffTeamTutorOptionVM = StaffTeamTutorVM & { classroomIds: string[] };
+
 /** `GET /staff-teams?orgId=` */
 export type StaffTeamsResponse = {
   /** Active teams, by name. */
@@ -62,8 +71,8 @@ export type StaffTeamsResponse = {
   /** Classrooms a team can be given; null unless the reader can manage teams. */
   classroomOptions: StaffTeamClassroomVM[] | null;
   /** Families and tutors a team can look after; null unless the reader can manage teams. */
-  familyOptions: StaffTeamFamilyVM[] | null;
-  tutorOptions: StaffTeamTutorVM[] | null;
+  familyOptions: StaffTeamFamilyOptionVM[] | null;
+  tutorOptions: StaffTeamTutorOptionVM[] | null;
   /** The team each support category goes to (§9), for every routable category. */
   routing: SupportCategoryRouteVM[];
 };

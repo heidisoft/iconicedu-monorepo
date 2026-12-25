@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SUPPORT_REQUESTER_CATEGORIES,
   SUPPORT_ROUTABLE_CATEGORIES,
+  supportTopicsFor,
   isSupportRequestOverdue,
   isSupportQueueView,
   shownSupportQueueViews,
@@ -17,6 +18,14 @@ describe('support requests', () => {
     expect(SUPPORT_ROUTABLE_CATEGORIES).not.toContain('confidential');
     expect(SUPPORT_ROUTABLE_CATEGORIES).toContain('tutor_pay');
     expect(SUPPORT_REQUESTER_CATEGORIES).toContain('tutor_pay');
+  });
+
+  it('offers Tutor pay to tutors only', () => {
+    expect(supportTopicsFor('educator')).toContain('tutor_pay');
+    for (const kind of ['guardian', 'child', null]) {
+      expect(supportTopicsFor(kind)).not.toContain('tutor_pay');
+      expect(supportTopicsFor(kind)).toContain('billing');
+    }
   });
 
   it('marks a request overdue only while nobody has answered past the target', () => {

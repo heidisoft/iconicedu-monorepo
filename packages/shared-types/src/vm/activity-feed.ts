@@ -16,6 +16,7 @@ export type ActivityVerbVM =
   | 'community.notice'
   | 'staff.assignment.added'
   | 'staff.contact.changed'
+  | 'support.request.routed'
   | 'file.uploaded'
   | 'image.uploaded'
   | 'audio.uploaded'

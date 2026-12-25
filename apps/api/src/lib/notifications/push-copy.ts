@@ -6,6 +6,7 @@ import {
   contactChangedCopy,
   staffAssignmentCopy,
 } from '@iconicedu/api/lib/staff-assignments/staff-assignment-notices';
+import { supportRoutedCopy } from '@iconicedu/api/lib/support/support-routed-copy';
 import { messageReportedCopy } from '@iconicedu/api/lib/activity-feed/definitions/activity-definitions';
 import {
   BILLING_NOTICE_SPECS,
@@ -578,6 +579,10 @@ export function buildPersonalizedSessionCopy(
 
   if (eventType === 'staff.assignment.added') {
     return staffAssignmentCopy(payload);
+  }
+
+  if (eventType === 'support.request.routed') {
+    return supportRoutedCopy(payload);
   }
 
   if (eventType === 'staff.contact.changed') {

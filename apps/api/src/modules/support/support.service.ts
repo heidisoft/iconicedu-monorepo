@@ -3,14 +3,15 @@ import {
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
-  SUPPORT_CATEGORY_DETAILS,
   SUPPORT_NOTE_MAX_LENGTH,
   SUPPORT_QUEUE_VIEWS,
   isSupportQueueView,
   isSupportRequestCategory,
+  supportTopicsFor,
   isSupportRequestPriority,
   platformFeatureFlagKeys,
   type MySupportRequestVM,
@@ -38,6 +39,7 @@ import {
   createSupabaseServiceClient,
   type SupabaseServiceClient,
 } from '@iconicedu/api/lib/supabase/service';
+import { publishSupportRoutedNotices } from '@iconicedu/api/lib/support/support-notifications';
 import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
 import { auditText } from '@iconicedu/api/modules/conversation-audit/conversation-audit.service';
 
@@ -735,6 +737,7 @@ export class SupportService {
     supabase: SupabaseServiceClient,
     row: SupportRequestRow,
     changes: { category?: SupportRequestCategory; assigneeProfileId?: unknown },
+    actorProfileId: string,
   ): Promise<void> {
     if (!changes.category || changes.category === row.category) return;
     if ('assigneeProfileId' in changes) return;
@@ -742,6 +745,37 @@ export class SupportService {
       p_request_id: row.id,
     });
     if (routed.error) throw new InternalServerErrorException(routed.error.message);
+    const added =
+      (routed.data as Array<{ profile_id: string; team_name: string }> | null) ?? [];
+    if (!added.length) return;
+    // The move is saved; a notice that fails is logged, never undone.
+    try {
+      const requester = await supabase
+        .from('profiles')
+        .select('display_name, first_name, last_name')
+        .eq('id', row.requester_profile_id)
+        .maybeSingle<{
+          display_name: string | null;
+          first_name: string | null;
+          last_name: string | null;
+        }>();
+      await publishSupportRoutedNotices({
+        supabase,
+        orgId: row.org_id,
+        requestId: row.id,
+        category: changes.category,
+        teamName: added[0]!.team_name,
+        requesterName: requester.data ? participantDisplayName(requester.data) : null,
+        recipientIds: added.map((follower) => follower.profile_id),
+        actorProfileId,
+      });
+    } catch (error) {
+      new Logger('SupportService').warn(
+        `Could not tell the team about support request ${row.id}: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
   }
 
   async update(
@@ -788,7 +822,7 @@ export class SupportService {
       p_changes: await this.keepAssigneeFor(supabase, row, category, changes),
     });
     if (error) throw new InternalServerErrorException(error.message);
-    await this.routeToCategoryTeam(supabase, row, changes);
+    await this.routeToCategoryTeam(supabase, row, changes, context.profileId);
     return this.detailFor(context, orgId, row.id);
   }
 
@@ -905,7 +939,7 @@ export class SupportService {
     await this.assertEnabled(input.profileId);
     const supabase = createSupabaseServiceClient();
     const acting = await resolveActingProfile({ supabase, authUserId, ...input });
-    return { supabase, profileId: acting.profile.id };
+    return { supabase, profileId: acting.profile.id, kind: acting.profile.kind };
   }
 
   private async requireOwn(
@@ -925,7 +959,8 @@ export class SupportService {
     authUserId: string,
     input: { orgId: string; profileId: string },
   ): Promise<MySupportRequestVM[]> {
-    const { supabase, profileId } = await this.requesterContext(authUserId, input);
+    const { supabase, profileId, kind } = await this.requesterContext(authUserId, input);
+    const allowed = supportTopicsFor(kind);
     const rows = rowsOf(
       await supabase
         .from('support_requests')
@@ -966,6 +1001,7 @@ export class SupportService {
       snippet: firstSnippet(row),
       createdAt: row.created_at,
       resolvedAt: row.resolved_at,
+      topics: allowed.includes(row.category) ? allowed : [row.category, ...allowed],
     }));
   }
 
@@ -990,13 +1026,14 @@ export class SupportService {
     input: { orgId: string; profileId: string; requestId: string; category: unknown },
   ): Promise<MySupportRequestVM[]> {
     const category = input.category;
+    const { supabase, profileId, kind } = await this.requesterContext(authUserId, input);
+    // Only the topics this requester is offered: Tutor pay is for tutors (ADR-036 §9).
     if (
       !isSupportRequestCategory(category) ||
-      !SUPPORT_CATEGORY_DETAILS[category].requesterChoosable
+      !supportTopicsFor(kind).includes(category)
     ) {
       throw new BadRequestException('Choose one of the listed topics');
     }
-    const { supabase, profileId } = await this.requesterContext(authUserId, input);
     const row = await this.requireOwn(supabase, input.orgId, profileId, input.requestId);
     if (row.category === 'class_request') {
       throw new BadRequestException('A class request keeps its topic');
@@ -1007,7 +1044,7 @@ export class SupportService {
       p_changes: await this.keepAssigneeFor(supabase, row, category, { category }),
     });
     if (error) throw new InternalServerErrorException(error.message);
-    await this.routeToCategoryTeam(supabase, row, { category });
+    await this.routeToCategoryTeam(supabase, row, { category }, profileId);
     return this.myRequests(authUserId, input);
   }
 }

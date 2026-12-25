@@ -173,6 +173,47 @@ async function requesterStaff(
   });
 }
 
+/**
+ * Tells the people a request was just given to, as followers, that it moved into their
+ * team's category (ADR-036 §9). One notice each, once for each request and person.
+ */
+export async function publishSupportRoutedNotices(input: {
+  supabase: SupabaseServiceClient;
+  publishActivity?: PublishActivityFn;
+  orgId: string;
+  requestId: string;
+  category: SupportRequestCategory;
+  teamName: string;
+  requesterName: string | null;
+  recipientIds: string[];
+  actorProfileId: string;
+}): Promise<{ recipientCount: number }> {
+  const publish = input.publishActivity ?? publishActivityEvent;
+  const recipients = [...new Set(input.recipientIds)].filter(
+    (id) => id !== input.actorProfileId,
+  );
+  for (const recipientId of recipients) {
+    await publish({
+      supabase: input.supabase,
+      orgId: input.orgId,
+      eventType: 'support.request.routed',
+      sourceKind: 'profile',
+      actorProfileId: input.actorProfileId,
+      scope: { kind: 'user', userId: recipientId },
+      audienceRules: [{ kind: 'users_only', userIds: [recipientId] }],
+      payload: {
+        supportRequestId: input.requestId,
+        category: input.category,
+        teamName: input.teamName,
+        requesterName: input.requesterName,
+      },
+      dedupeKey: `support.request.routed:${input.requestId}:${input.category}:${recipientId}`,
+      createdBy: input.actorProfileId,
+    });
+  }
+  return { recipientCount: recipients.length };
+}
+
 /** Publishes a support message to the people above, in place of the channel's audience. */
 export async function publishSupportMessageActivity(input: {
   supabase: SupabaseServiceClient;

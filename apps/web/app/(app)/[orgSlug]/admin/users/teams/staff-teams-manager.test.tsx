@@ -54,10 +54,17 @@ beforeEach(() => {
       { learningSpaceId: 'physics', title: 'Physics', subject: null },
     ],
     familyOptions: [
-      { familyId: 'okafor', name: 'Okafor family' },
-      { familyId: 'lee', name: 'Lee family' },
+      { familyId: 'okafor', name: 'Okafor family', classroomIds: ['physics'] },
+      { familyId: 'lee', name: 'Lee family', classroomIds: [] },
     ],
-    tutorOptions: [{ profileId: 'tia', displayName: 'Tia', avatarUrl: null }],
+    tutorOptions: [
+      {
+        profileId: 'tia',
+        displayName: 'Tia',
+        avatarUrl: null,
+        classroomIds: ['algebra'],
+      },
+    ],
     routing: [
       { category: 'general', teamId: null },
       { category: 'billing', teamId: null },
@@ -225,4 +232,47 @@ it('sends a support category to a team', async () => {
       ],
     }),
   );
+});
+
+it('brings the classrooms of a family it is given, unless told not to', async () => {
+  const user = userEvent.setup();
+  put.mockResolvedValue({});
+  render(<StaffTeamsManager orgId="org" />);
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  const form = within(screen.getByRole('form', { name: 'Edit Maths support' }));
+  // Tia's only classroom is already the team's, so nothing is offered for her.
+  await user.click(form.getByLabelText('Tia'));
+  expect(form.queryByLabelText(/Also look after their/)).toBeNull();
+  await user.click(form.getByLabelText('Okafor family'));
+  const bring = form.getByLabelText('Also look after their 1 classroom');
+  expect(bring).toBeChecked();
+  await user.click(form.getByRole('button', { name: 'Save team' }));
+  await waitFor(() =>
+    expect(put).toHaveBeenLastCalledWith(
+      '/staff-teams/t1',
+      expect.objectContaining({ learningSpaceIds: ['algebra', 'physics'] }),
+    ),
+  );
+
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  const again = within(screen.getByRole('form', { name: 'Edit Maths support' }));
+  await user.click(again.getByLabelText('Okafor family'));
+  await user.click(again.getByLabelText('Also look after their 1 classroom'));
+  await user.click(again.getByRole('button', { name: 'Save team' }));
+  await waitFor(() =>
+    expect(put).toHaveBeenLastCalledWith(
+      '/staff-teams/t1',
+      expect.objectContaining({ familyIds: ['okafor'], learningSpaceIds: ['algebra'] }),
+    ),
+  );
+});
+
+it('says a removed family keeps its classrooms on the team', async () => {
+  const user = userEvent.setup();
+  data.teams[0]!.families = [{ familyId: 'okafor', name: 'Okafor family' }];
+  render(<StaffTeamsManager orgId="org" />);
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  const form = within(screen.getByRole('form', { name: 'Edit Maths support' }));
+  await user.click(form.getByLabelText('Okafor family'));
+  expect(form.getByText(/keeps their classrooms on the team/)).toBeInTheDocument();
 });

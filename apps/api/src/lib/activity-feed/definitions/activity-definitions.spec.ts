@@ -456,6 +456,23 @@ describe('API activity definitions context rendering', () => {
     expect(classroom.actionButton?.href).toBe('/academy/admin/classrooms/s1');
   });
 
+  it('tells a team a question moved to it, and leads to the request', () => {
+    const rendered = getActivityEventDefinition('support.request.routed')!.render(
+      makeEvent('support.request.routed', {
+        orgSlug: 'academy',
+        supportRequestId: 'r1',
+        category: 'billing',
+        teamName: 'Billing',
+        requesterName: 'Pat',
+      }),
+    );
+    expect(rendered.headline.primary).toBe('A question moved to Billing');
+    expect(rendered.summary).toBe(
+      'Pat’s question about Payments and invoices is now with Billing, with nobody picked to answer it.',
+    );
+    expect(rendered.actionButton?.href).toBe('/academy/admin/support/r1');
+  });
+
   it('tells a parent who their contact is, and leads them Home', () => {
     const rendered = getActivityEventDefinition('staff.contact.changed')!.render(
       makeEvent('staff.contact.changed', { orgSlug: 'academy', contactName: 'Lee' }),

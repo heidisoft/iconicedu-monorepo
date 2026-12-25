@@ -94,8 +94,15 @@ When a booking becomes a classroom, the classroom is added to every active team 
 booking's family or its tutor, so the staff who know either side look after the class. If the
 classroom has no lead, the family's lead becomes its lead, so a classroom with teams still has one
 person who answers first (§2). Both happen once, at booking: afterwards the classroom's teams and
-lead are edited like any other, and moving a family to another team doesn't move its existing
-classrooms. A failure here is logged and never stops the classroom being made.
+lead are edited like any other. A failure here is logged and never stops the classroom being made.
+
+Classrooms that already exist join when their family or tutor does. Giving a team a family or tutor
+offers to bring along the classrooms they are in now ("Also look after their 4 classrooms", ticked
+by default). This covers classrooms booked before home teams existed and a family moving to another
+team, which booking alone never would. Taking a family or tutor off a team keeps those classrooms,
+because something else may have put them there; the dialog says so, and they can be unticked. The
+family's lead is given only at booking: changing the lead of a classroom that is already running is
+left to someone deciding it.
 
 ### 9. Specialist teams answer some kinds of question
 
@@ -109,10 +116,15 @@ routing**. Requests in a mapped category:
   and the person who owned it until then stays on as a follower, so the home team is kept in the
   loop;
 - are never routed this way when confidential: confidential requests keep their own trusted
-  handlers (ADR-029), and Confidential can't be mapped.
+  handlers (ADR-029), and Confidential can't be mapped;
+- tell each new follower that the question moved to the team (`support.request.routed`), naming the
+  team, the topic and who asked, never the question. A question asked in a mapped category needs no
+  such notice: the team follows it from the start, so its first message reaches them.
 
 A new category, **Tutor pay** (`tutor_pay`), is for tutors' pay and payout questions, so it can go
-to a payouts team.
+to a payouts team. Only tutors are offered it: each category says who may choose it, and the API
+gives each requester their own list of topics and refuses any other. Staff can set any category; a
+requester then sees the one staff chose at the top of their list.
 
 ### 10. A tutor's question goes to their home team
 
@@ -153,18 +165,17 @@ nobody is picked as owner.
   still owns it, and an academy can keep teams small.
 - Requests in a mapped category have no owner until someone in the team takes them, so a team that
   ignores its queue leaves them waiting. The overdue reminder (ADR-028) still fires.
-- Tutor pay is offered to every requester, including parents, because the topic list doesn't know who
-  is asking.
 
 ### Risks
 
 - Someone added to a team isn't sent a notice, unlike a direct assignment. They see the classrooms in
   Mine and on Home.
-- A request that moves into a mapped category sends no notice of the move: the team sees it in the
-  queue under Unassigned and hears its next message.
+- Bringing a family's classrooms along adds every classroom they are in now, including ones a
+  child shares with other families. The dialog shows how many before saving.
 
 ## References
 
 - [ADR-029](029-dedicated-staff-for-families-and-classrooms.md)
-- Migrations `20261229140000_staff_teams.sql` and `20261229150000_staff_team_homes.sql`; API module
+- Migrations `20261229140000_staff_teams.sql`, `20261229150000_staff_team_homes.sql` and
+  `20261229160000_support_routed_followers.sql`; API module
   `apps/api/src/modules/staff-teams`

@@ -47,7 +47,13 @@ export type SupportRequestCategory = (typeof SUPPORT_REQUEST_CATEGORIES)[number]
 
 export const SUPPORT_CATEGORY_DETAILS: Record<
   SupportRequestCategory,
-  { label: string; description: string; requesterChoosable: boolean }
+  {
+    label: string;
+    description: string;
+    requesterChoosable: boolean;
+    /** Who may choose it: everyone, or only tutors (ADR-036 §9). Staff can set any. */
+    audience?: 'tutors';
+  }
 > = {
   general: {
     label: 'General',
@@ -76,8 +82,9 @@ export const SUPPORT_CATEGORY_DETAILS: Record<
   },
   tutor_pay: {
     label: 'Tutor pay',
-    description: 'For tutors: pay, payouts and payout details.',
+    description: 'Your pay, payouts and payout details.',
     requesterChoosable: true,
+    audience: 'tutors',
   },
   class_request: {
     label: 'Class request',
@@ -101,6 +108,18 @@ export const SUPPORT_ROUTABLE_CATEGORIES = SUPPORT_REQUEST_CATEGORIES.filter(
 export const SUPPORT_REQUESTER_CATEGORIES = SUPPORT_REQUEST_CATEGORIES.filter(
   (category) => SUPPORT_CATEGORY_DETAILS[category].requesterChoosable,
 );
+
+/**
+ * The topics someone may choose for their own question, by their profile kind: tutors
+ * (`educator`) see every requester topic, everyone else those not just for tutors.
+ */
+export function supportTopicsFor(profileKind: string | null): SupportRequestCategory[] {
+  return SUPPORT_REQUESTER_CATEGORIES.filter(
+    (category) =>
+      SUPPORT_CATEGORY_DETAILS[category].audience !== 'tutors' ||
+      profileKind === 'educator',
+  );
+}
 
 /** A reply within this many days of resolving reopens a request; later, a new one starts. */
 export const SUPPORT_REOPEN_DAYS = 14;
@@ -271,4 +290,9 @@ export type MySupportRequestVM = {
   snippet: string | null;
   createdAt: string;
   resolvedAt: string | null;
+  /**
+   * The topics the requester may move it to, with its own first when staff gave it one
+   * they couldn't choose (ADR-036 §9).
+   */
+  topics: SupportRequestCategory[];
 };

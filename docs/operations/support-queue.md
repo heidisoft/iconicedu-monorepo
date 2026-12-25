@@ -85,7 +85,8 @@ channel, on web and mobile. It covers text and files, and is kept if a failed me
 - A new question from a tutor notifies their [home team](dedicated-staff.md#home-teams), and nobody
   owns it.
 - A question in a category [routed to a team](dedicated-staff.md#support-routing) has no owner; the
-  team follows it, so it hears every later message and nobody else is told everything.
+  team follows it, so it hears every later message and nobody else is told everything. Moving a
+  question into such a category tells its new followers (`support.request.routed`).
 - Confidential requests notify holders of `support.confidential` only.
 - The sender is never notified.
 

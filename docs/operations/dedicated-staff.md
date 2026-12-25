@@ -8,7 +8,8 @@ Migrations: `20261227000000_staff_assignments.sql`,
 `20261227040000_family_contacts.sql`, `20261227050000_new_family_leads.sql` and
 `20261227100000_family_contact_shown_by_default.sql`. API: `apps/api/src/modules/staff-assignments`.
 Staff teams ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)): migrations
-`20261229140000_staff_teams.sql` and `20261229150000_staff_team_homes.sql`, API
+`20261229140000_staff_teams.sql`, `20261229150000_staff_team_homes.sql` and
+`20261229160000_support_routed_followers.sql`, API
 `apps/api/src/modules/staff-teams`.
 
 Phases 1 to 5 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned, can
@@ -71,9 +72,12 @@ A team can also be given **families** and **tutors** to look after: their home t
   owner. A tutor with no team, or none who can answer, goes to everyone as before.
 - **A booking adds its classroom to both home teams** (the family's and the tutor's), and gives the
   classroom the family's lead if it has none, telling the lead. This happens once, when the
-  classroom is made (`add_classroom_to_home_teams()`, called from classroom provisioning). Moving a
-  family to another team later doesn't move its existing classrooms. A failure is logged by
-  `HomeTeams` and the classroom is made anyway.
+  classroom is made (`add_classroom_to_home_teams()`, called from classroom provisioning). A failure
+  is logged by `HomeTeams` and the classroom is made anyway.
+- **Giving a team a family or tutor offers their existing classrooms too:** "Also look after their N
+  classrooms", ticked by default. Use it for classrooms booked before home teams, or when a family
+  moves to another team. Taking a family or tutor off keeps their classrooms on the team; untick them
+  under Classrooms if needed. Only a booking gives a classroom the family's lead.
 - Families and tutors are never members and gain no access.
 
 ### Support routing
@@ -87,8 +91,12 @@ invoices to a billing team, or **Tutor pay** to a payouts team. A request in a r
 - is never routed when confidential, and Confidential can't be routed;
 - stops being routed when its team is archived.
 
-Moving a request into a routed category sends no notice of the move. The team finds it under
-**Unassigned** and hears the next message.
+Moving a request into a routed category tells each new follower that it moved
+(`support.request.routed`, a push and inbox notice naming the team, topic and requester, never the
+question). Asking in a routed category needs no such notice: the team already follows it.
+
+**Tutor pay** is offered only to tutors. The API gives each requester their own topic list on **My
+requests** and refuses a topic they aren't offered; staff can set any.
 
 `GET /staff-teams?orgId=` needs `users.view`. `POST /staff-teams`, `PUT /staff-teams/:teamId` and
 `DELETE /staff-teams/:teamId` (archive) need `staff.assign`, as does `PUT /staff-teams/routing`, and

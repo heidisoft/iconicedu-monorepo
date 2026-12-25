@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { Lock, MessageSquarePlus } from 'lucide-react';
 import {
   SUPPORT_CATEGORY_DETAILS,
-  SUPPORT_REQUESTER_CATEGORIES,
   SUPPORT_STATUS_REQUESTER_LABELS,
   type MySupportRequestVM,
   type SupportRequestCategory,
@@ -166,7 +165,7 @@ export function MyRequests({
                           );
                         }}
                       >
-                        {SUPPORT_REQUESTER_CATEGORIES.map((category) => (
+                        {request.topics.map((category) => (
                           <option key={category} value={category}>
                             {SUPPORT_CATEGORY_DETAILS[category].label}
                           </option>

@@ -18,9 +18,23 @@ jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
   evaluateApiBooleanFlag: () => mockFlag(),
 }));
+type Published = {
+  eventType: string;
+  audienceRules?: Array<{ userIds?: string[] }>;
+  payload?: Record<string, unknown>;
+};
+const mockPublished: Published[] = [];
 jest.mock('@iconicedu/api/lib/activity-feed/activity-publisher', () => ({
-  publishActivityEvent: async () => null,
+  publishActivityEvent: async (event: Published) => {
+    mockPublished.push(event);
+    return null;
+  },
 }));
+const routedTo = () =>
+  mockPublished
+    .filter((event) => event.eventType === 'support.request.routed')
+    .flatMap((event) => event.audienceRules?.[0]?.userIds ?? [])
+    .sort();
 
 const describeLive = liveTestsEnabled ? describe : describe.skip;
 
@@ -205,6 +219,7 @@ describeLive('staff team homes and support routing (live)', () => {
 
     const asked = await ask(mum);
     expect(asked.request.assignee_profile_id).toBe(lee.profileId);
+    mockPublished.length = 0;
     await support.categorizeMine(mum.authUserId, {
       orgId: world.orgId,
       profileId: mum.profileId,
@@ -214,16 +229,31 @@ describeLive('staff team homes and support routing (live)', () => {
     const [moved] = await world.rows('support_requests', { id: asked.request.id });
     expect(moved!.assignee_profile_id).toBeNull();
     expect(await followersOf(asked.request.id as string)).toEqual(ids(lee, bill));
+    // Both are told it moved, with the team and the topic.
+    expect(routedTo()).toEqual(ids(lee, bill));
+    expect(
+      mockPublished.find((event) => event.eventType === 'support.request.routed')
+        ?.payload,
+    ).toMatchObject({
+      supportRequestId: asked.request.id,
+      category: 'billing',
+      teamName: 'Billing',
+      requesterName: 'Mum',
+    });
 
     // Staff who pick someone in the same change keep their choice.
     const again = await ask(mum);
+    mockPublished.length = 0;
     await support.update(owner.authUserId, world.orgId, again.request.id as string, {
       category: 'billing',
       assigneeProfileId: lee.profileId,
     });
     const [kept] = await world.rows('support_requests', { id: again.request.id });
+
     expect(kept!.assignee_profile_id).toBe(lee.profileId);
     expect(await followersOf(again.request.id as string)).toEqual([]);
+    // Nobody new follows it, so nobody is told.
+    expect(routedTo()).toEqual([]);
 
     // A routed category with no lead isn't told to everyone: its team follows from the start.
     await assignFamilyLead(null);
@@ -311,5 +341,57 @@ describeLive('staff team homes and support routing (live)', () => {
       [sam.profileId, 'team'],
       [pay.profileId, 'team'],
     ]);
+  });
+
+  it('offers Tutor pay only to tutors, and keeps a topic staff set', async () => {
+    const mine = async (who: Person) =>
+      support.myRequests(who.authUserId, {
+        orgId: world.orgId,
+        profileId: who.profileId,
+      });
+    const parentAsked = await ask(mum);
+    const parents = await mine(mum);
+    expect(parents[0]!.topics).not.toContain('tutor_pay');
+    await expect(
+      support.categorizeMine(mum.authUserId, {
+        orgId: world.orgId,
+        profileId: mum.profileId,
+        requestId: parentAsked.request.id as string,
+        category: 'tutor_pay',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    // Staff can still set it, and the parent then sees it first in their list.
+    await support.update(
+      owner.authUserId,
+      world.orgId,
+      parentAsked.request.id as string,
+      {
+        category: 'tutor_pay',
+      },
+    );
+    expect((await mine(mum))[0]!.topics[0]).toBe('tutor_pay');
+
+    const tutorAsked = await ask(tutor);
+    expect((await mine(tutor))[0]!.topics).toContain('tutor_pay');
+    await support.categorizeMine(tutor.authUserId, {
+      orgId: world.orgId,
+      profileId: tutor.profileId,
+      requestId: tutorAsked.request.id as string,
+      category: 'tutor_pay',
+    });
+    const [moved] = await world.rows('support_requests', { id: tutorAsked.request.id });
+    expect(moved!.category).toBe('tutor_pay');
+  });
+
+  it('lists the classrooms each family and tutor is in, to bring along', async () => {
+    const classroom = await world.classroom([mum, child, tutor]);
+    const listed = await teams.list(owner.authUserId, world.orgId);
+    expect(
+      listed.familyOptions!.find((option) => option.familyId === family)!.classroomIds,
+    ).toContain(classroom.spaceId);
+    expect(
+      listed.tutorOptions!.find((option) => option.profileId === tutor.profileId)!
+        .classroomIds,
+    ).toContain(classroom.spaceId);
   });
 });

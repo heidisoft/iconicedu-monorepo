@@ -61,9 +61,36 @@ type Draft = {
   classrooms: string[];
   families: string[];
   tutors: string[];
+  /** Also give the team the classrooms of families and tutors added now (ADR-036 §8). */
+  withClassrooms: boolean;
 };
 
 type Choice = { id: string; label: string };
+
+/**
+ * The classrooms the families and tutors added in this draft are in, that the team doesn't
+ * have yet. Empty when the reader can't give a team classrooms.
+ */
+function classroomsBroughtBy(draft: Draft, data: StaffTeamsResponse): string[] {
+  if (!data.classroomOptions) return [];
+  const offered = new Set(data.classroomOptions.map((room) => room.learningSpaceId));
+  const had = {
+    families: new Set(draft.team?.families.map((family) => family.familyId) ?? []),
+    tutors: new Set(draft.team?.tutors.map((tutor) => tutor.profileId) ?? []),
+  };
+  const brought = new Set<string>();
+  for (const family of data.familyOptions ?? []) {
+    if (draft.families.includes(family.familyId) && !had.families.has(family.familyId)) {
+      family.classroomIds.forEach((id) => brought.add(id));
+    }
+  }
+  for (const tutor of data.tutorOptions ?? []) {
+    if (draft.tutors.includes(tutor.profileId) && !had.tutors.has(tutor.profileId)) {
+      tutor.classroomIds.forEach((id) => brought.add(id));
+    }
+  }
+  return [...brought].filter((id) => offered.has(id) && !draft.classrooms.includes(id));
+}
 
 const errorText = (error: unknown) =>
   error instanceof Error && error.message
@@ -297,6 +324,7 @@ export function StaffTeamsManager({ orgId }: { orgId: string }) {
       classrooms: team?.classrooms.map((room) => room.learningSpaceId) ?? [],
       families: team?.families.map((family) => family.familyId) ?? [],
       tutors: team?.tutors.map((tutor) => tutor.profileId) ?? [],
+      withClassrooms: true,
     });
   };
 
@@ -314,7 +342,10 @@ export function StaffTeamsManager({ orgId }: { orgId: string }) {
       name: draft.name.trim(),
       description: draft.description.trim() || null,
       memberProfileIds: draft.members,
-      learningSpaceIds: draft.classrooms,
+      learningSpaceIds:
+        draft.withClassrooms && load.kind === 'ready'
+          ? [...draft.classrooms, ...classroomsBroughtBy(draft, load.data)]
+          : draft.classrooms,
       familyIds: draft.families,
       tutorProfileIds: draft.tutors,
     };
@@ -393,6 +424,11 @@ export function StaffTeamsManager({ orgId }: { orgId: string }) {
     (family) => family.familyId,
     (family) => family.name,
   );
+  const brought = draft ? classroomsBroughtBy(draft, data) : [];
+  const removedHomes =
+    !!draft?.team &&
+    (draft.team.families.some((family) => !draft.families.includes(family.familyId)) ||
+      draft.team.tutors.some((tutor) => !draft.tutors.includes(tutor.profileId)));
   const tutorChoices = choicesOf(
     data.tutorOptions,
     draft?.team?.tutors ?? [],
@@ -624,6 +660,27 @@ export function StaffTeamsManager({ orgId }: { orgId: string }) {
                 />
               ) : null}
 
+              {brought.length ? (
+                <AdminToggleField
+                  id={`${ids}-with-classrooms`}
+                  label={`Also look after their ${classes(brought.length)}`}
+                  description="The classrooms the families and tutors you added are in now. New bookings join the team either way."
+                >
+                  <AdminNativeCheckbox
+                    id={`${ids}-with-classrooms`}
+                    checked={draft.withClassrooms}
+                    onChange={(event) =>
+                      setDraft({ ...draft, withClassrooms: event.target.checked })
+                    }
+                  />
+                </AdminToggleField>
+              ) : null}
+              {removedHomes ? (
+                <p className="text-sm text-muted-foreground">
+                  Removing a family or tutor keeps their classrooms on the team. Untick
+                  them under Classrooms if the team shouldn’t look after them.
+                </p>
+              ) : null}
               <AdminFormStatus error={formError} />
               <DialogFooter>
                 <Button
