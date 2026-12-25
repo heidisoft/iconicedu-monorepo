@@ -201,7 +201,7 @@ function NewFamilyTeam({
   return (
     <AdminEditorCard
       title="New families"
-      description="Put every new family on a team as soon as it is made, beside its lead for new families, so its first booking’s classroom joins the team too. Families made before keep the teams they have, and a family taken off the team by hand stays off."
+      description="Put every new family on a team as soon as it is made, so its first booking’s classroom joins the team too. Unless you chose a lead for new families, the team member who leads the fewest families (and can answer support, and isn’t away) becomes its lead, so the parent has someone from the start. Families made before keep their teams and leads, and a family taken off the team by hand stays off."
     >
       {data.canManage ? (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">

@@ -9,7 +9,8 @@ Migrations: `20261227000000_staff_assignments.sql`,
 `20261227100000_family_contact_shown_by_default.sql`. API: `apps/api/src/modules/staff-assignments`.
 Staff teams ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)): migrations
 `20261229140000_staff_teams.sql`, `20261229150000_staff_team_homes.sql`,
-`20261229160000_support_routed_followers.sql` and `20261229170000_new_family_team.sql`, API
+`20261229160000_support_routed_followers.sql`, `20261229170000_new_family_team.sql` and
+`20261229180000_new_family_lead_from_team.sql`, API
 `apps/api/src/modules/staff-teams`.
 
 Phases 1 to 5 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned, can
@@ -93,6 +94,12 @@ A team can also be given **families** and **tutors** to look after: their home t
   classroom joins the team too. Families made before the choice, and any family that has had a home
   team, are left alone, so taking one off by hand lasts. Archiving the team clears the choice. A
   failure is logged by `DefaultFamilyLead` and the family is made anyway.
+- **A new family's lead can come from that team.** Unless a lead for new families is chosen (which
+  comes first), the team's member who leads the fewest families becomes the new family's lead: only
+  active staff who can answer support (`support.answer`) and aren't away, ties by name, as the Staff
+  picker suggests. The lead and the parent are told. So a team alone gives every parent a named person,
+  and new families are spread across the team. Nobody who fits: the family needs a lead
+  (`assign_family_lead_from_team()`).
 - Families and tutors are never members and gain no access.
 
 ### Support routing
@@ -134,7 +141,7 @@ then needs a lead:
 - If the chosen person is suspended or no longer staff, new families need a lead again and the setting
   says so. A handover does not change this setting.
 - If the Teams page has a **team for new families** ([Home teams](#home-teams)), the family joins it
-  at the same moment.
+  at the same moment, and when no lead for new families is chosen, its lead comes from that team.
 - If a child is invited by email, the lead is assigned at once, but the parent sees them only after the
   child accepts, and gets no notice then.
 

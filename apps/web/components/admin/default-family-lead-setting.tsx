@@ -71,7 +71,7 @@ export function DefaultFamilyLeadSetting({ orgId }: { orgId: string }) {
       <AdminField
         id={id}
         label="Lead for new families"
-        description="Leads each family created from now on. Families that already exist don’t change."
+        description="Leads each family created from now on. With Nobody, a family on the team for new families gets a lead from that team. Families that already exist don’t change."
       >
         {canAssign ? (
           <AdminNativeSelect

@@ -25,36 +25,46 @@ export async function assignDefaultFamilyLead(
       p_family_id: familyId,
     });
     if (error) throw new Error(error.message);
-    const [made] = (data ?? []) as Array<{
-      assignment_id: string;
-      staff_profile_id: string;
-      target_name: string;
-    }>;
-    if (!made) return;
-    await publishStaffAssignmentNotices(supabase, {
-      orgId,
-      target: { familyId },
-      targetName: made.target_name,
-      added: [
-        {
-          assignmentId: made.assignment_id,
-          profileId: made.staff_profile_id,
-          role: 'lead',
-        },
-      ],
-    });
-    await publishContactChangedNotices(supabase, {
-      orgId,
-      staffProfileId: made.staff_profile_id,
-      familyIds: [familyId],
-      learningSpaceIds: [],
-    });
+    await tellNewLead(supabase, orgId, familyId, data);
   } catch (error) {
     logger.error(
       `Could not finish giving new family ${familyId} its lead`,
       error instanceof Error ? error.stack : undefined,
     );
   }
+}
+
+/** Tells a new family's lead, and the parent, about the assignment the database just made. */
+async function tellNewLead(
+  supabase: SupabaseServiceClient,
+  orgId: string,
+  familyId: string,
+  rows: unknown,
+): Promise<void> {
+  const [made] = (rows ?? []) as Array<{
+    assignment_id: string;
+    staff_profile_id: string;
+    target_name: string;
+  }>;
+  if (!made) return;
+  await publishStaffAssignmentNotices(supabase, {
+    orgId,
+    target: { familyId },
+    targetName: made.target_name,
+    added: [
+      {
+        assignmentId: made.assignment_id,
+        profileId: made.staff_profile_id,
+        role: 'lead',
+      },
+    ],
+  });
+  await publishContactChangedNotices(supabase, {
+    orgId,
+    staffProfileId: made.staff_profile_id,
+    familyIds: [familyId],
+    learningSpaceIds: [],
+  });
 }
 
 /**
@@ -85,8 +95,35 @@ export async function assignDefaultFamilyTeam(
 }
 
 /**
- * Everything staffing does when a family is made: its lead (ADR-029) and its home team
- * (ADR-036 §11). Every place that makes a family calls this, so none can miss a step.
+ * Gives a new family that still has no lead the member of its home team who leads the fewest
+ * families (ADR-036 §12), and tells them both, as the lead for new families would.
+ *
+ * Never throws: a family left without a lead shows under Needs a lead.
+ */
+export async function assignFamilyLeadFromTeam(
+  supabase: SupabaseServiceClient,
+  orgId: string,
+  familyId: string,
+): Promise<void> {
+  try {
+    const { data, error } = await supabase.rpc('assign_family_lead_from_team', {
+      p_org_id: orgId,
+      p_family_id: familyId,
+    });
+    if (error) throw new Error(error.message);
+    await tellNewLead(supabase, orgId, familyId, data);
+  } catch (error) {
+    logger.error(
+      `Could not give new family ${familyId} a lead from its team`,
+      error instanceof Error ? error.stack : undefined,
+    );
+  }
+}
+
+/**
+ * Everything staffing does when a family is made, in order: the lead for new families
+ * (ADR-029), the team for new families (ADR-036 §11), then, when the first gave nobody, a lead
+ * from that team (§12). Every place that makes a family calls this, so none can miss a step.
  */
 export async function setUpNewFamilyStaff(
   supabase: SupabaseServiceClient,
@@ -95,4 +132,5 @@ export async function setUpNewFamilyStaff(
 ): Promise<void> {
   await assignDefaultFamilyLead(supabase, orgId, familyId);
   await assignDefaultFamilyTeam(supabase, orgId, familyId);
+  await assignFamilyLeadFromTeam(supabase, orgId, familyId);
 }

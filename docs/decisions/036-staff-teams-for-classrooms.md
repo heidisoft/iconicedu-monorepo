@@ -1,7 +1,7 @@
 # ADR-036 — Staff teams that look after classrooms
 
 **Date:** 2026-12-25
-**Status:** Accepted (built 2026-12-25; home teams and support routing added the same day, §7–§10; the team for new families added the same day, §11)
+**Status:** Accepted (built 2026-12-25; home teams and support routing added the same day, §7–§10; the team for new families and a lead from it added the same day, §11–§12)
 
 Builds on [ADR-029](029-dedicated-staff-for-families-and-classrooms.md) (a lead and a team for each
 family and classroom) and keeps its rule that an assignment gives no access.
@@ -158,20 +158,40 @@ families (ADR-029), on the Teams page.
 - Choosing, changing or clearing it needs `staff.assign` and is recorded as
   `staff_team.new_families`. It sends no notice, as with any team change (§4).
 
+### 12. A new family's lead can come from its team
+
+Parents see only a family's lead, never its team (ADR-029). A team for new families with no lead for
+new families therefore gave a parent nobody to see, and a family's questions reached the team with no
+owner. A single lead for new families has the opposite problem: every new family goes to one person,
+and none get a lead once that person leaves.
+
+- When a new family joins the team for new families (§11) and the lead for new families gave it
+  nobody, the team's member who leads the fewest families becomes its lead. Only people who can
+  answer its questions (`support.answer`), are active staff and aren't away count; ties go by name.
+  This is the same choice the Staff picker suggests (`suggestFamilyLead()`).
+- The lead for new families, when chosen, still comes first: it is the override.
+- The lead and the parent are told, as with any new lead, so the parent has a named person as soon as
+  they add their first child. The family's history says the lead came from the team.
+- Once, like the lead for new families: only a family that has never had staff. Nobody who fits
+  leaves the family under **Needs a lead**, as before.
+- New families joining one team take turns (the team row is locked), so two at once don't both go to
+  the same person.
+
 ## Alternatives considered
 
-| Option                                       | Why rejected                                                                                                                   |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Copy team members into `staff_assignments`   | Every join, leave and classroom change would have to rewrite many rows, and a hand-made change would be lost on the next sync. |
-| One team per classroom                       | Academies want a subject team and a support desk on the same class.                                                            |
-| A team lead instead of the classroom's lead  | The lead belongs to the classroom (ADR-029): one person for that class, who may not lead the whole team.                       |
-| Give team members access to their classrooms | Changes who can see what in every read path. It can come later in its own ADR.                                                 |
-| Make tutors, parents or students members     | Teams say who runs the academy's side of a classroom. Tutors and families are what a team looks after (§7), never members.     |
-| One shared team for a family and its tutors  | A family has several tutors and a tutor many families, so no one team fits both. Classrooms join both home teams (§8).         |
-| Work out a classroom's home teams when asked | Neater, but a classroom's teams would change under it whenever a family moved, with nothing in its history saying why.         |
-| Send money questions to the family's team    | The people who know a family usually can't issue a refund or fix a payout. A specialist team answers; the home team follows.   |
-| A team member as owner of a routed request   | Picking someone because they were added first is arbitrary. The team is told and one of them takes it.                         |
-| New families follow their lead's team        | Guesses when the lead is on several teams, and moves the family whenever its lead changes. A chosen team is one clear rule.    |
+| Option                                       | Why rejected                                                                                                                       |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Copy team members into `staff_assignments`   | Every join, leave and classroom change would have to rewrite many rows, and a hand-made change would be lost on the next sync.     |
+| One team per classroom                       | Academies want a subject team and a support desk on the same class.                                                                |
+| A team lead instead of the classroom's lead  | The lead belongs to the classroom (ADR-029): one person for that class, who may not lead the whole team.                           |
+| Give team members access to their classrooms | Changes who can see what in every read path. It can come later in its own ADR.                                                     |
+| Make tutors, parents or students members     | Teams say who runs the academy's side of a classroom. Tutors and families are what a team looks after (§7), never members.         |
+| One shared team for a family and its tutors  | A family has several tutors and a tutor many families, so no one team fits both. Classrooms join both home teams (§8).             |
+| Work out a classroom's home teams when asked | Neater, but a classroom's teams would change under it whenever a family moved, with nothing in its history saying why.             |
+| Send money questions to the family's team    | The people who know a family usually can't issue a refund or fix a payout. A specialist team answers; the home team follows.       |
+| A team member as owner of a routed request   | Picking someone because they were added first is arbitrary. The team is told and one of them takes it.                             |
+| New families follow their lead's team        | Guesses when the lead is on several teams, and moves the family whenever its lead changes. A chosen team is one clear rule.        |
+| Round-robin leads from the team              | Ignores how many families each person already has, so someone back from leave or newly added gets none. Fewest families evens out. |
 
 ## Consequences
 
@@ -185,6 +205,7 @@ families (ADR-029), on the Teams page.
 - Payment and tutor-pay questions reach the people who can act on them, with the home team following.
 - A tutor's question no longer goes to everyone.
 - A new family is on a team from the start, so its first classroom has a team too (§11).
+- Choosing a team alone gives every new family a named person, spread across the team (§12).
 
 ### Negative / trade-offs
 
@@ -204,5 +225,6 @@ families (ADR-029), on the Teams page.
 
 - [ADR-029](029-dedicated-staff-for-families-and-classrooms.md)
 - Migrations `20261229140000_staff_teams.sql`, `20261229150000_staff_team_homes.sql`,
-  `20261229160000_support_routed_followers.sql` and `20261229170000_new_family_team.sql`; API module
+  `20261229160000_support_routed_followers.sql`, `20261229170000_new_family_team.sql` and
+  `20261229180000_new_family_lead_from_team.sql`; API module
   `apps/api/src/modules/staff-teams`

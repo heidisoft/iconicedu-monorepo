@@ -221,6 +221,9 @@ export function describeAuditEvent(
       if (details.automatic === true) {
         return `Gave ${nameIn(details.name)} the lead for new families`;
       }
+      if (typeof details.fromTeam === 'string') {
+        return `Gave the new family ${nameIn(details.name)} a lead from ${nameIn(details.fromTeam)}`;
+      }
       if (details.fromBooking === true) {
         return `Gave the booked classroom ${nameIn(details.name)} its family’s lead`;
       }

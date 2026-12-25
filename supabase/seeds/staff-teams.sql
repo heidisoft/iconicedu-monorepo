@@ -22,7 +22,8 @@
 --   Billing    Priya N             Payments and invoices are routed here.
 --   Payouts    Tomas W             Tutor pay is routed here.
 --
--- New families join North pod (the team for new families).
+-- New families join North pod (the team for new families), and with no lead for new
+-- families, whichever of Harold B and Grace L leads fewer families becomes their lead.
 --
 -- Harold B is the Klein family's lead, so Jessica K's open support request
 -- (basic-scenarios.sql) is his. Moving it to Payments and invoices hands it to

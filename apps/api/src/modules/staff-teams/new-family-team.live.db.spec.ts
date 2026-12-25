@@ -8,14 +8,20 @@ import {
   liveTestsEnabled,
   type Person,
 } from '../../../test/live-conversations';
+import { DefaultFamilyLeadService } from '../staff-assignments/default-family-lead.service';
 import { StaffTeamsService } from './staff-teams.service';
 
 jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
   evaluateApiBooleanFlag: async () => true,
 }));
+type Published = { eventType: string; scope: { userId?: string } };
+const mockPublished: Published[] = [];
 jest.mock('@iconicedu/api/lib/activity-feed/activity-publisher', () => ({
-  publishActivityEvent: async () => null,
+  publishActivityEvent: async (event: Published) => {
+    mockPublished.push(event);
+    return null;
+  },
 }));
 
 const describeLive = liveTestsEnabled ? describe : describe.skip;
@@ -49,13 +55,13 @@ describeLive('the team for new families (live)', () => {
     world.rows('staff_team_families', { org_id: world.orgId, family_id: familyId });
   const choose = (teamId: string | null, by: Person = owner) =>
     teams.saveNewFamilyTeam(by.authUserId, { orgId: world.orgId, teamId });
-  const team = (name: string) =>
+  const team = (name: string, members: Person[] = [staff]) =>
     teams
       .create(owner.authUserId, {
         orgId: world.orgId,
         name,
         description: null,
-        memberProfileIds: [staff.profileId],
+        memberProfileIds: members.map((person) => person.profileId),
         learningSpaceIds: [],
         familyIds: [],
         tutorProfileIds: [],
@@ -167,5 +173,83 @@ describeLive('the team for new families (live)', () => {
     await expect(choose('00000000-0000-4000-8000-000000000000')).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  describe('a lead from the team (§12)', () => {
+    let ada: Person, bo: Person, even: string;
+    const leadOf = async (familyId: string) => {
+      const rows = await world.rows('staff_assignments', {
+        org_id: world.orgId,
+        family_id: familyId,
+        role: 'lead',
+      });
+      return rows.map((row) => row.staff_profile_id);
+    };
+    const newFamily = async (name: string) => {
+      const parent = await world.person('guardian');
+      return { parent, family: await addChild(parent, name) };
+    };
+
+    beforeAll(async () => {
+      [ada, bo] = await Promise.all([
+        world.person('staff', { role: 'staff', name: 'Ada' }),
+        world.person('staff', { role: 'staff', name: 'Bo' }),
+      ]);
+      even = await team('Even pod', [ada, bo]);
+      await choose(even);
+    }, 60_000);
+
+    it('spreads new families across the team, and tells the lead and the parent', async () => {
+      mockPublished.length = 0;
+      const first = await newFamily('Cal');
+      expect(await leadOf(first.family)).toEqual([ada.profileId]);
+      expect(mockPublished.map((event) => [event.eventType, event.scope.userId])).toEqual(
+        [
+          ['staff.assignment.added', ada.profileId],
+          ['staff.contact.changed', first.parent.profileId],
+        ],
+      );
+      expect(await leadOf((await newFamily('Dee')).family)).toEqual([bo.profileId]);
+      expect(await leadOf((await newFamily('Eli')).family)).toEqual([ada.profileId]);
+      expect(
+        await prisma.auditEvent.findMany({
+          where: { orgId: world.orgId, targetId: first.family },
+          select: { details: true },
+        }),
+      ).toMatchObject([{ details: { fromTeam: 'Even pod' } }]);
+    }, 60_000);
+
+    it('skips people who are away', async () => {
+      const day = (offset: number) =>
+        new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+      // Bo leads fewer families, but is away.
+      const { data: periodId, error } = await world.service.rpc('add_staff_away_period', {
+        p_org_id: world.orgId,
+        p_account_id: bo.accountId,
+        p_starts_on: day(-1),
+        p_ends_on: day(3),
+        p_actor_account_id: owner.accountId,
+      });
+      expect(error).toBeNull();
+      expect(await leadOf((await newFamily('Fay')).family)).toEqual([ada.profileId]);
+      await world.service.rpc('remove_staff_away_period', {
+        p_org_id: world.orgId,
+        p_period_id: periodId,
+        p_actor_account_id: owner.accountId,
+      });
+    }, 60_000);
+
+    it('gives way to the lead for new families', async () => {
+      const defaults = new DefaultFamilyLeadService(prisma as never);
+      await defaults.set(owner.authUserId, {
+        orgId: world.orgId,
+        profileId: owner.profileId,
+      });
+      const { family } = await newFamily('Gus');
+      expect(await leadOf(family)).toEqual([owner.profileId]);
+      // It is still on the team.
+      expect(await homesOf(family)).toMatchObject([{ team_id: even }]);
+      await defaults.set(owner.authUserId, { orgId: world.orgId, profileId: null });
+    }, 60_000);
   });
 });
