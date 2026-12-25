@@ -27,6 +27,7 @@ import {
   UserCog,
   Sparkles,
   UserPlus,
+  UsersRound,
   Wrench,
 } from 'lucide-react';
 import type { OrgPermissionKey } from '@iconicedu/shared-types';
@@ -421,7 +422,21 @@ export function buildAdminAreaGroups(
             ...(options.dedicatedStaff ? [family('mine'), family('needs-lead')] : []),
           ],
         },
-      ];
+        {
+          label: 'Staffing',
+          // Staff teams (ADR-036) are part of dedicated staff.
+          items: options.dedicatedStaff
+            ? [
+                {
+                  id: 'teams',
+                  label: 'Teams',
+                  href: `${admin}/users/teams`,
+                  icon: UsersRound,
+                },
+              ]
+            : [],
+        },
+      ].filter((group) => group.items.length > 0);
     }
     case 'classrooms': {
       const view = (id: ClassroomViewId): AdminSideMenuItem => ({

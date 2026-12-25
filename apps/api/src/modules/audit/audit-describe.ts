@@ -228,6 +228,14 @@ export function describeAuditEvent(
         : 'Stopped giving new families a lead';
     case 'staff_assignments.handed_over':
       return `Handed over the work of ${nameIn(details.fromName)} to ${nameIn(details.toName)}`;
+    case 'staff_team.created':
+      return `Created the staff team ${nameIn(details.name)}`;
+    case 'staff_team.updated':
+      return typeof details.previousName === 'string'
+        ? `Renamed the staff team ${nameIn(details.previousName)} to ${nameIn(details.name)}`
+        : `Changed the staff team ${nameIn(details.name)}`;
+    case 'staff_team.archived':
+      return `Archived the staff team ${nameIn(details.name)}`;
     case 'staff_away.added':
       return `Set ${nameIn(details.name)} as away from ${String(details.from)} to ${String(details.to)}`;
     case 'staff_away.removed':

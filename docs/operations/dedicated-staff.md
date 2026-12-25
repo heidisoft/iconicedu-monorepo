@@ -7,6 +7,8 @@ Migrations: `20261227000000_staff_assignments.sql`,
 `20261227010000_route_to_dedicated_staff.sql`, `20261227030000_staff_cover_and_handover.sql`,
 `20261227040000_family_contacts.sql`, `20261227050000_new_family_leads.sql` and
 `20261227100000_family_contact_shown_by_default.sql`. API: `apps/api/src/modules/staff-assignments`.
+Staff teams ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)): migration
+`20261229140000_staff_teams.sql`, API `apps/api/src/modules/staff-teams`.
 
 Phases 1 to 5 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned, can
 see what is theirs, hear about it first, and are covered when they are away or leave. Families can see
@@ -39,6 +41,30 @@ this warning until the organization adds them to the Admin role.
 `support.answer` and aren't away, whoever leads the fewest families, then by name. **Make them the
 lead** fills in the choice; nothing is saved until **Save staff**. Nothing is assigned automatically,
 as nobody's capacity or working hours are recorded. Classrooms get no suggestion.
+
+## Teams
+
+A **team** is a named group of staff who look after classrooms together, such as a maths support
+group or a weekend desk ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)). Manage them in
+**Admin → Users → Teams**: a name, an optional description, its members (anyone who can be assigned)
+and the classrooms it looks after.
+
+- **A classroom can have several teams**, and someone can be on several teams.
+- **The classroom keeps its own lead.** Everyone on its teams is also its team: they see it in Mine
+  and on Home ("Through Maths support"), and hear about it after the lead and the classroom's own team.
+  Nobody is listed twice.
+- **Nothing is copied.** Adding someone to a team gives them every classroom it has at once; removing
+  them, or archiving the team, takes them all away.
+- The classroom's **Dedicated staff** tab lists its teams and how many people are on each, with a link
+  to **Manage teams**.
+- Families don't have teams; give a family a lead and team directly.
+- Being on a team gives no access, and sends no notice.
+
+`GET /staff-teams?orgId=` needs `users.view`. `POST /staff-teams`, `PUT /staff-teams/:teamId` and
+`DELETE /staff-teams/:teamId` (archive) need `staff.assign`, and changing a team's classrooms also needs
+`classrooms.view`. A save carries the version the person opened, so a save from an old view is refused
+(409). Changes write `staff_team.created`, `staff_team.updated` and `staff_team.archived` to the audit
+log. Team names are unique among the organization's active teams; archiving frees the name.
 
 ## New Families
 
@@ -163,7 +189,8 @@ families, classrooms and open support requests. A family's requests go with it. 
 ## When Someone Leaves
 
 Deleting an account, or removing someone's last Owner, Admin or Staff role, ends their assignments
-straight away (database triggers, so it holds however it is done):
+and their team memberships straight away (database triggers, so it holds however it is done). A
+handover moves direct assignments only; whoever takes over joins the teams themselves if they should:
 
 - Families and classrooms they led show under **Needs a lead**.
 - Their open requests go to whoever covers the family, or back to **Unassigned**. Confidential ones
@@ -250,16 +277,17 @@ Settings → Roles. The migration adds it to an organization's own Admin set if 
 - Changing someone's part ends their row (`ended_at`, `ended_by`) and adds another, so the table
   is also the history. Unique indexes allow one active lead for each target.
 - Clients have no access to the table. The API reads it, and only the function writes it.
-- `dedicated_staff()` returns who can act now: the classroom's staff, then each family's, the lead
-  first. The support trigger and the API's notices both use it.
+- `dedicated_staff()` returns who can act now: the classroom's staff (its lead, its own team, then
+  the members of its teams), then each family's, the lead first, each person once. The support trigger
+  and the API's notices both use it, so teams need no routing of their own.
 
 Each person given a new part gets one notice (`staff.assignment.added`), except the person who made the
 change. Removing someone sends nothing.
 
 ## Flag
 
-`enable-dedicated-staff`, off by default. While it is off the screens are hidden and the API refuses
-`/staff-assignments`. The table and permission exist either way.
+`enable-dedicated-staff`, off by default. While it is off the screens (Teams included) are hidden and
+the API refuses `/staff-assignments` and `/staff-teams`. The tables and permission exist either way.
 
 Routing does not depend on the flag: it follows any assignments that exist. Turning the flag off after
 assigning people hides the screens but keeps sending work to them. It also leaves contacts set to

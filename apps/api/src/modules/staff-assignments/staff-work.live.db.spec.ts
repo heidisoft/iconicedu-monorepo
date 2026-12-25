@@ -139,6 +139,7 @@ describeLive('what staff look after (live)', () => {
         subject: null,
         role: 'team',
         channelId: classroom.channelId,
+        teams: [],
       },
     ]);
   });

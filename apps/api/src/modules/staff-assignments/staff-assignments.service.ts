@@ -18,6 +18,7 @@ import {
   type StaffAssignmentTarget,
   type StaffAssignmentsResponse,
   type StaffAssignmentsSavePayload,
+  type ClassroomStaffTeamVM,
   type StaffCandidateVM,
 } from '@iconicedu/shared-types';
 import {
@@ -349,6 +350,52 @@ export class StaffAssignmentsService {
     };
   }
 
+  /** A classroom's active staff teams (ADR-036), by name; none for a family. */
+  private async teams(
+    supabase: SupabaseServiceClient,
+    orgId: string,
+    target: StaffAssignmentTarget,
+  ): Promise<ClassroomStaffTeamVM[]> {
+    if (!target.learningSpaceId) return [];
+    const links = rowsOf(
+      await supabase
+        .from('staff_team_classrooms')
+        .select('team_id')
+        .eq('org_id', orgId)
+        .eq('learning_space_id', target.learningSpaceId)
+        .is('ended_at', null)
+        .returns<Array<{ team_id: string }>>(),
+    );
+    if (!links.length) return [];
+    const ids = links.map((row) => row.team_id);
+    const [teams, members] = await Promise.all([
+      supabase
+        .from('staff_teams')
+        .select('id, name')
+        .eq('org_id', orgId)
+        .in('id', ids)
+        .is('archived_at', null)
+        .returns<Array<{ id: string; name: string }>>(),
+      supabase
+        .from('staff_team_members')
+        .select('team_id')
+        .eq('org_id', orgId)
+        .in('team_id', ids)
+        .is('ended_at', null)
+        .returns<Array<{ team_id: string }>>(),
+    ]);
+    const counts = new Map<string, number>();
+    for (const { team_id: id } of rowsOf(members))
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    return rowsOf(teams)
+      .map((team) => ({
+        id: team.id,
+        name: team.name,
+        memberCount: counts.get(team.id) ?? 0,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   /** Another organization's family or classroom is "not found", like a deleted one. */
   private async assertTarget(
     supabase: SupabaseServiceClient,
@@ -421,6 +468,7 @@ export class StaffAssignmentsService {
       version: versionOf(rows),
       canAssign: access.permissions.includes('staff.assign'),
       ...(await this.contactRules(supabase, orgId, target)),
+      teams: await this.teams(supabase, orgId, target),
     };
   }
 }

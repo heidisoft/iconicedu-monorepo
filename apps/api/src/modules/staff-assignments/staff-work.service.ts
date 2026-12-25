@@ -97,6 +97,15 @@ export class StaffWorkService {
           join public.profiles p on p.id = s.staff_profile_id
          where s.org_id = ${orgId}::uuid and s.ended_at is null
            and (s.family_id is not null) = ${families}
+        union all
+        -- The reader's own classrooms through their teams (ADR-036).
+        select c.learning_space_id, 'team', m.staff_profile_id, true
+          from public.staff_team_members m
+          join public.profiles p on p.id = m.staff_profile_id
+          join public.staff_teams t on t.id = m.team_id and t.archived_at is null
+          join public.staff_team_classrooms c on c.team_id = t.id and c.ended_at is null
+         where not ${families} and m.org_id = ${orgId}::uuid and m.ended_at is null
+           and p.account_id = ${access.accountId}::uuid
       ), people as materialized (
         select p.id, p.display_name, p.first_name, p.last_name, p.avatar_url,
                public.is_active_org_staff(${orgId}::uuid, p.id) as active,
@@ -220,11 +229,38 @@ export class StaffWorkService {
         subject: string | null;
         role: StaffAssignmentRole;
         channel_id: string | null;
+        teams: string[];
       }>
     >`
-      select l.id, l.title, l.subject, s.role, channel.id as channel_id
-        from public.staff_assignments s
-        join public.profiles p on p.id = s.staff_profile_id
+      with mine as (
+        -- Their own assignments, and the classrooms of the teams they are on (ADR-036).
+        select s.learning_space_id, s.role, null::text as team
+          from public.staff_assignments s
+          join public.profiles p on p.id = s.staff_profile_id
+         where s.org_id = ${orgId}::uuid and s.ended_at is null
+           and s.learning_space_id is not null and p.account_id = ${accountId}::uuid
+        union all
+        select c.learning_space_id, 'team', t.name
+          from public.staff_team_members m
+          join public.profiles p on p.id = m.staff_profile_id
+          join public.staff_teams t on t.id = m.team_id and t.archived_at is null
+          join public.staff_team_classrooms c on c.team_id = t.id and c.ended_at is null
+         where m.org_id = ${orgId}::uuid and m.ended_at is null
+           and p.account_id = ${accountId}::uuid
+      ), per_classroom as (
+        select learning_space_id,
+               -- A direct part wins: lead, then team; a team only adds its name.
+               (array_agg(role order by role <> 'lead', team is not null))[1] as role,
+               coalesce(array_agg(distinct team) filter (where team is not null), '{}')
+                 as teams,
+               bool_or(team is null) as direct
+          from mine
+         group by learning_space_id
+      )
+      select l.id, l.title, l.subject, s.role,
+             case when s.direct then '{}'::text[] else s.teams end as teams,
+             channel.id as channel_id
+        from per_classroom s
         join public.learning_spaces l on l.id = s.learning_space_id
         left join lateral (
           select c.id
@@ -239,9 +275,7 @@ export class StaffWorkService {
              ))
            limit 1
         ) channel on true
-       where s.org_id = ${orgId}::uuid and s.ended_at is null
-         and p.account_id = ${accountId}::uuid
-         and l.deleted_at is null and l.status <> 'archived'
+       where l.deleted_at is null and l.status <> 'archived'
        order by s.role <> 'lead', lower(l.title), l.id`;
     return rows.map((row) => ({
       learningSpaceId: row.id,
@@ -249,6 +283,7 @@ export class StaffWorkService {
       subject: row.subject,
       role: row.role,
       channelId: row.channel_id,
+      teams: [...row.teams].sort((a, b) => a.localeCompare(b)),
     }));
   }
 

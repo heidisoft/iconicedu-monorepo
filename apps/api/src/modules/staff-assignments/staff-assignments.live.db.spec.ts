@@ -92,6 +92,7 @@ describeLive('dedicated staff (live)', () => {
     const empty = await list(admin);
     expect(empty).toEqual({
       staff: [],
+      teams: [],
       version: '',
       canAssign: true,
       contactRule: null,

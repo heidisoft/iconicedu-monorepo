@@ -150,7 +150,17 @@ export function AssignedWorkLists({
                 classroom.channelId ? `/${orgSlug}/s/${classroom.channelId}` : undefined
               }
               title={classroom.title}
-              detail={classroom.subject}
+              detail={
+                [
+                  classroom.subject,
+                  // Looked after through a staff team (ADR-036), not assigned directly.
+                  classroom.teams?.length
+                    ? `Through ${classroom.teams.join(', ')}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || null
+              }
               role={classroom.role}
             />
           ))}

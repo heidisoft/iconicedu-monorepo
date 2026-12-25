@@ -139,6 +139,7 @@ export default async function EditClassroomPage({
               <DedicatedStaffEditor
                 orgId={org.id}
                 target={{ learningSpaceId: classroomId }}
+                teamsHref={`/${orgSlug}/admin/users/teams`}
               />
             </AdminEditorCard>
           ) : undefined

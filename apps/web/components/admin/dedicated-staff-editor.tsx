@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { Loader2, TriangleAlert, X } from 'lucide-react';
 import {
   ORG_PERMISSION_DETAILS,
@@ -84,10 +85,13 @@ export function DedicatedStaffEditor({
   orgId,
   target,
   onSaved,
+  teamsHref,
 }: {
   orgId: string;
   target: StaffAssignmentTarget;
   onSaved?: () => void;
+  /** Where staff teams are managed (ADR-036), linked from a classroom's teams. */
+  teamsHref?: string;
 }) {
   const fieldId = React.useId();
   const { familyId, learningSpaceId } = target;
@@ -361,6 +365,38 @@ export function DedicatedStaffEditor({
             </AdminNativeSelect>
           </AdminField>
         </AdminFieldGroup>
+        {kind === 'classroom' && current ? (
+          <section aria-labelledby={`${fieldId}-teams`} className="space-y-2">
+            <h3 id={`${fieldId}-teams`} className="text-sm font-medium">
+              Teams
+            </h3>
+            {current.teams.length ? (
+              <ul className="flex flex-wrap gap-2">
+                {current.teams.map((staffTeam) => (
+                  <li key={staffTeam.id}>
+                    <Badge variant="secondary">
+                      {staffTeam.name} · {staffTeam.memberCount}{' '}
+                      {staffTeam.memberCount === 1 ? 'person' : 'people'}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                No team looks after this classroom.
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Everyone on these teams is also this classroom’s team: they see it in their
+              lists and hear about it after the lead.{' '}
+              {teamsHref ? (
+                <Link href={teamsHref} className="underline underline-offset-2">
+                  Manage teams
+                </Link>
+              ) : null}
+            </p>
+          </section>
+        ) : null}
         {error ? (
           <div role="alert" className="flex flex-wrap items-center gap-3">
             <p className="text-sm text-destructive">{error}</p>

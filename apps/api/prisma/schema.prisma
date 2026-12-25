@@ -1919,3 +1919,49 @@ model TutorGift {
   @@index([orgId, familyId, createdAt(sort: Desc)])
   @@map("tutor_gifts")
 }
+
+/// ADR-036: a named group of staff that looks after classrooms.
+model StaffTeam {
+  id          String    @id @default(dbgenerated("uuid_generate_v7()")) @db.Uuid
+  orgId       String    @map("org_id") @db.Uuid
+  name        String
+  description String?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String?   @map("created_by") @db.Uuid
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(6)
+  archivedBy  String?   @map("archived_by") @db.Uuid
+
+  @@unique([orgId, id])
+  @@map("staff_teams")
+}
+
+/// ADR-036: who is on a team; leaving ends the row.
+model StaffTeamMember {
+  id             String    @id @default(dbgenerated("uuid_generate_v7()")) @db.Uuid
+  orgId          String    @map("org_id") @db.Uuid
+  teamId         String    @map("team_id") @db.Uuid
+  staffProfileId String    @map("staff_profile_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      String?   @map("created_by") @db.Uuid
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy        String?   @map("ended_by") @db.Uuid
+
+  @@index([orgId, staffProfileId], map: "staff_team_members_profile_idx")
+  @@map("staff_team_members")
+}
+
+/// ADR-036: the classrooms a team looks after.
+model StaffTeamClassroom {
+  id              String    @id @default(dbgenerated("uuid_generate_v7()")) @db.Uuid
+  orgId           String    @map("org_id") @db.Uuid
+  teamId          String    @map("team_id") @db.Uuid
+  learningSpaceId String    @map("learning_space_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy       String?   @map("created_by") @db.Uuid
+  endedAt         DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy         String?   @map("ended_by") @db.Uuid
+
+  @@index([learningSpaceId], map: "staff_team_classrooms_space_idx")
+  @@map("staff_team_classrooms")
+}

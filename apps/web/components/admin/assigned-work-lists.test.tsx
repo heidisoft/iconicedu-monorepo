@@ -24,6 +24,7 @@ const work: MyAssignedWorkVM = {
       subject: 'Math',
       role: 'team',
       channelId: 'c1',
+      teams: ['Maths support'],
     },
     {
       learningSpaceId: 'l2',
@@ -31,6 +32,7 @@ const work: MyAssignedWorkVM = {
       subject: null,
       role: 'team',
       channelId: null,
+      teams: [],
     },
   ],
   openRequests: 2,
@@ -56,6 +58,8 @@ it('opens each family and classroom from Home, and the full list', () => {
   );
   // They can't open this one's conversation.
   expect(screen.getByText('Private class').closest('a')).toBeNull();
+  // A classroom looked after through a staff team says which.
+  expect(screen.getByText('Math · Through Maths support')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: '2 open support requests' })).toHaveAttribute(
     'href',
     '/i/admin/support?view=mine',

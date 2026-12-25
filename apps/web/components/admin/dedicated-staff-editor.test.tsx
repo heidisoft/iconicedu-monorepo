@@ -51,6 +51,7 @@ beforeEach(() => {
     canAssign: true,
     contactRule: null,
     organizationContactRule: 'support',
+    teams: [],
   };
   get.mockImplementation(async (path: string) =>
     path === '/staff-assignments' ? current : [ada, olive, sam],
@@ -209,4 +210,31 @@ it('suggests nobody for a classroom', async () => {
   render(<DedicatedStaffEditor orgId="org" target={{ learningSpaceId: 'room' }} />);
   await screen.findByLabelText('Lead');
   expect(screen.queryByText(/Suggested:/)).toBeNull();
+  expect(screen.getByText('No team looks after this classroom.')).toBeInTheDocument();
+});
+
+it('lists the staff teams that look after a classroom, with where to manage them', async () => {
+  current.teams = [
+    { id: 't1', name: 'Maths support', memberCount: 3 },
+    { id: 't2', name: 'Weekend desk', memberCount: 1 },
+  ];
+  render(
+    <DedicatedStaffEditor
+      orgId="org"
+      target={{ learningSpaceId: 'room' }}
+      teamsHref="/i/admin/users/teams"
+    />,
+  );
+  expect(await screen.findByText('Maths support · 3 people')).toBeInTheDocument();
+  expect(screen.getByText('Weekend desk · 1 person')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Manage teams' })).toHaveAttribute(
+    'href',
+    '/i/admin/users/teams',
+  );
+});
+
+it('shows no teams for a family', async () => {
+  render(<DedicatedStaffEditor orgId="org" target={{ familyId: 'fam' }} />);
+  await screen.findByLabelText('Lead');
+  expect(screen.queryByText('Teams')).toBeNull();
 });

@@ -44,6 +44,7 @@ import { PresenceModule } from '@iconicedu/api/modules/presence/presence.module'
 import { ConversationAuditModule } from '@iconicedu/api/modules/conversation-audit/conversation-audit.module';
 import { CommunityModule } from '@iconicedu/api/modules/community/community.module';
 import { StaffAssignmentsModule } from '@iconicedu/api/modules/staff-assignments/staff-assignments.module';
+import { StaffTeamsModule } from '@iconicedu/api/modules/staff-teams/staff-teams.module';
 import { TutorOptionsModule } from '@iconicedu/api/modules/tutor-options/tutor-options.module';
 import { MessageReportsModule } from '@iconicedu/api/modules/message-reports/message-reports.module';
 import { SupportModule } from '@iconicedu/api/modules/support/support.module';
@@ -77,6 +78,7 @@ import { RequestLoggingInterceptor } from '@iconicedu/api/observability/request-
     SupportModule,
     CommunityModule,
     StaffAssignmentsModule,
+    StaffTeamsModule,
     TutorOptionsModule,
     MessageReportsModule,
     ClassroomDefaultsModule,

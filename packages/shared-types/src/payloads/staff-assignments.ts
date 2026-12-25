@@ -1,3 +1,4 @@
+import type { ClassroomStaffTeamVM } from './staff-teams';
 import type { OrgPermissionKey } from './org-access';
 import type { FamilyContactRule } from './org-member-policies';
 
@@ -91,6 +92,8 @@ export type StaffAssignmentsResponse = {
   /** What families see of the lead: this target's own rule, or null for the organization's. */
   contactRule: FamilyContactRule | null;
   organizationContactRule: FamilyContactRule;
+  /** A classroom's staff teams (ADR-036), whose members are also its team; empty for a family. */
+  teams: ClassroomStaffTeamVM[];
 };
 
 /** `PUT /staff-assignments/contact-rule`: null goes back to the organization's rule. */
@@ -203,6 +206,8 @@ export type AssignedClassroomVM = {
   role: StaffAssignmentRole;
   /** Its conversation; null when the reader may not open it. */
   channelId: string | null;
+  /** The teams they look after it through (ADR-036); empty when assigned to it directly. */
+  teams: string[];
 };
 
 /** Days someone is away, both included, as `YYYY-MM-DD` in their own timezone. */

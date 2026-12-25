@@ -371,4 +371,7 @@ it('lists the dedicated staff views only while they are on', () => {
     expect(ids(area, false)).not.toContain(`${path}/mine`);
     expect(ids(area, false)).not.toContain(`${path}/needs-lead`);
   }
+  // Staff teams (ADR-036) are part of dedicated staff.
+  expect(ids('users', true)).toContain('/i/admin/users/teams');
+  expect(ids('users', false)).not.toContain('/i/admin/users/teams');
 });
