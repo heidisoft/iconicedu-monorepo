@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
+import { isReviewableConversation } from '@iconicedu/shared-types';
 import { DashboardHeader } from '@iconicedu/ui-web';
 import {
   editTextMessageAction,
@@ -28,7 +29,6 @@ import {
 } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import {
   enableAiRefine,
-  enableConversationAudit,
   enableGroupMessages,
   enableAiSuggestedReplies,
   enableMessagePinning,
@@ -122,7 +122,6 @@ export default async function Page({
     notificationConversationControlsEnabled,
     threadReplyFocusEnabled,
     messageSendReliabilityEnabled,
-    conversationAuditEnabled,
     groupMessagesEnabled,
   ] = await Promise.all([
     enableMessageTypeComposer.run({ identify }),
@@ -136,7 +135,6 @@ export default async function Page({
     enableNotificationConversationControls.run({ identify }),
     enableThreadReplyFocus.run({ identify }),
     enableMessageSendReliability.run({ identify }),
-    enableConversationAudit.run({ identify }),
     enableGroupMessages.run({ identify }),
   ]);
 
@@ -162,7 +160,7 @@ export default async function Page({
         currentUserProfile={currentUserProfile}
         readOnly={!access}
         access={access}
-        showReviewNotice={conversationAuditEnabled}
+        showReviewNotice={isReviewableConversation(channel.basics.kind)}
         enableGroupMessages={groupMessagesEnabled}
         groupStartedFrom={await originRequest}
         showCreateMessageTypeButton={showCreateMessageTypeButton}

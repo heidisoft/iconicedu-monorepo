@@ -111,7 +111,6 @@ vi.mock('@iconicedu/web/flags', () => ({
   enableMessageMarkUnread: {
     run: (...args: unknown[]) => enableP1MessagingFlagRunMock(...args),
   },
-  enableConversationAudit: { run: vi.fn(async () => true) },
   enableGroupMessages: { run: vi.fn(async () => true) },
   enableMessageReplyReference: {
     run: (...args: unknown[]) => enableP1MessagingFlagRunMock(...args),
@@ -157,6 +156,32 @@ describe('d/dm/[channelId] page', () => {
       );
     });
   });
+
+  it.each([
+    ['dm', true],
+    ['group_dm', true],
+    ['channel', false],
+  ])(
+    'shows the review notice for a %s whenever staff can review it, with no flag (%s)',
+    async (kind, shown) => {
+      buildChannelByIdMock.mockResolvedValueOnce({
+        ids: { id: 'channel-1', orgId: 'org-1' },
+        basics: { kind },
+        collections: { participants: [] },
+      });
+      buildChannelByDmKeyMock.mockResolvedValueOnce(null);
+      messagesShellMock.mockClear();
+      const element = await Page({
+        params: Promise.resolve({ orgSlug: 'iconic-academy', channelId: 'channel-1' }),
+      });
+      render(element as React.ReactElement);
+      await waitFor(() => {
+        expect(messagesShellMock).toHaveBeenCalledWith(
+          expect.objectContaining({ showReviewNotice: shown }),
+        );
+      });
+    },
+  );
 
   it('redirects to a created dm channel when channelId is a user id', async () => {
     buildChannelByIdMock.mockResolvedValueOnce(null);

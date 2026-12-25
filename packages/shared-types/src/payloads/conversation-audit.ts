@@ -12,6 +12,23 @@ export const AUDIT_REASON_MAX_LENGTH = 500;
 export const CONVERSATION_REVIEW_NOTICE =
   'Academy staff can review this conversation for safety.';
 
+/**
+ * The kinds of conversation holders of `messages.audit` can read. Every organization has an
+ * owner, and owners always hold `messages.audit`, so these conversations can always be reviewed.
+ * The review notice follows this rule, never a feature flag: people are told whenever review is
+ * possible (ADR-028 §5).
+ */
+export const REVIEWABLE_CONVERSATION_KINDS = ['dm', 'group_dm'] as const;
+
+export type ReviewableConversationKind = (typeof REVIEWABLE_CONVERSATION_KINDS)[number];
+
+/** Whether staff can review a conversation of this kind, and so whether to show the notice. */
+export function isReviewableConversation(
+  kind: string | null | undefined,
+): kind is ReviewableConversationKind {
+  return (REVIEWABLE_CONVERSATION_KINDS as readonly string[]).includes(kind ?? '');
+}
+
 /** Reading on within this time belongs to the audit already recorded. */
 export const AUDIT_SESSION_MINUTES = 30;
 

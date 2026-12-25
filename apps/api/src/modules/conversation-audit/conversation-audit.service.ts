@@ -13,6 +13,7 @@ import {
   type AuditedMessage,
   type ConversationAuditPage,
   type ConversationAuditRequest,
+  REVIEWABLE_CONVERSATION_KINDS,
 } from '@iconicedu/shared-types';
 import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
@@ -33,7 +34,7 @@ const MAX_PEOPLE = 50;
 const MAX_MEMBERSHIPS = 500;
 const FILES_BUCKET = 'channel-files';
 const FILE_URL_SECONDS = 10 * 60;
-const DIRECT_KINDS = ['dm', 'group_dm'];
+const DIRECT_KINDS: string[] = [...REVIEWABLE_CONVERSATION_KINDS];
 /** Where each kind of message keeps its words. */
 const TEXT_KEYS = ['text', 'content', 'caption', 'title', 'summary', 'description'];
 

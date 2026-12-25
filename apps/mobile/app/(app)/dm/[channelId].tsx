@@ -5,7 +5,12 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { MessageMentionVM, MessageVM, UserProfileVM } from '@iconicedu/shared-types';
+import {
+  isReviewableConversation,
+  type MessageMentionVM,
+  type MessageVM,
+  type UserProfileVM,
+} from '@iconicedu/shared-types';
 import { useAccount } from '@/hooks/use-account';
 import { useBlockMember } from '@/hooks/use-block-member';
 import { useReportMessage } from '@/hooks/use-report-message';
@@ -115,9 +120,6 @@ export default function DmConversationScreen() {
   const enableMessageReplyReference = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageReplyReference,
   );
-  const showReviewNotice = useMobileFeatureFlag(
-    mobileFeatureFlagKeys.enableConversationAudit,
-  );
   const enableGroupMessages = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableGroupMessages,
   );
@@ -182,6 +184,9 @@ export default function DmConversationScreen() {
 
   const dmPartner = getDmPartner(dmMeta);
   const isGroup = dmMeta?.kind === 'group_dm';
+  // People are told whenever staff can review (ADR-028 §5), never behind a flag. This screen only
+  // opens direct and group messages, so the notice shows while the kind is still loading.
+  const showReviewNotice = dmMeta ? isReviewableConversation(dmMeta.kind) : true;
   // A group is known by the people in it, so a new member changes its name.
   const groupTitle = isGroup
     ? (dmMeta?.participants ?? []).map(participantName).filter(Boolean).join(', ')

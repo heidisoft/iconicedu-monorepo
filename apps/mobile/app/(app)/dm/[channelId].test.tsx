@@ -253,15 +253,40 @@ describe('DmConversationScreen — supervised read-only mode', () => {
     expect(screen.queryByTestId('conversation-closed-note')).toBeNull();
   });
 
-  it('says that staff can review the conversation when the flag is on', () => {
+  it('says that staff can review a direct message with every flag off', () => {
+    mockUseLocalSearchParams.mockReturnValue({ channelId: 'ch-1' });
+    mockDmMeta(makeDmMeta({ kind: 'dm' }));
+
+    renderScreen();
+
+    expect(mockEnabledFlags.has('enable-conversation-audit')).toBe(false);
+    expect(screen.getByText(/staff can review this conversation/)).toBeTruthy();
+  });
+
+  it('says that staff can review a group message', () => {
+    mockUseLocalSearchParams.mockReturnValue({ channelId: 'ch-1' });
+    mockDmMeta(makeDmMeta({ kind: 'group_dm' }));
+
+    renderScreen();
+
+    expect(screen.getByText(/staff can review this conversation/)).toBeTruthy();
+  });
+
+  it('shows the review notice while the conversation is still loading', () => {
     mockUseLocalSearchParams.mockReturnValue({ channelId: 'ch-1', topic: 'Alice' });
-    mockEnabledFlags.add('enable-conversation-audit');
-    try {
-      renderScreen();
-      expect(screen.getByText(/staff can review this conversation/)).toBeTruthy();
-    } finally {
-      mockEnabledFlags.delete('enable-conversation-audit');
-    }
+
+    renderScreen();
+
+    expect(screen.getByText(/staff can review this conversation/)).toBeTruthy();
+  });
+
+  it('leaves the review notice out of a conversation staff cannot review', () => {
+    mockUseLocalSearchParams.mockReturnValue({ channelId: 'ch-1' });
+    mockDmMeta(makeDmMeta({ kind: 'channel' }));
+
+    renderScreen();
+
+    expect(screen.queryByText(/staff can review this conversation/)).toBeNull();
   });
 
   it('refetches messages when the screen is focused', () => {
