@@ -42,16 +42,21 @@ async function ableStaff(
     orgId,
     rows.map((row) => row.staff_profile_id),
     permission,
+    target.learningSpaceId,
   );
   return rows.filter((row) => able.has(row.staff_profile_id));
 }
 
-/** Of these profiles, the ones whose role allows the work now. */
+/**
+ * Of these profiles, the ones whose role allows the work now, or (ADR-037) a team that
+ * looks after the classroom, when the work is about one.
+ */
 async function ableProfiles(
   supabase: SupabaseServiceClient,
   orgId: string,
   profileIds: readonly string[],
   permission: OrgPermissionKey,
+  classroomId: string | null = null,
 ): Promise<Set<string>> {
   const profiles = await supabase
     .from('profiles')
@@ -61,12 +66,43 @@ async function ableProfiles(
     .returns<Array<{ id: string; account_id: string }>>();
   if (profiles.error) throw new Error(profiles.error.message);
   const able = new Set<string>();
+  const unable: Array<{ id: string; account_id: string }> = [];
   await Promise.all(
     (profiles.data ?? []).map(async (profile) => {
       const access = await resolveAccountAccess(supabase, orgId, {
         id: profile.account_id,
       });
       if (access.permissions.includes(permission)) able.add(profile.id);
+      else unable.push(profile);
+    }),
+  );
+  if (!classroomId || !unable.length) return able;
+  const accounts = await supabase
+    .from('accounts')
+    .select('id, auth_user_id')
+    .eq('org_id', orgId)
+    .in(
+      'id',
+      unable.map((profile) => profile.account_id),
+    )
+    .returns<Array<{ id: string; auth_user_id: string | null }>>();
+  if (accounts.error) throw new Error(accounts.error.message);
+  const authUserOf = new Map(
+    (accounts.data ?? []).map((account) => [account.id, account.auth_user_id]),
+  );
+  await Promise.all(
+    unable.map(async (profile) => {
+      const authUserId = authUserOf.get(profile.account_id);
+      if (!authUserId) return;
+      const held = await supabase.rpc('has_permission_on_for_user', {
+        _org_id: orgId,
+        _auth_user_id: authUserId,
+        _permission: permission,
+        _target_kind: 'classroom',
+        _target_id: classroomId,
+      });
+      if (held.error) throw new Error(held.error.message);
+      if (held.data === true) able.add(profile.id);
     }),
   );
   return able;

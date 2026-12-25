@@ -13,13 +13,15 @@ import {
   type Person,
 } from '../../../test/live-conversations';
 import { StaffTeamsService } from './staff-teams.service';
+import { OrgRolesService } from '../org-roles/org-roles.service';
 
 jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
   evaluateApiBooleanFlag: async () => true,
 }));
+const mockPublish = jest.fn(async (_event: Record<string, unknown>) => null);
 jest.mock('@iconicedu/api/lib/activity-feed/activity-publisher', () => ({
-  publishActivityEvent: async () => null,
+  publishActivityEvent: (event: Record<string, unknown>) => mockPublish(event),
 }));
 
 const describeLive = liveTestsEnabled ? describe : describe.skip;
@@ -164,6 +166,117 @@ describeLive('team permissions (live)', () => {
       added: 'classrooms.attendance',
       removed: 'classrooms.schedule',
     });
+  });
+
+  it('tells members, not the person saving, when their access through the team changes', async () => {
+    const notices = () =>
+      mockPublish.mock.calls
+        .map(([event]) => event)
+        .filter((event) => event.eventType === 'staff_team.access_changed')
+        .map((event) => ({
+          to: (event.scope as { userId: string }).userId,
+          ...(event.payload as Record<string, unknown>),
+        }));
+    mockPublish.mockClear();
+    const team = await create(owner, {
+      permissions: ['classrooms.view'],
+      memberProfileIds: [sam.profileId, owner.profileId],
+    });
+    expect(notices()).toEqual([
+      {
+        to: sam.profileId,
+        teamName: team.name,
+        gained: ['classrooms.view'],
+        lost: [],
+        looksAfterChanged: false,
+      },
+    ]);
+
+    mockPublish.mockClear();
+    const changed = await update(owner, await reread(team), {
+      permissions: ['classrooms.view', 'classrooms.attendance'],
+      memberProfileIds: [sam.profileId, rae.profileId, owner.profileId],
+    });
+    expect(notices()).toEqual([
+      expect.objectContaining({ to: sam.profileId, gained: ['classrooms.attendance'] }),
+      expect.objectContaining({
+        to: rae.profileId,
+        gained: ['classrooms.view', 'classrooms.attendance'],
+      }),
+    ]);
+
+    mockPublish.mockClear();
+    await update(owner, changed, { learningSpaceIds: [classroom] });
+    expect(notices().map((notice) => [notice.to, notice.looksAfterChanged])).toEqual([
+      [sam.profileId, true],
+      [rae.profileId, true],
+    ]);
+
+    // The classroom's own Teams box changes what the team looks after too.
+    mockPublish.mockClear();
+    await teams.saveClassroomTeams(owner.authUserId, classroom, {
+      orgId: world.orgId,
+      teamIds: [],
+      expectedTeamIds: [team.id],
+    });
+    expect(notices().map((notice) => [notice.to, notice.looksAfterChanged])).toEqual([
+      [sam.profileId, true],
+      [rae.profileId, true],
+    ]);
+
+    mockPublish.mockClear();
+    await teams.archive(owner.authUserId, team.id, world.orgId);
+    expect(notices().map((notice) => [notice.to, notice.lost])).toEqual([
+      [sam.profileId, ['classrooms.view', 'classrooms.attendance']],
+      [rae.profileId, ['classrooms.view', 'classrooms.attendance']],
+    ]);
+  });
+
+  it('shows people who manage roles where each permission comes from', async () => {
+    const team = await create(owner, {
+      name: 'Scheduling pod',
+      permissions: ['classrooms.view', 'classrooms.schedule'],
+      memberProfileIds: [lead.profileId],
+      learningSpaceIds: [classroom],
+      familyIds: [family],
+    });
+    const roles = new OrgRolesService();
+    const seen = await roles.memberAccess(admin.authUserId, world.orgId, lead.accountId);
+    expect(seen).toMatchObject({
+      accountId: lead.accountId,
+      customRole: { name: 'Pod lead' },
+      suspended: false,
+    });
+    const source = (key: OrgPermissionKey) =>
+      seen.permissions.find((permission) => permission.key === key);
+    // Their role gives it everywhere, so the team adds nothing to it.
+    expect(source('classrooms.view')).toEqual({
+      key: 'classrooms.view',
+      fromRole: true,
+      teams: [],
+    });
+    expect(source('classrooms.schedule')).toEqual({
+      key: 'classrooms.schedule',
+      fromRole: false,
+      teams: [
+        {
+          teamId: team.id,
+          name: 'Scheduling pod',
+          classroomCount: 1,
+          familyCount: 1,
+          tutorCount: 0,
+        },
+      ],
+    });
+    expect(source('billing.view')).toBeUndefined();
+
+    await refused(
+      roles.memberAccess(lead.authUserId, world.orgId, lead.accountId),
+      /permission/i,
+    );
+    await teams.archive(owner.authUserId, team.id, world.orgId);
+    const after = await roles.memberAccess(admin.authUserId, world.orgId, lead.accountId);
+    expect(after.permissions.some((permission) => permission.teams.length)).toBe(false);
   });
 
   it('only gives a team permissions that apply to one record', async () => {

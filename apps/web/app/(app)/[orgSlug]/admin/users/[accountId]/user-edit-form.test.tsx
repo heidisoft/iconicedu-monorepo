@@ -318,6 +318,26 @@ describe('UserEditForm', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('adds an Access tab for staff, only when given one (ADR-037)', () => {
+    const staff = { ...initialData, kind: 'staff' as const };
+    const { unmount } = render(<UserEditForm orgSlug="i" initialData={staff} />);
+    expect(screen.queryByRole('tab', { name: 'Access' })).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <UserEditForm
+        orgSlug="i"
+        initialData={staff}
+        initialTab="access"
+        accessPanel={<p>From their role: Staff</p>}
+      />,
+    );
+    expect(
+      screen.getByRole('tab', { name: 'Access', selected: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('From their role: Staff')).toBeInTheDocument();
+  });
+
   it('hides the staff tab when the staff profile has not been created', () => {
     render(<UserEditForm orgSlug="i" initialData={{ ...initialData, kind: 'staff' }} />);
     expect(screen.queryByRole('tab', { name: 'Staff profile' })).not.toBeInTheDocument();

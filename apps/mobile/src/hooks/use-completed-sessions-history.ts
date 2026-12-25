@@ -38,10 +38,11 @@ export function useCompletedSessionsHistory(
   const { data: profile } = useProfile();
   const orgId = typeof account?.org_id === 'string' ? account.org_id : '';
   const profileId = typeof profile?.id === 'string' ? profile.id : '';
-  // Everyone's sessions need the attendance permission, as the API checks; until
-  // permissions load, neither list is fetched.
+  // Everyone's sessions need the attendance permission, as the API checks: from the role,
+  // or a team, when the API lists only the team's classrooms (ADR-037). Until permissions
+  // load, neither list is fetched.
   const permissions = useOrgPermissions();
-  const isOrgAdminView = permissions.can('classrooms.attendance');
+  const isOrgAdminView = permissions.canSomewhere('classrooms.attendance');
   const ready = permissions.isReady;
 
   const historyQuery = useInfiniteQuery({

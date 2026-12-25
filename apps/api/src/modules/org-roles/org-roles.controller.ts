@@ -131,6 +131,17 @@ export class OrgRolesController {
     return this.roles.overview(req.user.id, orgId);
   }
 
+  /** Where each of one person's permissions comes from: role or team (ADR-037). */
+  @Get('members/:accountId/access')
+  @Header('Cache-Control', 'no-store')
+  memberAccess(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+  ) {
+    return this.roles.memberAccess(req.user.id, orgId, accountId);
+  }
+
   @Put('members/:accountId/roles/:roleKey')
   assignRole(
     @Req() req: AuthenticatedRequest,

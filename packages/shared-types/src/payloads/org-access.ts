@@ -828,6 +828,36 @@ export type OrgBuiltinRoleVM = {
   customized: boolean;
 };
 
+/** A team one person is on that gives them a permission (ADR-037). */
+export type OrgMemberAccessTeamVM = {
+  teamId: string;
+  name: string;
+  /** What it looks after: the permission holds only there. */
+  classroomCount: number;
+  familyCount: number;
+  tutorCount: number;
+};
+
+/** One permission a person holds, and where it comes from. */
+export type OrgMemberAccessSourceVM = {
+  key: OrgPermissionKey;
+  /** Held through their role, everywhere. */
+  fromRole: boolean;
+  /** Teams that give it, on what each looks after. Empty when the role gives it. */
+  teams: OrgMemberAccessTeamVM[];
+};
+
+/** `GET /org-roles/:orgId/members/:accountId/access`: for people with `roles.manage`. */
+export type OrgMemberAccessResponse = {
+  accountId: string;
+  roles: RoleKey[];
+  customRole: { id: string; name: string } | null;
+  /** A suspended account keeps its roles and teams but may use none of them. */
+  suspended: boolean;
+  /** In the catalogue's order. */
+  permissions: OrgMemberAccessSourceVM[];
+};
+
 export type OrgRolesOverviewResponse = {
   members: OrgRoleMemberVM[];
   customRoles: OrgCustomRoleVM[];

@@ -124,6 +124,7 @@ const getDefaultIconKey = (activity: ActivityFeedItemVM): InboxIconKeyVM => {
       return 'MessagesSquare';
     case 'staff.assignment.added':
     case 'staff.contact.changed':
+    case 'staff_team.access_changed':
       return 'Bell';
     case 'support.request.routed':
       return 'MessagesSquare';

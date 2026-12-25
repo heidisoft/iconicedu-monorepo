@@ -54,8 +54,11 @@ export function isStaffTeamPermissionKey(
 }
 
 /**
- * ADR-037 §8: the team permissions the API checks record by record so far. A team may
- * hold others; they open nothing until their step is built.
+ * ADR-037 §8: the team permissions that open an area (the classroom pages), whose records
+ * the API then filters. messages.view, messages.post, messages.moderate and sessions.host
+ * also hold through teams, but inside a classroom's channel, where the database checks
+ * them (channel_permission_for_user); they open no area, so the organization-wide
+ * moderation queue stays with the role. Others open nothing until their step is built.
  */
 export const STAFF_TEAM_ACTIVE_PERMISSION_KEYS = [
   'classrooms.view',

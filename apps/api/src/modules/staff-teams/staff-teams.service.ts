@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -42,6 +43,11 @@ import {
 import { loadOrgAccess, requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import { listOrgAdminMembers } from '@iconicedu/api/lib/org/permission-holders';
 import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
+import {
+  publishTeamAccessNotices,
+  teamAccessChanges,
+  type TeamAccessChange,
+} from '@iconicedu/api/lib/staff-assignments/team-access-notices';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
 import {
@@ -305,6 +311,8 @@ function isUniqueViolation(error: unknown): boolean {
  */
 @Injectable()
 export class StaffTeamsService {
+  private readonly logger = new Logger(StaffTeamsService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   private async authorize(
@@ -563,6 +571,8 @@ export class StaffTeamsService {
     }
     const what =
       kind === 'classroom' ? 'classroom' : kind === 'family' ? 'family' : 'tutor';
+    // Members of a granting team that gained or lost this target (ADR-037 §7).
+    let looksAfter: Array<{ name: string; changes: TeamAccessChange[] }> = [];
     await this.prisma.$transaction(async (tx) => {
       // The same lock the team's own save takes, so the two take turns.
       await tx.$queryRaw`
@@ -649,6 +659,25 @@ export class StaffTeamsService {
           skipDuplicates: true,
         });
       }
+      const changed = [...added, ...removed];
+      if (changed.length) {
+        const granting = await tx.$queryRaw<
+          Array<{ name: string; permissions: string[]; members: string[] }>
+        >`
+          select t.name, t.permissions,
+                 coalesce(array_agg(m.staff_profile_id::text)
+                   filter (where m.staff_profile_id is not null), '{}') as members
+            from public.staff_teams t
+            left join public.staff_team_members m
+              on m.team_id = t.id and m.ended_at is null
+           where t.org_id = ${orgId}::uuid and t.id = any(${changed}::uuid[])
+             and cardinality(t.permissions) > 0
+           group by t.id, t.name, t.permissions`;
+        looksAfter = granting.map((team) => {
+          const state = { memberProfileIds: team.members, permissions: team.permissions };
+          return { name: team.name, changes: teamAccessChanges(state, state, true) };
+        });
+      }
       const counted =
         kind === 'classroom' ? 'classrooms' : kind === 'family' ? 'families' : 'tutors';
       for (const teamId of [...added, ...removed]) {
@@ -665,6 +694,9 @@ export class StaffTeamsService {
         });
       }
     });
+    for (const team of looksAfter) {
+      await this.tellAccessChanged(orgId, team.name, access, team.changes);
+    }
     return staffTeamSummaries(
       createSupabaseServiceClient(),
       orgId,
@@ -859,6 +891,16 @@ export class StaffTeamsService {
         });
         return team.id;
       });
+      await this.tellAccessChanged(
+        input.orgId,
+        input.name,
+        access,
+        teamAccessChanges(
+          { memberProfileIds: [], permissions: [] },
+          { memberProfileIds: input.memberProfileIds, permissions },
+          false,
+        ),
+      );
       return this.readTeam(input.orgId, teamId, access);
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -885,6 +927,7 @@ export class StaffTeamsService {
       requireHeld(access, 'teams.manage');
     }
     const seesClassrooms = access.permissions.includes('classrooms.view');
+    let accessChanges: TeamAccessChange[] = [];
     try {
       await this.prisma.$transaction(async (tx) => {
         const [team] = await tx.$queryRaw<TeamRow[]>`
@@ -1015,6 +1058,11 @@ export class StaffTeamsService {
           ...(team.name !== input.name ? { previousName: team.name } : {}),
           ...changes,
         });
+        accessChanges = teamAccessChanges(
+          { memberProfileIds: current.memberProfileIds, permissions: team.permissions },
+          { memberProfileIds: input.memberProfileIds, permissions },
+          looksAfterChanged,
+        );
       });
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -1022,6 +1070,7 @@ export class StaffTeamsService {
       }
       throw error;
     }
+    await this.tellAccessChanged(input.orgId, input.name, access, accessChanges);
     return this.readTeam(input.orgId, teamId, access);
   }
 
@@ -1033,6 +1082,7 @@ export class StaffTeamsService {
     const teamId = uuidOf(teamIdInput, 'teamId');
     const orgId = uuidOf(orgIdInput, 'orgId');
     const access = await this.authorize(authUserId, orgId, 'teams.manage');
+    let ended: { name: string; changes: TeamAccessChange[] } | null = null;
     await this.prisma.$transaction(async (tx) => {
       const [granting] = await tx.$queryRaw<
         Array<{ permissions: StaffTeamPermissionKey[] }>
@@ -1065,8 +1115,51 @@ export class StaffTeamsService {
         ...(stopped.count ? { newFamilies: 'stopped' } : {}),
         ...(stoppedTutors.count ? { newTutors: 'stopped' } : {}),
       });
+      // Its members lose what it gave them.
+      const members = await tx.staffTeamMember.findMany({
+        where: { orgId, teamId, endedAt: null },
+        select: { staffProfileId: true },
+      });
+      ended = {
+        name: team.name,
+        changes: teamAccessChanges(
+          {
+            memberProfileIds: members.map((member) => member.staffProfileId),
+            permissions: granting?.permissions ?? [],
+          },
+          { memberProfileIds: [], permissions: [] },
+          false,
+        ),
+      };
     });
+    if (ended) {
+      const { name, changes } = ended as { name: string; changes: TeamAccessChange[] };
+      await this.tellAccessChanged(orgId, name, access, changes);
+    }
     return { archived: true };
+  }
+
+  /** After the save: a failed notice never undoes it. */
+  private async tellAccessChanged(
+    orgId: string,
+    teamName: string,
+    access: OrgAccessVM,
+    changes: TeamAccessChange[],
+  ) {
+    try {
+      await publishTeamAccessNotices(createSupabaseServiceClient(), {
+        orgId,
+        teamName,
+        actorAccountId: access.accountId,
+        changes,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Could not tell people their team access changed: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      );
+    }
   }
 
   private assertMayChangeClassrooms(

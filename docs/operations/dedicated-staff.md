@@ -11,8 +11,9 @@ Staff teams ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)): migrati
 `20261229140000_staff_teams.sql`, `20261229150000_staff_team_homes.sql`,
 `20261229160000_support_routed_followers.sql`, `20261229170000_new_family_team.sql`,
 `20261229180000_new_family_lead_from_team.sql`, `20261229190000_new_tutor_team.sql`,
-`20261229200000_team_permissions.sql`, `20261229210000_team_permission_checks.sql` and
-`20261229220000_classroom_access_by_permission.sql`
+`20261229200000_team_permissions.sql`, `20261229210000_team_permission_checks.sql`,
+`20261229220000_classroom_access_by_permission.sql` and
+`20261229230000_team_permissions_in_channels.sql`
 ([ADR-037](../decisions/037-teams-grant-permissions-on-what-they-look-after.md)), API
 `apps/api/src/modules/staff-teams` and `apps/api/src/lib/auth/team-access.ts`.
 
@@ -74,7 +75,10 @@ menu or its page, after a confirmation.
   gives the team a new version and writes `staff_team.updated`. A save from an old view is refused
   (409). There is no picker for people on a classroom; anyone added directly before shows under
   **Added directly** and can be removed. **Manage teams** links to the Teams page.
-- Being on a team gives access only through the team's permissions (below), and sends no notice yet.
+- Being on a team gives access only through the team's permissions (below). When a save changes what
+  someone may do through a team (joining or leaving it, its permissions, what it looks after, or
+  archiving it), they get a `staff_team.access_changed` notice naming the team and what was added or
+  taken away; the person saving gets none.
 - **Kinds and permissions** ([ADR-037](../decisions/037-teams-grant-permissions-on-what-they-look-after.md)).
   A team's page has a **What it may do** tab: a **Kind** (Home pod,
   Classroom support, Scheduling, Billing, Payouts or Custom), which fills in the permissions it starts
@@ -83,8 +87,11 @@ menu or its page, after a confirmation.
 - **What a team's permissions open.** A member may use them on the team's classrooms only, alongside
   whatever their role gives everywhere: the classroom in Spaces, its schedule and sessions, its
   attendance (the completed sessions list shows only those classrooms), editing it, its meeting
-  options and quality, and staff Home's counts. **Admin → Classrooms** lists and opens only those
-  classrooms, and the menus show the classroom areas. Anything organization-wide (creating classrooms,
+  options and quality, staff Home's counts, and the classroom's history. In the classroom's channel,
+  message and session permissions from the team count too: reading as an observer, posting,
+  moderating and hosting the live session; message alerts for the classroom reach them. On mobile the
+  Assignments screen and completed sessions open for them. **Admin → Classrooms** lists and opens only
+  those classrooms, and the menus show the classroom areas. Anything organization-wide (creating classrooms,
   settings) still needs the role. Families, people, support, billing and assessments come in later
   steps of ADR-037.
 - **Nobody can hand out what they don't hold.** A permission someone doesn't hold through their role
@@ -92,6 +99,9 @@ menu or its page, after a confirmation.
   page, from a classroom, family or tutor, or as the team for new families or tutors), needs every
   permission the team gives. Only owners can give billing permissions, or add people to, take people
   off or archive a team that has them. Changes are recorded as `staff_team.permissions_changed`.
+- **Where access comes from.** People with `roles.manage` see an **Access** tab on a staff member's
+  page: what they hold from their role, which holds everywhere, and what only a team gives them, with
+  a link to each team and what it looks after.
 
 ### Home teams
 

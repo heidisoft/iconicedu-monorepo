@@ -88,15 +88,17 @@ export default function AssignmentsScreen() {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
   const { enabled, orgId, query } = useMyAssignedWork();
-  const { can } = useOrgPermissions();
+  const { can, canSomewhere } = useOrgPermissions();
   const supportQueue = useMobileFeatureFlag(mobileFeatureFlagKeys.enableSupportQueue);
   const canOpenFamily = supportQueue && can('support.answer');
   const activityHistory = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableActivityHistory,
   );
-  // ADR-031: a family's or classroom's History, for readers who can open that record.
+  // ADR-031: a family's or classroom's History, for readers who can open that record: a
+  // classroom also through a team that looks after it (ADR-037), as the API checks.
   const historyOf = (target: 'family' | 'classroom', id: string, title: string) =>
-    activityHistory && can(target === 'family' ? 'users.view' : 'classrooms.view')
+    activityHistory &&
+    (target === 'family' ? can('users.view') : canSomewhere('classrooms.view'))
       ? () => router.push({ pathname: '/history', params: { target, id, title } })
       : null;
 

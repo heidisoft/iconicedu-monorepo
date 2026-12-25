@@ -9,6 +9,8 @@ import {
 import {
   BUILTIN_ROLE_PERMISSIONS,
   EDITABLE_BUILTIN_ROLE_KEYS,
+  ORG_PERMISSION_DETAILS,
+  isStaffTeamPermissionKey,
   builtinRolePermissions,
   isOwnerGrantedPermissionKey,
   normalizeCustomRolePermissions,
@@ -19,6 +21,9 @@ import {
   type OrgAccessVM,
   type OrgCustomRoleInput,
   type OrgCustomRoleVM,
+  type OrgMemberAccessResponse,
+  type OrgMemberAccessTeamVM,
+  type OrgPermissionKey,
   type OrgRoleMemberVM,
   type OrgRolesOverviewResponse,
   type RoleKey,
@@ -28,6 +33,7 @@ import {
   loadBuiltinRoleOverrides,
   loadOrgAccess,
   requireOrgPermission,
+  resolveAccountAccess,
 } from '@iconicedu/api/lib/auth/org-access';
 import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
@@ -99,6 +105,8 @@ function canChangeBilling(actor: OrgAccessVM) {
 function ownerGrantedKeys(permissions: unknown): string[] {
   return normalizeCustomRolePermissions(permissions).filter(isOwnerGrantedPermissionKey);
 }
+
+const STAFF_TEAM_ROLES: readonly RoleKey[] = ['owner', 'admin', 'staff'];
 
 const BILLING_OWNER_ONLY =
   'Only owners can give or take away billing and finance report permissions.';
@@ -699,6 +707,124 @@ export class OrgRolesService {
       details: { previousAccountId: current },
     });
     return { status: 'changed' };
+  }
+
+  /**
+   * What one person may do and where each permission comes from: their role, which
+   * holds everywhere, or the teams that give it on what they look after (ADR-037).
+   */
+  async memberAccess(
+    authUserId: string,
+    orgId: string,
+    accountId: string,
+  ): Promise<OrgMemberAccessResponse> {
+    await requireOrgPermission(authUserId, orgId, 'roles.manage');
+    const supabase = createSupabaseServiceClient();
+    const { data: account, error } = await supabase
+      .from('accounts')
+      .select('id, status')
+      .eq('org_id', orgId)
+      .eq('id', accountId)
+      .is('deleted_at', null)
+      .maybeSingle<{ id: string; status: string }>();
+    if (error) fail('Could not load the member');
+    if (!account) throw new NotFoundException('Member not found');
+    const access = await resolveAccountAccess(supabase, orgId, account);
+    // Only staff can be on a team (is_active_org_staff).
+    const teams = access.roles.some((role) => STAFF_TEAM_ROLES.includes(role))
+      ? await this.grantingTeams(supabase, orgId, accountId)
+      : [];
+    const fromRole = new Set<string>(access.permissions);
+    const permissions = (Object.keys(ORG_PERMISSION_DETAILS) as OrgPermissionKey[])
+      .map((key) => ({
+        key,
+        fromRole: fromRole.has(key),
+        teams: fromRole.has(key)
+          ? []
+          : teams
+              .filter((team) => team.permissions.includes(key))
+              .map(({ permissions: _granted, ...team }) => team),
+      }))
+      .filter((source) => source.fromRole || source.teams.length > 0);
+    return {
+      accountId,
+      roles: access.roles,
+      customRole: access.customRole,
+      suspended: account.status !== 'active',
+      permissions,
+    };
+  }
+
+  /** The active teams a person is on that give something, and what each looks after. */
+  private async grantingTeams(
+    supabase: ServiceClient,
+    orgId: string,
+    accountId: string,
+  ): Promise<Array<OrgMemberAccessTeamVM & { permissions: string[] }>> {
+    const { data: profiles, error: profileError } = await supabase
+      .from('profiles')
+      .select('id')
+      .eq('org_id', orgId)
+      .eq('account_id', accountId)
+      .returns<Array<{ id: string }>>();
+    if (profileError) fail('Could not load the member');
+    const profileIds = (profiles ?? []).map((row) => row.id);
+    if (!profileIds.length) return [];
+    const { data: memberships, error: memberError } = await supabase
+      .from('staff_team_members')
+      .select('team_id')
+      .eq('org_id', orgId)
+      .in('staff_profile_id', profileIds)
+      .is('ended_at', null)
+      .returns<Array<{ team_id: string }>>();
+    if (memberError) fail('Could not load teams');
+    const teamIds = [...new Set((memberships ?? []).map((row) => row.team_id))];
+    if (!teamIds.length) return [];
+    const { data: teams, error: teamError } = await supabase
+      .from('staff_teams')
+      .select('id, name, permissions')
+      .eq('org_id', orgId)
+      .in('id', teamIds)
+      .is('archived_at', null)
+      .returns<Array<{ id: string; name: string; permissions: string[] | null }>>();
+    if (teamError) fail('Could not load teams');
+    const granting = (teams ?? [])
+      .map((team) => ({
+        ...team,
+        permissions: (team.permissions ?? []).filter(isStaffTeamPermissionKey),
+      }))
+      .filter((team) => team.permissions.length > 0)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (!granting.length) return [];
+    const ids = granting.map((team) => team.id);
+    const counts = async (table: string) => {
+      const { data, error: countError } = await supabase
+        .from(table)
+        .select('team_id')
+        .eq('org_id', orgId)
+        .in('team_id', ids)
+        .is('ended_at', null)
+        .returns<Array<{ team_id: string }>>();
+      if (countError) fail('Could not load what the teams look after');
+      const tally = new Map<string, number>();
+      (data ?? []).forEach(({ team_id }) =>
+        tally.set(team_id, (tally.get(team_id) ?? 0) + 1),
+      );
+      return tally;
+    };
+    const [classrooms, families, tutors] = await Promise.all([
+      counts('staff_team_classrooms'),
+      counts('staff_team_families'),
+      counts('staff_team_tutors'),
+    ]);
+    return granting.map((team) => ({
+      teamId: team.id,
+      name: team.name,
+      permissions: team.permissions,
+      classroomCount: classrooms.get(team.id) ?? 0,
+      familyCount: families.get(team.id) ?? 0,
+      tutorCount: tutors.get(team.id) ?? 0,
+    }));
   }
 
   private async requireBuiltinRoleEditor(authUserId: string, orgId: string) {

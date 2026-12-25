@@ -1,7 +1,7 @@
 # ADR-037 — Teams grant permissions on what they look after
 
 **Date:** 2026-12-25
-**Status:** Accepted (step 1 of §8 and the API and database checks of step 2 built 2026-12-25; the rest of step 2 and steps 3–4 to come)
+**Status:** Accepted (steps 1 and 2 of §8 built 2026-12-25; steps 3–4 to come)
 
 Amends [ADR-012](012-granular-permissions-and-editable-builtin-roles.md) (access comes from roles
 alone) and supersedes §4 and the team-creating part of §5 of
@@ -234,6 +234,29 @@ org, key, target)` (§7's target, kept apart from `requireOrgPermission`, which 
   channel's controls, the schedule server actions and the attendance routes use it, as they hand the
   work to the API. A web route that writes itself keeps checking the role only.
 
+**Step 2, messages, live sessions, notices and "where this comes from", as built.**
+
+- Migration `20261229230000_team_permissions_in_channels.sql` restates
+  `resolve_conversation_access`, `can_staff_observe_channel` and `live_session_can_host` so that in a
+  classroom's channel `messages.view`, `messages.post`, `messages.moderate` and `sessions.host` count
+  from a team that looks after the classroom (`channel_permission_for_user`, by the channel's
+  classroom). Other channels, direct messages and the organization-wide moderation queue stay
+  role-only, so the web's `openingPermissions` still opens no messages area from a team.
+- Messages and session alerts that go to a classroom's dedicated staff count a member whose team
+  gives the needed key on that classroom. A classroom's history (`GET /audit/.../classroom/:id`)
+  needs `classrooms.view` on the classroom.
+- Mobile: the Assignments screen and the completed sessions history open from a team permission
+  (`useOrgPermissions().canSomewhere`); the API still decides per classroom.
+- `staff_team.access_changed` tells each member, not the person saving, when a save changes what
+  they may do through a team: joining or leaving one that gives something, its permissions changing,
+  what it looks after changing (on its page or from a classroom's, family's or tutor's own teams) and
+  archiving it. It names the team and the permissions added or taken away. A failed notice never
+  undoes the save.
+- People with `roles.manage` see an **Access** tab on a staff member's page
+  (`GET /org-roles/:orgId/members/:accountId/access`): each permission they hold, from their role
+  (everywhere) or from which teams, with what each team looks after. A permission the role gives is
+  shown as the role's, even when a team gives it too.
+
 ## Alternatives considered
 
 | Option                                               | Why rejected                                                                                                                                    |
@@ -276,7 +299,7 @@ org, key, target)` (§7's target, kept apart from `requireOrgPermission`, which 
 ## Open questions
 
 - Should a person's own profile and the parent-facing app ever show which team gives access, or is
-  that only for admins? Until decided, only admins see it (step 2).
+  that only for admins? Until decided, only people with `roles.manage` see it (step 2).
 - Should owners be able to keep `teams.manage` holders from making permission-bearing teams at all
   (only owners), rather than relying on "can't give what you don't hold"? Step 1 relies on the rule;
   an owner can also take `teams.manage` off a role.
@@ -288,5 +311,6 @@ org, key, target)` (§7's target, kept apart from `requireOrgPermission`, which 
 - Permission catalogue: `packages/shared-types/src/payloads/org-access.ts`
 - Current check: `has_org_permission_for_user()`; API module `apps/api/src/modules/staff-teams`
 - Step 1: migration `20261229200000_team_permissions.sql`
-- Step 2: migrations `20261229210000_team_permission_checks.sql` and
-  `20261229220000_classroom_access_by_permission.sql`; API `apps/api/src/lib/auth/team-access.ts`
+- Step 2: migrations `20261229210000_team_permission_checks.sql`,
+  `20261229220000_classroom_access_by_permission.sql` and
+  `20261229230000_team_permissions_in_channels.sql`; API `apps/api/src/lib/auth/team-access.ts`

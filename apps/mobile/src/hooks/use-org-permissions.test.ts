@@ -41,6 +41,22 @@ describe('useOrgPermissions', () => {
     expect(result.current.can('messages.moderate')).toBe(false);
   });
 
+  it('counts the team permissions in use only where asked, somewhere', () => {
+    mockUseQuery.mockReturnValue({
+      data: {
+        permissions: ['users.view'],
+        teamPermissions: ['classrooms.attendance', 'billing.view'],
+      },
+      isPending: false,
+    });
+    const { result } = renderHook(() => useOrgPermissions());
+    expect(result.current.can('classrooms.attendance')).toBe(false);
+    expect(result.current.canSomewhere('classrooms.attendance')).toBe(true);
+    expect(result.current.canSomewhere('users.view')).toBe(true);
+    // Not open through teams yet (ADR-037 step 3).
+    expect(result.current.canSomewhere('billing.view')).toBe(false);
+  });
+
   it('allows nothing and is not ready while permissions load', () => {
     mockUseQuery.mockReturnValue({ data: undefined, isPending: true });
     const { result } = renderHook(() => useOrgPermissions());

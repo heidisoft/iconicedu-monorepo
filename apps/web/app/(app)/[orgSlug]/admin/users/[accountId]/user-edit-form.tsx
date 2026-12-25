@@ -64,6 +64,7 @@ import {
   X,
   type LucideIcon,
   UserCheck,
+  KeyRound,
 } from 'lucide-react';
 import { currencyOptionsWith, getTimezoneOptions, isEmailShape } from '@iconicedu/utils';
 import {
@@ -181,6 +182,7 @@ export type UserEditTabId =
   | 'lessons'
   | 'staff'
   | 'assignments'
+  | 'access'
   | 'history';
 
 type TabDef = { id: UserEditTabId; label: string; icon: LucideIcon };
@@ -203,6 +205,7 @@ export function getRoleTabs(
     hasStaffProfile = false,
     hasTutorRates = false,
     hasAssignments = false,
+    hasAccess = false,
     hasSelfService = false,
     hasLessons = false,
   } = {},
@@ -223,6 +226,9 @@ export function getRoleTabs(
           : []),
         ...(hasAssignments
           ? [{ id: 'assignments' as const, label: 'Looks after', icon: UserCheck }]
+          : []),
+        ...(hasAccess
+          ? [{ id: 'access' as const, label: 'Access', icon: KeyRound }]
           : []),
       ];
     case 'educator':
@@ -581,6 +587,7 @@ export function UserEditForm({
   tutorRatesEditable = true,
   readOnly = false,
   assignmentsPanel,
+  accessPanel,
   selfServicePanel,
   lessonsPanel,
   historyPanel,
@@ -596,6 +603,8 @@ export function UserEditForm({
   readOnly?: boolean;
   /** The families and classrooms this staff member looks after. */
   assignmentsPanel?: React.ReactNode;
+  /** Where this staff member's permissions come from (ADR-037); for `roles.manage`. */
+  accessPanel?: React.ReactNode;
   /** What this tutor may do themselves (ADR-032). */
   selfServicePanel?: React.ReactNode;
   /** This tutor's lesson counts (ADR-032). */
@@ -617,6 +626,7 @@ export function UserEditForm({
         hasStaffProfile: Boolean(staffProfile),
         hasTutorRates: tutorRatesEnabled && Boolean(initialData.profileId),
         hasAssignments,
+        hasAccess: Boolean(accessPanel),
         hasSelfService: Boolean(selfServicePanel),
         hasLessons: Boolean(lessonsPanel),
       }),
@@ -627,6 +637,7 @@ export function UserEditForm({
       tutorRatesEnabled,
       initialData.profileId,
       hasAssignments,
+      accessPanel,
       selfServicePanel,
       lessonsPanel,
     ],
@@ -1610,6 +1621,17 @@ export function UserEditForm({
                 description="The families and classrooms this person leads, or is on the team for. Change them from the family or classroom."
               >
                 {assignmentsPanel}
+              </AdminEditorPanel>
+            </TabsContent>
+          ) : null}
+
+          {kind === 'staff' && accessPanel ? (
+            <TabsContent value="access">
+              <AdminEditorPanel
+                title="Access"
+                description="What this person may do, and whether it comes from their role or a team. Change roles in Settings, Roles, and teams from Teams."
+              >
+                {accessPanel}
               </AdminEditorPanel>
             </TabsContent>
           ) : null}

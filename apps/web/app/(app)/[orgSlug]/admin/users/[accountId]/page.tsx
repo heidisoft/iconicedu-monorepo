@@ -1,7 +1,10 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
-import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
+import {
+  getAdminActions,
+  hasOrgPermission,
+} from '@iconicedu/web/lib/admin/org-access.server';
 import { Badge } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 
@@ -9,7 +12,10 @@ import {
   getDashboardAccountContext,
   getDashboardProfileContext,
 } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
-import type { AdminUserFamilyResponse } from '@iconicedu/shared-types';
+import type {
+  AdminUserFamilyResponse,
+  OrgMemberAccessResponse,
+} from '@iconicedu/shared-types';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
 import { tutorOptionsApi } from '@iconicedu/web/lib/api/tutor-options';
@@ -19,6 +25,7 @@ import { TutorOptionsGrid } from '@iconicedu/web/components/admin/tutor-options-
 import { enableActivityHistory, enableDedicatedStaff } from '@iconicedu/web/flags';
 import { AuditEventList } from '@iconicedu/web/components/audit/audit-event-list';
 import { AssignedWorkLists } from '@iconicedu/web/components/admin/assigned-work-lists';
+import { MemberAccessSources } from '@iconicedu/web/components/admin/member-access-sources';
 import { StaffAwayEditor } from '@iconicedu/web/components/admin/staff-away-editor';
 import { StaffHandover } from '@iconicedu/web/components/admin/staff-handover';
 import { getAdminUserProfilePreview } from '@iconicedu/web/lib/admin/user-profile-preview';
@@ -118,6 +125,17 @@ export default async function EditUserPage({
       .catch(() => null);
   };
   const assignedWork = kind === 'staff' ? await loadAssignedWork() : undefined;
+  // Where a staff member's permissions come from (ADR-037): only for roles.manage.
+  const memberAccess =
+    kind === 'staff' && (await hasOrgPermission(dashboardAccount.org_id, 'roles.manage'))
+      ? await createApiClient(sessionClient)
+          .get<OrgMemberAccessResponse>(
+            `/org-roles/${encodeURIComponent(orgId)}/members/${encodeURIComponent(accountId)}/access`,
+            undefined,
+            { cache: 'no-store' },
+          )
+          .catch(() => null)
+      : undefined;
   // What this tutor may do themselves (ADR-032); null when it couldn't be read.
   const tutorOptions =
     kind === 'educator' && profileId
@@ -332,6 +350,15 @@ export default async function EditUserPage({
               emptyDescription="Changes to this person, their family and their billing appear here."
             />
           ) : undefined
+        }
+        accessPanel={
+          memberAccess === undefined ? undefined : memberAccess ? (
+            <MemberAccessSources access={memberAccess} orgSlug={orgSlug} />
+          ) : (
+            <p role="status" className="text-sm text-muted-foreground">
+              This could not be loaded. Reload the page to try again.
+            </p>
+          )
         }
         assignmentsPanel={
           assignedWork === undefined ? undefined : assignedWork ? (

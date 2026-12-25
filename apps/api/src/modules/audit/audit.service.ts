@@ -25,6 +25,7 @@ import {
   type OrgPermissionKey,
 } from '@iconicedu/shared-types';
 import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
+import { holdsPermissionOn } from '@iconicedu/api/lib/auth/team-access';
 import { getRequestContext } from '@iconicedu/api/observability/request-context';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { scrubAuditValues } from './audit-scrub';
@@ -308,7 +309,14 @@ export class AuditService {
     if (!UUID_PATTERN.test(targetId)) throw new NotFoundException('Record not found');
     const access = await loadOrgAccess(authUserId, orgId);
     const permission = HISTORY_PERMISSION[target];
-    if (!access.permissions.includes(permission)) {
+    // A classroom's, also through a team that looks after it (ADR-037).
+    const mayOpen =
+      target === 'classroom'
+        ? await holdsPermissionOn(authUserId, access, permission, {
+            classroomId: targetId,
+          })
+        : access.permissions.includes(permission);
+    if (!mayOpen) {
       throw new ForbiddenException('You cannot open this record');
     }
     await this.assertInOrg(orgId, target, targetId);

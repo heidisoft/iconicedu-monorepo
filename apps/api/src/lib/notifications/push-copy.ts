@@ -6,6 +6,7 @@ import {
   contactChangedCopy,
   staffAssignmentCopy,
 } from '@iconicedu/api/lib/staff-assignments/staff-assignment-notices';
+import { teamAccessCopy } from '@iconicedu/api/lib/staff-assignments/team-access-notices';
 import { supportRoutedCopy } from '@iconicedu/api/lib/support/support-routed-copy';
 import { messageReportedCopy } from '@iconicedu/api/lib/activity-feed/definitions/activity-definitions';
 import {
@@ -587,6 +588,10 @@ export function buildPersonalizedSessionCopy(
 
   if (eventType === 'staff.contact.changed') {
     return contactChangedCopy(payload);
+  }
+
+  if (eventType === 'staff_team.access_changed') {
+    return teamAccessCopy(payload);
   }
 
   if (eventType === 'message.reported') {

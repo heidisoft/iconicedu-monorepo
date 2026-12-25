@@ -33,7 +33,7 @@ jest.mock('@/hooks/use-mobile-feature-flag', () => ({
   useMobileFeatureFlag: (key: string) => mockFlag(key),
 }));
 jest.mock('@/hooks/use-org-permissions', () => ({
-  useOrgPermissions: () => ({ can: mockCan, isReady: true }),
+  useOrgPermissions: () => ({ can: mockCan, canSomewhere: mockCan, isReady: true }),
 }));
 jest.mock('@/lib/api/staff-assignments', () => ({
   fetchMyAssignedWork: (...args: unknown[]) => mockWork(...args),
