@@ -1,7 +1,7 @@
 # ADR-037 — Teams grant permissions on what they look after
 
 **Date:** 2026-12-25
-**Status:** Accepted (step 1 of §8 and the API checks of step 2 built 2026-12-25; the rest of step 2 and steps 3–4 to come)
+**Status:** Accepted (step 1 of §8 and the API and database checks of step 2 built 2026-12-25; the rest of step 2 and steps 3–4 to come)
 
 Amends [ADR-012](012-granular-permissions-and-editable-builtin-roles.md) (access comes from roles
 alone) and supersedes §4 and the team-creating part of §5 of
@@ -206,6 +206,34 @@ org, key, target)` (§7's target, kept apart from `requireOrgPermission`, which 
   classroom list in Spaces, and the classroom and reported-session counts on staff Home. Creating
   classrooms, booking settings and other organization-wide actions stay role-only.
 
+**Step 2, the database and the admin Classrooms pages, as built.**
+
+- Migration `20261229220000_classroom_access_by_permission.sql` closes a gap older than this ADR:
+  `can_manage_learning_space()` and `can_manage_schedule()` said yes to anyone with a staff or tutor
+  role, and `authenticated` could insert, update and delete classrooms, their people, channels links
+  and schedules directly, so every staff member and tutor could read and change every classroom.
+  Now the helpers say yes only with `classrooms.view` from the role or a team that looks after the
+  classroom (`has_permission_on`); a schedule follows its classroom, and one without a classroom
+  needs the role. People in a classroom or schedule read it as before. `authenticated` and `anon`
+  can no longer write those eight tables: every change goes through the API (service role), which
+  checks the permission on the classroom. Tutors now see the classrooms they teach, not all.
+- The database checks `classrooms.view`, so the built-in role defaults carry it
+  (`DATABASE_CHECKED_PERMISSION_KEYS`).
+- The one API path that wrote with the person's session, adding a schedule exception
+  (`POST /schedules/exceptions`), now checks the schedule's classroom and writes with the service
+  role. It also passed the recurrence's id where the booked-lesson check expected the schedule's,
+  so that check never matched; it now gets the schedule.
+- The classroom edit context returned any channel it was given; it now returns only the classroom's
+  own.
+- The admin Classrooms list and page read through the API (`GET /admin/learning-spaces`,
+  `GET /admin/learning-spaces/:id`), which return only what the person may see; the web app keeps
+  the display shaping. The frontend table-access baseline loses both files.
+- The web opens an area, menu entry or button with `openingPermissions(access)`: the role's
+  permissions and the team permissions in use (`STAFF_TEAM_ACTIVE_PERMISSION_KEYS`, the four
+  classroom keys so far). Admin route gates, layouts, classroom actions, the calendar, a classroom
+  channel's controls, the schedule server actions and the attendance routes use it, as they hand the
+  work to the API. A web route that writes itself keeps checking the role only.
+
 ## Alternatives considered
 
 | Option                                               | Why rejected                                                                                                                                    |
@@ -260,4 +288,5 @@ org, key, target)` (§7's target, kept apart from `requireOrgPermission`, which 
 - Permission catalogue: `packages/shared-types/src/payloads/org-access.ts`
 - Current check: `has_org_permission_for_user()`; API module `apps/api/src/modules/staff-teams`
 - Step 1: migration `20261229200000_team_permissions.sql`
-- Step 2: migration `20261229210000_team_permission_checks.sql`; API `apps/api/src/lib/auth/team-access.ts`
+- Step 2: migrations `20261229210000_team_permission_checks.sql` and
+  `20261229220000_classroom_access_by_permission.sql`; API `apps/api/src/lib/auth/team-access.ts`

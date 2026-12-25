@@ -1,6 +1,10 @@
 import { cache } from 'react';
 import { notFound, redirect } from 'next/navigation';
-import type { OrgAccessVM, OrgPermissionKey } from '@iconicedu/shared-types';
+import {
+  openingPermissions,
+  type OrgAccessVM,
+  type OrgPermissionKey,
+} from '@iconicedu/shared-types';
 
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { getRequestOrgBySlug } from '@iconicedu/web/lib/org/request-org.server';
@@ -44,6 +48,19 @@ export async function hasOrgPermission(
 }
 
 /**
+ * hasOrgPermission, counting the team permissions in use (ADR-037): for showing a
+ * classroom action, or a server action that hands the work to apps/api, which checks it
+ * on the record. Never before the web app writes itself.
+ */
+export async function mayUseOnSomeRecord(
+  orgId: string,
+  permission: OrgPermissionKey,
+): Promise<boolean | null> {
+  const access = await getOrgAccess(orgId);
+  return access ? openingPermissions(access).includes(permission) : null;
+}
+
+/**
  * For an admin area's layout: sends people without `permission` to the first admin page
  * they may open, or home when there is none (also when apps/api cannot answer). The
  * middleware already refuses them with a 403 before the page renders; this is the
@@ -59,7 +76,8 @@ export async function requireAdminPermission(
   const access = await getOrgAccess(org.id);
   // Unanswered means unknown, not allowed: a page is never opened on a guess.
   if (!access) redirect(`/${orgSlug}`);
-  const can = adminPermissionCheck(access.permissions);
+  // Team permissions in use open the area too; the API filters its records (ADR-037).
+  const can = adminPermissionCheck(openingPermissions(access));
   const accepted: readonly OrgPermissionKey[] =
     typeof permission === 'string' ? [permission] : permission;
   if (accepted.some((key) => can(key))) return;
@@ -72,7 +90,9 @@ export async function requireAdminPermission(
  */
 export async function getAdminActions(orgId: string): Promise<AdminActionPermissions> {
   const access = await getOrgAccess(orgId);
-  return adminActionPermissions(adminPermissionCheck(access?.permissions));
+  return adminActionPermissions(
+    adminPermissionCheck(access ? openingPermissions(access) : undefined),
+  );
 }
 
 export async function getClassroomActions(

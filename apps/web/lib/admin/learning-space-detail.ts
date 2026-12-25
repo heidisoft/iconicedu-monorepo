@@ -1,12 +1,9 @@
 import type {
+  AdminClassroomDetailVM,
   ChannelLiveSessionConfigVM,
   ChannelUiDefaultsVM,
-  ClassScheduleRecurrenceExceptionRow,
-  ClassScheduleRecurrenceOverrideRow,
   ClassScheduleRecurrenceRow,
-  ClassScheduleRow,
-  LearningSpaceParticipantRow,
-  LearningSpaceRow,
+  LearningSpaceEditContextVM,
   ThemeKey,
   UserProfileVM,
 } from '@iconicedu/shared-types';
@@ -27,9 +24,11 @@ import {
 import { buildUserProfileById } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
 import { getAdminLiveSessionConfig } from '@iconicedu/web/lib/admin/live-session-config';
 import {
+  AdminOrgContextError,
   requireAdminOrgContext,
   throwAdminOrgContextError,
 } from '@iconicedu/web/lib/admin/require-admin-org-context';
+import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 
 export type LearningSpaceDetail = {
   ids: { id: string; orgId: string };
@@ -139,6 +138,11 @@ function parseOverridePatchForDetail(patch: Record<string, unknown> | null | und
   };
 }
 
+/**
+ * The admin classroom page. apps/api decides whether the person may see this classroom,
+ * through their role or one of its teams (ADR-037), and returns what it holds; this
+ * turns it into the form's shape.
+ */
 export async function getLearningSpaceDetail(learningSpaceId: string) {
   const supabase = await createSupabaseServerClient();
   const {
@@ -155,105 +159,39 @@ export async function getLearningSpaceDetail(learningSpaceId: string) {
   }
 
   const orgId = accountResponse.data.org_id;
-  const authContext = await requireAdminOrgContext(orgId, {
-    permission: 'classrooms.view',
-  });
+  // Staff only; which classrooms is the API's call.
+  const authContext = await requireAdminOrgContext(orgId);
   throwAdminOrgContextError(authContext);
 
-  const { data: learningSpace, error: learningSpaceError } = await supabase
-    .from('learning_spaces')
-    .select('*')
-    .eq('org_id', orgId)
-    .eq('id', learningSpaceId)
-    .is('deleted_at', null)
-    .maybeSingle<LearningSpaceRow>();
-
-  if (learningSpaceError) {
-    throw new Error(learningSpaceError.message);
-  }
-
-  if (!learningSpace) {
-    throw new Error('Class not found');
-  }
-
-  const [participantsResponse, schedulesResponse, channelLinksResponse] =
-    await Promise.all([
-      supabase
-        .from('learning_space_participants')
-        .select('*')
-        .eq('org_id', orgId)
-        .eq('learning_space_id', learningSpaceId)
-        .is('deleted_at', null)
-        .returns<LearningSpaceParticipantRow[]>(),
-      supabase
-        .from('class_schedules')
-        .select('*')
-        .eq('org_id', orgId)
-        .eq('source_learning_space_id', learningSpaceId)
-        .is('deleted_at', null)
-        .returns<ClassScheduleRow[]>(),
-      supabase
-        .from('learning_space_channels')
-        .select('channel_id')
-        .eq('org_id', orgId)
-        .eq('learning_space_id', learningSpaceId)
-        .eq('is_primary', true)
-        .is('deleted_at', null)
-        .maybeSingle<{ channel_id: string }>(),
-    ]);
-
-  if (participantsResponse.error) {
-    throw new Error(participantsResponse.error.message);
-  }
-  if (schedulesResponse.error) {
-    throw new Error(schedulesResponse.error.message);
-  }
-  if (channelLinksResponse.error) {
-    throw new Error(channelLinksResponse.error.message);
-  }
-
-  const primaryChannelId = channelLinksResponse.data?.channel_id ?? null;
-  let channelThemeKey: ThemeKey | null = null;
-  let channelUiDefaults: ChannelUiDefaultsVM | null = null;
-  let channelLiveSessionConfig: unknown = null;
-  if (primaryChannelId) {
-    const { data: channel, error: channelError } = await supabase
-      .from('channels')
-      .select('ui_theme_key, ui_defaults, live_session_config')
-      .eq('org_id', orgId)
-      .eq('id', primaryChannelId)
-      .is('deleted_at', null)
-      .maybeSingle<{
-        ui_theme_key?: string | null;
-        ui_defaults?: unknown;
-        live_session_config?: unknown;
-      }>();
-
-    if (channelError) {
-      throw new Error(channelError.message);
+  let detail: AdminClassroomDetailVM;
+  try {
+    detail = await createApiClient(supabase).get<AdminClassroomDetailVM>(
+      `/admin/learning-spaces/${encodeURIComponent(learningSpaceId)}`,
+      { orgId },
+      { cache: 'no-store' },
+    );
+  } catch (error) {
+    if (error instanceof ApiHttpError && error.status === 404) {
+      throw new Error('Class not found');
     }
-    channelThemeKey = (channel?.ui_theme_key ?? null) as ThemeKey | null;
-    channelUiDefaults =
-      channel?.ui_defaults && typeof channel.ui_defaults === 'object'
-        ? (channel.ui_defaults as ChannelUiDefaultsVM)
-        : null;
-    channelLiveSessionConfig = channel?.live_session_config ?? null;
+    if (error instanceof ApiHttpError && error.status === 403) {
+      throw new AdminOrgContextError({ ok: false, status: 403, message: error.message });
+    }
+    throw error;
   }
+  const { classroom: learningSpace, context } = detail;
+  const channel = context.channel;
 
   const participantProfiles = await Promise.all(
-    (participantsResponse.data ?? []).map((row) =>
-      buildUserProfileById(supabase, row.profile_id),
+    context.participantProfileIds.map((profileId) =>
+      buildUserProfileById(supabase, profileId),
     ),
   );
   const participants = participantProfiles.filter((profile): profile is UserProfileVM =>
     Boolean(profile),
   );
 
-  const schedules = await buildSchedulesForForm(
-    supabase,
-    orgId,
-    schedulesResponse.data ?? [],
-  );
+  const schedules = buildSchedulesForForm(context);
 
   return {
     ids: { id: learningSpace.id, orgId },
@@ -265,10 +203,13 @@ export async function getLearningSpaceDetail(learningSpaceId: string) {
       description: learningSpace.description ?? null,
     },
     settings: {
-      themeKey: channelThemeKey,
-      uiDefaults: channelUiDefaults,
+      themeKey: (channel?.themeKey ?? null) as ThemeKey | null,
+      uiDefaults:
+        channel?.uiDefaults && typeof channel.uiDefaults === 'object'
+          ? (channel.uiDefaults as ChannelUiDefaultsVM)
+          : null,
     },
-    liveSession: getAdminLiveSessionConfig(channelLiveSessionConfig),
+    liveSession: getAdminLiveSessionConfig(channel?.liveSessionConfig ?? null),
     participants,
     schedules,
   } satisfies LearningSpaceDetail;
@@ -288,55 +229,56 @@ function isWeekday(value: string): value is WeekdayVM {
   return VALID_WEEKDAYS.has(value as WeekdayVM);
 }
 
-async function buildSchedulesForForm(
-  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
-  orgId: string,
-  schedules: ClassScheduleRow[],
-): Promise<RecurrenceFormData[]> {
+function buildSchedulesForForm(
+  context: LearningSpaceEditContextVM,
+): RecurrenceFormData[] {
+  // In the row shapes the schedule helpers take.
+  const schedules = context.schedules.map((schedule) => ({
+    id: schedule.id,
+    title: schedule.title,
+    start_at: schedule.startAt,
+    end_at: schedule.endAt,
+    timezone: schedule.timezone,
+  }));
   if (!schedules.length) {
     return [];
   }
-
-  const scheduleIds = schedules.map((schedule) => schedule.id);
-  const { data: recurrences, error: recurrenceError } = await supabase
-    .from('class_schedule_recurrence')
-    .select('*')
-    .eq('org_id', orgId)
-    .in('schedule_id', scheduleIds)
-    .is('deleted_at', null)
-    .returns<ClassScheduleRecurrenceRow[]>();
-
-  if (recurrenceError) {
-    throw new Error(recurrenceError.message);
-  }
-
-  const recurrenceIds = (recurrences ?? []).map((row) => row.id);
-
-  const [exceptionsResponse, overridesResponse] = await Promise.all([
-    recurrenceIds.length
-      ? supabase
-          .from('class_schedule_recurrence_exceptions')
-          .select('*')
-          .eq('org_id', orgId)
-          .in('recurrence_id', recurrenceIds)
-          .returns<ClassScheduleRecurrenceExceptionRow[]>()
-      : Promise.resolve({ data: [] as ClassScheduleRecurrenceExceptionRow[] }),
-    recurrenceIds.length
-      ? supabase
-          .from('class_schedule_recurrence_overrides')
-          .select('*')
-          .eq('org_id', orgId)
-          .in('recurrence_id', recurrenceIds)
-          .returns<ClassScheduleRecurrenceOverrideRow[]>()
-      : Promise.resolve({ data: [] as ClassScheduleRecurrenceOverrideRow[] }),
-  ]);
-
-  if ('error' in exceptionsResponse && exceptionsResponse.error) {
-    throw new Error(exceptionsResponse.error.message);
-  }
-  if ('error' in overridesResponse && overridesResponse.error) {
-    throw new Error(overridesResponse.error.message);
-  }
+  const recurrences = context.recurrences.map(
+    (row): ClassScheduleRecurrenceRow =>
+      ({
+        id: row.id,
+        schedule_id: row.scheduleId,
+        frequency: row.frequency,
+        interval: row.interval ?? null,
+        count: row.count ?? null,
+        until: row.until ?? null,
+        timezone: row.timezone,
+        bysecond: row.bySecond ?? null,
+        byminute: row.byMinute ?? null,
+        byhour: row.byHour ?? null,
+        byday: row.byDay ?? null,
+        bymonthday: row.byMonthDay ?? null,
+        byyearday: row.byYearDay ?? null,
+        byweekno: row.byWeekNo ?? null,
+        bymonth: row.byMonth ?? null,
+        bysetpos: row.bySetPos ?? null,
+        wkst: row.wkst ?? null,
+      }) as ClassScheduleRecurrenceRow,
+  );
+  const exceptionsResponse = {
+    data: context.exceptions.map((row) => ({
+      recurrence_id: row.recurrenceId,
+      occurrence_key: row.occurrenceKey,
+      reason: row.reason,
+    })),
+  };
+  const overridesResponse = {
+    data: context.overrides.map((row) => ({
+      recurrence_id: row.recurrenceId,
+      occurrence_key: row.occurrenceKey,
+      patch: row.patch,
+    })),
+  };
 
   const exceptionsByRecurrence = groupBy(
     exceptionsResponse.data ?? [],

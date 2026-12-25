@@ -14,7 +14,7 @@ import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { getClassScheduleSessionContext } from '@iconicedu/web/lib/api/schedules';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { getLocalDate } from '@iconicedu/utils';
-import { hasOrgPermission } from '@iconicedu/web/lib/admin/org-access.server';
+import { mayUseOnSomeRecord } from '@iconicedu/web/lib/admin/org-access.server';
 
 export type UpdateClassScheduleSessionActionInput = {
   orgSlug: string;
@@ -95,7 +95,7 @@ export async function updateClassScheduleSessionAction(
   }
 
   // The class-schedule permission, as the API checks it again.
-  if ((await hasOrgPermission(org.id, 'classrooms.schedule')) === false) {
+  if ((await mayUseOnSomeRecord(org.id, 'classrooms.schedule')) === false) {
     throw new Error('Your role can’t edit class sessions.');
   }
 

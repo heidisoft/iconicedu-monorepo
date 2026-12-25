@@ -1,4 +1,8 @@
-import { requiredViewPermission, type OrgPermissionKey } from './org-access';
+import {
+  requiredViewPermission,
+  type OrgAccessVM,
+  type OrgPermissionKey,
+} from './org-access';
 import type { SupportRequestCategory } from './support-requests';
 
 /**
@@ -6,7 +10,7 @@ import type { SupportRequestCategory } from './support-requests';
  * families and tutors. A team's members count as each of its classrooms' and
  * families' team; the classroom and family keep their own lead (ADR-029). A
  * support category can be sent to a team (§9). ADR-037: a team can also hold permissions
- * that apply only to what it looks after (step 1 stores them; nothing uses them yet).
+ * that apply only to what it looks after (STAFF_TEAM_ACTIVE_PERMISSION_KEYS are in use).
  */
 
 export const STAFF_TEAM_NAME_MAX = 80;
@@ -47,6 +51,32 @@ export function isStaffTeamPermissionKey(
   value: unknown,
 ): value is StaffTeamPermissionKey {
   return (STAFF_TEAM_GRANTABLE_PERMISSION_KEYS as readonly unknown[]).includes(value);
+}
+
+/**
+ * ADR-037 §8: the team permissions the API checks record by record so far. A team may
+ * hold others; they open nothing until their step is built.
+ */
+export const STAFF_TEAM_ACTIVE_PERMISSION_KEYS = [
+  'classrooms.view',
+  'classrooms.update',
+  'classrooms.schedule',
+  'classrooms.attendance',
+] as const satisfies readonly StaffTeamPermissionKey[];
+
+/**
+ * What opens an area, a menu entry or a button: the role's permissions, and the team
+ * permissions in use. Never for a check the web app makes before writing itself: the
+ * API decides record by record.
+ */
+export function openingPermissions(
+  access: Pick<OrgAccessVM, 'permissions' | 'teamPermissions'>,
+): OrgPermissionKey[] {
+  const active = new Set<OrgPermissionKey>(STAFF_TEAM_ACTIVE_PERMISSION_KEYS);
+  const extra = (access.teamPermissions ?? []).filter(
+    (key) => active.has(key) && !access.permissions.includes(key),
+  );
+  return [...access.permissions, ...extra];
 }
 
 /**

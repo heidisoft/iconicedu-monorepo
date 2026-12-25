@@ -26,7 +26,12 @@ vi.mock('@iconicedu/web/lib/admin/learning-spaces', () => ({
   getAdminLearningSpaceRows: (...args: unknown[]) => getAdminLearningSpaceRows(...args),
 }));
 
-vi.mock('@iconicedu/web/lib/api/http-client', () => ({ createApiClient: () => ({}) }));
+vi.mock('@iconicedu/web/lib/api/http-client', () => ({
+  createApiClient: () => ({}),
+  ApiHttpError: class extends Error {
+    status = 0;
+  },
+}));
 vi.mock('@iconicedu/web/lib/api/staff-assignments', () => ({
   staffAssignmentsApi: { summary: (...args: unknown[]) => staffSummary(...args) },
 }));

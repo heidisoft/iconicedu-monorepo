@@ -1160,6 +1160,16 @@ describe('SchedulesService authorization', () => {
       }),
     ).rejects.toThrow('booked');
     expect(cancel).not.toHaveBeenCalled();
+    // The recurrence's schedule is what is checked, for permission and for a booking.
+    createSupabaseServiceClientMock.mockReturnValueOnce(
+      makeSingleResult({ schedule_id: 'schedule-1' }) as never,
+    );
+    const actor = jest
+      .spyOn(service as never, 'requireOrgActor')
+      .mockResolvedValue({} as never);
+    jest
+      .spyOn(service as never, 'assertScheduleEditable')
+      .mockResolvedValue(undefined as never);
     await expect(
       service.createException('token-1', {
         orgId: 'org-1',
@@ -1167,7 +1177,8 @@ describe('SchedulesService authorization', () => {
         date: '2026-03-21',
       }),
     ).rejects.toThrow('booked');
-    expect(refuseBookedSession).toHaveBeenLastCalledWith('org-1', 'recurrence-1');
+    expect(actor).toHaveBeenCalledWith('token-1', 'org-1', { scheduleId: 'schedule-1' });
+    expect(refuseBookedSession).toHaveBeenLastCalledWith('org-1', 'schedule-1');
     expect(mainClient.from).not.toHaveBeenCalled();
   });
 

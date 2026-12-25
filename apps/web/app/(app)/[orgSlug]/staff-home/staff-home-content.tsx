@@ -1,3 +1,4 @@
+import { openingPermissions } from '@iconicedu/shared-types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { StaffHomeVM, UserProfileVM } from '@iconicedu/shared-types';
 
@@ -55,7 +56,7 @@ export async function StaffHomeContent({
     getOrgAccess(orgId),
     loadAssignedWork(),
   ]);
-  const can = adminPermissionCheck(access?.permissions);
+  const can = adminPermissionCheck(access ? openingPermissions(access) : undefined);
   const timezone = profile?.prefs.timezone ?? null;
   const { today, thisWeek, nextWeek } = metrics.upcomingSessionsPage;
   const upcoming = [...today.items, ...thisWeek.items, ...nextWeek.items];

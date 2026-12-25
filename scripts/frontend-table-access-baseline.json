@@ -85,24 +85,9 @@
     "apps/web/lib/activity-feed/suppression/activity-verb-suppression.ts": [
       "activity_event_suppression_rules"
     ],
-    "apps/web/lib/admin/learning-space-detail.ts": [
-      "channels",
-      "class_schedule_recurrence",
-      "class_schedule_recurrence_exceptions",
-      "class_schedule_recurrence_overrides",
-      "class_schedules",
-      "learning_space_channels",
-      "learning_space_participants",
-      "learning_spaces"
-    ],
     "apps/web/lib/admin/learning-space-update.ts": [
       "learning_space_channels",
       "learning_spaces"
-    ],
-    "apps/web/lib/admin/learning-spaces.ts": [
-      "channels",
-      "class_schedule_recurrence",
-      "class_schedules"
     ],
     "apps/web/lib/admin/live-session-attendance.query.ts": [
       "channel_live_session_participant_events",

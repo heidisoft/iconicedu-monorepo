@@ -1,5 +1,6 @@
 import {
   ORG_PERMISSION_DETAILS,
+  openingPermissions,
   type OrgAccessVM,
   type OrgPermissionKey,
 } from '@iconicedu/shared-types';
@@ -40,6 +41,11 @@ export async function assertOrgPermission(
   supabase: ServerSupabase,
   orgId: string,
   permission: OrgPermissionKey,
+  /**
+   * Also the team permissions in use (ADR-037). Only for a route that hands the work to
+   * apps/api, which checks it on the record; never before the web app writes itself.
+   */
+  options: { teams?: boolean } = {},
 ): Promise<void> {
   let access: OrgAccessVM;
   try {
@@ -54,7 +60,8 @@ export async function assertOrgPermission(
     }
     throw new AdminPermissionError('Could not check your permissions. Try again.', 503);
   }
-  if (!access.permissions.includes(permission)) {
+  const held = options.teams ? openingPermissions(access) : access.permissions;
+  if (!held.includes(permission)) {
     throw new AdminPermissionError(
       `${ORG_PERMISSION_DETAILS[permission].label} permission required`,
       403,

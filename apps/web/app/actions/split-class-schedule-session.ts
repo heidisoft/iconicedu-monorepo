@@ -12,7 +12,7 @@ import {
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { getClassScheduleSessionContext } from '@iconicedu/web/lib/api/schedules';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-import { hasOrgPermission } from '@iconicedu/web/lib/admin/org-access.server';
+import { mayUseOnSomeRecord } from '@iconicedu/web/lib/admin/org-access.server';
 
 /** "This and following events": splits the recurring series at the edited
  * occurrence — everything before it keeps the old day/time (and its history,
@@ -87,7 +87,7 @@ export async function splitClassScheduleSessionAction(
   }
 
   // The class-schedule permission, as the API checks it again.
-  if ((await hasOrgPermission(org.id, 'classrooms.schedule')) === false) {
+  if ((await mayUseOnSomeRecord(org.id, 'classrooms.schedule')) === false) {
     throw new Error('Your role can’t edit class sessions.');
   }
 

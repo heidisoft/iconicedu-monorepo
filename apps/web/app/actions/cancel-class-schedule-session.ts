@@ -5,7 +5,7 @@ import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { getAccountByAuthUserIdInOrg } from '@iconicedu/web/lib/accounts/queries/accounts.query';
-import { hasOrgPermission } from '@iconicedu/web/lib/admin/org-access.server';
+import { mayUseOnSomeRecord } from '@iconicedu/web/lib/admin/org-access.server';
 
 export type CancelClassScheduleSessionActionInput = {
   orgSlug: string;
@@ -48,7 +48,7 @@ export async function cancelClassScheduleSessionAction(
   }
 
   // The class-schedule permission, as the API checks it again.
-  if ((await hasOrgPermission(org.id, 'classrooms.schedule')) === false) {
+  if ((await mayUseOnSomeRecord(org.id, 'classrooms.schedule')) === false) {
     throw new Error('Your role can’t cancel class sessions.');
   }
 

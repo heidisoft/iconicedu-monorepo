@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
@@ -270,7 +271,7 @@ export class SchedulesService {
    * this learning space's own schedules, not the whole org. */
   async getLearningSpaceEditContext(
     accessToken: string,
-    input: { orgId: string; learningSpaceId: string; channelId: string },
+    input: { orgId: string; learningSpaceId: string; channelId: string | null },
   ): Promise<LearningSpaceEditContextVM> {
     // A read for the classroom edit form, which roles that cannot change
     // schedules also open (ADR-012).
@@ -305,22 +306,27 @@ export class SchedulesService {
             timezone: string | null;
           }>
         >(),
-      supabase
-        .from('channels')
-        .select(
-          'topic, description, icon_key, ui_theme_key, ui_defaults, live_session_config',
-        )
-        .eq('org_id', input.orgId)
-        .eq('id', input.channelId)
-        .is('deleted_at', null)
-        .maybeSingle<{
-          topic: string | null;
-          description: string | null;
-          icon_key: string | null;
-          ui_theme_key: string | null;
-          ui_defaults: unknown;
-          live_session_config: unknown;
-        }>(),
+      // Only the classroom's own channel: access to one classroom opens no other channel.
+      input.channelId
+        ? supabase
+            .from('channels')
+            .select(
+              'topic, description, icon_key, ui_theme_key, ui_defaults, live_session_config, learning_space_channels!inner(learning_space_id)',
+            )
+            .eq('org_id', input.orgId)
+            .eq('id', input.channelId)
+            .eq('learning_space_channels.learning_space_id', input.learningSpaceId)
+            .is('learning_space_channels.deleted_at', null)
+            .is('deleted_at', null)
+            .maybeSingle<{
+              topic: string | null;
+              description: string | null;
+              icon_key: string | null;
+              ui_theme_key: string | null;
+              ui_defaults: unknown;
+              live_session_config: unknown;
+            }>()
+        : Promise.resolve({ data: null, error: null }),
     ]);
 
     if (participantsResult.error) {
@@ -459,8 +465,28 @@ export class SchedulesService {
     accessToken: string,
     body: { orgId: string; scheduleId: string; date: string; reason?: string | null },
   ) {
-    await this.bookingConflictGuard?.refuseBookedSession(body.orgId, body.scheduleId);
-    const supabase = createSupabaseSessionClient(accessToken);
+    // `scheduleId` here is the recurrence's id, as it always has been.
+    const supabase = createSupabaseServiceClient();
+    const recurrence = await supabase
+      .from('class_schedule_recurrence')
+      .select('schedule_id')
+      .eq('org_id', body.orgId)
+      .eq('id', body.scheduleId)
+      .is('deleted_at', null)
+      .maybeSingle<{ schedule_id: string }>();
+    if (recurrence.error)
+      throw new InternalServerErrorException(recurrence.error.message);
+    if (!recurrence.data) throw new NotFoundException('Schedule not found');
+    // Clients no longer write schedules directly (ADR-037): the role, or a team that looks
+    // after the schedule's classroom.
+    await this.requireOrgActor(accessToken, body.orgId, {
+      scheduleId: recurrence.data.schedule_id,
+    });
+    await this.assertScheduleEditable(supabase, body.orgId, recurrence.data.schedule_id);
+    await this.bookingConflictGuard?.refuseBookedSession(
+      body.orgId,
+      recurrence.data.schedule_id,
+    );
     const { data, error } = await supabase
       .from('class_schedule_recurrence_exceptions')
       .insert({

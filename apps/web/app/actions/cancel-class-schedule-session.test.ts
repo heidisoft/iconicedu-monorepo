@@ -34,7 +34,7 @@ const { hasOrgPermissionMock } = vi.hoisted(() => ({
   hasOrgPermissionMock: vi.fn(async () => true as boolean | null),
 }));
 vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
-  hasOrgPermission: (...args: unknown[]) => hasOrgPermissionMock(...args),
+  mayUseOnSomeRecord: (...args: unknown[]) => hasOrgPermissionMock(...args),
 }));
 
 function createServerSupabase() {

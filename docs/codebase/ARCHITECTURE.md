@@ -252,8 +252,9 @@ rules exclude. Other families in a group class are never listed. As for everyone
 a student appears only once they have their own login. Mobile does not send it, because released builds label every contact who
 is not a parent as a tutor.
 
-Staff can open every classroom, so `GET /spaces/channels` marks each classroom with
-`viewer_engaged` for staff: true when one of their profiles is a participant or has
+Staff with `classrooms.view` can open every classroom, and staff on a team with it the team's
+classrooms (ADR-037), so `GET /spaces/channels` marks each classroom with `viewer_engaged` for
+them: true when one of their profiles is a participant or has
 posted a message or thread reply there. The mobile All tab shows staff only engaged
 classrooms and DMs that have at least one message; the Classrooms and Direct
 Messages tabs keep the full lists. Other roles' lists are unchanged.

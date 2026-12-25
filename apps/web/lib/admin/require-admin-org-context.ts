@@ -42,7 +42,12 @@ function isAllowedAdminRole(roleKey: string | null | undefined) {
  */
 export async function requireAdminOrgContext(
   orgId: string,
-  options?: { allowStaff?: boolean; permission?: OrgPermissionKey },
+  options?: {
+    allowStaff?: boolean;
+    permission?: OrgPermissionKey;
+    /** Count team permissions too: see assertOrgPermission. */
+    teams?: boolean;
+  },
 ): Promise<AdminOrgContextResult> {
   const supabase = await createSupabaseServerClient();
   let actor;
@@ -76,7 +81,9 @@ export async function requireAdminOrgContext(
   }
   if (options?.permission) {
     try {
-      await assertOrgPermission(supabase, orgId, options.permission);
+      await assertOrgPermission(supabase, orgId, options.permission, {
+        teams: options.teams,
+      });
     } catch (error) {
       if (error instanceof AdminPermissionError) {
         return { ok: false as const, status: error.status, message: error.message };

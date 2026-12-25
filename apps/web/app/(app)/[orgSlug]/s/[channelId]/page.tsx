@@ -1,3 +1,4 @@
+import { openingPermissions } from '@iconicedu/shared-types';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { DashboardHeader } from '@iconicedu/ui-web';
@@ -114,9 +115,11 @@ export default async function Page({
     threadReplyFocusEnabled,
   );
   const orgAccess = await orgAccessRequest;
+  // With the team permissions in use: the API checks this classroom (ADR-037).
+  const usable = orgAccess ? openingPermissions(orgAccess) : [];
   const access = await accessRequest;
   const headerMenuLinks = learningSpace
-    ? classroomMenuLinks(orgSlug, learningSpace.ids.id, orgAccess?.permissions ?? [])
+    ? classroomMenuLinks(orgSlug, learningSpace.ids.id, usable)
     : [];
   return (
     <div className="flex h-[calc(100vh-1.0rem)] flex-col">
@@ -141,7 +144,7 @@ export default async function Page({
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}
         enableMessagePinning={showMessagePinning}
-        canManageSessions={orgAccess?.permissions.includes('classrooms.schedule')}
+        canManageSessions={usable.includes('classrooms.schedule')}
         enableMessageSearch={showMessageSearch}
         enableScheduledSend={showScheduledSend}
         headerMenuLinks={headerMenuLinks}

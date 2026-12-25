@@ -11,7 +11,8 @@ Staff teams ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)): migrati
 `20261229140000_staff_teams.sql`, `20261229150000_staff_team_homes.sql`,
 `20261229160000_support_routed_followers.sql`, `20261229170000_new_family_team.sql`,
 `20261229180000_new_family_lead_from_team.sql`, `20261229190000_new_tutor_team.sql`,
-`20261229200000_team_permissions.sql` and `20261229210000_team_permission_checks.sql`
+`20261229200000_team_permissions.sql`, `20261229210000_team_permission_checks.sql` and
+`20261229220000_classroom_access_by_permission.sql`
 ([ADR-037](../decisions/037-teams-grant-permissions-on-what-they-look-after.md)), API
 `apps/api/src/modules/staff-teams` and `apps/api/src/lib/auth/team-access.ts`.
 
@@ -82,7 +83,8 @@ menu or its page, after a confirmation.
 - **What a team's permissions open.** A member may use them on the team's classrooms only, alongside
   whatever their role gives everywhere: the classroom in Spaces, its schedule and sessions, its
   attendance (the completed sessions list shows only those classrooms), editing it, its meeting
-  options and quality, and staff Home's counts. Anything organization-wide (creating classrooms,
+  options and quality, and staff Home's counts. **Admin → Classrooms** lists and opens only those
+  classrooms, and the menus show the classroom areas. Anything organization-wide (creating classrooms,
   settings) still needs the role. Families, people, support, billing and assessments come in later
   steps of ADR-037.
 - **Nobody can hand out what they don't hold.** A permission someone doesn't hold through their role

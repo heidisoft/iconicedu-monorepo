@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
 import { isStaffListView } from '@iconicedu/shared-types';
 
 import { getAdminLearningSpaceRows } from '@iconicedu/web/lib/admin/learning-spaces';
@@ -36,9 +37,8 @@ export async function GET(request: Request) {
       );
     }
 
-    const authContext = await requireAdminOrgContext(org.id, {
-      permission: 'classrooms.view',
-    });
+    // Staff only. Which classrooms (all, or their teams') is apps/api's call (ADR-037).
+    const authContext = await requireAdminOrgContext(org.id);
     if (!authContext.ok) {
       return NextResponse.json(
         { success: false, message: authContext.message },
@@ -95,7 +95,7 @@ export async function GET(request: Request) {
         success: false,
         message: error instanceof Error ? error.message : 'Failed to load classrooms',
       },
-      { status: 500 },
+      { status: error instanceof ApiHttpError ? error.status : 500 },
     );
   }
 }

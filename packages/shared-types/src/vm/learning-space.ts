@@ -2,6 +2,7 @@ import type { IdsBaseVM, ISODateTime, UUID } from '@iconicedu/shared-types/share
 import type { ChannelVM } from '@iconicedu/shared-types/vm/channel';
 import type { ClassScheduleVM } from '@iconicedu/shared-types/vm/class-schedule';
 import type { UserProfileVM } from '@iconicedu/shared-types/vm/profile';
+import type { LearningSpaceRow } from '@iconicedu/shared-types/rows/learning-space';
 
 export type LearningSpaceKindVM = 'one_on_one' | 'small_group' | 'large_class';
 export type LearningSpaceStatusVM = 'active' | 'archived' | 'completed' | 'paused';
@@ -105,4 +106,36 @@ export interface LearningSpaceEditContextVM {
   exceptions: LearningSpaceEditContextExceptionVM[];
   overrides: LearningSpaceEditContextOverrideVM[];
   channel: LearningSpaceEditContextChannelVM | null;
+}
+
+/** One schedule on the admin classroom list (`GET /admin/learning-spaces`). */
+export interface AdminClassroomScheduleVM {
+  id: UUID;
+  startAt: ISODateTime;
+  endAt: ISODateTime;
+  timezone: string | null;
+  recurrence: {
+    frequency: string;
+    byDay: string[] | null;
+    timezone: string | null;
+  } | null;
+}
+
+/**
+ * A row of the admin classroom list. ADR-037: the API returns only the classrooms the
+ * person may see, through their role or the teams that look after them.
+ */
+export interface AdminClassroomListItemVM {
+  classroom: LearningSpaceRow;
+  participantProfileIds: UUID[];
+  primaryChannelId: UUID | null;
+  channelThemeKey: string | null;
+  schedules: AdminClassroomScheduleVM[];
+}
+
+/** The admin classroom page (`GET /admin/learning-spaces/:id`). */
+export interface AdminClassroomDetailVM {
+  classroom: LearningSpaceRow;
+  primaryChannelId: UUID | null;
+  context: LearningSpaceEditContextVM;
 }

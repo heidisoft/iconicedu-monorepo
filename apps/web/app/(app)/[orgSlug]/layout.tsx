@@ -1,3 +1,4 @@
+import { openingPermissions } from '@iconicedu/shared-types';
 import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
@@ -184,9 +185,9 @@ export default async function Layout({
   // Admin menus follow the person's role permissions (Settings → Roles & permissions).
   // The sidebar shows admin links to staff profiles only, so only they need asking.
   const isStaff = familyViewResolution.effectiveProfile.kind === 'staff';
-  const adminPermissions = isStaff
-    ? ((await getOrgAccess(account.org_id))?.permissions ?? null)
-    : null;
+  const staffAccess = isStaff ? await getOrgAccess(account.org_id) : null;
+  // With the team permissions in use, which open their areas (ADR-037).
+  const adminPermissions = staffAccess ? openingPermissions(staffAccess) : null;
   const memberPoliciesEnabled = isStaff;
   const conversationAuditEnabled =
     isStaff &&

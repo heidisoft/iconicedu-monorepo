@@ -1,5 +1,6 @@
 import {
   ORG_PERMISSION_DETAILS,
+  openingPermissions,
   type OrgAccessVM,
   type OrgPermissionKey,
 } from '@iconicedu/shared-types';
@@ -43,12 +44,13 @@ export function adminRouteRequirement(pathname: string): AdminRouteRequirement |
 
 /** Whether someone with `access` may open a page with `requirement`. */
 export function mayOpenAdminRoute(
-  access: Pick<OrgAccessVM, 'roles' | 'permissions'>,
+  access: Pick<OrgAccessVM, 'roles' | 'permissions' | 'teamPermissions'>,
   requirement: AdminRouteRequirement,
 ): boolean {
   if (!access.roles.some((role) => ADMIN_AREA_ROLES.has(role))) return false;
+  // A team's classroom permissions open the area; its pages show only the team's (ADR-037).
   return requirement.permission
-    ? access.permissions.includes(requirement.permission)
+    ? openingPermissions(access).includes(requirement.permission)
     : true;
 }
 
@@ -128,7 +130,7 @@ export function adminForbiddenPage(
     : 'an owner, admin or staff role';
   const fallback =
     access && access.roles.some((role) => ADMIN_AREA_ROLES.has(role))
-      ? firstAdminHref(base, adminPermissionCheck(access.permissions))
+      ? firstAdminHref(base, adminPermissionCheck(openingPermissions(access)))
       : null;
   return page(
     'You don’t have access to this page',
