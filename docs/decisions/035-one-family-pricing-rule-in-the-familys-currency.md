@@ -1,0 +1,301 @@
+# ADR-035 — One family pricing rule, families billed in their own currency, and the card fee on the bill
+
+**Date:** 2026-12-24
+**Status:** Proposed
+
+When accepted, this supersedes:
+
+- ADR-026 step 1, items 1, 3 and 6 (five levels, and the separate screens for family prices);
+- ADR-027 §1 (the separate margin levels for a tutor);
+- the "families pay in their own currency is out of scope" line in ADR-026 step 2.
+
+ADR-026 and ADR-027 stay as the record of how lesson prices are split. ADR-009's tax rule is
+unchanged, and so is ADR-018's notice rule.
+
+---
+
+## Context
+
+**How it works today:** a tutor's Rates tab (**Admin → Users → [tutor] → Rates**) has six sections:
+
+1. pay currency;
+2. subject rates;
+3. booking terms;
+4. **Family prices** (all subjects, per subject, per classroom);
+5. **Academy margin for this tutor** (all subjects, per subject);
+6. classroom agreements.
+
+Sections 4 and 5 both answer one question: what does a family pay for this tutor? But they look
+like two settings that both apply. Staff have to know that the newer setting at the most specific
+level wins (ADR-027 §1). The same choice appears again under **Settings → Subjects** and
+**Payments → Academy margin**, each with its own wording.
+
+**What the academy wants is simpler:**
+
+- **The tutor sets their price in their own currency**, for example LKR 2,000 an hour. This
+  already works (ADR-026 step 2).
+- **Families pay by one of three methods:**
+  1. **A fixed rate per currency**, for example $15, A$22 or LKR 4,500 an hour, whoever teaches.
+  2. **Tutor rate plus a fixed amount per currency**, for example the tutor's rate plus $5. The
+     amount defaults to the academy's currency and can be set per subject.
+  3. **Tutor rate plus a percentage**, set by the academy per subject, in the family's
+     currency.
+- Staff can switch any level from one method to another.
+- **Families are billed in their own currency.** Today every family is billed in the academy's
+  one currency and only sees an estimate in theirs (multi-currency discovery, option A).
+- **The card processing fee goes on the family's bill, with tax.** Today the academy absorbs it.
+- **Families see only the final rate.** A quote, bill or receipt shows what an hour or a lesson
+  costs, never how it was built. There is no "tutor fee" or "academy fee" line, and nothing tells
+  a family what the tutor is paid.
+- **Tutors never see family prices, margins or fees.** This was already decided (ADR-026,
+  question 4) and stays true. The tutor-facing Rates and Earnings screens show only the tutor's
+  own rate and pay.
+
+**What already exists, and so isn't rebuilt:**
+
+- **The three methods are the existing setting kinds** in `tutoring_pricing_settings`:
+  - a family price (`*_family_price`) is method 1;
+  - a fixed margin (`*_margin`, unit `fixed`) is method 2;
+  - a percentage margin (`*_margin`, unit `percentage`) is method 3.
+- **Within a level, the newer setting already wins.** So switching methods is already one
+  effective-dated change.
+- **Tutor pay** in the tutor's currency, monthly locked exchange rates, and charges that keep
+  what the family pays fixed and let the margin absorb exchange movement (ADR-026 step 2,
+  ADR-027 §2).
+- **Family credit ledger accounts** are already per currency (`unique (org_id, family_id,
+currency)`).
+- **Processing-fee arithmetic** (`giftProcessingFeeMinor`, ADR-033).
+
+## Decision
+
+### 1. One family pricing rule, with three methods
+
+A **family pricing rule** says how families are charged for an hour with a tutor. It is one
+effective-dated setting with a **method** and its values:
+
+| Method                        | Values                                                                          | Family pays per hour                                               |
+| ----------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| **Fixed rate**                | An hourly price in the academy currency, and optionally one per family currency | That price, in the family's currency                               |
+| **Tutor rate + fixed amount** | An amount in the academy currency, and optionally one per family currency       | Tutor rate converted to the family's currency, plus the amount     |
+| **Tutor rate + percentage**   | A percentage                                                                    | Tutor rate converted to the family's currency, plus the percentage |
+
+Where a family currency has no amount of its own, the academy-currency amount is converted at
+the quote's rate and rounded (§3.4). Staff are shown the converted figure, so they can pin a
+"nice" amount for that currency instead.
+
+**Levels, most specific first:**
+
+1. **Tutor in one subject.** An optional override.
+2. **Tutor, all subjects.** An optional override.
+3. **Subject.**
+4. **Academy.** Required before families can book.
+
+The most specific level with a rule wins. A level has one rule at a time. Publishing a rule with
+a different method replaces the old one from its start date. **Removing** a tutor override sends
+that tutor back to the subject or academy rule.
+
+**One family's classroom is no longer a pricing level.** New classroom family prices and margins
+can't be created. Existing ones keep applying to their classrooms until they end, and the tutor's
+Rates tab lists them read-only. A special price for one family is a family discount, which
+already exists and comes out of the margin. Classroom _rates_ (what the tutor is paid for one
+family) are tutor pay, not family pricing, and stay.
+
+**Storage:** the rule is stored as the existing kinds, so the price resolver, quote locking,
+offers, discounts, notice and reports keep working:
+
+- fixed rate → `*_family_price`;
+- tutor rate + amount → `*_margin` with unit `fixed`;
+- tutor rate + percentage → `*_margin` with unit `percentage`.
+
+Two things are added:
+
+- a `currency` column on family-price and fixed-margin rows, for per-currency amounts (null means
+  the academy currency);
+- the API returns and accepts one `FamilyPricingRule` shape per level. The screens never see the
+  underlying kinds.
+
+### 2. Screens
+
+- **Payments → Family pricing** (replaces Payments → Academy margin): the academy rule, the
+  currencies families can pay in (§3.1), and each currency's rounding step.
+- **Settings → Subjects:** each subject's rule, using the same control.
+- **Tutor's Rates tab:** keeps pay currency, subject rates, booking terms and classroom
+  agreements. The **Family prices** and **Academy margin for this tutor** sections become one
+  card, **Family pricing for this tutor**. It shows the rule that applies ("Uses the Maths rule:
+  tutor rate + 20%"), with **Override** for all subjects or one subject, using the same control.
+- **Every rule control shows a worked example** using this tutor's or a typical rate, for
+  example: "Tutor LKR 2,000/h → families pay $12.00 (USD), A$18.50 (AUD); the academy keeps
+  about $5.33 an hour."
+- **Tutor-facing screens** (Teaching → Rates, Earnings, on web and mobile) show only the tutor's
+  rate and pay, as today. A test asserts that no family price, margin or fee field reaches a
+  tutor's API response.
+- **Family-facing screens show one final rate.** Booking, checkout, bills, statements, receipts
+  and emails show the lesson's price: the rate per hour and the lesson total, in the family's
+  currency. The pricing method is a staff setting and is never shown or named to families.
+  - **Never shown to families:** the tutor's pay, the margin or "academy fee", the method
+    ("tutor rate + 20%"), the exchange rate used, and rounding.
+  - **Shown on their own lines, as today:** discounts and offers (ADR-009), tax, credit applied,
+    and the card processing fee (§4). These are things the family is charged or saves, not parts
+    of the tutor's price.
+  - **Enforced by the API:** family-facing responses and Stripe Checkout line text carry no
+    tutor pay, margin or exchange-rate field. A test asserts it, as for tutors.
+
+### 3. Families are billed in their own currency
+
+This is option C from the multi-currency discovery.
+
+1. **Currencies.** Staff enable the currencies families may pay in
+   (`org_billing_settings.enabled_currencies`, always including the academy currency). Each one
+   must be a currency the academy's Stripe account can charge, preferably a settlement currency
+   to avoid converting twice.
+2. **A family's billing currency.** It is chosen at family sign-up from the enabled currencies,
+   defaulting by the family's country, otherwise the academy currency. It can be changed only
+   while the family has no active class, booking hold or unpaid bill. Credit in the old currency
+   stays in its own ledger account and is used up there or refunded. It is never converted
+   silently.
+3. **Quotes.** A slot is priced in the family's currency:
+   - the tutor's pay is converted from the tutor's currency;
+   - the rule's amount or percentage is applied;
+   - discounts and offers are applied;
+   - the result is rounded, then tax is added.
+
+   Exchange rates come from the existing monthly locked rates (`tutor_pay_fx_rates`), extended to
+   any currency pair, with the same feed and manual fallback. As today, a booking locks its
+   price.
+
+4. **Rounding.** Family prices are rounded **up** to the currency's step. The step defaults to half
+   a major unit ($0.50, A$0.50); staff can set a larger one, such as LKR 50. The rounding goes to
+   the margin, never to tutor pay (as in ADR-027 §2). Prices in the academy currency for tutors
+   paid in it aren't rounded, so today's prices don't change.
+5. **Charges.**
+   - What the family pays stays as quoted, in their currency.
+   - The tutor's pay stays fixed in the tutor's currency.
+   - The margin, in the family's currency, absorbs exchange movement.
+   - Each charge also stores the margin in the academy currency at the month's locked rate, for
+     reports.
+6. **Tax.** ADR-009's one organization rate applies to the family-currency amount. Tax is worked
+   out and stored in the family's currency.
+7. **Ledger, bills and payments.**
+   - Bills, statements, receipts, autopay, credit and refunds are all in the family's currency,
+     in that currency's ledger account.
+   - Each lesson appears as one line at its final price (§2). The split into tutor pay and margin
+     is stored for staff reports only.
+   - Refunds always go back in the original charge's currency and amount.
+   - Stripe charges in the family's currency. Adaptive Pricing is not used for these families.
+8. **Reports.** Revenue and margin are totalled in the academy currency at the stored rates,
+   with an exchange gain or loss column. Per-family figures show the family's currency.
+
+### 4. The card processing fee goes on the family's bill, with tax
+
+1. **Setting.** Under Payments, **Pass card fees to families**: off by default. When on, it has a
+   rate and a fixed amount per enabled currency (for example 2.9% + $0.30), like the gift fee.
+2. **When it applies.**
+   - It is charged only on card payments: booking checkout, bill payments, autopay and credit
+     top-ups.
+   - It is not charged on bank transfers, manual payments, or lessons paid from existing credit.
+   - The fee is worked out on the payment total, including its tax, with the gift formula
+     `round(total × rate) + fixed`.
+3. **On the bill.** It is a separate line, **Card processing fee**, with the organization's tax
+   rate applied to it, and that tax shown on its own line. The family sees the fee and its tax
+   before paying: in the checkout summary, on the bill, and in the autopay consent text.
+4. **Accounting.**
+   - The fee and its tax are their own ledger line kind, `card_fee`.
+   - They are academy income that offsets the processor's charge. They are not margin, so the
+     margin report, offers and tutor pay are untouched.
+   - A full refund includes the fee unless staff untick it. Partial refunds leave the fee.
+5. **Where surcharging is restricted.** Some jurisdictions forbid card surcharges, or cap them at
+   cost; consumer cards in the EU and UK are examples. The setting carries a notice to check
+   local rules, and the fee can't exceed what staff enter as the processor's rate. Turning it on
+   is the organization's decision. Legal review is the organization's responsibility, not the
+   product's.
+
+### 5. Order of work
+
+Each phase ships on its own:
+
+1. **One rule:**
+   - the `FamilyPricingRule` API over the existing kinds;
+   - the new screens: Family pricing, Subjects, and the tutor's override card;
+   - classroom pricing made read-only;
+   - a migration that keeps every current setting, showing a level's newer setting as its rule.
+
+   Everything stays in the academy currency.
+
+2. **Card fee:** setting, checkout, bill and autopay lines, ledger kind, refunds, notices.
+3. **Family currencies:** enabled currencies, family billing currency, conversion and rounding in
+   quotes, per-currency amounts in rules, ledger, Stripe, statements and reports.
+
+Tutoring billing isn't live in production yet, so phase 1 ships without a flag (the standing
+exemption for tutoring billing). Phases 2 and 3 move money in new ways, so each goes behind its
+own default-off flag: `enable-family-card-fee` and `enable-family-currencies`.
+
+## Alternatives considered
+
+| Option                                                                     | Why rejected                                                                                                                                                    |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keep "family price" and "margin" as separate sections, with clearer labels | The two still look like settings that both apply. Staff would still need to know the "newer wins" rule.                                                         |
+| New tables for the rule                                                    | The existing kinds already express all three methods and their precedence. Replacing them would rewrite quoting, locking and reports for no change in behavior. |
+| Price lists per currency only, with no conversion (discovery option B)     | Methods 2 and 3 depend on the tutor's rate, so conversion is needed anyway. Fixed rates do get per-currency amounts.                                            |
+| Stripe Adaptive Pricing instead of real family currencies (option D)       | It covers Checkout only. Autopay, bills, credit, receipts and refunds stay in the academy currency, and families pay Stripe's conversion fee on every payment.  |
+| Keep classroom-level family prices                                         | It is a fifth level that staff rarely need. A family discount does the same job and already comes out of the margin.                                            |
+| Absorb the card fee in the rule (raise prices instead)                     | Families paying by bank transfer would subsidise card payers, and the academy can't show what the fee is.                                                       |
+| A per-lesson card fee                                                      | The processor charges per payment, not per lesson, and a per-lesson fee would round differently from what is actually charged.                                  |
+
+## Consequences
+
+### Positive
+
+- One question, "how are families charged?", has one answer at each level, in one control,
+  everywhere.
+- The tutor's Rates tab is about the tutor: pay, subjects, terms and agreements, plus one small
+  override card.
+- Families see one final rate, and never what the tutor is paid or the academy keeps.
+- Families see and pay one exact price in their own currency: in quotes, bills, receipts and
+  refunds.
+- Card fees are visible and recovered, without changing lesson prices for families who pay
+  another way.
+
+### Negative / trade-offs
+
+- **Two families booking the same tutor** in different currencies, or in different months, pay
+  different amounts. That is already true across months (ADR-027).
+- **More currencies mean more ledger accounts**, statements and report conversions.
+- **Classroom-level family prices stop.** Existing ones finish out; new deals use family
+  discounts.
+- **The card fee adds a line**, and some families may see it as a surcharge.
+
+### Risks
+
+- **Margin squeeze:** a weak academy currency against tutor currencies can wipe out the margin on
+  locked bookings. A minimum-margin warning on the rule screens and in the margin report flags
+  it.
+- **Double conversion** (family currency → Stripe settlement → academy currency → tutor payout)
+  costs fees at each step. Enabling only settlement currencies limits it.
+- **Card surcharging** is illegal or capped in some places. It is off by default and comes with
+  the notice in §4.5.
+- **Migration:** a level holding both a family price and a margin shows only the newer one as its
+  rule, exactly as pricing works today. The migration reports every such level so staff can
+  confirm it.
+
+## Questions to decide before building
+
+1. **Classroom prices:** is "finish out existing ones, then use family discounts" acceptable, or
+   do some families need a fixed price that isn't a discount?
+2. **Card fee scope:** should top-ups for future lessons carry the fee, or only bills and booking
+   checkout?
+3. **Family currency change:** is "no active class, hold or unpaid bill" strict enough, or should
+   staff be able to move a family and refund or transfer the old credit?
+4. **Rounding steps:** half a major unit by default. Which currencies need a larger step (LKR, INR,
+   JPY)?
+5. **Tax on the card fee:** this ADR taxes it, as the academy asked. In some places card fees
+   are exempt. Should there be a per-organization "tax the card fee" switch, defaulting on?
+
+## References
+
+- [ADR-009 — Stripe Tax and the price breakdown](009-stripe-tax-rates-and-price-breakdown.md)
+- [ADR-018 — Notice before class price increases](018-notice-before-class-price-increases.md)
+- [ADR-026 — Family price separate from tutor pay](026-family-price-separate-from-tutor-pay.md)
+- [ADR-027 — Margins for tutors paid in another currency](027-margins-for-tutors-paid-in-another-currency.md)
+- [ADR-033 — Gifts to tutors through the academy](033-gifts-to-tutors-through-the-academy.md) (fee formula)
+- [Multi-currency discovery](../../plan/discovery-multi-currency-1.md) (options A–D)
+- [Tutoring booking and billing](../operations/tutoring-booking-billing.md)

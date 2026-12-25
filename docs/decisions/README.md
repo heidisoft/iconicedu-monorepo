@@ -59,6 +59,7 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [032](032-tutor-self-service-switched-on-by-scope.md)         | Tutor self-service: invites, extra lessons and lesson counts, switched on by scope               | Proposed |
 | [033](033-gifts-to-tutors-through-the-academy.md)             | Gifts to tutors through the academy, paid out with the tutor's pay                               | Proposed |
 | [034](034-one-feature-flag-mechanism-posthog-only.md)         | One feature flag mechanism for web, mobile and the API: PostHog only                             | Proposed |
+| [035](035-one-family-pricing-rule-in-the-familys-currency.md) | One family pricing rule, families billed in their own currency, and the card fee on the bill     | Proposed |
 
 ## Creating a new ADR
 
