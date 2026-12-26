@@ -37,8 +37,12 @@ export class SupportController {
 
   @Get('staff')
   @Header('Cache-Control', 'no-store')
-  staff(@Req() req: AuthenticatedRequest, @Query('orgId') orgId: string) {
-    return this.support.staff(req.user.id, orgId);
+  staff(
+    @Req() req: AuthenticatedRequest,
+    @Query('orgId') orgId: string,
+    @Query('requestId') requestId?: string,
+  ) {
+    return this.support.staff(req.user.id, orgId, requestId || undefined);
   }
 
   @Get('requests/:id')

@@ -110,6 +110,11 @@ dispatcher.
   `/[orgSlug]/admin/support/[requestId]?from=<view>`, laid out like the other admin editors: Take it,
   Resolve or Reopen and Follow in the heading, then **Request** (the question, owner, topic and
   priority), **Notes** and **History** tabs. Changes save at once, and Back returns to the view.
+  The owner picker (`GET /support/staff?orgId=&requestId=`) lists exactly the people who may
+  answer that request: those whose role answers support, and members of a team it is routed to
+  or that looks after the requester ([ADR-037](../decisions/037-teams-grant-permissions-on-what-they-look-after.md)),
+  and only the team and owners for a category kept to its team. Without `requestId` it lists
+  everyone who answers support, from their role or a team.
 - **Web requester**: `/[orgSlug]/support/requests` (**My requests**). It shows status, lets the
   requester choose a topic, and has **Still need help**.
 - **Conversation menu**: a support channel shows **Support queue** to staff and **My requests** to

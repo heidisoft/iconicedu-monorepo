@@ -83,6 +83,8 @@ it('shows the request with a way back to its view', async () => {
     await screen.findByRole('heading', { name: 'My invoice is wrong' }),
   ).toBeTruthy();
   expect(get).toHaveBeenCalledWith('/support/requests/r1', { orgId: 'org' });
+  // The picker asks for those who may answer this request.
+  expect(get).toHaveBeenCalledWith('/support/staff', { orgId: 'org', requestId: 'r1' });
   expect(screen.getByRole('link', { name: /Unassigned/ }).getAttribute('href')).toBe(
     '/acme/admin/support',
   );

@@ -185,6 +185,27 @@ describeLive('support by team permission (live)', () => {
     expect(answered).toMatchObject({ status: 'waiting' });
   });
 
+  it('offers to assign only those who may answer the request', async () => {
+    const picked = async (who: Person, requestId?: string) =>
+      (await support.staff(who.authUserId, world.orgId, requestId))
+        .map((person) => person.profileId)
+        .sort();
+    // Everyone who answers support, from the role or a team; not Ivy (hosts only).
+    const everyone = await picked(owner);
+    expect(everyone).toEqual(
+      expect.arrayContaining([owner, staff, sam, rae].map((p) => p.profileId)),
+    );
+    expect(everyone).not.toContain(ivy.profileId);
+    // Mum's question: the role and her family's team, not the billing desk.
+    const forMum = await picked(owner, mumAsked.requestId);
+    expect(forMum).toEqual(expect.arrayContaining([sam.profileId, staff.profileId]));
+    expect(forMum).not.toContain(rae.profileId);
+    // Someone who can't open the request can't list its people.
+    await expect(
+      support.staff(rae.authUserId, world.orgId, mumAsked.requestId),
+    ).rejects.toBeTruthy();
+  });
+
   it('keeps a kept category to its team and the owner', async () => {
     const asked = await ask(mum, 'I was charged twice');
     expect(await queued(sam)).toContain(asked.requestId);
@@ -199,6 +220,12 @@ describeLive('support by team permission (live)', () => {
     expect(await reads(staff)).not.toContain(asked.questionId);
     expect(await reads(rae)).toContain(asked.questionId);
 
+    // Only the team and the owner can be given it.
+    expect(
+      (await support.staff(rae.authUserId, world.orgId, asked.requestId))
+        .map((person) => person.profileId)
+        .sort(),
+    ).toEqual([owner.profileId, rae.profileId].sort());
     await support.update(rae.authUserId, world.orgId, asked.requestId, {
       assigneeProfileId: rae.profileId,
     });

@@ -944,8 +944,23 @@ export class SupportService {
   }
 
   /** People a request can be assigned to: active members who answer support. */
-  async staff(authUserId: string, orgId: string): Promise<SupportStaffVM[]> {
+  /**
+   * Who can be given a request. With `requestId`, exactly those who may answer it: the role,
+   * or a team it is routed to or that looks after the requester, and only the team when it
+   * is kept to its team (ADR-037), so the picker offers nobody `update` would refuse.
+   * Without one, everyone who answers support from their role or a team.
+   */
+  async staff(
+    authUserId: string,
+    orgId: string,
+    requestId?: string,
+  ): Promise<SupportStaffVM[]> {
     await this.staffContext(authUserId, orgId);
+    if (requestId !== undefined) {
+      if (!UUID.test(requestId)) throw new BadRequestException('Invalid request id');
+      if (!(await mayAnswerSupportRequest(authUserId, orgId, requestId)))
+        throw new NotFoundException('Support request not found');
+    }
     const supabase = createSupabaseServiceClient();
     const roleRows = rowsOf(
       await supabase
@@ -962,7 +977,7 @@ export class SupportService {
       await supabase
         .from('profiles')
         .select(
-          'id, account_id, display_name, first_name, last_name, avatar_url, account:accounts!profiles_account_id_fkey!inner(status, deleted_at)',
+          'id, account_id, display_name, first_name, last_name, avatar_url, account:accounts!profiles_account_id_fkey!inner(auth_user_id, status, deleted_at)',
         )
         .eq('org_id', orgId)
         .in('account_id', accountIds)
@@ -971,7 +986,11 @@ export class SupportService {
           Array<
             PersonRow & {
               account_id: string;
-              account: { status: string; deleted_at: string | null };
+              account: {
+                auth_user_id: string | null;
+                status: string;
+                deleted_at: string | null;
+              };
             }
           >
         >(),
@@ -985,7 +1004,18 @@ export class SupportService {
         const access = await resolveAccountAccess(supabase, orgId, {
           id: profile.account_id,
         });
-        if (!access.permissions.includes('support.answer')) return null;
+        const memberAuthId = profile.account.auth_user_id;
+        const answers = requestId
+          ? Boolean(memberAuthId) &&
+            (await mayAnswerSupportRequest(memberAuthId!, orgId, requestId))
+          : access.permissions.includes('support.answer') ||
+            (Boolean(memberAuthId) &&
+              Boolean(
+                (await loadOrgAccess(memberAuthId!, orgId)).teamPermissions?.includes(
+                  'support.answer',
+                ),
+              ));
+        if (!answers) return null;
         return {
           ...personOf(profile, profile.id),
           confidential: access.permissions.includes('support.confidential'),

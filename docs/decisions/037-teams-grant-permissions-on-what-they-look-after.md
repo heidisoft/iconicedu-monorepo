@@ -305,7 +305,8 @@ categories of §6); then billing.
   (`dedicated_support_owner`) counts a team's `support.answer` on the family, and routing followers
   (`support_route_request`) count the routed team's own `support.answer`.
 - `support.answer` from a team opens the Support queue on the web (`STAFF_TEAM_ACTIVE_PERMISSION_KEYS`).
-  The support staff picker still lists role holders only.
+  The owner picker (`GET /support/staff?requestId=`) lists exactly those who may answer the
+  request, team members included (added 2026-12-25).
 
 **Step 3, billing, as built.** Billing has no database rules of its own (the API reads it with
 the service role), so this part is the API and the web app only.

@@ -113,11 +113,12 @@ export function SupportRequestEditor({
       .get<SupportRequestDetailVM>(path, { orgId })
       .then(setDetail)
       .catch((failure) => setError(errorMessage(failure)));
+    // Only those who may answer this request (ADR-037): its team when kept to the team.
     api
-      .get<SupportStaffVM[]>('/support/staff', { orgId })
+      .get<SupportStaffVM[]>('/support/staff', { orgId, requestId })
       .then(setStaff)
       .catch(() => setStaff([]));
-  }, [api, orgId, path]);
+  }, [api, orgId, path, requestId]);
 
   const run = async (work: () => Promise<SupportRequestDetailVM>) => {
     setBusy(true);
