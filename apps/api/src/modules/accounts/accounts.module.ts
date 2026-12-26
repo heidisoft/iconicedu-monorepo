@@ -16,6 +16,7 @@ import { ProfileSelfServiceService } from '@iconicedu/api/modules/profiles/profi
     ProfileSelfServiceService,
     WorkspaceEntryService,
     SidebarUserService,
+    ProfileViewsService,
   ],
 })
 export class AccountsModule {}
