@@ -1,9 +1,5 @@
 {
   "files": {
-    "apps/web/lib/admin/learning-space-update.ts": [
-      "learning_space_channels",
-      "learning_spaces"
-    ],
     "apps/web/lib/admin/live-session-attendance.query.ts": [
       "channel_live_session_participant_events",
       "channel_live_session_participants",

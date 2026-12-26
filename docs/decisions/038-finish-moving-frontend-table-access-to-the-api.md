@@ -383,6 +383,17 @@ Phase 5 is built in steps too, each committed on its own.
 Mobile no longer reads any table directly, so all of `apps/mobile/` is now API-only in the
 guard. The baseline went from 12 files to 8.
 
+**5b, saving the classroom editor (built).**
+
+- Saving a classroom read the classroom and its primary channel from the tables, then asked the
+  API for the edit snapshot. It now makes one call, `GET /admin/learning-spaces/:id`, which the
+  classroom page already used: it checks `classrooms.view` on that classroom and returns the
+  classroom, its primary channel and the snapshot together.
+- Web's own client for `GET /schedules/learning-space/context` had no other caller and was
+  removed.
+
+The baseline went from 8 files to 7.
+
 **Phase 5, messages, channels and classrooms.**
 
 - Messages:

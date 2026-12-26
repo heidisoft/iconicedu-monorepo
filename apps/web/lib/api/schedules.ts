@@ -2,7 +2,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
   ClassScheduleSessionContextVM,
   ClassScheduleVM,
-  LearningSpaceEditContextVM,
 } from '@iconicedu/shared-types';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 
@@ -28,16 +27,6 @@ export function listSchedules(
   input: { orgId: string; channelId?: string },
 ) {
   return createApiClient(supabase).get<ScheduleOptionRow[]>('/schedules', input);
-}
-
-export function getLearningSpaceEditContext(
-  supabase: SupabaseClient,
-  input: { orgId: string; learningSpaceId: string; channelId: string },
-) {
-  return createApiClient(supabase).get<LearningSpaceEditContextVM>(
-    '/schedules/learning-space/context',
-    input,
-  );
 }
 
 // GET /schedules/calendar returns mapped ClassScheduleVMs across every source_kind

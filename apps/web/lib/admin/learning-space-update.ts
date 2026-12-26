@@ -5,7 +5,7 @@ import {
   buildScheduleRowsForApi,
 } from '@iconicedu/web/lib/admin/learning-space-create';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
-import { getLearningSpaceEditContext } from '@iconicedu/web/lib/api/schedules';
+import { getAdminClassroomDetail } from '@iconicedu/web/lib/api/admin-classrooms';
 import {
   type CanonicalLearningSpaceSchedule,
   buildCanonicalLearningSpaceSchedulesFromExisting,
@@ -551,49 +551,21 @@ export async function updateLearningSpaceFromPayload(
     : (await requireAdminAuthContext()).orgId;
   const nextParticipantsSnapshot = payload.participants ?? [];
 
-  const { data: learningSpace, error: learningSpaceError } = await supabase
-    .from('learning_spaces')
-    .select('id, org_id, kind, title, icon_key, subject, description')
-    .eq('id', learningSpaceId)
-    .eq('org_id', orgId)
-    .is('deleted_at', null)
-    .maybeSingle();
-
-  if (learningSpaceError) {
-    throw new Error(learningSpaceError.message);
-  }
-
-  if (!learningSpace) {
+  // apps/api checks the person may view this classroom and returns it with its
+  // primary channel and the edit snapshot. Everything below reads that snapshot
+  // into the exact local shapes the pre-existing diff logic already expects, so
+  // that logic (buildLearningSpaceScheduleDiffPlan, hash comparisons, etc.)
+  // needs no changes.
+  const detail = await getAdminClassroomDetail(supabase, orgId, learningSpaceId);
+  if (!detail) {
     throw new Error('Class not found');
   }
-
-  const { data: channelRow, error: channelError } = await supabase
-    .from('learning_space_channels')
-    .select('channel_id')
-    .eq('org_id', orgId)
-    .eq('learning_space_id', learningSpaceId)
-    .eq('is_primary', true)
-    .is('deleted_at', null)
-    .maybeSingle();
-
-  if (channelError) {
-    throw new Error(channelError.message);
-  }
-
-  const channelId = channelRow?.channel_id;
+  const learningSpace = detail.classroom;
+  const channelId = detail.primaryChannelId;
   if (!channelId) {
     throw new Error('Primary channel not found');
   }
-
-  // Everything below reads apps/api's edit-context response into the exact
-  // local shapes the pre-existing diff logic already expects, so that logic
-  // (buildLearningSpaceScheduleDiffPlan, hash comparisons, etc.) needs no
-  // changes — only the read mechanism moved server-side.
-  const editContext = await getLearningSpaceEditContext(supabase, {
-    orgId,
-    learningSpaceId,
-    channelId,
-  });
+  const editContext = detail.context;
 
   const existingParticipantsResponse = {
     data: editContext.participantProfileIds.map((profileId) => ({

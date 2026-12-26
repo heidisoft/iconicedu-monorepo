@@ -38,8 +38,44 @@ vi.mock('@iconicedu/web/lib/api/http-client', () => ({
   createApiClient: vi.fn(() => ({ post: apiPostMock, put: apiPutMock })),
 }));
 
-vi.mock('@iconicedu/web/lib/api/schedules', () => ({
-  getLearningSpaceEditContext: getLearningSpaceEditContextMock,
+type FixtureClient = {
+  from: (table: string) => {
+    select: (columns: string) => {
+      maybeSingle: () => Promise<{
+        data: { channel_id?: string } | null;
+        error: { message: string } | null;
+      }>;
+    };
+  };
+};
+
+// apps/api's classroom detail, built from each test's own fixtures: the
+// learning_spaces and learning_space_channels chains below stand for the
+// classroom and its primary channel, and getLearningSpaceEditContextMock for the
+// edit snapshot the same response carries.
+vi.mock('@iconicedu/web/lib/api/admin-classrooms', () => ({
+  getAdminClassroomDetail: vi.fn(
+    async (supabase: FixtureClient, orgId: string, learningSpaceId: string) => {
+      const classroom = await supabase.from('learning_spaces').select('*').maybeSingle();
+      if (classroom.error) throw new Error(classroom.error.message);
+      if (!classroom.data) return null;
+      const link = await supabase
+        .from('learning_space_channels')
+        .select('*')
+        .maybeSingle();
+      if (link.error) throw new Error(link.error.message);
+      const primaryChannelId = link.data?.channel_id ?? null;
+      return {
+        classroom: classroom.data,
+        primaryChannelId,
+        context: await getLearningSpaceEditContextMock(supabase, {
+          orgId,
+          learningSpaceId,
+          channelId: primaryChannelId,
+        }),
+      };
+    },
+  ),
 }));
 
 import type { LearningSpaceCreatePayload } from '@iconicedu/shared-types';

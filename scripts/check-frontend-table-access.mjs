@@ -157,6 +157,11 @@ export const API_ONLY_PATHS = new Map([
     'apps/web/app/actions/switch-active-persona',
     'PUT /accounts/:id/active-profile on apps/api',
   ],
+  // ADR-038 phase 5b: the classroom editor's save.
+  [
+    'apps/web/lib/admin/learning-space-update',
+    'GET /admin/learning-spaces/:id on apps/api (apps/web/lib/api/admin-classrooms.ts)',
+  ],
   // ADR-038 phase 5a: channel files, and the last direct reads in mobile.
   ['apps/mobile/', 'the typed helpers in apps/mobile/src/lib/api'],
   [
