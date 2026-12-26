@@ -1,5 +1,6 @@
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { createFakeSupabase, type FakeSupabase } from '../../../test/fake-supabase';
+import { ProfileViewsService } from '../profiles/profile-views.service';
 import { SidebarUserService } from './sidebar-user.service';
 
 jest.mock('@iconicedu/api/lib/supabase/session', () => ({
@@ -14,7 +15,9 @@ jest.mock('@iconicedu/api/lib/supabase/session', () => ({
 const ORG = 'org-1';
 const list = jest.fn();
 const listScopes = jest.fn();
-const service = new SidebarUserService({ list, listScopes } as never);
+const service = new SidebarUserService(
+  new ProfileViewsService({ list, listScopes } as never),
+);
 let db: FakeSupabase;
 const createSignedUrls = jest.fn();
 

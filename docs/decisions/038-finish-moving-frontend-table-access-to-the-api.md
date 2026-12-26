@@ -293,6 +293,18 @@ and the API share one copy, and the response is `SignedInSidebarUserVM` in share
 The web profile builders stay for the other pages that use them, so the baseline is unchanged at
 25 files; they move in 4d. The unused `roles.builder.ts` was deleted.
 
+**4c, anyone's profile as the app shows it (built).** `POST /profiles/views` takes up to 200
+profile ids (and optionally the workspace) and returns each visible profile with its kind's
+details, in the order asked, read with the caller's session. The web's `user-profile.builder.ts`
+now calls it, and the channel builders ask once for all participants instead of once per person.
+The sidebar view and this endpoint share one builder in the API (`ProfileViewsService`); only the
+signed-in person's own view adds family invites and city and postal code.
+
+The per-kind builders, `load-child-profiles.ts` and the queries only they used were deleted:
+`child`, `educator`, `staff`, `presence`, `family-link-invites`, both notification-default queries,
+`private-details`, `avatar` and `avatar-url`, the account, family and role mappers, and the unused
+`account.builder.ts` and `family.builder.ts`. The baseline went from 25 files to 20.
+
 **Phase 5, messages, channels and classrooms.**
 
 - Messages:

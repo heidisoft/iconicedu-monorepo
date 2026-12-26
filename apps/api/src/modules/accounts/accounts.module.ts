@@ -1,3 +1,4 @@
+import { ProfileViewsService } from '@iconicedu/api/modules/profiles/profile-views.service';
 import { SidebarUserService } from '@iconicedu/api/modules/accounts/sidebar-user.service';
 import { NotificationPreferencesModule } from '@iconicedu/api/modules/notification-preferences/notification-preferences.module';
 import { WorkspaceEntryService } from '@iconicedu/api/modules/accounts/workspace-entry.service';

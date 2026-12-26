@@ -63,30 +63,12 @@
     ],
     "apps/web/lib/org/queries/org.query.ts": ["orgs"],
     "apps/web/lib/profile/queries/active-profile.query.ts": ["profiles"],
-    "apps/web/lib/profile/queries/child.query.ts": [
-      "child_profile_grade_level",
-      "child_profiles"
-    ],
-    "apps/web/lib/profile/queries/educator.query.ts": [
-      "educator_availabilities",
-      "educator_profile_badges",
-      "educator_profile_curriculum_tags",
-      "educator_profile_grade_levels",
-      "educator_profile_subjects",
-      "educator_profiles"
-    ],
-    "apps/web/lib/profile/queries/family-link-invites.query.ts": ["family_link_invites"],
     "apps/web/lib/profile/queries/guardian.query.ts": [
       "family_links",
       "guardian_profiles"
     ],
-    "apps/web/lib/profile/queries/presence.query.ts": ["profile_presence"],
     "apps/web/lib/profile/queries/profiles.query.ts": ["accounts", "profiles"],
     "apps/web/lib/profile/queries/roles.query.ts": ["user_roles"],
-    "apps/web/lib/profile/queries/staff.query.ts": [
-      "staff_profile_specialties",
-      "staff_profiles"
-    ],
     "apps/web/lib/spaces/builders/learning-space.builder.ts": ["class_schedules"],
     "apps/web/lib/spaces/queries/learning-space-relations.query.ts": [
       "learning_space_channels",

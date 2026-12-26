@@ -22,8 +22,7 @@ import {
   buildChannelMessages,
 } from '@iconicedu/web/lib/messages/builders/channel-messages.builder';
 import { buildThreadsByChannelId } from '@iconicedu/web/lib/messages/builders/thread.builder';
-import { buildUserProfileFromRow } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
-import { getProfilesByIds } from '@iconicedu/web/lib/profile/queries/profiles.query';
+import { buildUserProfilesByIds } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
 
 type BuildChannelOptions = {
   accountId?: string | null;
@@ -268,16 +267,7 @@ export async function loadParticipantsByChannel(
     ),
   );
 
-  const profilesResponse = await getProfilesByIds(supabase, orgId, profileIds);
-  const profileRows = profilesResponse.data ?? [];
-
-  const profileVMs: Array<[string, UserProfileVM]> = await Promise.all(
-    profileRows.map(
-      async (row) =>
-        [row.id, await buildUserProfileFromRow(supabase, row)] as [string, UserProfileVM],
-    ),
-  );
-  const profileVMMap = new Map(profileVMs);
+  const profileVMMap = await buildUserProfilesByIds(supabase, orgId, profileIds);
 
   const participantsByChannel = new Map<string, UserProfileVM[]>();
   membersByChannel.forEach((rows, channelId) => {
@@ -300,15 +290,7 @@ async function loadParticipants(
   }
 
   const profileIds = Array.from(new Set(members.map((row) => row.profile_id)));
-  const profilesResponse = await getProfilesByIds(supabase, orgId, profileIds);
-  const profileRows = profilesResponse.data ?? [];
-  const profileVMs = await Promise.all(
-    profileRows.map((row) => buildUserProfileFromRow(supabase, row)),
-  );
-
-  const profileVMMap = new Map(
-    profileRows.map((row, index) => [row.id, profileVMs[index]]),
-  );
+  const profileVMMap = await buildUserProfilesByIds(supabase, orgId, profileIds);
 
   return members
     .map((member) => profileVMMap.get(member.profile_id))

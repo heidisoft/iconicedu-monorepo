@@ -38,14 +38,19 @@ vi.mock('@iconicedu/web/lib/messages/builders/channel-messages.builder', () => (
   buildChannelMessages: (...args: unknown[]) => buildChannelMessages(...args),
 }));
 
+const toProfileVM = (row: any) => ({
+  ids: { id: row.id, orgId: row.org_id, accountId: row.account_id },
+  profile: { displayName: row.display_name ?? row.id, avatar: { url: null } },
+  prefs: {},
+  meta: { createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+  kind: row.kind ?? 'guardian',
+});
+
 vi.mock('@iconicedu/web/lib/profile/builders/user-profile.builder', () => ({
-  buildUserProfileFromRow: vi.fn(async (_supabase: any, row: any) => ({
-    ids: { id: row.id, orgId: row.org_id, accountId: row.account_id },
-    profile: { displayName: row.display_name ?? row.id, avatar: { url: null } },
-    prefs: {},
-    meta: { createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
-    kind: row.kind ?? 'guardian',
-  })),
+  buildUserProfilesByIds: vi.fn(async (supabase: any, orgId: string, ids: string[]) => {
+    const { data } = await getProfilesByIds(supabase, orgId, ids);
+    return new Map((data ?? []).map((row: any) => [row.id, toProfileVM(row)]));
+  }),
 }));
 
 describe('buildChannelsSidebarProjection', () => {

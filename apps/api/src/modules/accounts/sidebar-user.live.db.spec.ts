@@ -4,6 +4,7 @@ import {
   type Person,
 } from '../../../test/live-conversations';
 import { NotificationPreferencesService } from '../notification-preferences/notification-preferences.service';
+import { ProfileViewsService } from '../profiles/profile-views.service';
 import { SidebarUserService } from './sidebar-user.service';
 
 const describeLive = liveTestsEnabled ? describe : describe.skip;
@@ -17,7 +18,9 @@ describeLive('the signed-in person’s sidebar view (live)', () => {
   let parent: Person;
   let child: Person;
   let stranger: Person;
-  const service = new SidebarUserService(new NotificationPreferencesService());
+  const service = new SidebarUserService(
+    new ProfileViewsService(new NotificationPreferencesService()),
+  );
   const asUser = (person: Person) => ({ id: person.authUserId });
 
   beforeAll(async () => {

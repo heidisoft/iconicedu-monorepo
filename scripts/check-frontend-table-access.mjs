@@ -130,6 +130,20 @@ export const API_ONLY_PATHS = new Map([
     'apps/web/lib/sidebar/user/buildSidebarUser',
     'GET /accounts/:id/sidebar-user on apps/api',
   ],
+  // ADR-038 phase 4c: anyone's profile as the app shows it.
+  ['apps/web/lib/profile/builders/', 'POST /profiles/views on apps/api'],
+  ...[
+    'child',
+    'educator',
+    'staff',
+    'presence',
+    'family-link-invites',
+    'notification-defaults',
+    'notification-scoped-defaults',
+  ].map((name) => [
+    `apps/web/lib/profile/queries/${name}.query`,
+    'POST /profiles/views on apps/api',
+  ]),
 ]);
 
 function apiOnlyReplacement(filePath) {

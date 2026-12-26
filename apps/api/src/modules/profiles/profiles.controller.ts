@@ -15,6 +15,7 @@ import {
   type OnboardingTeachingInput,
 } from './profile-self-service.service';
 import { ProfileSettingsService } from './profile-settings.service';
+import { ProfileViewsService } from './profile-views.service';
 import { TimezoneLocationService } from './timezone-location.service';
 import { UpdateProfileLocationDto } from './dto/update-profile-location.dto';
 import {
@@ -44,7 +45,24 @@ export class ProfilesController {
     private readonly profilesService: ProfilesService,
     private readonly timezoneLocationService: TimezoneLocationService,
     private readonly selfService: ProfileSelfServiceService,
+    private readonly profileViews: ProfileViewsService,
   ) {}
+
+  /**
+   * People's profiles as the apps show them, each with its kind's details, in place
+   * of the web's profile builders (ADR-038 phase 4c). Row-level security decides.
+   */
+  @Post('views')
+  @UseGuards(AuthGuard)
+  views(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { profileIds?: unknown; orgId?: unknown },
+  ) {
+    return this.profileViews.byIds(
+      extractBearerToken(req.headers.authorization),
+      body ?? {},
+    );
+  }
 
   // The web sidebar's profile editors (ADR-038 phase 3b). Row-level security decides.
   @Put(':id/basics')

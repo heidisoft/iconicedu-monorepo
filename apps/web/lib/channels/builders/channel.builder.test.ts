@@ -29,26 +29,31 @@ vi.mock('@iconicedu/web/lib/messages/builders/thread.builder', () => ({
   buildThreadsByChannelId: vi.fn(async () => []),
 }));
 
+const toProfileVM = (row: any) => {
+  const resolvedAccountId =
+    row.account_id ??
+    row.accountId ??
+    (row.id === 'profile-1' ? 'account-1' : 'account-2');
+  return {
+    ids: {
+      id: row.id,
+      orgId: row.org_id,
+      accountId: resolvedAccountId,
+    },
+    profile: {
+      displayName: row.display_name ?? row.id,
+      avatar: { url: null, source: 'seed' },
+    },
+    prefs: {},
+    meta: { createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+    kind: row.kind ?? 'guardian',
+  };
+};
+
 vi.mock('@iconicedu/web/lib/profile/builders/user-profile.builder', () => ({
-  buildUserProfileFromRow: vi.fn(async (_supabase: any, row: any) => {
-    const resolvedAccountId =
-      row.account_id ??
-      row.accountId ??
-      (row.id === 'profile-1' ? 'account-1' : 'account-2');
-    return {
-      ids: {
-        id: row.id,
-        orgId: row.org_id,
-        accountId: resolvedAccountId,
-      },
-      profile: {
-        displayName: row.display_name ?? row.id,
-        avatar: { url: null, source: 'seed' },
-      },
-      prefs: {},
-      meta: { createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
-      kind: row.kind ?? 'guardian',
-    };
+  buildUserProfilesByIds: vi.fn(async (supabase: any, orgId: string, ids: string[]) => {
+    const { data } = await getProfilesByIds(supabase, orgId, ids);
+    return new Map((data ?? []).map((row: any) => [row.id, toProfileVM(row)]));
   }),
 }));
 
@@ -90,9 +95,9 @@ describe('buildDirectMessageChannelsWithMessages', () => {
     // Ensure mocks are invoked for membership filtering
     expect(getChannelParticipantsByChannelIds).toHaveBeenCalled();
     expect(getProfilesByIds).toHaveBeenCalled();
-    const { buildUserProfileFromRow } =
+    const { buildUserProfilesByIds } =
       await import('@iconicedu/web/lib/profile/builders/user-profile.builder');
-    expect(buildUserProfileFromRow).toHaveBeenCalled();
+    expect(buildUserProfilesByIds).toHaveBeenCalled();
 
     expect(results).toHaveLength(1);
     expect(results[0]?.ids.id).toBe('dm-1');

@@ -1,3 +1,4 @@
+import { ProfileViewsService } from './profile-views.service';
 import { FamilyChildInvitesController } from './family-child-invites.controller';
 import { FamilyChildInvitesService } from './family-child-invites.service';
 import { FamilyInvitesController } from './family-invites.controller';
@@ -23,6 +24,7 @@ import { ProfilesService } from '@iconicedu/api/modules/profiles/profiles.servic
     FamilyInvitesService,
     ProfileSelfServiceService,
     ProfileSettingsService,
+    ProfileViewsService,
     ProfilesService,
     TimezoneLocationService,
   ],
