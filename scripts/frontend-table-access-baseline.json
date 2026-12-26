@@ -6,14 +6,6 @@
       "channels"
     ],
     "apps/mobile/src/lib/api/channel/queries.ts": ["family_links"],
-    "apps/mobile/src/lib/api/onboarding/queries.ts": [
-      "accounts",
-      "child_profile_grade_level",
-      "child_profiles",
-      "educator_availabilities",
-      "educator_profile_grade_levels",
-      "educator_profile_subjects"
-    ],
     "apps/web/app/(app)/[orgSlug]/admin/classrooms/[classroomId]/page.tsx": ["profiles"],
     "apps/web/app/(app)/[orgSlug]/admin/classrooms/new/page.tsx": ["profiles"],
     "apps/web/app/api/messages/channel-files/route.ts": ["messages"],

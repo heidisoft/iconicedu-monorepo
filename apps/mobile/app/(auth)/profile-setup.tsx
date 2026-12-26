@@ -1893,7 +1893,8 @@ export default function ProfileSetupScreen() {
           await saveNameStep(onboarding.profileId, firstName, lastName, displayName);
         } else if (currentStep === 'phone') {
           const rawPhone = phone.replace(/[\s()-]/g, '');
-          if (rawPhone.trim()) await savePhoneStep(onboarding.accountId, rawPhone);
+          if (rawPhone.trim())
+            await savePhoneStep(onboarding.accountId, onboarding.orgId ?? '', rawPhone);
         } else if (currentStep === 'location') {
           await saveTimezoneStep(onboarding.profileId, timezone);
           await saveLocationStep(

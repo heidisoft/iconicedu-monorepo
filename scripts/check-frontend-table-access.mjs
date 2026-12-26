@@ -108,6 +108,11 @@ export const API_ONLY_PATHS = new Map([
     'apps/web/app/(app)/[orgSlug]/sidebar-shell.tsx',
     'PUT /profiles/:id/basics, /preferences, /avatar, /staff-details, /child-details, /educator-details, PUT /accounts/:id/contacts and GET /channels/dms on apps/api',
   ],
+  // ADR-038 phase 3c: mobile onboarding.
+  [
+    'apps/mobile/src/lib/api/onboarding/',
+    'PUT /accounts/:id/contacts, POST /accounts/:id/onboarding-complete, PUT /profiles/:id/onboarding/student, /onboarding/teaching and /educator-availability on apps/api',
+  ],
 ]);
 
 function apiOnlyReplacement(filePath) {

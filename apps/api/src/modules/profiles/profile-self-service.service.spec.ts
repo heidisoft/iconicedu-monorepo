@@ -22,7 +22,15 @@ beforeEach(() => {
       { id: ME, org_id: ORG, display_name: 'Old', first_name: 'O', last_name: 'L' },
       { id: 'twin', org_id: 'org-2', display_name: 'Twin' },
     ],
-    accounts: [{ id: 'acct', org_id: ORG, phone_e164: null, phone_verified: true }],
+    accounts: [
+      {
+        id: 'acct',
+        org_id: ORG,
+        phone_e164: null,
+        phone_verified: true,
+        onboarding_completed_at: null,
+      },
+    ],
     staff_profiles: [],
     staff_profile_specialties: [
       { org_id: ORG, profile_id: ME, specialty: 'Old' },
@@ -220,4 +228,110 @@ it('reports a refused write', async () => {
       lastName: 'B',
     }),
   ).rejects.toThrow('You do not have permission to change this profile.');
+});
+
+describe('mobile onboarding steps (ADR-038 3c, moved from mobile)', () => {
+  it('saves a student’s birth year and replaces their grade, leaving other details', async () => {
+    session.tables.child_profiles!.push({
+      profile_id: ME,
+      org_id: ORG,
+      birth_year: 2010,
+      interests: ['art'],
+    });
+    session.tables.child_profile_grade_level!.push({
+      profile_id: ME,
+      org_id: ORG,
+      grade_id: 'grade_1',
+    });
+    await service.saveOnboardingStudent('token', ME, {
+      orgId: ORG,
+      birthYear: 2014,
+      gradeLevel: 'grade_5',
+    });
+    expect(session.tables.child_profiles).toEqual([
+      expect.objectContaining({ profile_id: ME, birth_year: 2014, interests: ['art'] }),
+    ]);
+    expect(session.tables.child_profile_grade_level).toEqual([
+      expect.objectContaining({ profile_id: ME, org_id: ORG, grade_id: 'grade_5' }),
+    ]);
+  });
+
+  it('keeps the grade when none is chosen', async () => {
+    session.tables.child_profile_grade_level!.push({
+      profile_id: ME,
+      org_id: ORG,
+      grade_id: 'grade_1',
+    });
+    await service.saveOnboardingStudent('token', ME, {
+      orgId: ORG,
+      birthYear: null,
+      gradeLevel: null,
+    });
+    expect(session.tables.child_profile_grade_level).toEqual([
+      expect.objectContaining({ grade_id: 'grade_1' }),
+    ]);
+  });
+
+  it('replaces a tutor’s subjects and grades only', async () => {
+    await service.saveOnboardingTeaching('token', ME, {
+      orgId: ORG,
+      subjects: ['Math', ' Math ', 'Science'],
+      gradeLevels: ['grade_5'],
+    });
+    expect(session.tables.educator_profile_subjects!.map((row) => row.subject)).toEqual([
+      'Math',
+      'Science',
+    ]);
+    expect(session.tables.educator_profile_grade_levels).toEqual([
+      expect.objectContaining({ org_id: ORG, profile_id: ME, grade_id: 'grade_5' }),
+    ]);
+    expect(session.tables.educator_profile_badges).toHaveLength(1);
+  });
+
+  it('saves a tutor’s availability, one row per profile', async () => {
+    session.tables.educator_availabilities = [];
+    const availability = { mon: [{ start: '09:00', end: '12:00' }] };
+    await service.saveEducatorAvailability('token', ME, {
+      orgId: ORG,
+      classTypes: ['one_on_one'],
+      weeklyCommitment: 5,
+      availability,
+    });
+    await service.saveEducatorAvailability('token', ME, {
+      orgId: ORG,
+      classTypes: ['group'],
+      weeklyCommitment: 3,
+      availability,
+    });
+    expect(session.tables.educator_availabilities).toEqual([
+      expect.objectContaining({
+        profile_id: ME,
+        org_id: ORG,
+        class_types: ['group'],
+        weekly_commitment: 3,
+        availability,
+      }),
+    ]);
+  });
+
+  it('marks onboarding complete once, never moving the date', async () => {
+    await service.completeOnboarding('token', 'acct');
+    const first = session.tables.accounts![0].onboarding_completed_at;
+    expect(first).toEqual(expect.any(String));
+    session.tables.accounts![0].onboarding_completed_at = '2020-01-01T00:00:00.000Z';
+    await service.completeOnboarding('token', 'acct');
+    expect(session.tables.accounts![0].onboarding_completed_at).toBe(
+      '2020-01-01T00:00:00.000Z',
+    );
+  });
+
+  it('requires the workspace', async () => {
+    await expect(
+      service.saveOnboardingTeaching('token', ME, {
+        orgId: '',
+        subjects: [],
+        gradeLevels: [],
+      }),
+    ).rejects.toThrow('orgId is required');
+  });
 });

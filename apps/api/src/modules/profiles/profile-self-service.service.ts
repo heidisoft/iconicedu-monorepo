@@ -28,6 +28,22 @@ export type ProfilePreferencesInput = {
   themeKey?: string | null;
 };
 export type ProfileAvatarInput = { orgId: string; path: string | null };
+export type OnboardingStudentInput = {
+  orgId: string;
+  birthYear: number | null;
+  gradeLevel: string | null;
+};
+export type OnboardingTeachingInput = {
+  orgId: string;
+  subjects: string[];
+  gradeLevels: string[];
+};
+export type EducatorAvailabilityInput = {
+  orgId: string;
+  classTypes: string[];
+  weeklyCommitment: number | null;
+  availability: Record<string, Array<{ start: string; end: string }>>;
+};
 export type AccountContactsInput = {
   orgId: string;
   phoneE164?: string | null;
@@ -274,6 +290,88 @@ export class ProfileSelfServiceService {
       .update(updates)
       .eq('id', accountId)
       .eq('org_id', input.orgId);
+    check(error);
+    return { success: true };
+  }
+
+  /** Mobile onboarding: a student's birth year, and their grade when chosen. */
+  async saveOnboardingStudent(
+    token: string,
+    profileId: string,
+    input: OnboardingStudentInput,
+  ) {
+    requireOrg(input);
+    const supabase = createSupabaseSessionClient(token);
+    const { error } = await supabase.from('child_profiles').upsert(
+      {
+        profile_id: profileId,
+        org_id: input.orgId,
+        birth_year: input.birthYear ?? null,
+      },
+      { onConflict: 'profile_id' },
+    );
+    check(error);
+    if (input.gradeLevel) {
+      await this.replaceRows(
+        supabase,
+        'child_profile_grade_level',
+        { orgId: input.orgId, profileId },
+        [{ grade_id: input.gradeLevel }],
+      );
+    }
+    return { success: true };
+  }
+
+  /** Mobile onboarding: the subjects and grades a tutor teaches, nothing else. */
+  async saveOnboardingTeaching(
+    token: string,
+    profileId: string,
+    input: OnboardingTeachingInput,
+  ) {
+    requireOrg(input);
+    const supabase = createSupabaseSessionClient(token);
+    const scope = { orgId: input.orgId, profileId };
+    await this.replaceList(supabase, 'educator_profile_subjects', 'subject', {
+      ...scope,
+      values: normalizeList(input.subjects),
+    });
+    await this.replaceList(supabase, 'educator_profile_grade_levels', 'grade_id', {
+      ...scope,
+      values: normalizeList(input.gradeLevels),
+    });
+    return { success: true };
+  }
+
+  /** A tutor's weekly availability: one row per profile. */
+  async saveEducatorAvailability(
+    token: string,
+    profileId: string,
+    input: EducatorAvailabilityInput,
+  ) {
+    requireOrg(input);
+    const { error } = await createSupabaseSessionClient(token)
+      .from('educator_availabilities')
+      .upsert(
+        {
+          profile_id: profileId,
+          org_id: input.orgId,
+          class_types: input.classTypes ?? [],
+          weekly_commitment: input.weeklyCommitment ?? null,
+          availability: input.availability ?? {},
+        },
+        { onConflict: 'profile_id' },
+      );
+    check(error);
+    return { success: true };
+  }
+
+  /** Marks onboarding finished. The first date stands. */
+  async completeOnboarding(token: string, accountId: string) {
+    const { error } = await createSupabaseSessionClient(token)
+      .from('accounts')
+      .update({ onboarding_completed_at: new Date().toISOString() })
+      .eq('id', accountId)
+      .is('onboarding_completed_at', null);
     check(error);
     return { success: true };
   }

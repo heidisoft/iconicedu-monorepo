@@ -44,6 +44,19 @@ export class AccountsController {
     );
   }
 
+  /** Mobile onboarding's last step (ADR-038 phase 3c). */
+  @Post(':id/onboarding-complete')
+  @UseGuards(AuthGuard)
+  completeOnboarding(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.selfService.completeOnboarding(
+      extractBearerToken(req.headers.authorization),
+      id,
+    );
+  }
+
   @Get('me')
   @UseGuards(AuthGuard)
   me(@Req() req: AuthenticatedRequest) {

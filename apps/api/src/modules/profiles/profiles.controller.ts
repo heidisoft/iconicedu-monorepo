@@ -10,6 +10,9 @@ import {
   type ProfileAvatarInput,
   type ProfileBasicsInput,
   type ProfilePreferencesInput,
+  type EducatorAvailabilityInput,
+  type OnboardingStudentInput,
+  type OnboardingTeachingInput,
 } from './profile-self-service.service';
 import { ProfileSettingsService } from './profile-settings.service';
 import { TimezoneLocationService } from './timezone-location.service';
@@ -122,6 +125,50 @@ export class ProfilesController {
     @Body() body: EducatorProfileSaveInput,
   ) {
     return this.selfService.saveEducatorDetails(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  /** Mobile onboarding's student step (ADR-038 phase 3c). */
+  @Put(':id/onboarding/student')
+  @UseGuards(AuthGuard)
+  saveOnboardingStudent(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: OnboardingStudentInput,
+  ) {
+    return this.selfService.saveOnboardingStudent(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  /** Mobile onboarding's subjects-and-grades step (ADR-038 phase 3c). */
+  @Put(':id/onboarding/teaching')
+  @UseGuards(AuthGuard)
+  saveOnboardingTeaching(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: OnboardingTeachingInput,
+  ) {
+    return this.selfService.saveOnboardingTeaching(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  @Put(':id/educator-availability')
+  @UseGuards(AuthGuard)
+  saveEducatorAvailability(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: EducatorAvailabilityInput,
+  ) {
+    return this.selfService.saveEducatorAvailability(
       extractBearerToken(req.headers.authorization),
       id,
       body,

@@ -187,9 +187,24 @@ Questions this step found, left open:
 
 The baseline went from 29 files to 28.
 
+**3c, mobile onboarding (built).** The steps that wrote tables with the app's session now call the
+API, which writes with the same session. Tests in the app pin which call each step makes, and API
+specs pin the rows each endpoint writes.
+
+- The phone step → `PUT /accounts/:id/contacts` (from 3b). The last step →
+  `POST /accounts/:id/onboarding-complete`, which keeps the first completion date.
+- The student step → `PUT /profiles/:id/onboarding/student`: the birth year, and the grade when one
+  is chosen. The tutor's subjects and grades → `PUT /profiles/:id/onboarding/teaching`, which
+  changes nothing else on the tutor profile. Availability → `PUT /profiles/:id/educator-availability`.
+- These are narrower than the sidebar's `/child-details` and `/educator-details`, which replace
+  every field and would clear details entered elsewhere.
+- Two small changes: a failed delete before a list is rewritten is now reported instead of
+  ignored, and subjects are trimmed and deduplicated as the sidebar already did.
+
+The baseline went from 28 files to 27.
+
 The rest of phase 3:
 
-- Mobile onboarding's child and tutor details (`lib/api/onboarding/queries.ts`).
 - The dashboard class request (`lib/dashboard/class-request.ts`), joined with
   `POST /onboarding/class-request` (moved from phase 1).
 - `lib/profile/queries/roles.query.ts` and `educator.query.ts`, reads and writes together, and
