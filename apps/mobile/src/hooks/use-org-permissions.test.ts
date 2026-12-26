@@ -45,7 +45,7 @@ describe('useOrgPermissions', () => {
     mockUseQuery.mockReturnValue({
       data: {
         permissions: ['users.view'],
-        teamPermissions: ['classrooms.attendance', 'billing.view'],
+        teamPermissions: ['classrooms.attendance', 'messages.view'],
       },
       isPending: false,
     });
@@ -53,8 +53,8 @@ describe('useOrgPermissions', () => {
     expect(result.current.can('classrooms.attendance')).toBe(false);
     expect(result.current.canSomewhere('classrooms.attendance')).toBe(true);
     expect(result.current.canSomewhere('users.view')).toBe(true);
-    // Not open through teams yet (ADR-037 step 3).
-    expect(result.current.canSomewhere('billing.view')).toBe(false);
+    // Holds only inside a classroom's channel, so it opens no area (ADR-037).
+    expect(result.current.canSomewhere('messages.view')).toBe(false);
   });
 
   it('allows nothing and is not ready while permissions load', () => {
