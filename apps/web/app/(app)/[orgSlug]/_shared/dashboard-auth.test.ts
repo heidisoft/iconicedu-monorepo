@@ -17,13 +17,9 @@ const enterWorkspaceMock = vi.fn(async (..._args: unknown[]) => ({
 }));
 const resolveOrgDashboardPathMock = vi.fn(async () => '/iconic-academy');
 const buildOrgBySlugMock = vi.fn(async () => ({ id: 'org-1' }));
-const getAccountByIdMock = vi.fn(async () => ({
-  data: { id: 'account-1', org_id: 'org-1', auth_user_id: 'auth-user-1' },
-}));
 const resolveEffectiveProfileForAccountInOrgMock = vi.fn(async () => ({
   effectiveProfile: { id: 'profile-active' },
 }));
-const getProfileByAccountIdMock = vi.fn(async () => ({ data: { id: 'profile-active' } }));
 const buildUserProfileByIdMock = vi.fn(async () => ({ ids: { id: 'profile-active' } }));
 
 vi.mock('@iconicedu/web/lib/supabase/server', () => ({
@@ -46,14 +42,6 @@ vi.mock('@iconicedu/web/lib/org/resolve-dashboard-path', () => ({
 
 vi.mock('@iconicedu/web/lib/org/builders/org.builder', () => ({
   buildOrgBySlug: (...args: unknown[]) => buildOrgBySlugMock(...args),
-}));
-
-vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
-  getProfileByAccountId: (...args: unknown[]) => getProfileByAccountIdMock(...args),
-}));
-
-vi.mock('@iconicedu/web/lib/accounts/queries/accounts.query', () => ({
-  getAccountById: (...args: unknown[]) => getAccountByIdMock(...args),
 }));
 
 vi.mock('@iconicedu/web/lib/family-view/effective-profile', () => ({
@@ -96,10 +84,9 @@ describe('dashboard-auth helpers', () => {
     const supabase = { client: 'supabase' } as any;
     const result = await getDashboardProfileContext(supabase, 'account-1');
 
-    expect(getAccountByIdMock).toHaveBeenCalledWith(supabase, 'account-1');
+    // apps/api checks the account is the person's own (ADR-038 phase 4d).
     expect(resolveEffectiveProfileForAccountInOrgMock).toHaveBeenCalledWith(supabase, {
-      account: { id: 'account-1', org_id: 'org-1', auth_user_id: 'auth-user-1' },
-      authUserId: 'auth-user-1',
+      account: { id: 'account-1' },
     });
     expect(buildUserProfileByIdMock).toHaveBeenCalledWith(supabase, 'profile-active');
     expect(result).toEqual({

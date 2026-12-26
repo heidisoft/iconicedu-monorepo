@@ -9,8 +9,7 @@ const buildChannelsSidebarProjection = vi.fn();
 const getLatestMessagesByChannelId = vi.fn();
 const getChannelReadStatesByAccountIds = vi.fn();
 const getThreadReadStatesByAccountIds = vi.fn();
-const getAccountsByAuthUserId = vi.fn();
-const getOrgsByIds = vi.fn();
+const getMyAccounts = vi.fn();
 
 vi.mock('@iconicedu/web/lib/channels/builders/channel-sidebar.builder', () => ({
   buildChannelsSidebarProjection: (...args: unknown[]) =>
@@ -41,7 +40,7 @@ vi.mock('@iconicedu/web/lib/api/onboarding-status', () => ({
 
 vi.mock('@iconicedu/web/lib/accounts/queries/accounts.query', () => ({
   getAccountById: vi.fn(async () => ({ data: { id: 'account-1', org_id: 'org-1' } })),
-  getAccountsByAuthUserId: (...args: unknown[]) => getAccountsByAuthUserId(...args),
+  getMyAccounts: (...args: unknown[]) => getMyAccounts(...args),
 }));
 
 const apiPost = vi.fn(async () => []);
@@ -50,10 +49,6 @@ vi.mock('@iconicedu/web/lib/api/http-client', () => ({
     post: apiPost,
     get: (...args: unknown[]) => getSidebarUser(...args),
   }),
-}));
-
-vi.mock('@iconicedu/web/lib/org/queries/org.query', () => ({
-  getOrgsByIds: (...args: unknown[]) => getOrgsByIds(...args),
 }));
 
 const makeChannel = (id: string, participantIds: string[]) =>
@@ -80,10 +75,8 @@ describe('loadSidebarContext', () => {
     getChannelReadStatesByAccountIds.mockReset();
     getThreadReadStatesByAccountIds.mockReset();
     getSidebarUser.mockReset();
-    getAccountsByAuthUserId.mockReset();
-    getOrgsByIds.mockReset();
-    getAccountsByAuthUserId.mockResolvedValue({ data: [] });
-    getOrgsByIds.mockResolvedValue({ data: [] });
+    getMyAccounts.mockReset();
+    getMyAccounts.mockResolvedValue({ data: [], error: null });
     buildChannelsSidebarProjection.mockResolvedValue([]);
     getLatestMessagesByChannelId.mockResolvedValue(new Map());
     getChannelReadStatesByAccountIds.mockResolvedValue({ data: [] });
@@ -209,14 +202,13 @@ describe('loadSidebarContext', () => {
         kind: 'guardian',
       },
     });
-    getAccountsByAuthUserId.mockResolvedValueOnce({
-      data: [{ org_id: 'org-2' }, { org_id: 'org-1' }],
-    });
-    getOrgsByIds.mockResolvedValueOnce({
+    getMyAccounts.mockResolvedValueOnce({
       data: [
-        { id: 'org-1', name: 'ICONIC Academy', slug: 'iconic-academy' },
-        { id: 'org-2', name: 'Second Campus', slug: 'second-campus' },
+        { org: { id: 'org-2', name: 'Second Campus', slug: 'second-campus' } },
+        { org: { id: 'org-1', name: 'ICONIC Academy', slug: 'iconic-academy' } },
+        { org: { id: 'org-1', name: 'ICONIC Academy', slug: 'iconic-academy' } },
       ],
+      error: null,
     });
 
     const supabase = {

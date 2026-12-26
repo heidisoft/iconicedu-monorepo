@@ -91,6 +91,9 @@ const PUBLIC_ROUTES: Record<string, string> = {
     "Stripe signature over the raw body, verified with the org's own webhook secret",
   'POST /live-session-webhooks/:provider':
     'Zoom or Daily signature over the raw body, relayed by the web webhook URL',
+  'GET /org-directory/default': "a workspace's id, name and address (ADR-038 4d)",
+  'GET /org-directory/slug/:slug': "a workspace's id, name and address (ADR-038 4d)",
+  'GET /org-directory/id/:id': "a workspace's id, name and address (ADR-038 4d)",
   'GET /referrals/offer': 'public referral offer copy',
   'GET /referrals/links/:code': 'resolve a referral code',
   'GET /booking/public/tutor-links/:code': 'a tutor invitation link page (ADR-032)',

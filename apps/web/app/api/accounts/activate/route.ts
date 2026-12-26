@@ -72,15 +72,16 @@ export async function POST(request: Request) {
 
     let account = null;
     if (requestedOrgId) {
+      // The person's own accounts come from apps/api with their session (ADR-038 4d).
       const requestedOrgAccountResponse = await getAccountByAuthUserIdInOrg(
-        serviceSupabase,
+        sessionSupabase,
         data.user.id,
         requestedOrgId,
       );
       account = requestedOrgAccountResponse.data ?? null;
     } else {
       const existingAccountResponse = await getAccountByAuthUserId(
-        serviceSupabase,
+        sessionSupabase,
         data.user.id,
       );
       account = existingAccountResponse.data ?? null;
@@ -190,7 +191,7 @@ export async function POST(request: Request) {
             data.user.id,
           );
     const activeAccount = statusResponse?.data ?? account;
-    const rolesResponse = await getUserRoles(serviceSupabase, account.id, account.org_id);
+    const rolesResponse = await getUserRoles(sessionSupabase, account.id, account.org_id);
     if (rolesResponse.error) {
       throw rolesResponse.error;
     }

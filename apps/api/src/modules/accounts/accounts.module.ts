@@ -1,3 +1,4 @@
+import { MyAccountsService } from '@iconicedu/api/modules/accounts/my-accounts.service';
 import { ProfileViewsService } from '@iconicedu/api/modules/profiles/profile-views.service';
 import { SidebarUserService } from '@iconicedu/api/modules/accounts/sidebar-user.service';
 import { NotificationPreferencesModule } from '@iconicedu/api/modules/notification-preferences/notification-preferences.module';
@@ -17,6 +18,7 @@ import { ProfileSelfServiceService } from '@iconicedu/api/modules/profiles/profi
     WorkspaceEntryService,
     SidebarUserService,
     ProfileViewsService,
+    MyAccountsService,
   ],
 })
 export class AccountsModule {}

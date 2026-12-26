@@ -1,3 +1,6 @@
+import type { AccountRow } from '@iconicedu/shared-types/rows/account';
+import type { ProfileRow } from '@iconicedu/shared-types/rows/profile';
+import type { UserRoleRow } from '@iconicedu/shared-types/rows/roles';
 import type { AccountRoleContextVM, UserRoleVM } from '@iconicedu/shared-types/vm/roles';
 import type {
   AccountStatus,
@@ -42,4 +45,24 @@ export interface UserAccountVM {
   access?: AccountAccessVM;
 
   lifecycle: AccountLifecycleVM;
+}
+
+/** `GET /accounts/mine` on apps/api (ADR-038 phase 4d): one of the person's accounts. */
+export interface MyAccountVM {
+  account: AccountRow;
+  org: { id: string; name: string; slug: string } | null;
+  roles: UserRoleRow[];
+}
+
+/**
+ * `POST /accounts/:id/family-view` on apps/api (ADR-038 phase 4d): who the person
+ * can be in the account's workspace. The active profile is repaired when the stored
+ * one is gone, and `account` carries the repaired value.
+ */
+export interface MyFamilyViewVM {
+  account: AccountRow;
+  activeProfile: ProfileRow;
+  accountProfiles: ProfileRow[];
+  guardianProfile: ProfileRow | null;
+  linkedChildProfiles: ProfileRow[];
 }

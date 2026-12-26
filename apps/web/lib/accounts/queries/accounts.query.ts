@@ -1,9 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import type { AccountRow, AccountStatus } from '@iconicedu/shared-types';
+import type { AccountRow, AccountStatus, MyAccountVM } from '@iconicedu/shared-types';
 
 import { ACCOUNT_SELECT } from '@iconicedu/web/lib/accounts/constants/selects';
-import { getOrgBySlug } from '@iconicedu/web/lib/org/queries/org.query';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { getRequestWorkspaceSlug } from '@iconicedu/web/lib/org/request-workspace';
 
 type AccountInsertPayload = {
@@ -30,53 +30,70 @@ export async function getAccountsByOrgId(
   return query.returns<AccountRow[]>();
 }
 
+type Lookup<T> = { data: T; error: { message: string } | null };
+
+/**
+ * The signed-in person's accounts from apps/api (`GET /accounts/mine`, ADR-038 phase
+ * 4d), oldest first, each with its workspace and roles. With no session there are none.
+ */
+export async function getMyAccounts(
+  supabase: SupabaseClient,
+): Promise<Lookup<MyAccountVM[] | null>> {
+  try {
+    const accounts = await createApiClient(supabase).get<MyAccountVM[]>('/accounts/mine');
+    return { data: accounts ?? [], error: null };
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Not authenticated') {
+      return { data: [], error: null };
+    }
+    return {
+      data: null,
+      error: {
+        message: error instanceof Error ? error.message : 'Unable to load accounts',
+      },
+    };
+  }
+}
+
 /**
  * The person's account for a request that names no workspace: the one for the workspace
  * whose page made the request, otherwise their first. Prefer
- * `getAccountByAuthUserIdInOrg` where the workspace is known.
+ * `getAccountByAuthUserIdInOrg` where the workspace is known. Always the signed-in
+ * person's own: `_authUserId` is kept for the callers' sake.
  */
 export async function getAccountByAuthUserId(
   supabase: SupabaseClient,
-  authUserId: string,
-) {
-  const { data: accounts, error } = await getAccountsByAuthUserId(supabase, authUserId);
+  _authUserId: string,
+): Promise<Lookup<AccountRow | null>> {
+  const { data: mine, error } = await getMyAccounts(supabase);
   if (error) return { data: null, error };
-  const [first = null, ...others] = accounts ?? [];
-  if (!others.length) return { data: first, error: null };
+  const [first = null, ...others] = mine ?? [];
+  if (!others.length) return { data: first?.account ?? null, error: null };
 
   const slug = await getRequestWorkspaceSlug();
-  if (!slug) return { data: first, error: null };
-  const org = await getOrgBySlug(supabase, slug);
-  if (org.error) return { data: null, error: org.error };
-  const match = accounts?.find((account) => account.org_id === org.data?.id);
-  return { data: match ?? first, error: null };
+  const match = slug ? mine?.find((item) => item.org?.slug === slug) : null;
+  return { data: (match ?? first)?.account ?? null, error: null };
 }
 
 export async function getAccountsByAuthUserId(
   supabase: SupabaseClient,
-  authUserId: string,
-) {
-  return supabase
-    .from('accounts')
-    .select(ACCOUNT_SELECT)
-    .eq('auth_user_id', authUserId)
-    .is('deleted_at', null)
-    .order('created_at', { ascending: true })
-    .returns<AccountRow[]>();
+  _authUserId: string,
+): Promise<Lookup<AccountRow[] | null>> {
+  const { data, error } = await getMyAccounts(supabase);
+  return { data: data ? data.map((item) => item.account) : null, error };
 }
 
 export async function getAccountByAuthUserIdInOrg(
   supabase: SupabaseClient,
-  authUserId: string,
+  _authUserId: string,
   orgId: string,
-) {
-  return supabase
-    .from('accounts')
-    .select(ACCOUNT_SELECT)
-    .eq('auth_user_id', authUserId)
-    .eq('org_id', orgId)
-    .is('deleted_at', null)
-    .maybeSingle<AccountRow>();
+): Promise<Lookup<AccountRow | null>> {
+  const { data, error } = await getMyAccounts(supabase);
+  if (error) return { data: null, error };
+  return {
+    data: data?.find((item) => item.account.org_id === orgId)?.account ?? null,
+    error,
+  };
 }
 
 export async function insertAccountForAuthUser(
@@ -94,15 +111,6 @@ export async function insertAccountForAuthUser(
     })
     .select(ACCOUNT_SELECT)
     .single<AccountRow>();
-}
-
-export async function getAccountById(supabase: SupabaseClient, accountId: string) {
-  return supabase
-    .from('accounts')
-    .select(ACCOUNT_SELECT)
-    .eq('id', accountId)
-    .is('deleted_at', null)
-    .maybeSingle<AccountRow>();
 }
 
 export async function getAccountsByIds(

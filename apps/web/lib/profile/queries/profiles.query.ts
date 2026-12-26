@@ -136,22 +136,6 @@ export async function insertProfileForAccount(
     .single<ProfileRow>();
 }
 
-export async function getChildProfilesByAccountIds(
-  supabase: SupabaseClient,
-  orgId: string,
-  accountIds: string[],
-) {
-  return supabase
-    .from('profiles')
-    .select(PROFILE_SELECT)
-    .in('account_id', accountIds)
-    .eq('org_id', orgId)
-    .eq('kind', 'child')
-    .is('deleted_at', null)
-    .order('created_at')
-    .returns<ProfileRow[]>();
-}
-
 export async function getProfilesByAccountIds(
   supabase: SupabaseClient,
   orgId: string,

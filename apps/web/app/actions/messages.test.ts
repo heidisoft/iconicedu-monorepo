@@ -17,7 +17,7 @@ const apiPost = vi.fn();
 const apiDelete = vi.fn();
 const apiPatch = vi.fn();
 const apiPut = vi.fn();
-const resolveActiveProfileForAccountInOrg = vi.fn();
+const resolveEffectiveProfile = vi.fn();
 const buildMessageById = vi.fn(async () => ({
   ids: { id: 'message-1', orgId: 'org-1' },
 }));
@@ -30,33 +30,10 @@ vi.mock('@iconicedu/web/lib/auth/requireAuthedUser', () => ({
   requireAuthedUser: vi.fn(async () => ({ id: 'auth-user' })),
 }));
 
-vi.mock('@iconicedu/web/lib/accounts/queries/accounts.query', () => ({
-  getAccountByAuthUserId: vi.fn(async () => ({
-    data: { id: 'account-1', org_id: 'org-1' },
-  })),
-  getAccountByAuthUserIdInOrg: vi.fn(async () => ({
-    data: { id: 'account-1', org_id: 'org-1', auth_user_id: 'auth-user' },
-  })),
-}));
-
-vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
-  getProfileByAccountId: vi.fn(async () => ({ data: { id: 'profile-1' } })),
-  getProfilesByAccountId: vi.fn(async () => ({
-    data: [{ id: 'profile-1', account_id: 'account-1', kind: 'guardian' }],
-    error: null,
-  })),
-  getChildProfilesByAccountIds: vi.fn(async () => ({ data: [], error: null })),
-}));
-vi.mock('@iconicedu/web/lib/profile/queries/guardian.query', () => ({
-  getGuardianFamilyLinks: vi.fn(async () => ({ data: [], error: null })),
-}));
-vi.mock('@iconicedu/web/lib/family-view/context', () => ({
-  getFamilyViewCookieSelection: vi.fn(async () => null),
-  clearFamilyViewCookie: vi.fn(async () => undefined),
-}));
-vi.mock('@iconicedu/web/lib/profile/queries/active-profile.query', () => ({
-  resolveActiveProfileForAccountInOrg: (...args: unknown[]) =>
-    resolveActiveProfileForAccountInOrg(...args),
+// Who is acting comes from apps/api's family view (ADR-038 phase 4d).
+vi.mock('@iconicedu/web/lib/family-view/effective-profile', () => ({
+  resolveEffectiveProfileForAuthUserInOrg: (...args: unknown[]) =>
+    resolveEffectiveProfile(...args),
 }));
 
 vi.mock('../../lib/api/http-client', async (importOriginal) => ({
@@ -79,10 +56,11 @@ beforeEach(() => {
   apiDelete.mockReset();
   apiPatch.mockReset();
   apiPut.mockReset();
-  resolveActiveProfileForAccountInOrg.mockReset();
-  resolveActiveProfileForAccountInOrg.mockResolvedValue({
-    profile: { id: 'profile-1', kind: 'guardian' },
-    source: 'active_profile_id',
+  resolveEffectiveProfile.mockReset();
+  resolveEffectiveProfile.mockResolvedValue({
+    account: { id: 'account-1', org_id: 'org-1', auth_user_id: 'auth-user' },
+    effectiveProfile: { id: 'profile-1', kind: 'guardian' },
+    isViewingAsChild: false,
   });
 });
 

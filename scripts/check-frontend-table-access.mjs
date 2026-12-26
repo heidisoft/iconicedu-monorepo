@@ -130,6 +130,21 @@ export const API_ONLY_PATHS = new Map([
     'apps/web/lib/sidebar/user/buildSidebarUser',
     'GET /accounts/:id/sidebar-user on apps/api',
   ],
+  // ADR-038 phase 4d: who the person is in a workspace.
+  ['apps/web/lib/org/queries/org.query', 'GET /org-directory/… on apps/api'],
+  ['apps/web/lib/profile/queries/roles.query', 'GET /accounts/mine on apps/api'],
+  [
+    'apps/web/lib/family-view/',
+    'POST /accounts/:id/family-view and GET /accounts/mine on apps/api',
+  ],
+  [
+    'apps/web/lib/profile/queries/active-profile.query',
+    'POST /accounts/:id/family-view on apps/api',
+  ],
+  [
+    'apps/web/lib/profile/queries/guardian.query',
+    'POST /accounts/:id/family-view on apps/api',
+  ],
   // ADR-038 phase 4c: anyone's profile as the app shows it.
   ['apps/web/lib/profile/builders/', 'POST /profiles/views on apps/api'],
   ...[

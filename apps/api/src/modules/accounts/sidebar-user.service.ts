@@ -23,7 +23,7 @@ import {
   type SessionClient,
 } from '@iconicedu/api/modules/profiles/profile-views.service';
 
-const ACCOUNT_SELECT = [
+export const ACCOUNT_SELECT = [
   'id',
   'org_id',
   'auth_user_id',

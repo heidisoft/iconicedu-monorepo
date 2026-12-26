@@ -1,54 +1,74 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const { getSlug, getOrg } = vi.hoisted(() => ({ getSlug: vi.fn(), getOrg: vi.fn() }));
+const { getSlug, get } = vi.hoisted(() => ({ getSlug: vi.fn(), get: vi.fn() }));
 vi.mock('@iconicedu/web/lib/org/request-workspace', () => ({
   getRequestWorkspaceSlug: getSlug,
 }));
-vi.mock('@iconicedu/web/lib/org/queries/org.query', () => ({ getOrgBySlug: getOrg }));
+// The person's accounts come from apps/api (`GET /accounts/mine`, ADR-038 phase 4d).
+vi.mock('@iconicedu/web/lib/api/http-client', () => ({
+  createApiClient: () => ({ get }),
+}));
 
-import { getAccountByAuthUserId } from './accounts.query';
+import {
+  getAccountByAuthUserId,
+  getAccountByAuthUserIdInOrg,
+  getAccountsByAuthUserId,
+} from './accounts.query';
 
 const FIRST = { id: 'account-1', org_id: 'org-1' };
 const SECOND = { id: 'account-2', org_id: 'org-2' };
-
-function find(accounts: unknown[] | null, error: unknown = null) {
-  const query = {
-    from: () => query,
-    select: () => query,
-    eq: () => query,
-    is: () => query,
-    order: () => query,
-    returns: async () => ({ data: accounts, error }),
-  };
-  return getAccountByAuthUserId(query as never, 'auth-1');
-}
+const mine = (...accounts: Array<{ id: string; org_id: string }>) =>
+  accounts.map((account) => ({
+    account,
+    org: {
+      id: account.org_id,
+      name: account.org_id,
+      slug: account.org_id.replace('org-', 'slug-'),
+    },
+    roles: [],
+  }));
 
 beforeEach(() => {
-  getSlug.mockReset().mockResolvedValue('second');
-  getOrg.mockReset().mockResolvedValue({ data: { id: 'org-2' }, error: null });
+  getSlug.mockReset().mockResolvedValue('slug-2');
+  get.mockReset().mockResolvedValue(mine(FIRST, SECOND));
 });
 
 it('asks nothing more when the person has one account or none', async () => {
-  expect((await find([FIRST])).data).toEqual(FIRST);
-  expect((await find([])).data).toBeNull();
+  get.mockResolvedValueOnce(mine(FIRST));
+  expect((await getAccountByAuthUserId({} as never, 'auth-1')).data).toEqual(FIRST);
+  get.mockResolvedValueOnce([]);
+  expect((await getAccountByAuthUserId({} as never, 'auth-1')).data).toBeNull();
   expect(getSlug).not.toHaveBeenCalled();
+  expect(get).toHaveBeenCalledWith('/accounts/mine');
 });
 
 it('uses the account for the workspace the request came from', async () => {
-  expect((await find([FIRST, SECOND])).data).toEqual(SECOND);
-  expect(getOrg).toHaveBeenCalledWith(expect.anything(), 'second');
+  expect((await getAccountByAuthUserId({} as never, 'auth-1')).data).toEqual(SECOND);
 });
 
 it('falls back to the first account outside the person’s workspaces', async () => {
-  getOrg.mockResolvedValue({ data: { id: 'someone-elses' }, error: null });
-  expect((await find([FIRST, SECOND])).data).toEqual(FIRST);
+  getSlug.mockResolvedValue('someone-elses');
+  expect((await getAccountByAuthUserId({} as never, 'auth-1')).data).toEqual(FIRST);
   getSlug.mockResolvedValue(null);
-  expect((await find([FIRST, SECOND])).data).toEqual(FIRST);
+  expect((await getAccountByAuthUserId({} as never, 'auth-1')).data).toEqual(FIRST);
+});
+
+it('finds the account in one workspace, and lists them all', async () => {
+  expect(
+    (await getAccountByAuthUserIdInOrg({} as never, 'auth-1', 'org-2')).data,
+  ).toEqual(SECOND);
+  expect(
+    (await getAccountByAuthUserIdInOrg({} as never, 'auth-1', 'org-9')).data,
+  ).toBeNull();
+  expect((await getAccountsByAuthUserId({} as never, 'auth-1')).data).toEqual([
+    FIRST,
+    SECOND,
+  ]);
 });
 
 it('reports a failed lookup instead of guessing a workspace', async () => {
-  getOrg.mockResolvedValue({ data: null, error: { message: 'offline' } });
-  expect(await find([FIRST, SECOND])).toEqual({
+  get.mockRejectedValue(new Error('offline'));
+  expect(await getAccountByAuthUserId({} as never, 'auth-1')).toEqual({
     data: null,
     error: { message: 'offline' },
   });

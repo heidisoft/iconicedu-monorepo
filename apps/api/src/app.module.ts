@@ -39,6 +39,7 @@ import { PushTokensModule } from '@iconicedu/api/modules/push-tokens/push-tokens
 import { ThreadsModule } from '@iconicedu/api/modules/threads/threads.module';
 import { ProfilesModule } from '@iconicedu/api/modules/profiles/profiles.module';
 import { AccountsModule } from '@iconicedu/api/modules/accounts/accounts.module';
+import { OrgDirectoryModule } from '@iconicedu/api/modules/org-directory/org-directory.module';
 import { NotificationPreferencesModule } from '@iconicedu/api/modules/notification-preferences/notification-preferences.module';
 import { EventsModule } from '@iconicedu/api/modules/events/events.module';
 import { PresenceModule } from '@iconicedu/api/modules/presence/presence.module';
@@ -107,6 +108,7 @@ import { RequestLoggingInterceptor } from '@iconicedu/api/observability/request-
     ThreadsModule,
     ProfilesModule,
     AccountsModule,
+    OrgDirectoryModule,
     NotificationPreferencesModule,
     EventsModule,
     PresenceModule,

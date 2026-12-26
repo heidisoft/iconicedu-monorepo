@@ -305,6 +305,22 @@ The per-kind builders, `load-child-profiles.ts` and the queries only they used w
 `private-details`, `avatar` and `avatar-url`, the account, family and role mappers, and the unused
 `account.builder.ts` and `family.builder.ts`. The baseline went from 25 files to 20.
 
+**4d, who the person is in a workspace (built).**
+
+- `GET /accounts/mine` returns the person's accounts, oldest first, each with its workspace and
+  roles. It replaces the web's account lookups by auth user, `getUserRoles` and the organisation
+  switcher's org reads.
+- `POST /accounts/:id/family-view` returns the account's profiles, its guardian profile and
+  linked children. When the stored active profile is gone it repairs it, so it is a POST. The
+  family-view cookie stays in the web.
+- `GET /org-directory/slug/:slug`, `/id/:id` and `/default` are public and return a workspace's
+  id, name and address only. Only members can read `orgs`, so the sign-in pages read it with the
+  service role. The sign-in page already shows these to anyone with the address.
+
+The activation route now looks up the person's own accounts and roles with their session; the
+rest of it moves in 4e. `active-profile.query.ts` and `guardian.query.ts` were deleted. The
+baseline went from 20 files to 16.
+
 **Phase 5, messages, channels and classrooms.**
 
 - Messages:

@@ -11,7 +11,7 @@ import type {
 } from '@iconicedu/shared-types';
 
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
-import { getAccountsByAuthUserId } from '@iconicedu/web/lib/accounts/queries/accounts.query';
+import { getMyAccounts } from '@iconicedu/web/lib/accounts/queries/accounts.query';
 import { determineOnboardingStep } from '@iconicedu/web/lib/onboarding/determineOnboardingStep';
 import {
   getProfileOnboardingStatus,
@@ -24,7 +24,6 @@ import {
 } from '@iconicedu/web/lib/channels/builders/channel-sidebar.builder';
 import { getChannelReadStatesByAccountIds } from '@iconicedu/web/lib/channels/queries/channels.query';
 import { getThreadReadStatesByAccountIds } from '@iconicedu/web/lib/messages/queries/messages.query';
-import { getOrgsByIds } from '@iconicedu/web/lib/org/queries/org.query';
 import { reportWebObservedError } from '@iconicedu/web/lib/analytics/report-error';
 
 export async function loadSidebarContext(
@@ -73,11 +72,7 @@ export async function loadSidebarContext(
       ]),
     ).values(),
   );
-  const organizations = await resolveSidebarOrganizations(
-    supabase,
-    input.authUser.id,
-    input.account.org_id,
-  );
+  const organizations = await resolveSidebarOrganizations(supabase, input.account.org_id);
 
   const computedStep = determineOnboardingStep(profileVM, accountVM);
   // The sidebar still loads when the status cannot be read, as it did before.
@@ -134,27 +129,12 @@ export async function loadSidebarContext(
 
 async function resolveSidebarOrganizations(
   supabase: SupabaseClient,
-  authUserId: string,
   currentOrgId: string,
 ): Promise<SidebarOrganizationSwitchItemVM[]> {
-  const accountsResponse = await getAccountsByAuthUserId(supabase, authUserId);
-  if (!accountsResponse.data?.length) {
-    return [];
-  }
-
-  const uniqueOrgIds = Array.from(
-    new Set(accountsResponse.data.map((account) => account.org_id).filter(Boolean)),
-  );
-  if (!uniqueOrgIds.length) {
-    return [];
-  }
-
-  const orgsResponse = await getOrgsByIds(supabase, uniqueOrgIds);
-  const orgById = new Map((orgsResponse.data ?? []).map((org) => [org.id, org]));
-
+  // The person's accounts and their workspaces come from apps/api (ADR-038 phase 4d).
+  const { data: mine } = await getMyAccounts(supabase);
   const dedupedByOrg = new Map<string, SidebarOrganizationSwitchItemVM>();
-  for (const account of accountsResponse.data) {
-    const org = orgById.get(account.org_id);
+  for (const { org } of mine ?? []) {
     if (!org || dedupedByOrg.has(org.id)) {
       continue;
     }

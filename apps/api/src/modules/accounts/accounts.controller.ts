@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Post,
@@ -19,6 +20,7 @@ import {
 } from '@iconicedu/api/modules/profiles/profile-self-service.service';
 import { WorkspaceEntryService } from '@iconicedu/api/modules/accounts/workspace-entry.service';
 import { SidebarUserService } from '@iconicedu/api/modules/accounts/sidebar-user.service';
+import { MyAccountsService } from '@iconicedu/api/modules/accounts/my-accounts.service';
 import {
   extractBearerToken,
   type AuthenticatedRequest,
@@ -31,6 +33,7 @@ export class AccountsController {
     private readonly selfService: ProfileSelfServiceService,
     private readonly workspaceEntry: WorkspaceEntryService,
     private readonly sidebarUsers: SidebarUserService,
+    private readonly myAccounts: MyAccountsService,
   ) {}
 
   /**
@@ -43,6 +46,29 @@ export class AccountsController {
     return this.workspaceEntry.enter(
       extractBearerToken(req.headers.authorization),
       typeof body?.orgId === 'string' ? body.orgId : '',
+    );
+  }
+
+  /** The signed-in person's accounts, each with its workspace and roles (ADR-038 phase 4d). */
+  @Get('mine')
+  @UseGuards(AuthGuard)
+  @Header('Cache-Control', 'no-store')
+  mine(@Req() req: AuthenticatedRequest) {
+    return this.myAccounts.mine(req.user, extractBearerToken(req.headers.authorization));
+  }
+
+  /**
+   * Who the person can be in this workspace: the active profile (repaired when the
+   * stored one is gone), their guardian profile and linked children (ADR-038 phase 4d).
+   */
+  @Post(':id/family-view')
+  @UseGuards(AuthGuard)
+  @Header('Cache-Control', 'no-store')
+  familyView(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.myAccounts.familyView(
+      req.user,
+      extractBearerToken(req.headers.authorization),
+      id,
     );
   }
 
