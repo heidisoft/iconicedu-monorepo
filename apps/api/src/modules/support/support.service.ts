@@ -34,6 +34,7 @@ import {
   assertMayHoldSomewhere,
   holdsPermissionOn,
   mayAnswerSupportRequest,
+  mayAnswerSupportRequestIn,
   supportRequestsOpenTo,
 } from '@iconicedu/api/lib/auth/team-access';
 import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
@@ -122,15 +123,6 @@ function snippetOf(text: string | null): string | null {
   const flat = text?.replace(/\s+/g, ' ').trim();
   if (!flat) return null;
   return flat.length > SNIPPET_LENGTH ? `${flat.slice(0, SNIPPET_LENGTH - 1)}…` : flat;
-}
-
-/** Whether staff with these permissions may see a request in this category. */
-export function canHandleCategory(
-  category: SupportRequestCategory,
-  permissions: readonly string[],
-): boolean {
-  if (!permissions.includes('support.answer')) return false;
-  return category !== 'confidential' || permissions.includes('support.confidential');
 }
 
 /** Which queue views a request appears in, for the reader. */
@@ -707,6 +699,9 @@ export class SupportService {
       followers: followerRows.map((follower) =>
         personOf(people.get(follower.profile_id), follower.profile_id),
       ),
+      openToYou:
+        !justChanged ||
+        (await mayAnswerSupportRequest(context.authUserId, orgId, row.id)),
     };
   }
 
@@ -716,6 +711,8 @@ export class SupportService {
     orgId: string,
     profileId: string,
     requestId: string,
+    /** The topic it will have, when the same change moves it. */
+    category?: SupportRequestCategory,
   ): Promise<boolean> {
     const { data, error } = await supabase
       .from('profiles')
@@ -736,36 +733,15 @@ export class SupportService {
     const account = data?.account;
     if (!account?.auth_user_id || account.status !== 'active' || account.deleted_at)
       return false;
-    return mayAnswerSupportRequest(account.auth_user_id, orgId, requestId);
-  }
-
-  /** The permissions of whoever holds a profile, or null when it isn't an active member. */
-  private async permissionsOfProfile(
-    supabase: SupabaseServiceClient,
-    orgId: string,
-    profileId: string,
-  ): Promise<readonly string[] | null> {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select(
-        'account_id, account:accounts!profiles_account_id_fkey!inner(id, status, deleted_at)',
-      )
-      .eq('org_id', orgId)
-      .eq('id', profileId)
-      .is('deleted_at', null)
-      .maybeSingle<{
-        account_id: string;
-        account: { id: string; status: string; deleted_at: string | null };
-      }>();
-    if (error) throw new InternalServerErrorException(error.message);
-    if (!data || data.account.status !== 'active' || data.account.deleted_at) return null;
-    const access = await resolveAccountAccess(supabase, orgId, { id: data.account_id });
-    return access.permissions;
+    return category
+      ? mayAnswerSupportRequestIn(account.auth_user_id, orgId, requestId, category)
+      : mayAnswerSupportRequest(account.auth_user_id, orgId, requestId);
   }
 
   /**
-   * When a request becomes confidential, an assignee who can't handle those lets it go, so
-   * it returns to the confidential queue rather than sitting with someone who can't see it.
+   * When a request moves to a topic its owner can't answer (Confidential, or one kept to a
+   * team they are not on), the owner lets it go, so it returns to the queue rather than
+   * sitting with someone who can't see it.
    */
   private async keepAssigneeFor(
     supabase: SupabaseServiceClient,
@@ -773,14 +749,15 @@ export class SupportService {
     category: SupportRequestCategory,
     changes: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    if (category !== 'confidential' || 'assigneeProfileId' in changes) return changes;
+    if (category === row.category || 'assigneeProfileId' in changes) return changes;
     if (!row.assignee_profile_id) return changes;
-    const permissions = await this.permissionsOfProfile(
+    return (await this.profileMayAnswer(
       supabase,
       row.org_id,
       row.assignee_profile_id,
-    );
-    return permissions && canHandleCategory(category, permissions)
+      row.id,
+      category,
+    ))
       ? changes
       : { ...changes, assigneeProfileId: null };
   }
@@ -860,24 +837,15 @@ export class SupportService {
       throw new BadRequestException('Class requests come from the dashboard');
     }
     if (changes.assigneeProfileId) {
-      // The person it goes to must be able to answer it: by role, or, while it stays in
-      // its category, through a team (ADR-037).
-      const mayAnswer =
-        category === row.category
-          ? await this.profileMayAnswer(
-              supabase,
-              orgId,
-              changes.assigneeProfileId,
-              row.id,
-            )
-          : canHandleCategory(
-              category,
-              (await this.permissionsOfProfile(
-                supabase,
-                orgId,
-                changes.assigneeProfileId,
-              )) ?? [],
-            );
+      // The person it goes to must be able to answer it in the topic it will have: by
+      // role, or through a team, and only its team when that topic is kept to it (ADR-037).
+      const mayAnswer = await this.profileMayAnswer(
+        supabase,
+        orgId,
+        changes.assigneeProfileId,
+        row.id,
+        category === row.category ? undefined : category,
+      );
       if (!mayAnswer) {
         throw new BadRequestException(
           category === 'confidential'

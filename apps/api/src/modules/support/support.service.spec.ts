@@ -1,6 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
 import {
-  canHandleCategory,
   compareQueueRows,
   parseSupportNote,
   parseSupportUpdate,
@@ -28,16 +27,6 @@ const row = (over: Partial<SupportRequestRow>): SupportRequestRow => ({
 });
 
 describe('support queue rules', () => {
-  it('lets only those who answer support handle requests, and confidential ones need more', () => {
-    expect(canHandleCategory('billing', ['support.answer'])).toBe(true);
-    expect(canHandleCategory('billing', ['messages.view'])).toBe(false);
-    expect(canHandleCategory('confidential', ['support.answer'])).toBe(false);
-    expect(canHandleCategory('confidential', ['support.confidential'])).toBe(false);
-    expect(
-      canHandleCategory('confidential', ['support.answer', 'support.confidential']),
-    ).toBe(true);
-  });
-
   it('puts each request in the views it belongs to', () => {
     expect(supportQueueViewsOf(row({}), 'me')).toEqual(['open', 'unassigned']);
     expect(supportQueueViewsOf(row({ assignee_profile_id: 'me' }), 'me')).toEqual([

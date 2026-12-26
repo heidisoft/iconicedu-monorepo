@@ -309,6 +309,12 @@ categories of §6); then billing.
 - `support.answer` from a team opens the Support queue on the web (`STAFF_TEAM_ACTIVE_PERMISSION_KEYS`).
   The owner picker (`GET /support/staff?requestId=`) lists exactly those who may answer the
   request, team members included (added 2026-12-25).
+- Moving a request to another topic checks it against the topic it will have
+  (`support_request_permission_in_category_for_user`, migration
+  `20261230040000_support_permission_in_a_topic.sql`, which the one-request function now calls).
+  A chosen owner must be able to answer it there, and the owner until now lets it go if they
+  can't. The mover gets `openToYou: false` when the move put it beyond them, and the page says so
+  and turns off its controls (added 2026-12-25).
 
 **Step 3, billing, as built.** Billing has no database rules of its own (the API reads it with
 the service role), so this part is the API and the web app only.

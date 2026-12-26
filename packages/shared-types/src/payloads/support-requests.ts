@@ -262,6 +262,11 @@ export type SupportRequestDetailVM = SupportRequestVM & {
   events: SupportRequestEventVM[];
   notes: SupportRequestNoteVM[];
   followers: SupportPersonVM[];
+  /**
+   * Whether the reader may still open it. False only in the answer to a change that moved it
+   * to a topic kept to a team they are not on: they see it this once, then it is the team's.
+   */
+  openToYou: boolean;
 };
 
 /** `PATCH /support/requests/:id`: any of these. */

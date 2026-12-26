@@ -294,3 +294,27 @@ export async function mayAnswerSupportRequest(
 ): Promise<boolean> {
   return (await supportRequestsOpenTo(authUserId, orgId, [requestId])).has(requestId);
 }
+
+/**
+ * Whether the person could answer this request once it is in `category`: the same rule, for
+ * the topic it is about to have, so an owner picked in a move can open what they are given.
+ */
+export async function mayAnswerSupportRequestIn(
+  authUserId: string,
+  orgId: string,
+  requestId: string,
+  category: string,
+): Promise<boolean> {
+  const { data, error } = await createSupabaseServiceClient().rpc(
+    'support_request_permission_in_category_for_user',
+    {
+      _org_id: orgId,
+      _auth_user_id: authUserId,
+      _permission: 'support.answer',
+      _request_id: requestId,
+      _category: category,
+    },
+  );
+  if (error) throw new InternalServerErrorException('Could not check support access');
+  return data === true;
+}

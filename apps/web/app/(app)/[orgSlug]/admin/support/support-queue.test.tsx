@@ -49,6 +49,7 @@ const detail: SupportRequestDetailVM = {
   events: [],
   notes: [],
   followers: [],
+  openToYou: true,
 };
 const counts = { unassigned: 1, mine: 0, open: 1, waiting: 0, resolved: 0 };
 

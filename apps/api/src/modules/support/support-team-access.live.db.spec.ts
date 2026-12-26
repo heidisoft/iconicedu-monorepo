@@ -235,4 +235,45 @@ describeLive('support by team permission (live)', () => {
       }),
     ).rejects.toBeTruthy();
   });
+
+  it('tells the mover a request moved to a kept topic is no longer theirs', async () => {
+    const asker = await world.person('guardian', { name: 'Gran' });
+    const asked = await ask(asker, 'Why was I billed for June?');
+    await support.update(staff.authUserId, world.orgId, asked.requestId, {
+      assigneeProfileId: staff.profileId,
+    });
+    const moved = await support.update(staff.authUserId, world.orgId, asked.requestId, {
+      category: 'billing',
+    });
+    expect(moved.openToYou).toBe(false);
+    // Its owner could not answer it there, so it went back to the team.
+    expect(moved.assignee).toBeNull();
+    await expect(
+      support.detail(staff.authUserId, world.orgId, asked.requestId),
+    ).rejects.toBeTruthy();
+    expect(
+      (await support.detail(rae.authUserId, world.orgId, asked.requestId)).openToYou,
+    ).toBe(true);
+  });
+
+  it('gives a request moved to a kept topic only to someone who may answer it there', async () => {
+    const asker = await world.person('guardian', { name: 'Pop' });
+    const asked = await ask(asker, 'Can I pay by card?');
+    // Stan answers by role, but billing is kept to Rae's team.
+    await expect(
+      support.update(owner.authUserId, world.orgId, asked.requestId, {
+        category: 'billing',
+        assigneeProfileId: staff.profileId,
+      }),
+    ).rejects.toBeTruthy();
+    const [unchanged] = await world.rows('support_requests', { id: asked.requestId });
+    expect(unchanged).toMatchObject({ category: 'general', assignee_profile_id: null });
+
+    const given = await support.update(owner.authUserId, world.orgId, asked.requestId, {
+      category: 'billing',
+      assigneeProfileId: rae.profileId,
+    });
+    expect(given).toMatchObject({ category: 'billing', openToYou: true });
+    expect(given.assignee?.profileId).toBe(rae.profileId);
+  });
 });

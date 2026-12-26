@@ -46,6 +46,7 @@ const detail: SupportRequestDetailVM = {
   events: [],
   notes: [],
   followers: [],
+  openToYou: true,
 };
 const counts = { unassigned: 1, mine: 0, open: 1, waiting: 0, resolved: 0 };
 
@@ -129,6 +130,43 @@ it('adds an internal note', async () => {
     body: 'Called them',
   });
   expect(await screen.findByText('Called them')).toBeTruthy();
+});
+
+it('asks again who may answer when the topic changes', async () => {
+  patch.mockResolvedValue({ ...detail, category: 'technical' });
+  renderEditor();
+  const topic = (await screen.findByLabelText('Topic')) as HTMLSelectElement;
+  await userEvent.selectOptions(topic, 'technical');
+  expect(patch).toHaveBeenCalledWith('/support/requests/r1', {
+    orgId: 'org',
+    category: 'technical',
+  });
+  await vi.waitFor(() =>
+    expect(get.mock.calls.filter(([path]) => path === '/support/staff')).toHaveLength(2),
+  );
+});
+
+it('says so and changes nothing more once a move hands it to a team the reader is not on', async () => {
+  patch.mockResolvedValue({ ...detail, category: 'billing', openToYou: false });
+  get.mockImplementation(async (path: string) => {
+    if (path === '/support/staff')
+      return [{ ...person('me', 'Sam Staff'), confidential: false }];
+    return { ...detail, category: 'general' };
+  });
+  renderEditor();
+  await userEvent.selectOptions(await screen.findByLabelText('Topic'), 'billing');
+  expect(
+    await screen.findByText(/kept to their team, and you are not on it/),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole('link', { name: 'Back to the queue' }).getAttribute('href'),
+  ).toBe('/acme/admin/support');
+  expect((screen.getByLabelText('Topic') as HTMLSelectElement).disabled).toBe(true);
+  expect(
+    (screen.getByRole('button', { name: 'Resolve' }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+  // Nobody to pick from for a request that is no longer theirs.
+  expect(get.mock.calls.filter(([path]) => path === '/support/staff')).toHaveLength(1);
 });
 
 it('offers only trusted staff for a confidential request', async () => {

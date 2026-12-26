@@ -114,7 +114,11 @@ dispatcher.
   answer that request: those whose role answers support, and members of a team it is routed to
   or that looks after the requester ([ADR-037](../decisions/037-teams-grant-permissions-on-what-they-look-after.md)),
   and only the team and owners for a category kept to its team. Without `requestId` it lists
-  everyone who answers support, from their role or a team.
+  everyone who answers support, from their role or a team. The picker is asked again when the
+  topic changes. Moving a request to a new topic checks a chosen owner against that topic, and an
+  owner who couldn't answer it there lets it go. Someone who moves a request into a topic kept to
+  a team they are not on sees it once more, with a note that it is the team's now
+  (`openToYou: false`), and nothing on the page can be changed.
 - **Web requester**: `/[orgSlug]/support/requests` (**My requests**). It shows status, lets the
   requester choose a topic, and has **Still need help**.
 - **Conversation menu**: a support channel shows **Support queue** to staff and **My requests** to

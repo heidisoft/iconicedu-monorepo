@@ -113,12 +113,19 @@ export function SupportRequestEditor({
       .get<SupportRequestDetailVM>(path, { orgId })
       .then(setDetail)
       .catch((failure) => setError(errorMessage(failure)));
-    // Only those who may answer this request (ADR-037): its team when kept to the team.
+  }, [api, orgId, path]);
+
+  // Only those who may answer this request (ADR-037): its team when kept to the team. Asked
+  // again when its topic changes, since that can change who may answer it.
+  const category = detail?.category;
+  const openToYou = detail?.openToYou ?? true;
+  React.useEffect(() => {
+    if (!category || !openToYou) return;
     api
       .get<SupportStaffVM[]>('/support/staff', { orgId, requestId })
       .then(setStaff)
       .catch(() => setStaff([]));
-  }, [api, orgId, path, requestId]);
+  }, [api, orgId, requestId, category, openToYou]);
 
   const run = async (work: () => Promise<SupportRequestDetailVM>) => {
     setBusy(true);
@@ -159,6 +166,8 @@ export function SupportRequestEditor({
     );
   }
 
+  // Moved to a topic kept to a team the reader is not on: shown this once, nothing to change.
+  const locked = busy || !detail.openToYou;
   const confidential = detail.category === 'confidential';
   const assignable = staff.filter((person) => !confidential || person.confidential);
   const categories = SUPPORT_REQUEST_CATEGORIES.filter(
@@ -187,7 +196,7 @@ export function SupportRequestEditor({
             <Button
               type="button"
               variant="ghost"
-              disabled={busy}
+              disabled={locked}
               onClick={() =>
                 void run(() =>
                   api.post<SupportRequestDetailVM>(`${path}/follow`, {
@@ -203,7 +212,7 @@ export function SupportRequestEditor({
               <Button
                 type="button"
                 variant="outline"
-                disabled={busy}
+                disabled={locked}
                 onClick={() => change({ assigneeProfileId: meProfileId })}
               >
                 Take it
@@ -213,7 +222,7 @@ export function SupportRequestEditor({
               <Button
                 type="button"
                 variant="outline"
-                disabled={busy}
+                disabled={locked}
                 onClick={() => change({ status: 'open' })}
               >
                 Reopen
@@ -221,7 +230,7 @@ export function SupportRequestEditor({
             ) : (
               <Button
                 type="button"
-                disabled={busy}
+                disabled={locked}
                 onClick={() => change({ status: 'resolved' })}
               >
                 Resolve
@@ -231,6 +240,17 @@ export function SupportRequestEditor({
         }
       />
       {alert}
+      {detail.openToYou ? null : (
+        <p
+          role="status"
+          className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm"
+        >
+          {`${SUPPORT_CATEGORY_DETAILS[detail.category].label} requests are kept to their team, and you are not on it, so this one is theirs now. You won't be able to open it again.`}{' '}
+          <a className="font-medium underline underline-offset-2" href={back.href}>
+            Back to the queue
+          </a>
+        </p>
+      )}
 
       <Tabs value={tab} onValueChange={setTab} className="flex flex-col gap-4">
         <AdminEditorTabList
@@ -289,7 +309,7 @@ export function SupportRequestEditor({
               <AdminNativeSelect
                 id="support-assignee"
                 value={detail.assignee?.profileId ?? ''}
-                disabled={busy}
+                disabled={locked}
                 onChange={(event) =>
                   change({ assigneeProfileId: event.target.value || null })
                 }
@@ -306,7 +326,7 @@ export function SupportRequestEditor({
               <AdminNativeSelect
                 id="support-category"
                 value={detail.category}
-                disabled={busy}
+                disabled={locked}
                 onChange={(event) =>
                   change({ category: event.target.value as SupportRequestCategory })
                 }
@@ -322,7 +342,7 @@ export function SupportRequestEditor({
               <AdminNativeSelect
                 id="support-priority"
                 value={detail.priority}
-                disabled={busy}
+                disabled={locked}
                 onChange={(event) =>
                   change({ priority: event.target.value as SupportRequestPriority })
                 }
@@ -381,10 +401,11 @@ export function SupportRequestEditor({
                 value={note}
                 maxLength={SUPPORT_NOTE_MAX_LENGTH}
                 placeholder="What was done, or what the next person should know"
+                disabled={!detail.openToYou}
                 onChange={(event) => setNote(event.target.value)}
               />
               <div className="flex justify-end">
-                <Button type="submit" size="sm" disabled={busy || !note.trim()}>
+                <Button type="submit" size="sm" disabled={locked || !note.trim()}>
                   Add note
                 </Button>
               </div>
