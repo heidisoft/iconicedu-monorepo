@@ -34,7 +34,11 @@ to one subject, so its subject cells show "—" and the API refuses a subject ru
 
 - **Every tutor, or every tutor of a subject:** Admin → Settings → **Tutor options**.
 - **One tutor, or one tutor in one subject:** Admin → Users, open the tutor, then the
-  **Self-service** tab.
+  **Self-service** tab. It has one card for each option, with a row for all their subjects and,
+  where the option is set by subject, one for each subject. Each row shows what applies now
+  (**On** or **Off**) and where it comes from, and the choice to change it
+  ([ADR-040](../decisions/040-admin-polish-no-extra-fees-and-org-add-ons.md) §4). The tutor's
+  invitation link sits in the **Invite families** card.
 
 Each cell offers the inherited value, **On** or **Off**. The inherited choice reads as the value and
 where it comes from, for example "On · Academy default"; choosing it clears this scope.

@@ -28,6 +28,11 @@ const { requireBillingStaff } = jest.requireMock('./require-billing-staff') as {
   requireBillingStaff: jest.Mock;
 };
 
+// Staff who set prices (ADR-040 §3): who gets family prices is tested live.
+beforeEach(() => {
+  jest.spyOn(BillingPricingService.prototype, 'seesFamilyPrices').mockResolvedValue(true);
+});
+
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
 const describeDb = databaseUrl ? describe : describe.skip;
 

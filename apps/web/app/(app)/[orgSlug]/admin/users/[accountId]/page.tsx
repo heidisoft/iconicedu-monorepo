@@ -17,10 +17,8 @@ import type {
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
 import { tutorOptionsApi } from '@iconicedu/web/lib/api/tutor-options';
-import { TutorLessonTally } from '@iconicedu/web/components/admin/tutor-lesson-tally';
-import { TutorEarningsAdminPanel } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/tutor-earnings-admin-panel';
 import { TutorInviteLink } from '@iconicedu/web/components/admin/tutor-invite-link';
-import { TutorOptionsGrid } from '@iconicedu/web/components/admin/tutor-options-grid';
+import { TutorOptionCards } from '@iconicedu/web/components/admin/tutor-option-cards';
 import { AuditEventList } from '@iconicedu/web/components/audit/audit-event-list';
 import { AssignedWorkLists } from '@iconicedu/web/components/admin/assigned-work-lists';
 import { MemberAccessSources } from '@iconicedu/web/components/admin/member-access-sources';
@@ -279,46 +277,24 @@ export default async function EditUserPage({
         tutorRatesEditable={actions.billing.settings}
         readOnly={!personAccess.update}
         roleLocked={!personAccess.changeRole}
-        lessonsPanel={
-          kind === 'educator' && profileId && actions.tutors.lessons ? (
-            <TutorLessonTally orgId={orgId} tutorProfileId={profileId} />
-          ) : undefined
-        }
-        earningsPanel={
-          tutorRatesEnabled && profileId ? (
-            <TutorEarningsAdminPanel orgId={orgId} tutorProfileId={profileId} />
-          ) : undefined
-        }
         selfServicePanel={
           tutorOptions === undefined ? undefined : tutorOptions ? (
-            <>
-              <TutorOptionsGrid
-                orgId={orgId}
-                caption="What this tutor may do themselves"
-                subjects={tutorOptions.subjects}
-                initialRules={tutorOptions.rules}
-                canEdit={tutorOptions.canEdit}
-                rows={[
-                  {
-                    key: 'tutor',
-                    label: 'All their subjects',
-                    scope: 'tutor',
-                    tutorProfileId: tutorOptions.tutorProfileId,
-                  },
-                  ...tutorOptions.subjects.map((subject) => ({
-                    key: `tutor-subject:${subject.id}`,
-                    label: subject.name,
-                    scope: 'tutor_subject' as const,
-                    subjectId: subject.id,
-                    tutorProfileId: tutorOptions.tutorProfileId,
-                  })),
-                ]}
-              />
-              <TutorInviteLink
-                orgId={orgId}
-                tutorProfileId={tutorOptions.tutorProfileId}
-              />
-            </>
+            <TutorOptionCards
+              orgId={orgId}
+              tutorProfileId={tutorOptions.tutorProfileId}
+              subjects={tutorOptions.subjects}
+              initialRules={tutorOptions.rules}
+              canEdit={tutorOptions.canEdit}
+              extra={{
+                invite_families: (
+                  <TutorInviteLink
+                    orgId={orgId}
+                    tutorProfileId={tutorOptions.tutorProfileId}
+                    className="mt-4 border-t pt-4"
+                  />
+                ),
+              }}
+            />
           ) : (
             <p role="status" className="text-sm text-muted-foreground">
               This could not be loaded. Reload the page to try again.

@@ -16,7 +16,9 @@ Phase 2 of the [plan](../../plan/feature-tutor-self-service-1.md) is built.
 | -------- | -------------------------------------- | ---------------------- |
 | Tutors   | Teaching → **Lessons**                 | Teaching → **Lessons** |
 | Families | Billing → **Lessons**, for that family | Billing → **Lessons**  |
-| Staff    | Admin → Users → a tutor → **Lessons**  | —                      |
+
+A tutor's admin page no longer has a Lessons tab
+([ADR-040](../decisions/040-admin-polish-no-extra-fees-and-org-add-ons.md) §4).
 
 Each shows one month per classroom, with the previous and next month a tap away. Selecting a number
 lists the lessons behind it.

@@ -7,6 +7,7 @@ import {
 
 import {
   UserEditForm,
+  getRoleTabs,
   type UserEditInitialData,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/user-edit-form';
 
@@ -566,5 +567,17 @@ describe('UserEditForm', () => {
     expect(
       screen.getByRole('tab', { name: 'Account', selected: true }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('a tutor’s tabs (ADR-040 §4)', () => {
+  it('are profile, availability, rates and self-service: no Lessons or Earnings', () => {
+    expect(
+      getRoleTabs('educator', {
+        hasTutorProfile: true,
+        hasTutorRates: true,
+        hasSelfService: true,
+      }).map((tab) => tab.id),
+    ).toEqual(['tutor', 'availability', 'rates', 'self-service']);
   });
 });

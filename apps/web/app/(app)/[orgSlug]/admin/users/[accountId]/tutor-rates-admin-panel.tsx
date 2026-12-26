@@ -434,6 +434,9 @@ export function TutorRatesAdminPanel({
     );
   };
 
+  /** Family prices came with the rates: the reader sets prices (ADR-040 §3). */
+  const seesFamilyPrices = pricing?.familyPricing !== undefined;
+
   /** Classroom prices still in force or still to come; they can only be ended. */
   const classroomPrices = (pricing?.classrooms ?? []).flatMap((classroom) => {
     const price = livePrice(classroom.familyPrice?.current);
@@ -615,145 +618,150 @@ export function TutorRatesAdminPanel({
         ))}
       </RateSection>
 
-      <RateSection
-        icon={HandCoins}
-        title="Family pricing for this tutor"
-        description={`How families are charged for an hour with this tutor. Without an override, the subject's or academy's rule applies (Settings → Payments → Family pricing). Override with a fixed rate per hour, the tutor's rate plus a fixed amount a lesson, or the tutor's rate plus a percentage. ${paidInOther ? `Their ${pricing?.currency} pay is converted at the month's rate and a price built on it is rounded up to the next half ${billingCurrency}. ` : ''}One subject's override comes before all subjects. Applies to new bookings from its date. Families only ever see the final price.`}
-        count={pricing ? pricing.subjects.length + 1 : undefined}
-      >
-        {pricing?.familyPricingInCurrencies?.length ? (
-          <li className="px-4 py-4 sm:px-5">
-            <AdminField id="tutor-family-pricing-currency" label="Pricing currency">
-              <AdminNativeSelect
-                id="tutor-family-pricing-currency"
-                value={pricingCurrency}
-                onChange={(event) => {
-                  setEditing(null);
-                  setFamilyCurrency(event.target.value);
-                }}
-              >
-                <option
-                  value={billingCurrency}
-                >{`${billingCurrency} (academy currency)`}</option>
-                {pricing.familyPricingInCurrencies.map((entry) => (
-                  <option key={entry.currency} value={entry.currency}>
-                    {entry.currency}
-                  </option>
-                ))}
-              </AdminNativeSelect>
-            </AdminField>
-            {inCurrency ? (
-              <p className="mt-2 text-sm text-muted-foreground">
-                {`An override in ${inCurrency.currency} prices this tutor's lessons for families billed in ${inCurrency.currency}. Without one, the ${billingCurrency} override or rule applies, converted at each month's locked rate and rounded up. The newer override at a level wins.`}
-              </p>
-            ) : null}
-          </li>
-        ) : null}
-        {pricing && inCurrency ? (
-          <>
+      {/* ADR-040 §3: the API sends family prices only to staff who set prices. */}
+      {seesFamilyPrices ? (
+        <RateSection
+          icon={HandCoins}
+          title="Family pricing for this tutor"
+          description={`How families are charged for an hour with this tutor. Without an override, the subject's or academy's rule applies (Settings → Payments → Family pricing). Override with a fixed rate per hour, the tutor's rate plus a fixed amount a lesson, or the tutor's rate plus a percentage. ${paidInOther ? `Their ${pricing?.currency} pay is converted at the month's rate and a price built on it is rounded up to the next half ${billingCurrency}. ` : ''}One subject's override comes before all subjects. Applies to new bookings from its date. Families only ever see the final price.`}
+          count={pricing ? pricing.subjects.length + 1 : undefined}
+        >
+          {pricing?.familyPricingInCurrencies?.length ? (
+            <li className="px-4 py-4 sm:px-5">
+              <AdminField id="tutor-family-pricing-currency" label="Pricing currency">
+                <AdminNativeSelect
+                  id="tutor-family-pricing-currency"
+                  value={pricingCurrency}
+                  onChange={(event) => {
+                    setEditing(null);
+                    setFamilyCurrency(event.target.value);
+                  }}
+                >
+                  <option
+                    value={billingCurrency}
+                  >{`${billingCurrency} (academy currency)`}</option>
+                  {pricing.familyPricingInCurrencies.map((entry) => (
+                    <option key={entry.currency} value={entry.currency}>
+                      {entry.currency}
+                    </option>
+                  ))}
+                </AdminNativeSelect>
+              </AdminField>
+              {inCurrency ? (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {`An override in ${inCurrency.currency} prices this tutor's lessons for families billed in ${inCurrency.currency}. Without one, the ${billingCurrency} override or rule applies, converted at each month's locked rate and rounded up. The newer override at a level wins.`}
+                </p>
+              ) : null}
+            </li>
+          ) : null}
+          {pricing && inCurrency ? (
+            <>
+              <FamilyPricingRow
+                key={`family-all-${inCurrency.currency}`}
+                id={`admin-family-pricing-all-${inCurrency.currency}`}
+                title="All subjects"
+                detail="Used for every subject without its own override."
+                rule={inCurrency.familyPricing}
+                currency={inCurrency.currency}
+                canEdit={canEdit}
+                busy={busy}
+                editing={editing === 'family:all'}
+                onToggle={() =>
+                  setEditing(editing === 'family:all' ? null : 'family:all')
+                }
+                onError={setFormError}
+                onSubmit={(choice) => saveFamilyPricing(choice, undefined, 0)}
+              />
+              {pricing.subjects.map((subject) => (
+                <FamilyPricingRow
+                  key={`family-${subject.subjectId}-${inCurrency.currency}`}
+                  id={`admin-family-pricing-${subject.subjectId}-${inCurrency.currency}`}
+                  title={subject.subject}
+                  rule={
+                    inCurrency.subjects.find((row) => row.subjectId === subject.subjectId)
+                      ?.familyPricing
+                  }
+                  currency={inCurrency.currency}
+                  canEdit={canEdit}
+                  busy={busy}
+                  editing={editing === `family:${subject.subjectId}`}
+                  onToggle={() =>
+                    setEditing(
+                      editing === `family:${subject.subjectId}`
+                        ? null
+                        : `family:${subject.subjectId}`,
+                    )
+                  }
+                  onError={setFormError}
+                  onSubmit={(choice) => saveFamilyPricing(choice, subject.subjectId, 0)}
+                />
+              ))}
+            </>
+          ) : null}
+          {pricing && !inCurrency ? (
             <FamilyPricingRow
-              key={`family-all-${inCurrency.currency}`}
-              id={`admin-family-pricing-all-${inCurrency.currency}`}
+              id="admin-family-pricing-all"
               title="All subjects"
-              detail="Used for every subject without its own override."
-              rule={inCurrency.familyPricing}
-              currency={inCurrency.currency}
+              detail={(() => {
+                const using = pricing.subjects.filter((subject) =>
+                  TUTOR_WIDE_SOURCES.has(subject.hourlyPrice?.source ?? ''),
+                ).length;
+                return using
+                  ? `Prices ${using} of ${pricing.subjects.length} subjects now.`
+                  : 'Used for every subject without its own override.';
+              })()}
+              rule={pricing.familyPricing}
+              currency={billingCurrency}
               canEdit={canEdit}
               busy={busy}
               editing={editing === 'family:all'}
               onToggle={() => setEditing(editing === 'family:all' ? null : 'family:all')}
               onError={setFormError}
-              onSubmit={(choice) => saveFamilyPricing(choice, undefined, 0)}
-            />
-            {pricing.subjects.map((subject) => (
-              <FamilyPricingRow
-                key={`family-${subject.subjectId}-${inCurrency.currency}`}
-                id={`admin-family-pricing-${subject.subjectId}-${inCurrency.currency}`}
-                title={subject.subject}
-                rule={
-                  inCurrency.subjects.find((row) => row.subjectId === subject.subjectId)
-                    ?.familyPricing
-                }
-                currency={inCurrency.currency}
-                canEdit={canEdit}
-                busy={busy}
-                editing={editing === `family:${subject.subjectId}`}
-                onToggle={() =>
-                  setEditing(
-                    editing === `family:${subject.subjectId}`
-                      ? null
-                      : `family:${subject.subjectId}`,
-                  )
-                }
-                onError={setFormError}
-                onSubmit={(choice) => saveFamilyPricing(choice, subject.subjectId, 0)}
-              />
-            ))}
-          </>
-        ) : null}
-        {pricing && !inCurrency ? (
-          <FamilyPricingRow
-            id="admin-family-pricing-all"
-            title="All subjects"
-            detail={(() => {
-              const using = pricing.subjects.filter((subject) =>
-                TUTOR_WIDE_SOURCES.has(subject.hourlyPrice?.source ?? ''),
-              ).length;
-              return using
-                ? `Prices ${using} of ${pricing.subjects.length} subjects now.`
-                : 'Used for every subject without its own override.';
-            })()}
-            rule={pricing.familyPricing}
-            currency={billingCurrency}
-            canEdit={canEdit}
-            busy={busy}
-            editing={editing === 'family:all'}
-            onToggle={() => setEditing(editing === 'family:all' ? null : 'family:all')}
-            onError={setFormError}
-            onSubmit={(choice) =>
-              saveFamilyPricing(
-                choice,
-                undefined,
-                Math.max(
-                  0,
-                  ...pricing.subjects.map(
-                    (subject) => subject.hourlyPrice?.tutorPayMinor ?? 0,
+              onSubmit={(choice) =>
+                saveFamilyPricing(
+                  choice,
+                  undefined,
+                  Math.max(
+                    0,
+                    ...pricing.subjects.map(
+                      (subject) => subject.hourlyPrice?.tutorPayMinor ?? 0,
+                    ),
                   ),
-                ),
-              )
-            }
-          />
-        ) : null}
-        {(inCurrency ? [] : (pricing?.subjects ?? [])).map((subject) => (
-          <FamilyPricingRow
-            key={`family-${subject.subjectId}`}
-            id={`admin-family-pricing-${subject.subjectId}`}
-            title={subject.subject}
-            detail={hourlyDetail(subject)}
-            rule={subject.familyPricing}
-            currency={billingCurrency}
-            tutorPayMinor={subject.hourlyPrice?.tutorPayMinor ?? null}
-            canEdit={canEdit}
-            busy={busy}
-            editing={editing === `family:${subject.subjectId}`}
-            onToggle={() =>
-              setEditing(
-                editing === `family:${subject.subjectId}`
-                  ? null
-                  : `family:${subject.subjectId}`,
-              )
-            }
-            onError={setFormError}
-            onSubmit={(choice) =>
-              saveFamilyPricing(
-                choice,
-                subject.subjectId,
-                subject.hourlyPrice?.tutorPayMinor ?? 0,
-              )
-            }
-          />
-        ))}
-      </RateSection>
+                )
+              }
+            />
+          ) : null}
+          {(inCurrency ? [] : (pricing?.subjects ?? [])).map((subject) => (
+            <FamilyPricingRow
+              key={`family-${subject.subjectId}`}
+              id={`admin-family-pricing-${subject.subjectId}`}
+              title={subject.subject}
+              detail={hourlyDetail(subject)}
+              rule={subject.familyPricing}
+              currency={billingCurrency}
+              tutorPayMinor={subject.hourlyPrice?.tutorPayMinor ?? null}
+              canEdit={canEdit}
+              busy={busy}
+              editing={editing === `family:${subject.subjectId}`}
+              onToggle={() =>
+                setEditing(
+                  editing === `family:${subject.subjectId}`
+                    ? null
+                    : `family:${subject.subjectId}`,
+                )
+              }
+              onError={setFormError}
+              onSubmit={(choice) =>
+                saveFamilyPricing(
+                  choice,
+                  subject.subjectId,
+                  subject.hourlyPrice?.tutorPayMinor ?? 0,
+                )
+              }
+            />
+          ))}
+        </RateSection>
+      ) : null}
 
       {classroomPrices.length ? (
         <RateSection

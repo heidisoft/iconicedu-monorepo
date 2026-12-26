@@ -33,6 +33,7 @@ import type {
   TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
+import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import { requireBillingStaff, type BillingPermission } from './require-billing-staff';
 import {
   approveTutorRateWithAudit,
@@ -448,7 +449,27 @@ export class BillingPricingService {
     };
   }
 
-  /** Billing staff: one tutor's subject and classroom rates, as the tutor sees them. */
+  /**
+   * ADR-040 §3: family prices go only to staff who set prices: `billing.settings` from
+   * their role (a team never gives it) and a staff profile. A tutor who holds a role or a
+   * team with billing access still gets their rates without them.
+   */
+  async seesFamilyPrices(authUserId: string, orgId: string): Promise<boolean> {
+    const access = await loadOrgAccess(authUserId, orgId);
+    if (!access.permissions.includes('billing.settings')) return false;
+    const staff = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      select id from public.profiles
+       where org_id = ${orgId}::uuid and account_id = ${access.accountId}::uuid
+         and kind = 'staff' and deleted_at is null
+       limit 1
+    `;
+    return staff.length > 0;
+  }
+
+  /**
+   * Billing staff: one tutor's subject and classroom rates, as the tutor sees them, with
+   * the family prices only for staff who set prices (ADR-040 §3).
+   */
   async listTutorRates(
     authUserId: string,
     orgId: string,
@@ -470,7 +491,14 @@ export class BillingPricingService {
       asOf,
     );
     return {
-      ...(await this.withFamilyPrices(orgId, tutorProfileId, pricing)),
+      ...((await this.seesFamilyPrices(authUserId, orgId))
+        ? await this.withFamilyPrices(orgId, tutorProfileId, pricing)
+        : pricing),
+      upcomingPayCurrency: await this.upcomingPayCurrency(
+        orgId,
+        tutorProfileId,
+        pricing.asOf,
+      ),
       payRequest: await readLatestPayRequest(this.prisma, orgId, tutorProfileId),
     };
   }
@@ -615,12 +643,6 @@ export class BillingPricingService {
         };
       }),
     );
-    const thisMonth = monthOf(asOf);
-    const upcoming = await this.prisma.tutorPayCurrency.findFirst({
-      where: { orgId, tutorProfileId, effectiveMonth: { gt: thisMonth } },
-      orderBy: { effectiveMonth: 'asc' },
-      select: { currency: true, effectiveMonth: true },
-    });
     // A classroom's own family price (one family's agreed price) comes first.
     const classroomIds = pricing.classrooms.map((classroom) => classroom.classroomId);
     const classroomRows = classroomIds.length
@@ -668,13 +690,26 @@ export class BillingPricingService {
         ...classroom,
         familyPrice: classroomPrice(classroom.classroomId),
       })),
-      upcomingPayCurrency: upcoming
-        ? {
-            currency: upcoming.currency,
-            effectiveMonth: upcoming.effectiveMonth.toISOString().slice(0, 7),
-          }
-        : null,
     };
+  }
+
+  /** The pay currency the tutor moves to from a later month, if one is set (ADR-026). */
+  private async upcomingPayCurrency(
+    orgId: string,
+    tutorProfileId: string,
+    asOf: string,
+  ): Promise<TutorPricingWithBoundsVM['upcomingPayCurrency']> {
+    const upcoming = await this.prisma.tutorPayCurrency.findFirst({
+      where: { orgId, tutorProfileId, effectiveMonth: { gt: monthOf(asOf) } },
+      orderBy: { effectiveMonth: 'asc' },
+      select: { currency: true, effectiveMonth: true },
+    });
+    return upcoming
+      ? {
+          currency: upcoming.currency,
+          effectiveMonth: upcoming.effectiveMonth.toISOString().slice(0, 7),
+        }
+      : null;
   }
 
   /**

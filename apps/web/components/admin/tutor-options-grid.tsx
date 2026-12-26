@@ -30,28 +30,22 @@ export type TutorOptionsGridRow = {
   tutorProfileId?: string | null;
 };
 
-type Choice = 'on' | 'off' | '';
+export const onOff = (enabled: boolean) => (enabled ? 'On' : 'Off');
 
-const onOff = (enabled: boolean) => (enabled ? 'On' : 'Off');
+export type TutorOptionChoice = 'on' | 'off' | '';
 
 /**
- * One row per scope, one column per option (ADR-032). Each cell is on, off, or the
- * same as the wider setting, which it names. Saved as soon as it changes.
+ * The rules shown and how one changes (ADR-032): set on, off, or back to the same as the
+ * wider setting. Saved at once; a failure puts the rule back and says why.
  */
-export function TutorOptionsGrid({
+export function useTutorOptionRules({
   orgId,
-  rows,
   subjects,
   initialRules,
-  canEdit,
-  caption,
 }: {
   orgId: string;
-  rows: TutorOptionsGridRow[];
   subjects: TutorOptionSubjectVM[];
   initialRules: TutorOptionRuleVM[];
-  canEdit: boolean;
-  caption: string;
 }) {
   const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
   const [rules, setRules] = React.useState(initialRules);
@@ -65,7 +59,7 @@ export function TutorOptionsGrid({
   const change = async (
     row: TutorOptionsGridRow,
     option: TutorOptionKey,
-    choice: Choice,
+    choice: TutorOptionChoice,
   ) => {
     const cell = `${row.key}:${option}`;
     const ids = {
@@ -111,6 +105,34 @@ export function TutorOptionsGrid({
       setSaving(null);
     }
   };
+
+  return { rules, saving, error, change, subjectName };
+}
+
+/**
+ * One row per scope, one column per option (ADR-032). Each cell is on, off, or the
+ * same as the wider setting, which it names. Saved as soon as it changes.
+ */
+export function TutorOptionsGrid({
+  orgId,
+  rows,
+  subjects,
+  initialRules,
+  canEdit,
+  caption,
+}: {
+  orgId: string;
+  rows: TutorOptionsGridRow[];
+  subjects: TutorOptionSubjectVM[];
+  initialRules: TutorOptionRuleVM[];
+  canEdit: boolean;
+  caption: string;
+}) {
+  const { rules, saving, error, change, subjectName } = useTutorOptionRules({
+    orgId,
+    subjects,
+    initialRules,
+  });
 
   return (
     <div className="flex flex-col gap-3">
@@ -162,7 +184,11 @@ export function TutorOptionsGrid({
                             value={own ? (own.enabled ? 'on' : 'off') : ''}
                             disabled={saving === cell}
                             onChange={(event) =>
-                              void change(row, option, event.target.value as Choice)
+                              void change(
+                                row,
+                                option,
+                                event.target.value as TutorOptionChoice,
+                              )
                             }
                           >
                             <option value="">{inheritedText}</option>

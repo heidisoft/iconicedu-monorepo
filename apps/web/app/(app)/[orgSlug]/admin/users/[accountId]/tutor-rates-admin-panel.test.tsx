@@ -11,9 +11,11 @@ vi.mock('@iconicedu/web/lib/supabase/client', () => ({
   createSupabaseBrowserClient: () => ({}),
 }));
 
+// As staff who set prices get it: with the family pricing (ADR-040 §3).
 const pricing: TutorPricingWithBoundsVM = {
   currency: 'USD',
   asOf: '2026-12-09',
+  familyPricing: { current: null, upcoming: null },
   bounds: {
     effectiveFrom: '2026-01-01',
     minimumMinor: 3000,
@@ -212,6 +214,14 @@ describe('TutorRatesAdminPanel', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Change rate' })).not.toBeInTheDocument();
     expect(api.setSubjectRate).not.toHaveBeenCalled();
+  });
+
+  it('leaves family pricing out when the API sends none (ADR-040 §3)', async () => {
+    const api = fakeApi();
+    api.rates.mockResolvedValue({ ...pricing, familyPricing: undefined });
+    render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+    expect(await screen.findByText('Booking terms')).toBeInTheDocument();
+    expect(screen.queryByText('Family pricing for this tutor')).toBeNull();
   });
 
   describe('family pricing for this tutor (ADR-035)', () => {

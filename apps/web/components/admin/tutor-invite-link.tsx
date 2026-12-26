@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { TUTOR_INVITE_COPY, type StaffTutorInviteVM } from '@iconicedu/shared-types';
 import { Button } from '@iconicedu/ui-web';
+import { cn } from '@iconicedu/ui-web/lib/utils';
 import {
   ActionStatus,
   useStaffAction,
@@ -22,11 +23,14 @@ export function TutorInviteLink({
   orgId,
   tutorProfileId,
   api,
+  className,
 }: {
   orgId: string;
   tutorProfileId: string;
   /** Test seam. */
   api?: TutorInviteLinkApi;
+  /** Spacing around the section; a gap above it by default. */
+  className?: string;
 }) {
   const client = useMemo<TutorInviteLinkApi>(() => {
     if (api) return api;
@@ -60,7 +64,10 @@ export function TutorInviteLink({
   };
 
   return (
-    <section aria-label="Invitation link" className="mt-6 space-y-2">
+    <section
+      aria-label="Invitation link"
+      className={cn('space-y-2', className ?? 'mt-6')}
+    >
       <h3 className="font-semibold">Invitation link</h3>
       <ActionStatus error={error} notice={notice} />
       {invite ? (

@@ -1,6 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import { loadOrgAccess, requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { BillingPricingService } from './billing-pricing.service';
@@ -84,6 +84,8 @@ describe('BillingPricingService', () => {
       },
     ]);
     tx.tutoringRateBound.findFirst.mockResolvedValue(null);
+    // Staff who set prices unless a test says otherwise (ADR-040 §3).
+    jest.spyOn(service, 'seesFamilyPrices').mockResolvedValue(true);
     jest
       .mocked(requireOrgPermission)
       .mockResolvedValue({ accountId: 'staff-account' } as never);
@@ -783,6 +785,29 @@ describe('BillingPricingService', () => {
       );
     });
 
+    it('leaves family prices out for a reader who does not set prices (ADR-040 §3)', async () => {
+      jest.mocked(service.seesFamilyPrices).mockResolvedValue(false);
+      queryTutor
+        .mockResolvedValueOnce([{ id: 'tutor-a' }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+      const result = await service.listTutorRates(
+        'auth-user',
+        'org-a',
+        'tutor-a',
+        'USD',
+        '2026-12-06',
+      );
+      expect(result).not.toHaveProperty('familyPricing');
+      expect(result).not.toHaveProperty('familyPricingInCurrencies');
+      expect(result.upcomingPayCurrency).toBeNull();
+      expect(findMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ kind: expect.anything() }),
+        }),
+      );
+    });
+
     it('refuses a profile that is not a tutor in this organization', async () => {
       queryTutor.mockResolvedValueOnce([]);
       await expect(
@@ -1264,6 +1289,34 @@ describe('BillingPricingService', () => {
         service.getClassroomBilling('auth-user', 'org-a', 'room-a', '2026-12-20'),
       ).rejects.toThrow(ForbiddenException);
       expect(queryTutor).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('who sees family prices (ADR-040 §3)', () => {
+    beforeEach(() => jest.mocked(service.seesFamilyPrices).mockRestore());
+
+    it('needs billing.settings from the role', async () => {
+      jest.mocked(loadOrgAccess).mockResolvedValue({
+        accountId: 'acc',
+        permissions: ['billing.view'],
+        teamPermissions: ['billing.view'],
+      } as never);
+      expect(await service.seesFamilyPrices('auth', 'org-a')).toBe(false);
+      expect(queryTutor).not.toHaveBeenCalled();
+    });
+
+    it('needs a staff profile, so a tutor with billing.settings sees none', async () => {
+      jest.mocked(loadOrgAccess).mockResolvedValue({
+        accountId: 'acc',
+        permissions: ['billing.view', 'billing.settings'],
+      } as never);
+      queryTutor.mockResolvedValueOnce([]);
+      expect(await service.seesFamilyPrices('auth', 'org-a')).toBe(false);
+      queryTutor.mockResolvedValueOnce([{ id: 'staff-profile' }]);
+      expect(await service.seesFamilyPrices('auth', 'org-a')).toBe(true);
+      const [strings, ...values] = queryTutor.mock.calls[0];
+      expect(Prisma.sql(strings, ...values).sql).toContain("kind = 'staff'");
+      expect(Prisma.sql(strings, ...values).values).toEqual(['org-a', 'acc']);
     });
   });
 });

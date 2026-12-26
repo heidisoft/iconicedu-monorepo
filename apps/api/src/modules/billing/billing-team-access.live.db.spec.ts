@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
+import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import {
   LiveConversations,
   liveTestsEnabled,
@@ -194,6 +195,69 @@ describeLive('billing by team permission (live)', () => {
     await refused(
       pricing.listTutorRates(sam.authUserId, world.orgId, tom.profileId, 'USD', asOf),
     );
+  });
+
+  it('sends family prices only to staff who set prices, never through a team (ADR-040 §3)', async () => {
+    const asOf = new Date().toISOString().slice(0, 10);
+    const forOwner = await pricing.listTutorRates(
+      owner.authUserId,
+      world.orgId,
+      tia.profileId,
+      'USD',
+      asOf,
+    );
+    expect(forOwner.familyPricing).toBeDefined();
+
+    // Sam reads Tia's rates through the team's billing.view: no family price.
+    const forTeam = await pricing.listTutorRates(
+      sam.authUserId,
+      world.orgId,
+      tia.profileId,
+      'USD',
+      asOf,
+    );
+    expect(forTeam.familyPricing).toBeUndefined();
+    expect(forTeam.subjects.every((subject) => !subject.familyPricing)).toBe(true);
+    expect(forTeam.classrooms.every((classroom) => !classroom.familyPrice)).toBe(true);
+
+    // A tutor given the staff role and a role that sets prices has no staff profile,
+    // so gets none either.
+    const { data: pricer } = must(
+      await world.service
+        .from('org_custom_roles')
+        .insert({
+          org_id: world.orgId,
+          name: 'Tutor pricer',
+          permissions: ['billing.view', 'billing.settings'],
+        })
+        .select('id')
+        .single<{ id: string }>(),
+    );
+    must(
+      await world.service
+        .from('user_roles')
+        .insert({ org_id: world.orgId, account_id: tom.accountId, role_key: 'staff' }),
+    );
+    must(
+      await world.service.from('org_member_custom_roles').insert({
+        org_id: world.orgId,
+        account_id: tom.accountId,
+        custom_role_id: pricer!.id,
+      }),
+    );
+    // He holds billing.settings: only the missing staff profile keeps the prices away.
+    expect((await loadOrgAccess(tom.authUserId, world.orgId)).permissions).toContain(
+      'billing.settings',
+    );
+    expect(await pricing.seesFamilyPrices(tom.authUserId, world.orgId)).toBe(false);
+    const forTutor = await pricing.listTutorRates(
+      tom.authUserId,
+      world.orgId,
+      tia.profileId,
+      'USD',
+      asOf,
+    );
+    expect(forTutor.familyPricing).toBeUndefined();
   });
 
   it('shows a tutor’s earnings to the team that looks after them, without family prices', async () => {

@@ -60,11 +60,9 @@ import {
   UserRound,
   Users,
   Wand2,
-  ListChecks,
   X,
   type LucideIcon,
   UserCheck,
-  Wallet,
   KeyRound,
 } from 'lucide-react';
 import { currencyOptionsWith, getTimezoneOptions, isEmailShape } from '@iconicedu/utils';
@@ -180,8 +178,6 @@ export type UserEditTabId =
   | 'availability'
   | 'rates'
   | 'self-service'
-  | 'lessons'
-  | 'earnings'
   | 'staff'
   | 'assignments'
   | 'access'
@@ -209,8 +205,6 @@ export function getRoleTabs(
     hasAssignments = false,
     hasAccess = false,
     hasSelfService = false,
-    hasLessons = false,
-    hasEarnings = false,
   } = {},
 ): TabDef[] {
   switch (kind) {
@@ -244,12 +238,6 @@ export function getRoleTabs(
               : []),
             ...(hasSelfService
               ? [{ id: 'self-service' as const, label: 'Self-service', icon: Wand2 }]
-              : []),
-            ...(hasLessons
-              ? [{ id: 'lessons' as const, label: 'Lessons', icon: ListChecks }]
-              : []),
-            ...(hasEarnings
-              ? [{ id: 'earnings' as const, label: 'Earnings', icon: Wallet }]
               : []),
           ]
         : [];
@@ -596,8 +584,6 @@ export function UserEditForm({
   assignmentsPanel,
   accessPanel,
   selfServicePanel,
-  lessonsPanel,
-  earningsPanel,
   historyPanel,
 }: {
   orgSlug: string;
@@ -620,10 +606,6 @@ export function UserEditForm({
   accessPanel?: React.ReactNode;
   /** What this tutor may do themselves (ADR-032). */
   selfServicePanel?: React.ReactNode;
-  /** This tutor's lesson counts (ADR-032). */
-  lessonsPanel?: React.ReactNode;
-  /** This tutor's pay, cover-ups and payouts (ADR-037: the role, or a team with the tutor). */
-  earningsPanel?: React.ReactNode;
   /** What was done to this person and their family (ADR-031). */
   historyPanel?: React.ReactNode;
 }) {
@@ -643,8 +625,6 @@ export function UserEditForm({
         hasAssignments,
         hasAccess: Boolean(accessPanel),
         hasSelfService: Boolean(selfServicePanel),
-        hasLessons: Boolean(lessonsPanel),
-        hasEarnings: Boolean(earningsPanel),
       }),
     [
       kind,
@@ -655,8 +635,6 @@ export function UserEditForm({
       hasAssignments,
       accessPanel,
       selfServicePanel,
-      lessonsPanel,
-      earningsPanel,
     ],
   );
   const historyTabs = React.useMemo<TabDef[]>(
@@ -1637,24 +1615,9 @@ export function UserEditForm({
             <TabsContent value="self-service">
               <AdminEditorPanel
                 title="Self-service"
-                description="What this tutor may do themselves. Each choice is saved at once; “same as” follows the subject or academy setting."
+                description="What this tutor may do themselves, one card for each. Each choice is saved at once; “same as” follows the wider setting it names."
               >
                 {selfServicePanel}
-              </AdminEditorPanel>
-            </TabsContent>
-          ) : null}
-
-          {kind === 'educator' && lessonsPanel ? (
-            <TabsContent value="lessons">{lessonsPanel}</TabsContent>
-          ) : null}
-
-          {kind === 'educator' && earningsPanel ? (
-            <TabsContent value="earnings">
-              <AdminEditorPanel
-                title="Earnings"
-                description="Their estimated pay this month and next, cover-ups they owe and payouts recorded."
-              >
-                {earningsPanel}
               </AdminEditorPanel>
             </TabsContent>
           ) : null}
