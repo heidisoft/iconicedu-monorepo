@@ -199,19 +199,6 @@ export function SpotlightOverlay({
   }, [origin, visible]);
   const positioned = Boolean(origin) || fallbackElapsed;
 
-  const opacity = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (!visible || !positioned) {
-      opacity.setValue(0);
-      return;
-    }
-    Animated.timing(opacity, {
-      toValue: 1,
-      duration: 180,
-      useNativeDriver: true,
-    }).start();
-  }, [opacity, positioned, visible]);
-
   // The Android back button skips the tour (or finishes it on the last step),
   // as the modal's onRequestClose used to.
   const onBackPress = onSkip ?? onPrimary;
@@ -251,13 +238,10 @@ export function SpotlightOverlay({
   if (!visible) return null;
 
   return (
-    <Animated.View
-      ref={rootRef}
-      style={[StyleSheet.absoluteFill, styles.layer, { opacity }]}
+    <FadeInLayer
+      rootRef={rootRef}
+      shown={positioned}
       onLayout={onRootLayout}
-      collapsable={false}
-      // Catch every touch so the screen underneath can't be used mid-tour.
-      onStartShouldSetResponder={() => true}
       testID={testID}
     >
       <View style={StyleSheet.absoluteFill} testID={`${testID}-surface`}>
@@ -377,6 +361,54 @@ export function SpotlightOverlay({
           </View>
         </View>
       </View>
+    </FadeInLayer>
+  );
+}
+
+/**
+ * The overlay's full-screen root: invisible until `shown`, then fades in.
+ *
+ * It owns its `Animated.Value` so the value lives exactly as long as the view it
+ * drives. The view is remounted for every tour step, and React Native detaches
+ * an unmounted view from its value a microtask later. A value that outlived the
+ * view could start animating before that and reach for the unmounted view.
+ */
+function FadeInLayer({
+  rootRef,
+  shown,
+  onLayout,
+  testID,
+  children,
+}: {
+  rootRef: React.RefObject<View | null>;
+  shown: boolean;
+  onLayout: (event: LayoutChangeEvent) => void;
+  testID: string;
+  children: React.ReactNode;
+}) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!shown) return;
+    const fade = Animated.timing(opacity, {
+      toValue: 1,
+      duration: 180,
+      useNativeDriver: true,
+    });
+    fade.start();
+    return () => fade.stop();
+  }, [opacity, shown]);
+
+  return (
+    <Animated.View
+      ref={rootRef}
+      style={[StyleSheet.absoluteFill, styles.layer, { opacity }]}
+      onLayout={onLayout}
+      collapsable={false}
+      // Catch every touch so the screen underneath can't be used mid-tour.
+      onStartShouldSetResponder={() => true}
+      testID={testID}
+    >
+      {children}
     </Animated.View>
   );
 }
