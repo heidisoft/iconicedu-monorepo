@@ -77,6 +77,11 @@ export function FamilyCurrenciesSection({
   const enabledId = React.useId();
   const regionalId = React.useId();
   const taken = new Set(data.currencies.map((row) => row.currency));
+  // ADR-040 §9: tutors by the currency they are paid in this month.
+  const tutorCounts = data.tutorCounts ?? {};
+  const tutorOnly = Object.entries(tutorCounts)
+    .filter(([currency, tutors]) => tutors > 0 && !taken.has(currency))
+    .sort(([a], [b]) => a.localeCompare(b));
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -143,6 +148,7 @@ export function FamilyCurrenciesSection({
               <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Status</TableHead>
               <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Prices round up to</TableHead>
               <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Families</TableHead>
+              <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Tutors paid</TableHead>
               <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6')}>
                 <span className="sr-only">Actions</span>
               </TableHead>
@@ -178,6 +184,9 @@ export function FamilyCurrenciesSection({
                   ) : null}
                 </TableCell>
                 <TableCell className="tabular-nums">{item.familyCount}</TableCell>
+                <TableCell className="tabular-nums">
+                  {tutorCounts[item.currency] ?? 0}
+                </TableCell>
                 <TableCell className="pr-6">
                   <AdminRowActions
                     name={`the ${item.currency} currency`}
@@ -195,6 +204,14 @@ export function FamilyCurrenciesSection({
           </TableBody>
         </Table>
       </div>
+      {tutorOnly.length ? (
+        <p className="text-muted-foreground text-sm">
+          Tutors are also paid in{' '}
+          {tutorOnly.map(([currency, tutors]) => `${currency} (${tutors})`).join(', ')},
+          which families can’t pay in. A tutor’s pay currency is set on their page in
+          Users.
+        </p>
+      ) : null}
 
       {data.review.length ? (
         <div className="space-y-2">

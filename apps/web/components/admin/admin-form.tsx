@@ -289,3 +289,50 @@ export function AdminFormStatus({
     </>
   );
 }
+
+/**
+ * The bar under a settings form that saves as a whole: whether anything is unsaved
+ * (or how the last save went), Discard, and Save. Save and Discard wait for a change.
+ */
+export function AdminSaveBar({
+  dirty,
+  pending = false,
+  error,
+  notice,
+  onDiscard,
+  saveLabel = 'Save',
+}: {
+  dirty: boolean;
+  pending?: boolean;
+  error?: string | null;
+  notice?: string | null;
+  onDiscard: () => void;
+  saveLabel?: string;
+}) {
+  return (
+    <AdminFormActions divider className="justify-between">
+      <div className="min-w-0">
+        {error || notice ? (
+          <AdminFormStatus error={error} notice={notice} />
+        ) : (
+          <p className="text-muted-foreground text-sm">
+            {dirty ? 'You have unsaved changes.' : 'No unsaved changes.'}
+          </p>
+        )}
+      </div>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={pending || !dirty}
+          onClick={onDiscard}
+        >
+          Discard
+        </Button>
+        <AdminSubmitButton pending={pending} pendingLabel="Saving" disabled={!dirty}>
+          {saveLabel}
+        </AdminSubmitButton>
+      </div>
+    </AdminFormActions>
+  );
+}

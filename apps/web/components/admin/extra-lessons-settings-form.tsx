@@ -11,10 +11,9 @@ import { Input } from '@iconicedu/ui-web';
 import {
   AdminField,
   AdminFieldGroup,
-  AdminFormActions,
   AdminFormStatus,
   AdminNativeCheckbox,
-  AdminSubmitButton,
+  AdminSaveBar,
   AdminToggleField,
 } from '@iconicedu/web/components/admin/admin-form';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
@@ -37,6 +36,7 @@ export function ExtraLessonsSettingsForm({
   /** Test seam. */
   save?: (settings: ExtraLessonsSettings) => Promise<unknown>;
 }) {
+  const [saved, setSaved] = React.useState(initial);
   const [weeklyLimit, setWeeklyLimit] = React.useState(String(initial.weeklyLimit));
   const [lookAheadDays, setLookAheadDays] = React.useState(String(initial.lookAheadDays));
   const [staffApproval, setStaffApproval] = React.useState(initial.staffApproval);
@@ -44,6 +44,18 @@ export function ExtraLessonsSettingsForm({
   const [pending, setPending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
+  const dirty =
+    weeklyLimit !== String(saved.weeklyLimit) ||
+    lookAheadDays !== String(saved.lookAheadDays) ||
+    staffApproval !== saved.staffApproval ||
+    payAfterUpfront !== saved.payAfterUpfront;
+  const discard = () => {
+    setWeeklyLimit(String(saved.weeklyLimit));
+    setLookAheadDays(String(saved.lookAheadDays));
+    setStaffApproval(saved.staffApproval);
+    setPayAfterUpfront(saved.payAfterUpfront);
+    setError(null);
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -56,7 +68,7 @@ export function ExtraLessonsSettingsForm({
       payAfterUpfront,
     });
     if (parsed.error) return setError(parsed.error);
-    const settings: ExtraLessonsSettings = { ...initial, ...parsed.settings };
+    const settings: ExtraLessonsSettings = { ...saved, ...parsed.settings };
     setPending(true);
     try {
       await (save
@@ -67,6 +79,7 @@ export function ExtraLessonsSettingsForm({
             scope: 'organization',
             settings: { ...settings },
           }));
+      setSaved(settings);
       setNotice('Saved.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save. Try again.');
@@ -79,6 +92,7 @@ export function ExtraLessonsSettingsForm({
     <form
       noValidate
       onSubmit={(event) => void submit(event)}
+      onChange={() => setNotice(null)}
       className="flex flex-col gap-4"
     >
       <AdminFieldGroup columns={2}>
@@ -139,14 +153,17 @@ export function ExtraLessonsSettingsForm({
           onChange={(event) => setPayAfterUpfront(event.target.checked)}
         />
       </AdminToggleField>
-      <AdminFormStatus error={error} notice={notice} />
       {canEdit ? (
-        <AdminFormActions>
-          <AdminSubmitButton pending={pending} pendingLabel="Saving">
-            Save
-          </AdminSubmitButton>
-        </AdminFormActions>
-      ) : null}
+        <AdminSaveBar
+          dirty={dirty}
+          pending={pending}
+          error={error}
+          notice={notice}
+          onDiscard={discard}
+        />
+      ) : (
+        <AdminFormStatus error={error} notice={notice} />
+      )}
     </form>
   );
 }

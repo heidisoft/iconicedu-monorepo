@@ -304,6 +304,44 @@ it('groups billing settings and picks currency and timezone from lists', async (
   );
 });
 
+it('keeps the academy currency once billing is set up, and points to General (ADR-040 §9)', async () => {
+  get.mockImplementation(async (path: string) =>
+    path.includes('/fx/')
+      ? { base: null, feedAvailable: false, feedRatesAsOf: null, rates: [] }
+      : {
+          ...overview,
+          settings: [
+            {
+              id: 'setting-1',
+              effectiveFrom: '2026-12-01',
+              current: true,
+              currency: 'AUD',
+              billingTimezone: 'Australia/Sydney',
+            },
+          ],
+        },
+  );
+  post.mockResolvedValue({});
+  render(<BillingSettingsEditor orgId="org-1" section="billing" />);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Change settings' }));
+  const form = await screen.findByRole('form', { name: 'Change settings' });
+  expect(within(form).queryByRole('combobox', { name: 'Currency' })).toBeNull();
+  expect(within(form).getByLabelText('Academy currency')).toHaveTextContent('AUD');
+  expect(within(form).getByRole('link', { name: 'Settings → General' })).toHaveAttribute(
+    'href',
+    '/admin/settings/general',
+  );
+  await userEvent.type(within(form).getByLabelText(/Reason for the change/), 'Notice');
+  await userEvent.click(
+    within(form).getByRole('button', { name: 'Publish billing settings' }),
+  );
+  expect(post).toHaveBeenCalledWith(
+    '/billing/org-1/settings',
+    expect.objectContaining({ currency: 'AUD' }),
+  );
+});
+
 it('changes only the academy family pricing rule, and links to subjects that have their own', async () => {
   const user = userEvent.setup();
   const row = { effectiveFrom: '2026-12-01', current: true, currency: 'AUD' };

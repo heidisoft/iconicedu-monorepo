@@ -44,6 +44,11 @@ export interface FamilyCurrencyReviewVM {
 export interface FamilyCurrenciesVM {
   academyCurrency: string;
   currencies: FamilyCurrencyRowVM[];
+  /**
+   * ADR-040 §9: active tutors paid in each currency this month, by currency.
+   * Tutors with no pay currency of their own count under the academy currency.
+   */
+  tutorCounts: Record<string, number>;
   /** Families to review, regional currencies first. */
   review: FamilyCurrencyReviewVM[];
 }
@@ -149,3 +154,23 @@ export const FAMILY_CURRENCY_COPY = {
     `To pay in ${currency}, save a card issued in a country that uses ${currency}, or ask the academy.`,
   failed: 'Could not change the currency.',
 } as const;
+
+/**
+ * ADR-040 §9: the academy currency, shown under Settings → General. It can
+ * change only until the first booking or payment: prices, ledgers and payouts
+ * are kept in it from then on.
+ */
+export interface AcademyCurrencyVM {
+  /** Null until billing is set up under Payments. */
+  currency: string | null;
+  /** A booking, credit account, lesson charge or payment exists. */
+  locked: boolean;
+  /** Not locked, and the caller holds `billing.settings`. */
+  canChange: boolean;
+}
+
+/** Staff change the academy currency before anything is booked or paid. */
+export interface SetAcademyCurrencyPayload {
+  currency: string;
+  reason: string;
+}

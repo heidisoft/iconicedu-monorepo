@@ -1,10 +1,21 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { isValidTimezone } from '@iconicedu/utils';
+import type {
+  AcademyCurrencyVM,
+  SetAcademyCurrencyPayload,
+} from '@iconicedu/shared-types';
+import { isCurrencyCode, isValidTimezone } from '@iconicedu/utils';
+import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireBillingStaff } from './require-billing-staff';
 import { parsePricingDate } from './tutoring-pricing-reader';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
+import { ACADEMY_CURRENCY_LOCKED, academyCurrencyLocked } from './academy-currency';
 
 export interface BillingSettingsSubmission {
   effectiveFrom: string;
@@ -128,6 +139,17 @@ export class BillingSettingsService {
     };
     try {
       return await this.prisma.$transaction(async (tx) => {
+        // ADR-040 §9: the academy currency changes only under Settings → General,
+        // which moves every setting and family with it. Here it stays as it is.
+        const latest = await tx.orgBillingSetting.findFirst({
+          where: { orgId },
+          orderBy: { effectiveFrom: 'desc' },
+          select: { currency: true },
+        });
+        if (latest && latest.currency !== input.currency)
+          throw new BadRequestException(
+            'Change the academy currency under Settings → General.',
+          );
         const setting = await tx.orgBillingSetting.create({
           data: {
             orgId,
@@ -157,6 +179,95 @@ export class BillingSettingsService {
     } catch (error) {
       rethrowConflict(error);
     }
+  }
+
+  /** ADR-040 §9: the academy currency, for Settings → General. Any staff member may read it. */
+  async academyCurrency(authUserId: string, orgId: string): Promise<AcademyCurrencyVM> {
+    const access = await loadOrgAccess(authUserId, orgId);
+    if (access.permissions.length === 0)
+      throw new ForbiddenException('Staff access required');
+    return this.academyCurrencyView(
+      this.prisma,
+      orgId,
+      access.permissions.includes('billing.settings'),
+    );
+  }
+
+  /**
+   * ADR-040 §9: change the academy currency before anything is booked or paid.
+   * Every billing setting moves to it (none has priced anything yet), and so does
+   * each family that had chosen the old one.
+   */
+  async setAcademyCurrency(
+    authUserId: string,
+    orgId: string,
+    input: SetAcademyCurrencyPayload,
+  ): Promise<AcademyCurrencyVM> {
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.settings');
+    const currency = input.currency.toUpperCase();
+    if (!isCurrencyCode(currency)) throw new BadRequestException('Unknown currency');
+    const reason = input.reason.trim();
+    if (!reason) throw new BadRequestException('A reason is required');
+    return this.prisma.$transaction(async (tx) => {
+      // One change at a time.
+      await tx.$executeRaw`select pg_advisory_xact_lock(hashtext(${'academy-currency:' + orgId}))`;
+      const latest = await tx.orgBillingSetting.findFirst({
+        where: { orgId },
+        orderBy: { effectiveFrom: 'desc' },
+        select: { currency: true },
+      });
+      if (!latest)
+        throw new ConflictException('Set up billing under Settings → Payments first.');
+      if (await academyCurrencyLocked(tx, orgId))
+        throw new ConflictException(ACADEMY_CURRENCY_LOCKED);
+      if (latest.currency !== currency) {
+        const settings = await tx.orgBillingSetting.updateMany({
+          where: { orgId },
+          data: { currency },
+        });
+        const families = await tx.$executeRaw`
+          insert into public.family_billing_currencies
+            (org_id, family_id, currency, changed_by_kind, reason, created_by_account_id)
+          select latest.org_id, latest.family_id, ${currency}, 'staff', ${reason}, ${actorId}::uuid
+            from (
+              select distinct on (choice.family_id) choice.org_id, choice.family_id, choice.currency
+                from public.family_billing_currencies choice
+               where choice.org_id = ${orgId}::uuid
+               order by choice.family_id, choice.created_at desc, choice.id desc
+            ) latest
+           where latest.currency = ${latest.currency}
+        `;
+        await recordBillingAudit(tx, {
+          orgId,
+          actorKind: 'staff',
+          actorId,
+          action: 'academy_currency_changed',
+          targetId: orgId,
+          reason,
+          requestSource: 'billing-api',
+          beforeValues: { currency: latest.currency },
+          afterValues: { currency, settings: settings.count, families },
+        });
+      }
+      return this.academyCurrencyView(tx, orgId, true);
+    });
+  }
+
+  private async academyCurrencyView(
+    db: Pick<Prisma.TransactionClient, 'orgBillingSetting' | '$queryRaw'>,
+    orgId: string,
+    canEdit: boolean,
+  ): Promise<AcademyCurrencyVM> {
+    const [latest, locked] = await Promise.all([
+      db.orgBillingSetting.findFirst({
+        where: { orgId },
+        orderBy: { effectiveFrom: 'desc' },
+        select: { currency: true },
+      }),
+      academyCurrencyLocked(db, orgId),
+    ]);
+    const currency = latest?.currency ?? null;
+    return { currency, locked, canChange: canEdit && !locked && currency !== null };
   }
 
   async publishOffering(

@@ -11,7 +11,7 @@ import type {
   StripeTaxSyncResultVM,
   TaxRateRowVM,
 } from '@iconicedu/shared-types';
-import { currencyOptionsWith } from '@iconicedu/utils';
+import { currencyDisplayName, currencyOptionsWith } from '@iconicedu/utils';
 import { useAdminMenuOptions } from '@iconicedu/web/components/admin/admin-area-menu';
 import {
   AdminField,
@@ -56,6 +56,33 @@ import type { BillingSection } from './payment-settings-sections';
 import { FamilyCurrenciesSection } from './family-currencies-section';
 import { FamilyPricingByCurrency } from './pricing-sections';
 import { useBillingSettings } from './use-billing-settings';
+
+/**
+ * ADR-040 §9: once billing is set up, the academy currency changes only under
+ * Settings → General, which moves every setting and family with it.
+ */
+function AcademyCurrencyField({ currency }: { currency: string }) {
+  const menu = useAdminMenuOptions();
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-sm font-medium">Currency</span>
+      <p className="text-sm" aria-label="Academy currency">
+        {currency} · {currencyDisplayName(currency)}
+      </p>
+      <input type="hidden" name="currency" value={currency} />
+      <p className="text-muted-foreground text-xs">
+        Change it in{' '}
+        <Link
+          href={`${menu?.basePath ?? ''}/admin/settings/general`}
+          className="underline underline-offset-4"
+        >
+          Settings → General
+        </Link>
+        , until the first booking or payment.
+      </p>
+    </div>
+  );
+}
 
 /**
  * Staff billing settings (TASK-027): tenant billing rules, the all-subjects class
@@ -273,12 +300,16 @@ export function BillingSettingsEditor({
                 legend="Currency and time"
                 description="The currency every price, bill and payout uses, and the timezone billing days are counted in."
               >
-                <Select
-                  label="Currency"
-                  name="currency"
-                  options={currencyOptionsWith(seed?.currency ?? 'USD')}
-                  defaultValue={seed?.currency ?? 'USD'}
-                />
+                {seed ? (
+                  <AcademyCurrencyField currency={seed.currency} />
+                ) : (
+                  <Select
+                    label="Currency"
+                    name="currency"
+                    options={currencyOptionsWith('USD')}
+                    defaultValue="USD"
+                  />
+                )}
                 <Select
                   label="Billing timezone"
                   name="billingTimezone"

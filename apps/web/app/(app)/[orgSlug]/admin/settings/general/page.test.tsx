@@ -25,6 +25,11 @@ vi.mock('./org-general-settings-dashboard', () => ({
     <div data-testid="settings-dashboard">{orgId}</div>
   ),
 }));
+vi.mock('./academy-currency-card', () => ({
+  AcademyCurrencyCard: ({ orgId }: { orgId: string }) => (
+    <div data-testid="academy-currency">{orgId}</div>
+  ),
+}));
 vi.mock('@iconicedu/web/components/admin/admin-page-layout', () => ({
   AdminPageShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   AdminPageHeading: ({ title }: { title: string }) => <h1>{title}</h1>,
@@ -49,6 +54,7 @@ describe('organization general settings page', () => {
     render(await Page({ params: Promise.resolve({ orgSlug: 'iconic-academy' }) }));
 
     expect(screen.getByTestId('settings-dashboard')).toHaveTextContent('org-1');
+    expect(screen.getByTestId('academy-currency')).toHaveTextContent('org-1');
     expect(requireAdminOrgContext).toHaveBeenCalledWith('org-1');
     expect(notFoundMock).not.toHaveBeenCalled();
   });

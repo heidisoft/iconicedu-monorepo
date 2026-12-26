@@ -315,6 +315,16 @@ and the gift fee columns.
 
 ## Family Currencies (ADR-035 Phase 3)
 
+The **academy currency** is the one every price, ledger and payout is kept in. Settings →
+**General** shows it ([ADR-040](../decisions/040-admin-polish-no-extra-fees-and-org-add-ons.md)
+§9). Staff with `billing.settings` can change it there until the organization's first booking
+hold, family credit account, lesson charge or payment
+(`PUT /billing/:orgId/settings/academy-currency`, audited as
+`billing.academy_currency_changed`). A change moves every `org_billing_settings` row and each
+family that had chosen the old currency; amounts already set keep their numbers. After that it
+is read-only, and publishing billing settings with another currency is refused. The billing
+settings form shows it read-only once billing is set up.
+
 An organization can bill families in currencies other than its own. Until staff enable another
 currency, every family is quoted and billed in the academy currency, and the family's and the
 staff currency card stay hidden.
@@ -323,7 +333,9 @@ staff currency card stay hidden.
   `family_currency_settings` row: on or off, and an optional rounding step
   (`POST /billing/:orgId/pricing/family-currencies`, audited as
   `billing.family_currencies_published`). Check the academy's Stripe account can charge the
-  currency first. The academy currency is always on; staff can change only its step.
+  currency first. The academy currency is always on; staff can change only its step. Each
+  currency shows how many families pay in it and how many active tutors are paid in it this
+  month; currencies only tutors are paid in are listed under the table.
 - **Rounding.** Every lesson price a family sees, in every currency including the academy's,
   rounds **up** to the currency's step, so families see $12 rather than $11.54. The step is a
   whole unit by default, or the built-in step for currencies such as LKR 50, INR 10 and JPY 50

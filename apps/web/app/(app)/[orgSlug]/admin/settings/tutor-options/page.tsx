@@ -6,6 +6,7 @@ import {
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
 import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
+import { AdminEditorCard } from '@iconicedu/web/components/admin/admin-editor-tabs';
 import { TutorOptionsGrid } from '@iconicedu/web/components/admin/tutor-options-grid';
 import { ExtraLessonsSettingsForm } from '@iconicedu/web/components/admin/extra-lessons-settings-form';
 import { OfferClassesSettingsForm } from '@iconicedu/web/components/admin/offer-classes-settings-form';
@@ -39,64 +40,49 @@ export default async function AdminTutorOptionsPage({
         description="What tutors may do themselves. Set the academy default, then change it for a subject. To change it for one tutor, open them in Users."
       />
       {view ? (
-        <>
-          <TutorOptionsGrid
-            orgId={org.id}
-            caption="Tutor options for the academy and each subject"
-            subjects={view.subjects}
-            initialRules={view.rules}
-            canEdit={view.canEdit}
-            rows={[
-              { key: 'organization', label: 'Every tutor', scope: 'organization' },
-              ...view.subjects.map((subject) => ({
-                key: `subject:${subject.id}`,
-                label: subject.name,
-                scope: 'subject' as const,
-                subjectId: subject.id,
-              })),
-            ]}
-          />
-          <section
-            className="flex flex-col gap-3"
-            aria-labelledby="extra-lessons-heading"
+        <div className="flex flex-col gap-4">
+          <AdminEditorCard
+            title="What tutors may do"
+            description="Each change saves at once. A subject left on the academy setting follows it."
           >
-            <div>
-              <h2 id="extra-lessons-heading" className="text-base font-semibold">
-                Extra lessons tutors propose
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                Where Propose extra lessons is on, a tutor offers one-off lessons from
-                their free times; the family accepts some or all, and pays first if their
-                credit doesn’t cover them. These apply across the academy.
-              </p>
-            </div>
+            <TutorOptionsGrid
+              orgId={org.id}
+              caption="Tutor options for the academy and each subject"
+              subjects={view.subjects}
+              initialRules={view.rules}
+              canEdit={view.canEdit}
+              rows={[
+                { key: 'organization', label: 'Every tutor', scope: 'organization' },
+                ...view.subjects.map((subject) => ({
+                  key: `subject:${subject.id}`,
+                  label: subject.name,
+                  scope: 'subject' as const,
+                  subjectId: subject.id,
+                })),
+              ]}
+            />
+          </AdminEditorCard>
+          <AdminEditorCard
+            title="Extra lessons tutors propose"
+            description="Where Propose extra lessons is on, a tutor offers one-off lessons from their free times; the family accepts some or all, and pays first if their credit doesn’t cover them. These apply across the academy."
+          >
             <ExtraLessonsSettingsForm
               orgId={org.id}
               initial={view.extraLessons}
               canEdit={view.canEdit}
             />
-          </section>
-          <section
-            className="flex flex-col gap-3"
-            aria-labelledby="offer-classes-heading"
+          </AdminEditorCard>
+          <AdminEditorCard
+            title="New classes tutors offer"
+            description="Where Offer new classes is on, a tutor offers a weekly time to a family they teach, for a brother or sister. The family adds or chooses the child and books it at the usual price. This applies across the academy."
           >
-            <div>
-              <h2 id="offer-classes-heading" className="text-base font-semibold">
-                New classes tutors offer
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                Where Offer new classes is on, a tutor offers a weekly time to a family
-                they teach, for a brother or sister. The family adds or chooses the child
-                and books it at the usual price. This applies across the academy.
-              </p>
-            </div>
             <OfferClassesSettingsForm
               orgId={org.id}
               initial={view.offerClasses}
               canEdit={view.canEdit}
             />
-          </section>
-        </>
+          </AdminEditorCard>
+        </div>
       ) : (
         <p role="status" className="text-sm text-muted-foreground">
           Tutor options could not be loaded. Reload the page to try again.

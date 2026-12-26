@@ -101,6 +101,7 @@ describeDb('family currencies (database)', () => {
       });
       await expect(service.overview('auth', ids.org)).resolves.toEqual({
         academyCurrency: 'USD',
+        tutorCounts: {},
         currencies: [
           expect.objectContaining({ currency: 'USD', academy: true, familyCount: 1 }),
           expect.objectContaining({
@@ -147,6 +148,32 @@ describeDb('family currencies (database)', () => {
       await expect(usdPricing()).resolves.toEqual({
         currency: 'USD',
         roundingStepMinor: 500,
+      });
+    }));
+
+  it('counts active tutors by the currency they are paid in this month', () =>
+    inRollback(async (service, tx, ids) => {
+      const tutor = async (status = 'active') => {
+        const account = randomUUID();
+        const profile = randomUUID();
+        await tx.$executeRaw`insert into public.accounts (id, org_id, status) values (${account}::uuid, ${ids.org}::uuid, ${status})`;
+        await tx.$executeRaw`insert into public.profiles (id, org_id, account_id, kind) values (${profile}::uuid, ${ids.org}::uuid, ${account}::uuid, 'educator')`;
+        await tx.$executeRaw`insert into public.educator_profiles (profile_id, org_id) values (${profile}::uuid, ${ids.org}::uuid)`;
+        return profile;
+      };
+      const payIn = (profile: string, currency: string, month: string) =>
+        tx.$executeRaw`insert into public.tutor_pay_currencies
+          (org_id, tutor_profile_id, currency, effective_month, reason, created_by_account_id)
+          values (${ids.org}::uuid, ${profile}::uuid, ${currency}, ${month}::date, 'Spec', ${ids.staff}::uuid)`;
+      await tutor(); // No pay currency of their own: the academy's.
+      await payIn(await tutor(), 'LKR', '2026-01-01');
+      await payIn(await tutor(), 'LKR', '2026-01-01');
+      // Paid in AUD only from a month that hasn't started: still USD now.
+      await payIn(await tutor(), 'AUD', '2999-01-01');
+      // Suspended tutors aren't counted.
+      await payIn(await tutor('suspended'), 'LKR', '2026-01-01');
+      await expect(service.overview('auth', ids.org)).resolves.toMatchObject({
+        tutorCounts: { USD: 2, LKR: 2 },
       });
     }));
 

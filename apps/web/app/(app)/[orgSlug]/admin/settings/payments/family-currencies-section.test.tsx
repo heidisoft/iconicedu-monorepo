@@ -6,6 +6,7 @@ import { FamilyCurrenciesSection } from './family-currencies-section';
 
 const data = {
   academyCurrency: 'USD',
+  tutorCounts: { USD: 4, GBP: 2 },
   currencies: [
     {
       currency: 'USD',
@@ -43,6 +44,18 @@ it('lists the currencies families pay in, with their rounding steps (ADR-035 pha
   const table = screen.getByRole('table', { name: 'Family currencies' });
   expect(within(table).getByText('Academy currency')).toBeTruthy();
   expect(within(table).getAllByText(/\(default\)/)).toHaveLength(2);
+});
+
+it('shows how many tutors are paid in each currency, beside families (ADR-040 §9)', () => {
+  render(<FamilyCurrenciesSection data={data} publish={vi.fn()} />);
+  const table = screen.getByRole('table', { name: 'Family currencies' });
+  expect(within(table).getByRole('columnheader', { name: 'Tutors paid' })).toBeTruthy();
+  const usd = within(table).getByText('USD').closest('tr')!;
+  const lkr = within(table).getByText('LKR').closest('tr')!;
+  expect(within(usd).getByText('4')).toBeTruthy();
+  expect(within(lkr).getByText('0')).toBeTruthy();
+  // A currency only tutors are paid in is named under the table.
+  expect(screen.getByText(/Tutors are also paid in GBP \(2\)/)).toBeTruthy();
 });
 
 it('changes only the rounding step of the academy currency, which stays enabled', async () => {

@@ -1,10 +1,12 @@
 import {
   Body,
   Controller,
+  Get,
   Header,
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -121,6 +123,16 @@ class PublishClassOfferingDto
   introductoryOffer?: 'none' | 'first_recurring_lesson_free' | 'first_week_free';
 }
 
+class SetAcademyCurrencyDto {
+  @Matches(/^[A-Za-z]{3}$/)
+  currency!: string;
+
+  @IsString()
+  @Length(1, 500)
+  @Matches(/\S/)
+  reason!: string;
+}
+
 @Controller('billing/:orgId/settings')
 @UseGuards(AuthGuard)
 export class BillingSettingsController {
@@ -134,6 +146,25 @@ export class BillingSettingsController {
     @Body() body: PublishBillingSettingsDto,
   ) {
     return this.settings.publishSettings(req.user.id, orgId, body);
+  }
+
+  @Get('academy-currency')
+  @Header('Cache-Control', 'no-store')
+  academyCurrency(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ) {
+    return this.settings.academyCurrency(req.user.id, orgId);
+  }
+
+  @Put('academy-currency')
+  @Header('Cache-Control', 'no-store')
+  setAcademyCurrency(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: SetAcademyCurrencyDto,
+  ) {
+    return this.settings.setAcademyCurrency(req.user.id, orgId, body);
   }
 
   @Post('offerings')

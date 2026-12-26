@@ -245,7 +245,12 @@ Each step is one change, with tests, merged on its own:
      API, in SQL where other functions ask, and on web and mobile.
    - **Learning spaces** was dropped as an add-on on 2026-12-26: in this product learning
      spaces are the classrooms, which are core.
-8. Tutor options layout, academy currency, tutors per currency (§9).
+8. Tutor options layout, academy currency, tutors per currency (§9). Built 2026-12-26
+   (`20261231060000_academy_currency_changed_audit.sql`): Tutor options has a card per group and
+   a save bar on its two settings forms; Settings → General changes the academy currency until
+   the first booking hold, family credit account, lesson charge or payment, moving every billing
+   setting and each family that had chosen the old one; Currencies shows tutors paid in each
+   currency.
 9. Booking starts on a student, and the parent's mobile home (§9).
 
 ## Alternatives considered

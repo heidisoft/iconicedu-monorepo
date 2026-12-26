@@ -32,7 +32,10 @@ to one subject, so its subject cells show "—" and the API refuses a subject ru
 
 ## Where To Change It
 
-- **Every tutor, or every tutor of a subject:** Admin → Settings → **Tutor options**.
+- **Every tutor, or every tutor of a subject:** Admin → Settings → **Tutor options**. The page
+  has a card for each group: **What tutors may do** (the grid; each change saves at once), and
+  the academy's **Extra lessons tutors propose** and **New classes tutors offer** settings, which
+  save together from a bar under each card with **Discard** and **Save**.
 - **One tutor, or one tutor in one subject:** Admin → Users, open the tutor, then the
   **Self-service** tab. It has one card for each option, with a row for all their subjects and,
   where the option is set by subject, one for each subject. Each row shows what applies now

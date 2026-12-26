@@ -33,7 +33,7 @@ export async function readFamilyCurrenciesVM(
   orgId: string,
   academyCurrency: string,
 ): Promise<FamilyCurrenciesVM> {
-  const [settings, counts, [total], review] = await Promise.all([
+  const [settings, counts, [total], review, tutors] = await Promise.all([
     readFamilyCurrencySettings(db, orgId, academyCurrency),
     db.$queryRaw<Array<{ currency: string; families: bigint }>>`
       select latest.currency, count(*)::bigint as families
@@ -95,6 +95,28 @@ export async function readFamilyCurrenciesVM(
        where latest.currency <> ${academyCurrency}
        order by family.display_name, latest.family_id
     `,
+    // ADR-040 §9: active tutors by the currency they are paid in this month.
+    db.$queryRaw<Array<{ currency: string; tutors: bigint }>>`
+      select coalesce(pay.currency, ${academyCurrency}) as currency,
+             count(*)::bigint as tutors
+        from public.profiles profile
+        join public.accounts account
+          on account.org_id = profile.org_id and account.id = profile.account_id
+         and account.status = 'active' and account.deleted_at is null
+        join public.educator_profiles tutor
+          on tutor.org_id = profile.org_id and tutor.profile_id = profile.id
+         and tutor.deleted_at is null
+        left join lateral (
+          select choice.currency from public.tutor_pay_currencies choice
+           where choice.org_id = profile.org_id and choice.tutor_profile_id = profile.id
+             and choice.effective_month <= date_trunc('month', current_date)::date
+           order by choice.effective_month desc
+           limit 1
+        ) pay on true
+       where profile.org_id = ${orgId}::uuid and profile.kind = 'educator'
+         and profile.deleted_at is null
+       group by 1
+    `,
   ]);
   const byCurrency = new Map(counts.map((row) => [row.currency, Number(row.families)]));
   const elsewhere = [...byCurrency.entries()]
@@ -102,6 +124,9 @@ export async function readFamilyCurrenciesVM(
     .reduce((sum, [, families]) => sum + families, 0);
   return {
     academyCurrency,
+    tutorCounts: Object.fromEntries(
+      tutors.map((row) => [row.currency, Number(row.tutors)]),
+    ),
     currencies: [...settings.values()].map((state) => ({
       currency: state.currency,
       academy: state.currency === academyCurrency,

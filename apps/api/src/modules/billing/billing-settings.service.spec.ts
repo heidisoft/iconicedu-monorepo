@@ -33,7 +33,7 @@ const offering: ClassOfferingSubmission = {
 
 describe('BillingSettingsService', () => {
   const tx = {
-    orgBillingSetting: { create: jest.fn() },
+    orgBillingSetting: { create: jest.fn(), findFirst: jest.fn() },
     tutoringClassOffering: { create: jest.fn() },
     auditEvent: fakeBillingAuditWriter(jest.fn()),
   };
@@ -46,6 +46,7 @@ describe('BillingSettingsService', () => {
     jest.clearAllMocks();
     jest.mocked(requireBillingStaff).mockResolvedValue('staff-a');
     tx.orgBillingSetting.create.mockResolvedValue({ id: 'setting-a' });
+    tx.orgBillingSetting.findFirst.mockResolvedValue({ currency: 'USD' });
     tx.tutoringClassOffering.create.mockResolvedValue({ id: 'offering-a' });
   });
 
@@ -69,6 +70,18 @@ describe('BillingSettingsService', () => {
         afterValues: expect.objectContaining({ rateChangeNoticeDays: 30 }),
       }),
     });
+  });
+
+  it('keeps the academy currency: it changes only under Settings → General (ADR-040)', async () => {
+    await expect(
+      service.publishSettings('user-a', 'org-a', { ...settings, currency: 'GBP' }),
+    ).rejects.toThrow('Settings → General');
+    expect(tx.orgBillingSetting.create).not.toHaveBeenCalled();
+    // The first settings choose it.
+    tx.orgBillingSetting.findFirst.mockResolvedValue(null);
+    await expect(
+      service.publishSettings('user-a', 'org-a', { ...settings, currency: 'GBP' }),
+    ).resolves.toEqual({ id: 'setting-a' });
   });
 
   it.each([
