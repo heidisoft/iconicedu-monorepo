@@ -1,7 +1,7 @@
 # ADR-038 — Finish moving frontend table access to apps/api, in phases
 
 **Date:** 2026-12-25
-**Status:** Accepted (phases 0, 1 and 2 built 2026-12-25)
+**Status:** Accepted; done 2026-12-26 (every phase built, the baseline deleted)
 
 Carries out [ADR-004](004-api-first-frontend-boundary.md), which made `apps/api` the only owner of
 table reads and writes and left the frontends' existing direct table access as "migration debt".
@@ -496,6 +496,11 @@ Once the last entry is gone:
 - the baseline file is deleted;
 - the guard rejects every direct table call in `apps/web` and `apps/mobile`;
 - ADR-004's Compliance section is updated to say so.
+
+Done on 2026-12-26. The baseline file and `pnpm guard:frontend-table-access:update` are gone.
+The guard has no exception list and fails on any table call in either frontend; the guard's
+tests show that it does and that the tree has none. A planted read made it fail. ADR-004's
+Compliance section and `AGENTS.md` say so.
 
 ### 4. The service-role key in web is a separate decision
 

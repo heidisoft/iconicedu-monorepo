@@ -51,7 +51,6 @@ Web/Mobile UI (Server Component or screen)
 
 - **Inconsistent data-access layer inside apps/api**: runtime queries go through the Supabase client (`createSupabaseServiceClient`/`createSupabaseSessionClient`); `PrismaService` is still wired but no longer queried. Prisma connects as a database owner and bypasses RLS, so any new Prisma query needs the same explicit authorization as a service-role query.
 - **DTO validation gap**: a global `ValidationPipe` is registered and `class-validator`/`class-transformer` are dependencies, but no `class-validator` decorators exist anywhere in `apps/api/src` — validation is instead hand-rolled per-DTO (e.g. `apps/api/src/modules/schedules/dto/replace-schedules.dto.ts`), so the global pipe is effectively inert and validation coverage depends on each module remembering to hand-roll checks. See [CONCERNS.md](CONCERNS.md).
-- **Dual data-fetching pattern in `apps/web`**: some Server Components go through `createApiClient` (the documented/enforced path), others (e.g. `apps/web/lib/org/builders/org.builder.ts`) query Supabase directly — both patterns coexist in production code, which is exactly the "migration debt" ADR-004 acknowledges but does not fully track.
 
 ### 6) Evidence
 

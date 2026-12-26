@@ -44,7 +44,7 @@ Everything else goes through `apps/api`:
 - privileged operations and service-role credentials; and
 - API endpoints required by new web or mobile features.
 
-`pnpm guard:frontend-table-access` blocks new `supabase.from(...)` reads in either frontend. Legacy reads are baselined in `scripts/frontend-table-access-baseline.json`; when you migrate one, regenerate the baseline with `pnpm guard:frontend-table-access:update`. Never add entries to it.
+`pnpm guard:frontend-table-access` fails on any `supabase.from(...)` in either frontend. There is no baseline and no exception list: a new read needs an `apps/api` endpoint.
 
 ### API Clients
 
