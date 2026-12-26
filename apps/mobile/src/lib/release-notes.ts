@@ -15,11 +15,13 @@ export type ReleaseNotes = {
 };
 
 export const currentReleaseNotes: ReleaseNotes = {
-  id: '2026-11-25-mobile-onboarding-updates',
+  id: '2026-12-tutoring-billing-and-support',
   title: "What's new in ICONIC Academy",
   items: [
-    'Set up your profile with a display name and easier birth year and grade selection.',
-    'Find your country, region, and time zone with searchable options during setup.',
-    'App updates download quietly and apply the next time the app starts, without interrupting your current work.',
+    'Families can book weekly classes, pay, and see credit and receipts in Billing.',
+    'Tutors can set classroom rates and follow their earnings.',
+    'Ask support a question, privately if you need to, and see where it is.',
+    'Report a message that worries you, and browse channels you can join.',
+    'See who on our team looks after your family.',
   ],
 };

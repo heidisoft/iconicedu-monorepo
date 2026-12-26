@@ -122,7 +122,8 @@ export async function createAudienceFixture() {
       sql(`delete from public.accounts where auth_user_id='${data.user.id}';
         insert into public.accounts(id,org_id,auth_user_id,email,email_verified,phone_e164,phone_verified,onboarding_completed_at) values ('${account}','${orgId}','${data.user.id}','${email}',true,'+1202555010${index}',true,now());
         insert into public.user_roles(org_id,account_id,role_key) values ('${orgId}','${account}','${role}');
-        insert into public.profiles(id,org_id,account_id,kind,display_name,first_name,last_name,avatar_source,timezone,city,region,country_code,postal_code) values ('${profile}','${orgId}','${account}','${kind}','${name}','E2E','${role}','seed','America/New_York','New York','New York','US','10001');
+        insert into public.profiles(id,org_id,account_id,kind,display_name,first_name,last_name,avatar_source,timezone,region,country_code) values ('${profile}','${orgId}','${account}','${kind}','${name}','E2E','${role}','seed','America/New_York','New York','US');
+        insert into public.profile_private_details(profile_id,org_id,city,postal_code) values ('${profile}','${orgId}','New York','10001');
         ${index < 7 ? `insert into public.channel_members(org_id,channel_id,profile_id) values ('${org}','${channel}','${profile}');` : ''}`);
       if (kind === 'staff')
         sql(
