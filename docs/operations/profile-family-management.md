@@ -110,13 +110,13 @@ cleanup on failure, whose writes are also audited. Never copy audit snapshots
 into application logs or support messages.
 
 Members of an organization read each other's profiles (names and avatars appear across
-chats), but not the staff-only columns `notes_internal` and `lead_source`
-(`20261230030000_profile_staff_columns_private.sql`): signed-in users hold column grants
-on `profiles` for every other column, and only the API's service role reads those two. A
-query with the user's session must name its columns, because `select('*')` on `profiles`
-is refused. A migration that adds a column to `profiles` must grant it to
-`authenticated` (or keep it staff-only on purpose); `profile-columns.live.db.spec.ts`
-fails until it does.
+chats), and read them whole: `select('*')` on `profiles` works with the user's session.
+What staff note about a person (`notes_internal`, `lead_source`) is in
+`profile_staff_notes`, which only the API's service role can read or write
+(`20261230050000_profile_staff_notes_own_table.sql`). Don't keep something staff-only as a
+column on `profiles` with a column revoke: Postgres then refuses every `select *` on the
+table, including PostgREST's embedded `profiles(*)`. `profile-columns.live.db.spec.ts`
+fails if any `profiles` column is unreadable to signed-in users.
 
 Apply `20261126170000_profile_family_settings.sql`,
 `20261126190000_profile_section_updates.sql` and

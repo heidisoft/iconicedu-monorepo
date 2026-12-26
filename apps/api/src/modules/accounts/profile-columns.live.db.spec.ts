@@ -9,14 +9,11 @@ import {
 
 const describeLive = liveTestsEnabled ? describe : describe.skip;
 
-/** Staff's own columns on a profile; only the API (service role) reads or writes them. */
-const STAFF_ONLY = ['notes_internal', 'lead_source'];
-
 /**
- * Members read each other's profiles (names, avatars) but never what staff note about
- * them (migration 20261230030000).
+ * Members read each other's profiles whole (names, avatars, `select *`), and never what staff
+ * note about a person, which lives in profile_staff_notes (migration 20261230050000).
  */
-describeLive('profile columns members may read (live)', () => {
+describeLive('profiles and staff notes members may read (live)', () => {
   let world: LiveConversations;
   let prisma: PrismaClient;
   let staff: Person, mum: Person, dad: Person;
@@ -39,59 +36,65 @@ describeLive('profile columns members may read (live)', () => {
       world.person('guardian', { name: 'Dad' }),
     ]);
     await prisma.$executeRaw`
-      update public.profiles set notes_internal = 'Late payer', lead_source = 'Flyer'
-       where id = ${dad.profileId}::uuid`;
+      insert into public.profile_staff_notes (profile_id, org_id, notes_internal, lead_source)
+      values (${dad.profileId}::uuid, ${world.orgId}::uuid, 'Late payer', 'Flyer')`;
   }, 60_000);
   afterAll(async () => {
     await prisma?.$disconnect();
     await world?.stop();
   }, 60_000);
 
-  it('shows another member’s name but never staff’s notes', async () => {
-    const { data, error } = await as(mum)
-      .from('profiles')
-      .select('id, display_name')
-      .eq('id', dad.profileId)
-      .single<{ id: string; display_name: string }>();
-    expect(error).toBeNull();
-    expect(data?.display_name).toBeTruthy();
+  it('lets a member read profiles whole, as the apps do with select *', async () => {
     for (const person of [mum, staff]) {
-      const notes = await as(person)
+      const everything = await as(person)
         .from('profiles')
-        .select('notes_internal')
-        .eq('id', dad.profileId);
+        .select('*')
+        .eq('id', dad.profileId)
+        .single<Record<string, unknown>>();
+      expect(everything.error).toBeNull();
+      expect(everything.data?.display_name).toBeTruthy();
+      expect(everything.data).not.toHaveProperty('notes_internal');
+    }
+    // An embedded read, as the API's joins make.
+    const embedded = await as(mum)
+      .from('accounts')
+      .select('id, profile:profiles!account_id(*)')
+      .eq('id', mum.accountId)
+      .single();
+    expect(embedded.error).toBeNull();
+  });
+
+  it('keeps staff’s notes from every member, staff included', async () => {
+    for (const person of [mum, staff]) {
+      const notes = await as(person).from('profile_staff_notes').select('*');
       expect(notes.error?.message).toMatch(/permission denied/);
-      const everything = await as(person).from('profiles').select('*').limit(1);
-      expect(everything.error?.message).toMatch(/permission denied/);
+      const write = await as(person).from('profile_staff_notes').insert({
+        profile_id: person.profileId,
+        org_id: world.orgId,
+        notes_internal: 'mine',
+      });
+      expect(write.error?.message).toMatch(/permission denied/);
     }
   });
 
-  it('lets a member edit their own profile, but not staff’s columns', async () => {
+  it('lets a member edit their own profile', async () => {
     const own = await as(mum)
       .from('profiles')
       .update({ bio: 'Hello' })
       .eq('id', mum.profileId)
       .select('bio');
     expect(own.error).toBeNull();
-    const notes = await as(mum)
-      .from('profiles')
-      .update({ notes_internal: 'mine' })
-      .eq('id', mum.profileId);
-    expect(notes.error?.message).toMatch(/permission denied/);
   });
 
-  it('grants members every other column, including ones added later', async () => {
-    const rows = await prisma.$queryRaw<Array<{ column: string; missing: string[] }>>`
-      select c.column_name as "column",
-             array(select p from unnest(array['SELECT', 'INSERT', 'UPDATE']) as p
-                    where not has_column_privilege('authenticated', 'public.profiles',
-                                                   c.column_name, p)) as missing
+  it('grants members every column of profiles, including ones added later', async () => {
+    const rows = await prisma.$queryRaw<Array<{ column: string }>>`
+      select c.column_name as "column"
         from information_schema.columns c
-       where c.table_schema = 'public' and c.table_name = 'profiles'`;
-    const wrong = rows.filter((row) =>
-      STAFF_ONLY.includes(row.column) ? row.missing.length < 3 : row.missing.length > 0,
-    );
-    // A new column must be granted to members in its migration, or kept off with these.
-    expect(wrong).toEqual([]);
+       where c.table_schema = 'public' and c.table_name = 'profiles'
+         and not has_column_privilege('authenticated', 'public.profiles', c.column_name,
+                                      'SELECT')`;
+    // Something only staff may see belongs in profile_staff_notes, not a revoked column:
+    // a column revoke makes every `select *` on profiles fail.
+    expect(rows).toEqual([]);
   });
 });

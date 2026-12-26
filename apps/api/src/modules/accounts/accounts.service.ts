@@ -135,14 +135,21 @@ export class AccountsService {
           region: null,
           city: null,
           postal_code: null,
-          notes_internal: null,
-          lead_source: null,
           deleted_at: deletedAt,
           updated_at: deletedAt,
         })
         .in('id', profileIds);
       if (profileUpdateError) {
         throw new InternalServerErrorException(profileUpdateError.message);
+      }
+
+      // What staff noted about the person goes with the rest of their details.
+      const { error: staffNotesError } = await serviceSupabase
+        .from('profile_staff_notes')
+        .delete()
+        .in('profile_id', profileIds);
+      if (staffNotesError) {
+        throw new InternalServerErrorException(staffNotesError.message);
       }
     }
 
