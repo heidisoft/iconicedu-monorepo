@@ -7,27 +7,12 @@ import {
   withLatestMessagePreview,
 } from '@iconicedu/web/lib/channels/builders/channel-sidebar.builder';
 
-const getChannelsByOrg = vi.fn();
-const getChannelParticipantsByChannelIds = vi.fn();
-const getChannelCapabilitiesByChannelIds = vi.fn();
-const getChannelReadStatesByAccountId = vi.fn();
-const getThreadReadStatesByAccountId = vi.fn();
+const getChannelRows = vi.fn();
 const getProfilesByIds = vi.fn();
 const buildChannelMessages = vi.fn();
 
-vi.mock('@iconicedu/web/lib/channels/queries/channels.query', () => ({
-  getChannelsByOrg: (...args: unknown[]) => getChannelsByOrg(...args),
-  getChannelParticipantsByChannelIds: (...args: unknown[]) =>
-    getChannelParticipantsByChannelIds(...args),
-  getChannelCapabilitiesByChannelIds: (...args: unknown[]) =>
-    getChannelCapabilitiesByChannelIds(...args),
-  getChannelReadStatesByAccountId: (...args: unknown[]) =>
-    getChannelReadStatesByAccountId(...args),
-}));
-
-vi.mock('@iconicedu/web/lib/messages/queries/messages.query', () => ({
-  getThreadReadStatesByAccountId: (...args: unknown[]) =>
-    getThreadReadStatesByAccountId(...args),
+vi.mock('@iconicedu/web/lib/api/channel-rows', () => ({
+  getChannelRows: (...args: unknown[]) => getChannelRows(...args),
 }));
 
 vi.mock('@iconicedu/web/lib/messages/builders/channel-messages.builder', () => ({
@@ -55,24 +40,18 @@ describe('buildChannelsSidebarProjection', () => {
   });
 
   it('fetches every channel exactly once and never builds threads/messages/media/files', async () => {
-    getChannelsByOrg.mockResolvedValue({
-      data: [
+    getChannelRows.mockResolvedValue({
+      channels: [
         { id: 'channel-1', org_id: 'org-1', kind: 'channel', topic: 'General' },
         { id: 'channel-2', org_id: 'org-1', kind: 'dm', topic: 'DM' },
       ],
-    });
-    getChannelParticipantsByChannelIds.mockResolvedValue({
-      data: [
+      members: [
         { channel_id: 'channel-1', profile_id: 'profile-1' },
         { channel_id: 'channel-2', profile_id: 'profile-1' },
       ],
-    });
-    getChannelCapabilitiesByChannelIds.mockResolvedValue({ data: [] });
-    getChannelReadStatesByAccountId.mockResolvedValue({
-      data: [{ channel_id: 'channel-1', account_id: 'account-1', unread_count: 2 }],
-    });
-    getThreadReadStatesByAccountId.mockResolvedValue({
-      data: [
+      capabilities: [],
+      readStates: [{ channel_id: 'channel-1', account_id: 'account-1', unread_count: 2 }],
+      threadReadStates: [
         { channel_id: 'channel-1', account_id: 'account-1', unread_count: 1 },
         { channel_id: 'channel-1', account_id: 'account-1', unread_count: 3 },
       ],
@@ -85,12 +64,9 @@ describe('buildChannelsSidebarProjection', () => {
       accountId: 'account-1',
     });
 
-    // Batched queries run exactly once each, regardless of channel count.
-    expect(getChannelsByOrg).toHaveBeenCalledTimes(1);
-    expect(getChannelParticipantsByChannelIds).toHaveBeenCalledTimes(1);
-    expect(getChannelCapabilitiesByChannelIds).toHaveBeenCalledTimes(1);
-    expect(getChannelReadStatesByAccountId).toHaveBeenCalledTimes(1);
-    expect(getThreadReadStatesByAccountId).toHaveBeenCalledTimes(1);
+    // One apps/api call, regardless of channel count.
+    expect(getChannelRows).toHaveBeenCalledTimes(1);
+    expect(getChannelRows).toHaveBeenCalledWith({}, 'org-1', { accountId: 'account-1' });
 
     expect(results).toHaveLength(2);
     const channelOne = results.find((channel) => channel.ids.id === 'channel-1');
@@ -107,15 +83,21 @@ describe('buildChannelsSidebarProjection', () => {
     );
   });
 
-  it('returns an empty list without querying anything when the org has no channels', async () => {
-    getChannelsByOrg.mockResolvedValue({ data: [] });
+  it('returns an empty list without loading profiles when the org has no channels', async () => {
+    getChannelRows.mockResolvedValue({
+      channels: [],
+      members: [],
+      capabilities: [],
+      readStates: [],
+      threadReadStates: [],
+    });
 
     const results = await buildChannelsSidebarProjection({} as any, 'org-1', {
       accountId: 'account-1',
     });
 
     expect(results).toEqual([]);
-    expect(getChannelParticipantsByChannelIds).not.toHaveBeenCalled();
+    expect(getProfilesByIds).not.toHaveBeenCalled();
   });
 });
 

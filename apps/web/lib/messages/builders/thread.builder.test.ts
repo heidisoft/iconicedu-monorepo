@@ -4,7 +4,7 @@ import { buildThreadById } from '@iconicedu/web/lib/messages/builders/thread.bui
 
 const getThreadById = vi.fn();
 const getThreadParticipantsByThreadIds = vi.fn();
-const getThreadReadStatesByAccountId = vi.fn();
+const getChannelReadStates = vi.fn();
 const buildUserProfilesByIds = vi.fn();
 const mapThreadRowToVM = vi.fn();
 
@@ -13,8 +13,10 @@ vi.mock('@iconicedu/web/lib/messages/queries/messages.query', () => ({
   getThreadsByChannelId: vi.fn(async () => ({ data: [] })),
   getThreadParticipantsByThreadIds: (...args: unknown[]) =>
     getThreadParticipantsByThreadIds(...args),
-  getThreadReadStatesByAccountId: (...args: unknown[]) =>
-    getThreadReadStatesByAccountId(...args),
+}));
+
+vi.mock('@iconicedu/web/lib/api/channel-rows', () => ({
+  getChannelReadStates: (...args: unknown[]) => getChannelReadStates(...args),
 }));
 
 vi.mock('@iconicedu/web/lib/profile/builders/user-profile.builder', () => ({
@@ -50,7 +52,6 @@ describe('buildThreadById', () => {
     getThreadParticipantsByThreadIds.mockResolvedValueOnce({
       data: [{ thread_id: 'thread-1', profile_id: 'profile-1' }],
     });
-    getThreadReadStatesByAccountId.mockResolvedValueOnce({ data: [] });
     buildUserProfilesByIds.mockResolvedValueOnce(
       new Map([
         [
@@ -74,5 +75,27 @@ describe('buildThreadById', () => {
 
     expect(mapThreadRowToVM).toHaveBeenCalled();
     expect(result).toEqual({ ids: { id: 'thread-1', orgId: 'org-1' } });
+  });
+
+  it('uses the account’s read state of the thread from apps/api', async () => {
+    getThreadById.mockResolvedValueOnce({
+      data: { id: 'thread-1', org_id: 'org-1', channel_id: 'channel-1' },
+    });
+    getThreadParticipantsByThreadIds.mockResolvedValueOnce({ data: [] });
+    const readState = { thread_id: 'thread-1', account_id: 'account-1', unread_count: 2 };
+    getChannelReadStates.mockResolvedValueOnce({
+      channels: [],
+      threads: [{ thread_id: 'thread-other', unread_count: 9 }, readState],
+    });
+    buildUserProfilesByIds.mockResolvedValueOnce(new Map());
+    mapThreadRowToVM.mockReturnValueOnce({ ids: { id: 'thread-1' } });
+
+    await buildThreadById(supabase, 'org-1', 'thread-1', { accountId: 'account-1' });
+
+    expect(getChannelReadStates).toHaveBeenCalledWith(supabase, 'org-1', ['account-1']);
+    expect(mapThreadRowToVM).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'thread-1' }),
+      expect.objectContaining({ readState }),
+    );
   });
 });

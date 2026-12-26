@@ -7,8 +7,7 @@ import { loadSidebarContext } from '@iconicedu/web/lib/sidebar/loadSidebarContex
 const getSidebarUser = vi.fn();
 const buildChannelsSidebarProjection = vi.fn();
 const getLatestMessagesByChannelId = vi.fn();
-const getChannelReadStatesByAccountIds = vi.fn();
-const getThreadReadStatesByAccountIds = vi.fn();
+const getChannelReadStates = vi.fn();
 const getMyAccounts = vi.fn();
 
 vi.mock('@iconicedu/web/lib/channels/builders/channel-sidebar.builder', () => ({
@@ -19,14 +18,8 @@ vi.mock('@iconicedu/web/lib/channels/builders/channel-sidebar.builder', () => ({
   withLatestMessagePreview: (channel: unknown) => channel,
 }));
 
-vi.mock('@iconicedu/web/lib/channels/queries/channels.query', () => ({
-  getChannelReadStatesByAccountIds: (...args: unknown[]) =>
-    getChannelReadStatesByAccountIds(...args),
-}));
-
-vi.mock('@iconicedu/web/lib/messages/queries/messages.query', () => ({
-  getThreadReadStatesByAccountIds: (...args: unknown[]) =>
-    getThreadReadStatesByAccountIds(...args),
+vi.mock('@iconicedu/web/lib/api/channel-rows', () => ({
+  getChannelReadStates: (...args: unknown[]) => getChannelReadStates(...args),
 }));
 
 vi.mock('@iconicedu/web/lib/onboarding/determineOnboardingStep', () => ({
@@ -72,15 +65,13 @@ describe('loadSidebarContext', () => {
     vi.clearAllMocks();
     buildChannelsSidebarProjection.mockReset();
     getLatestMessagesByChannelId.mockReset();
-    getChannelReadStatesByAccountIds.mockReset();
-    getThreadReadStatesByAccountIds.mockReset();
+    getChannelReadStates.mockReset();
     getSidebarUser.mockReset();
     getMyAccounts.mockReset();
     getMyAccounts.mockResolvedValue({ data: [], error: null });
     buildChannelsSidebarProjection.mockResolvedValue([]);
     getLatestMessagesByChannelId.mockResolvedValue(new Map());
-    getChannelReadStatesByAccountIds.mockResolvedValue({ data: [] });
-    getThreadReadStatesByAccountIds.mockResolvedValue({ data: [] });
+    getChannelReadStates.mockResolvedValue({ channels: [], threads: [] });
   });
 
   it('filters direct messages for guardians to only include their channels', async () => {
@@ -133,8 +124,11 @@ describe('loadSidebarContext', () => {
     buildChannelsSidebarProjection.mockResolvedValueOnce([
       makeChannel('dm-child', ['child', 'other']),
     ]);
-    getChannelReadStatesByAccountIds.mockResolvedValueOnce({
-      data: [{ channel_id: 'dm-child', account_id: 'account-child', unread_count: 3 }],
+    getChannelReadStates.mockResolvedValueOnce({
+      channels: [
+        { channel_id: 'dm-child', account_id: 'account-child', unread_count: 3 },
+      ],
+      threads: [],
     });
     getSidebarUser.mockResolvedValueOnce({
       accountVM: { ids: { id: 'account-1', orgId: 'org-1' } },
@@ -179,10 +173,7 @@ describe('loadSidebarContext', () => {
     expect(buildChannelsSidebarProjection).toHaveBeenCalledWith(supabase, 'org-1', {
       accountId: 'account-1',
     });
-    expect(getChannelReadStatesByAccountIds).toHaveBeenCalledWith(supabase, 'org-1', [
-      'account-child',
-    ]);
-    expect(getThreadReadStatesByAccountIds).toHaveBeenCalledWith(supabase, 'org-1', [
+    expect(getChannelReadStates).toHaveBeenCalledWith(supabase, 'org-1', [
       'account-child',
     ]);
     expect(

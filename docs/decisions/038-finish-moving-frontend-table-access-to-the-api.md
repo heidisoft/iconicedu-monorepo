@@ -422,6 +422,22 @@ The baseline went from 7 files to 6.
 
 The baseline went from 6 files to 3.
 
+**5e, channels, their members and read states (built).**
+
+- Web's channel builders and the sidebar get a channel's row, members, capabilities and the
+  person's read states from one call, `GET /channels/rows` (all the channels the person can
+  see, or one by id or by direct-message key). The sidebar made five table reads before.
+- A guardian's sidebar asks `GET /channels/read-states` for the children's read states, and
+  the thread builder asks it for the person's own.
+- Both read with the person's session, as web did, so nothing changes for anyone. Row-level
+  security lets a person read only their own accounts' read states. So the guardian sidebar's
+  read of the children's read states returned nothing before this change, and still does. Any
+  fix is a behaviour change for its own issue.
+- `lib/channels/queries`, its selects and an unused capabilities builder were removed, and
+  `lib/channels/` and `lib/sidebar/` are now API-only in the guard.
+
+The baseline went from 3 files to 2.
+
 **Phase 5, messages, channels and classrooms.**
 
 - Messages:

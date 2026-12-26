@@ -22,8 +22,7 @@ import {
   getLatestMessagesByChannelId,
   withLatestMessagePreview,
 } from '@iconicedu/web/lib/channels/builders/channel-sidebar.builder';
-import { getChannelReadStatesByAccountIds } from '@iconicedu/web/lib/channels/queries/channels.query';
-import { getThreadReadStatesByAccountIds } from '@iconicedu/web/lib/messages/queries/messages.query';
+import { getChannelReadStates } from '@iconicedu/web/lib/api/channel-rows';
 import { reportWebObservedError } from '@iconicedu/web/lib/analytics/report-error';
 
 export async function loadSidebarContext(
@@ -180,14 +179,12 @@ async function resolveGuardianDirectMessages(
     return guardianChannels;
   }
 
-  const [allChannels, childChannelReadStatesResponse, childThreadReadStatesResponse] =
-    await Promise.all([
-      buildChannelsSidebarProjection(supabase, input.account.org_id, {
-        accountId: input.account.id,
-      }),
-      getChannelReadStatesByAccountIds(supabase, input.account.org_id, childAccountIds),
-      getThreadReadStatesByAccountIds(supabase, input.account.org_id, childAccountIds),
-    ]);
+  const [allChannels, childReadStates] = await Promise.all([
+    buildChannelsSidebarProjection(supabase, input.account.org_id, {
+      accountId: input.account.id,
+    }),
+    getChannelReadStates(supabase, input.account.org_id, childAccountIds),
+  ]);
 
   const childDirectMessageChannels = allChannels.filter(
     (channel) =>
@@ -200,7 +197,7 @@ async function resolveGuardianDirectMessages(
   );
 
   const childUnreadByChannel = new Map<string, number>();
-  (childChannelReadStatesResponse.data ?? []).forEach((row) => {
+  childReadStates.channels.forEach((row) => {
     const current = childUnreadByChannel.get(row.channel_id) ?? 0;
     childUnreadByChannel.set(
       row.channel_id,
@@ -208,7 +205,7 @@ async function resolveGuardianDirectMessages(
     );
   });
   const childThreadUnreadByChannel = new Map<string, number>();
-  (childThreadReadStatesResponse.data ?? []).forEach((row) => {
+  childReadStates.threads.forEach((row) => {
     if (!row.channel_id) {
       return;
     }

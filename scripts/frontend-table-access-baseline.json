@@ -1,13 +1,6 @@
 {
   "files": {
-    "apps/web/lib/channels/queries/channels.query.ts": [
-      "channel_capabilities",
-      "channel_members",
-      "channel_read_state",
-      "channels"
-    ],
     "apps/web/lib/messages/queries/messages.query.ts": [
-      "channel_read_state",
       "message_audio_recording",
       "message_design_file_update",
       "message_event_reminder",

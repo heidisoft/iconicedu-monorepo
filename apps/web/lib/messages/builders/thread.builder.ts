@@ -6,14 +6,25 @@ import {
   getThreadById,
   getThreadsByChannelId,
   getThreadParticipantsByThreadIds,
-  getThreadReadStatesByAccountId,
 } from '@iconicedu/web/lib/messages/queries/messages.query';
+import { getChannelReadStates } from '@iconicedu/web/lib/api/channel-rows';
 import { buildUserProfilesByIds } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
 import { mapThreadRowToVM } from '@iconicedu/web/lib/messages/mappers/thread.mapper';
 
 type ThreadBuildOptions = {
   accountId?: string;
 };
+
+/** The account's thread read states, from apps/api. */
+async function threadReadStates(
+  supabase: SupabaseClient,
+  orgId: string,
+  accountId: string | undefined,
+) {
+  if (!accountId) return { data: [] };
+  const { threads } = await getChannelReadStates(supabase, orgId, [accountId]);
+  return { data: threads };
+}
 
 export async function buildThreadsByChannelId(
   supabase: SupabaseClient,
@@ -30,9 +41,7 @@ export async function buildThreadsByChannelId(
   const threadIds = threadRows.map((row) => row.id);
   const [participantsResponse, readStateResponse] = await Promise.all([
     getThreadParticipantsByThreadIds(supabase, orgId, threadIds),
-    options.accountId
-      ? getThreadReadStatesByAccountId(supabase, orgId, options.accountId)
-      : Promise.resolve({ data: [] }),
+    threadReadStates(supabase, orgId, options.accountId),
   ]);
 
   const participantsByThread = groupBy(
@@ -74,9 +83,7 @@ export async function buildThreadById(
 
   const [participantsResponse, readStateResponse] = await Promise.all([
     getThreadParticipantsByThreadIds(supabase, orgId, [threadId]),
-    options.accountId
-      ? getThreadReadStatesByAccountId(supabase, orgId, options.accountId)
-      : Promise.resolve({ data: [] }),
+    threadReadStates(supabase, orgId, options.accountId),
   ]);
 
   const participants = (participantsResponse.data ?? [])

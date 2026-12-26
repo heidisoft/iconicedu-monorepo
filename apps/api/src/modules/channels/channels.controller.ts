@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -11,18 +12,70 @@ import {
 } from '@nestjs/common';
 import { ChannelsService } from '@iconicedu/api/modules/channels/channels.service';
 import { ChannelFilesService } from '@iconicedu/api/modules/channels/channel-files.service';
+import { ChannelRowsService } from '@iconicedu/api/modules/channels/channel-rows.service';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import {
   extractBearerToken,
   type AuthenticatedRequest,
 } from '@iconicedu/api/lib/http/authenticated-request';
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function requireUuid(value: string | undefined, name: string): string {
+  if (!value || !UUID_PATTERN.test(value)) {
+    throw new BadRequestException(`${name} must be a UUID`);
+  }
+  return value;
+}
+
 @Controller('channels')
 export class ChannelsController {
   constructor(
     private readonly channelsService: ChannelsService,
     private readonly channelFiles: ChannelFilesService,
+    private readonly channelRows: ChannelRowsService,
   ) {}
+
+  /**
+   * The org's channels the person can see (or the one with `channelId` or `dmKey`), with
+   * members, capabilities and `accountId`'s read states, for web's channel builders.
+   */
+  @Get('rows')
+  @UseGuards(AuthGuard)
+  rows(
+    @Req() req: AuthenticatedRequest,
+    @Query('orgId') orgId: string | undefined,
+    @Query('channelId') channelId: string | undefined,
+    @Query('dmKey') dmKey: string | undefined,
+    @Query('accountId') accountId: string | undefined,
+  ) {
+    return this.channelRows.list(extractBearerToken(req.headers.authorization), {
+      orgId: requireUuid(orgId, 'orgId'),
+      channelId: channelId ? requireUuid(channelId, 'channelId') : undefined,
+      dmKey: dmKey || undefined,
+      accountId: accountId ? requireUuid(accountId, 'accountId') : undefined,
+    });
+  }
+
+  /** Some accounts' channel and thread read states, as far as the person may read them. */
+  @Get('read-states')
+  @UseGuards(AuthGuard)
+  readStates(
+    @Req() req: AuthenticatedRequest,
+    @Query('orgId') orgId: string | undefined,
+    @Query('accountIds') accountIds: string | undefined,
+  ) {
+    const ids = (accountIds ?? '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean)
+      .map((id) => requireUuid(id, 'accountIds'));
+    return this.channelRows.readStates(
+      extractBearerToken(req.headers.authorization),
+      requireUuid(orgId, 'orgId'),
+      ids,
+    );
+  }
 
   @Get('dm-contacts')
   @UseGuards(AuthGuard)

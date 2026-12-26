@@ -1,6 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
-  ChannelReadStateRow,
   MessageRow,
   ThreadRow,
   MessageReactionRow,
@@ -49,7 +48,6 @@ import {
   MESSAGE_AUDIO_RECORDING_SELECT,
   MESSAGE_LIVE_SESSION_STARTED_SELECT,
 } from '@iconicedu/web/lib/messages/constants/selects';
-import { CHANNEL_READ_STATE_SELECT } from '@iconicedu/web/lib/channels/constants/selects';
 
 export async function getMessagesByChannelId(
   supabase: SupabaseClient,
@@ -204,40 +202,6 @@ export async function getThreadParticipantsByThreadIds(
     .in('thread_id', threadIds)
     .is('deleted_at', null)
     .returns<ThreadParticipantRow[]>();
-}
-
-export async function getThreadReadStatesByAccountId(
-  supabase: SupabaseClient,
-  orgId: string,
-  accountId: string,
-) {
-  return supabase
-    .from('channel_read_state')
-    .select(CHANNEL_READ_STATE_SELECT)
-    .eq('org_id', orgId)
-    .eq('account_id', accountId)
-    .not('thread_id', 'is', null)
-    .is('deleted_at', null)
-    .returns<ChannelReadStateRow[]>();
-}
-
-export async function getThreadReadStatesByAccountIds(
-  supabase: SupabaseClient,
-  orgId: string,
-  accountIds: string[],
-) {
-  if (!accountIds.length) {
-    return { data: [] as ChannelReadStateRow[] };
-  }
-
-  return supabase
-    .from('channel_read_state')
-    .select(CHANNEL_READ_STATE_SELECT)
-    .eq('org_id', orgId)
-    .in('account_id', accountIds)
-    .not('thread_id', 'is', null)
-    .is('deleted_at', null)
-    .returns<ChannelReadStateRow[]>();
 }
 
 export async function getMessageReactionsByMessageIds(
