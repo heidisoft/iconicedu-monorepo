@@ -2,24 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import type { AccountRow, ProfileRow } from '@iconicedu/shared-types';
 
-import {
-  PROFILE_SELECT,
-  PROFILE_SUMMARY_SELECT,
-} from '@iconicedu/web/lib/profile/constants/selects';
-
-type ProfileInsertPayload = {
-  orgId: string;
-  accountId: string;
-  kind: string;
-  displayName?: string | null;
-  avatarSource: string;
-  avatarUrl: string | null;
-  avatarSeed: string;
-  timezone: string;
-  locale: string;
-  status: string;
-  uiThemeKey: string;
-};
+import { PROFILE_SELECT } from '@iconicedu/web/lib/profile/constants/selects';
 
 export async function getProfileByAccountId(supabase: SupabaseClient, accountId: string) {
   const accountResponse = await supabase
@@ -61,19 +44,6 @@ export async function getProfileByAccountId(supabase: SupabaseClient, accountId:
     .maybeSingle<ProfileRow>();
 }
 
-export async function getProfilesByAccountId(
-  supabase: SupabaseClient,
-  accountId: string,
-) {
-  return supabase
-    .from('profiles')
-    .select(PROFILE_SELECT)
-    .eq('account_id', accountId)
-    .is('deleted_at', null)
-    .order('created_at', { ascending: false })
-    .returns<ProfileRow[]>();
-}
-
 export async function getProfileById(supabase: SupabaseClient, profileId: string) {
   return supabase
     .from('profiles')
@@ -81,59 +51,6 @@ export async function getProfileById(supabase: SupabaseClient, profileId: string
     .eq('id', profileId)
     .is('deleted_at', null)
     .maybeSingle<ProfileRow>();
-}
-
-export async function insertProfileForAccount(
-  supabase: SupabaseClient,
-  payload: ProfileInsertPayload,
-) {
-  const upsertResponse = await supabase
-    .from('profiles')
-    .upsert(
-      {
-        org_id: payload.orgId,
-        account_id: payload.accountId,
-        kind: payload.kind,
-        display_name: payload.displayName ?? null,
-        first_name: null,
-        last_name: null,
-        avatar_source: payload.avatarSource,
-        avatar_url: payload.avatarUrl,
-        avatar_seed: payload.avatarSeed,
-        timezone: payload.timezone,
-        locale: payload.locale,
-        status: payload.status,
-        ui_theme_key: payload.uiThemeKey,
-      },
-      { onConflict: 'org_id,account_id,kind' },
-    )
-    .select(PROFILE_SELECT)
-    .single<ProfileRow>();
-
-  // Fallback for environments that don't have the expected unique constraint.
-  if (upsertResponse.error?.code !== '42P10') {
-    return upsertResponse;
-  }
-
-  return supabase
-    .from('profiles')
-    .insert({
-      org_id: payload.orgId,
-      account_id: payload.accountId,
-      kind: payload.kind,
-      display_name: payload.displayName ?? null,
-      first_name: null,
-      last_name: null,
-      avatar_source: payload.avatarSource,
-      avatar_url: payload.avatarUrl,
-      avatar_seed: payload.avatarSeed,
-      timezone: payload.timezone,
-      locale: payload.locale,
-      status: payload.status,
-      ui_theme_key: payload.uiThemeKey,
-    })
-    .select(PROFILE_SELECT)
-    .single<ProfileRow>();
 }
 
 export async function getProfilesByAccountIds(
@@ -168,50 +85,6 @@ export async function getProfilesByIds(
     .eq('org_id', orgId)
     .is('deleted_at', null)
     .returns<ProfileRow[]>();
-}
-
-export async function getProfileSummariesByAccountIds(
-  supabase: SupabaseClient,
-  orgId: string,
-  accountIds: string[],
-) {
-  if (!accountIds.length) {
-    return { data: [] as ProfileRow[] };
-  }
-  return supabase
-    .from('profiles')
-    .select(PROFILE_SUMMARY_SELECT)
-    .in('account_id', accountIds)
-    .eq('org_id', orgId)
-    .is('deleted_at', null)
-    .returns<ProfileRow[]>();
-}
-
-export async function getProfileNamesByAccountIds(
-  supabase: SupabaseClient,
-  orgId: string,
-  accountIds: string[],
-) {
-  if (!accountIds.length) {
-    return {
-      data: [] as Pick<
-        ProfileRow,
-        'id' | 'account_id' | 'kind' | 'display_name' | 'first_name' | 'last_name'
-      >[],
-    };
-  }
-  return supabase
-    .from('profiles')
-    .select('id,account_id,kind,display_name,first_name,last_name')
-    .in('account_id', accountIds)
-    .eq('org_id', orgId)
-    .is('deleted_at', null)
-    .returns<
-      Pick<
-        ProfileRow,
-        'id' | 'account_id' | 'kind' | 'display_name' | 'first_name' | 'last_name'
-      >[]
-    >();
 }
 
 export async function getProfilesByKind(

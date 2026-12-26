@@ -6,12 +6,6 @@ import { ACCOUNT_SELECT } from '@iconicedu/web/lib/accounts/constants/selects';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { getRequestWorkspaceSlug } from '@iconicedu/web/lib/org/request-workspace';
 
-type AccountInsertPayload = {
-  orgId: string;
-  authUserId: string;
-  email: string | null;
-};
-
 export async function getAccountsByOrgId(
   supabase: SupabaseClient,
   orgId: string,
@@ -75,14 +69,6 @@ export async function getAccountByAuthUserId(
   return { data: (match ?? first)?.account ?? null, error: null };
 }
 
-export async function getAccountsByAuthUserId(
-  supabase: SupabaseClient,
-  _authUserId: string,
-): Promise<Lookup<AccountRow[] | null>> {
-  const { data, error } = await getMyAccounts(supabase);
-  return { data: data ? data.map((item) => item.account) : null, error };
-}
-
 export async function getAccountByAuthUserIdInOrg(
   supabase: SupabaseClient,
   _authUserId: string,
@@ -94,23 +80,6 @@ export async function getAccountByAuthUserIdInOrg(
     data: data?.find((item) => item.account.org_id === orgId)?.account ?? null,
     error,
   };
-}
-
-export async function insertAccountForAuthUser(
-  supabase: SupabaseClient,
-  payload: AccountInsertPayload,
-) {
-  return supabase
-    .from('accounts')
-    .insert({
-      org_id: payload.orgId,
-      auth_user_id: payload.authUserId,
-      email: payload.email,
-      preferred_contact_channels: ['email'],
-      status: 'active',
-    })
-    .select(ACCOUNT_SELECT)
-    .single<AccountRow>();
 }
 
 export async function getAccountsByIds(
@@ -128,77 +97,4 @@ export async function getAccountsByIds(
     .in('id', accountIds)
     .is('deleted_at', null)
     .returns<AccountRow[]>();
-}
-
-export async function getAccountByEmail(
-  supabase: SupabaseClient,
-  orgId: string,
-  email: string,
-) {
-  return supabase
-    .from('accounts')
-    .select(ACCOUNT_SELECT)
-    .eq('org_id', orgId)
-    .ilike('email', email)
-    .is('deleted_at', null)
-    .maybeSingle<AccountRow>();
-}
-
-export async function updateAccountAuthUserId(
-  supabase: SupabaseClient,
-  accountId: string,
-  authUserId: string,
-) {
-  return supabase
-    .from('accounts')
-    .update({
-      auth_user_id: authUserId,
-      status: 'active',
-      updated_by: authUserId,
-    })
-    .eq('id', accountId)
-    .select(ACCOUNT_SELECT)
-    .single<AccountRow>();
-}
-
-export async function updateAccountStatus(
-  supabase: SupabaseClient,
-  accountId: string,
-  orgId: string,
-  status: AccountStatus,
-  updatedBy?: string | null,
-) {
-  return supabase
-    .from('accounts')
-    .update({
-      status,
-      updated_by: updatedBy ?? null,
-    })
-    .eq('id', accountId)
-    .eq('org_id', orgId)
-    .is('deleted_at', null)
-    .select(ACCOUNT_SELECT)
-    .maybeSingle<AccountRow>();
-}
-
-export async function updateAccountActiveProfile(
-  supabase: SupabaseClient,
-  input: {
-    accountId: string;
-    orgId: string;
-    activeProfileId: string | null;
-    updatedBy?: string | null;
-  },
-) {
-  return supabase
-    .from('accounts')
-    .update({
-      active_profile_id: input.activeProfileId,
-      updated_by: input.updatedBy ?? null,
-    })
-    .eq('id', input.accountId)
-    .eq('org_id', input.orgId)
-    .is('deleted_at', null)
-    .select(ACCOUNT_SELECT)
-    .maybeSingle<AccountRow>();
 }

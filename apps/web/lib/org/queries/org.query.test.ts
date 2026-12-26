@@ -9,7 +9,9 @@ import { getDefaultOrg, getOrgById, getOrgBySlug } from './org.query';
 
 const ORG = { id: 'org-1', name: 'Alpha', slug: 'alpha' };
 
-beforeEach(() => get.mockReset().mockResolvedValue(ORG));
+beforeEach(() => {
+  get.mockReset().mockResolvedValue(ORG);
+});
 
 it('asks the public directory, with the address escaped', async () => {
   expect(await getOrgBySlug({}, 'al pha')).toEqual({ data: ORG, error: null });

@@ -66,3 +66,23 @@ export interface MyFamilyViewVM {
   guardianProfile: ProfileRow | null;
   linkedChildProfiles: ProfileRow[];
 }
+
+/** `POST /accounts/sign-in` on apps/api (ADR-038 phase 4e). */
+export type SignInResultVM =
+  | { status: 'invalid_org' }
+  | { status: 'needs_org_setup'; org: { id: string; slug: string } | null }
+  | {
+      status: 'active';
+      account: AccountRow;
+      roles: UserRoleRow[];
+      org: { id: string; slug: string } | null;
+    };
+
+/** `POST /accounts/login-eligibility` on apps/api (ADR-038 phase 4e). */
+export type LoginEligibilityVM =
+  | { eligible: true }
+  | {
+      eligible: false;
+      reason: 'missing_account' | 'signup_required' | 'suspended';
+      message: string;
+    };

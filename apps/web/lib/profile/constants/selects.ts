@@ -27,15 +27,6 @@ export const PROFILE_SELECT = [
   'updated_at',
 ].join(',');
 
-export const PROFILE_SUMMARY_SELECT = [
-  ...PROFILE_IDENTITY_FIELDS,
-  ...PROFILE_DISPLAY_FIELDS,
-  ...PROFILE_AVATAR_FIELDS,
-  'timezone',
-  'country_name',
-  'ui_theme_key',
-].join(',');
-
 export const NOTIFICATION_DEFAULTS_SELECT = 'pref_key, channels, muted';
 export const NOTIFICATION_SCOPED_DEFAULTS_SELECT =
   'scope_kind, scope_id, pref_key, channels, muted';

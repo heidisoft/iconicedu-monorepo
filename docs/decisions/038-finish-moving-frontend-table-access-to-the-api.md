@@ -321,6 +321,30 @@ The activation route now looks up the person's own accounts and roles with their
 rest of it moves in 4e. `active-profile.query.ts` and `guardian.query.ts` were deleted. The
 baseline went from 20 files to 16.
 
+**4e, signing in and choosing a persona (built).**
+
+- `POST /accounts/sign-in` does what the web's `/api/accounts/activate` did: it finds the
+  person's account in the workspace asked for (or the one whose page they came from), and on
+  sign-up claims the account invited for their email or makes one, with a starter parent profile.
+  It accepts an invitation and never lifts a suspension. Only org admins may insert accounts or
+  read unclaimed ones, so it uses the service role, as the route did, and acts only for the
+  signed-in person's own auth user and email. The web route now only chooses where to go next.
+- An invited account is claimed only while nobody has claimed it. The web route linked any
+  account with a matching email, so it could move an account already in use to whoever signed up
+  with that address; a live test now proves it can't.
+- `POST /accounts/login-eligibility` is public, like the web route it replaces. It still says
+  whether an email has an account in a workspace, so it can be used to find out who is a member;
+  whether to keep that is open.
+- `POST /accounts/:id/personas` and `PUT /accounts/:id/active-profile` replace `add-persona` and
+  `switch-active-persona`, with the person's session. A persona needs its role; owners and
+  admins may always add a staff one.
+
+The sign-in pages had passed the service role to the 4d account lookup, which reads with a
+session, so a signed-in member visiting them was sent to sign-up instead of their workspace. They
+now use the person's session. The account and profile queries only the moved code used were
+deleted. The baseline is unchanged at 16 files: what is left of `accounts.query.ts` and
+`profiles.query.ts` moves in 4f.
+
 **Phase 5, messages, channels and classrooms.**
 
 - Messages:

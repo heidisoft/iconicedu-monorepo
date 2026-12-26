@@ -1,3 +1,5 @@
+import { PersonasService } from '@iconicedu/api/modules/accounts/personas.service';
+import { SignInService } from '@iconicedu/api/modules/accounts/sign-in.service';
 import { MyAccountsService } from '@iconicedu/api/modules/accounts/my-accounts.service';
 import { ProfileViewsService } from '@iconicedu/api/modules/profiles/profile-views.service';
 import { SidebarUserService } from '@iconicedu/api/modules/accounts/sidebar-user.service';
@@ -19,6 +21,8 @@ import { ProfileSelfServiceService } from '@iconicedu/api/modules/profiles/profi
     SidebarUserService,
     ProfileViewsService,
     MyAccountsService,
+    PersonasService,
+    SignInService,
   ],
 })
 export class AccountsModule {}

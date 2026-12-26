@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Header,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -21,6 +22,8 @@ import {
 import { WorkspaceEntryService } from '@iconicedu/api/modules/accounts/workspace-entry.service';
 import { SidebarUserService } from '@iconicedu/api/modules/accounts/sidebar-user.service';
 import { MyAccountsService } from '@iconicedu/api/modules/accounts/my-accounts.service';
+import { PersonasService } from '@iconicedu/api/modules/accounts/personas.service';
+import { SignInService } from '@iconicedu/api/modules/accounts/sign-in.service';
 import {
   extractBearerToken,
   type AuthenticatedRequest,
@@ -34,6 +37,8 @@ export class AccountsController {
     private readonly workspaceEntry: WorkspaceEntryService,
     private readonly sidebarUsers: SidebarUserService,
     private readonly myAccounts: MyAccountsService,
+    private readonly personas: PersonasService,
+    private readonly signIns: SignInService,
   ) {}
 
   /**
@@ -46,6 +51,60 @@ export class AccountsController {
     return this.workspaceEntry.enter(
       extractBearerToken(req.headers.authorization),
       typeof body?.orgId === 'string' ? body.orgId : '',
+    );
+  }
+
+  /**
+   * Signing in or starting to sign up: the person's account in the workspace,
+   * claimed from an invitation or made when they sign up (ADR-038 phase 4e).
+   */
+  @Post('sign-in')
+  @UseGuards(AuthGuard)
+  @Header('Cache-Control', 'no-store')
+  signIn(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { orgSlug?: unknown; intent?: unknown; preferSlug?: unknown },
+  ) {
+    return this.signIns.signIn(req.user, body ?? {});
+  }
+
+  /** Public: whether an email may sign in to a workspace (ADR-038 phase 4e). */
+  @Post('login-eligibility')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  loginEligibility(@Body() body: { orgSlug?: unknown; email?: unknown }) {
+    return this.signIns.loginEligibility(body ?? {});
+  }
+
+  /** Adds a profile of another kind the person's roles allow (ADR-038 phase 4e). */
+  @Post(':id/personas')
+  @UseGuards(AuthGuard)
+  addPersona(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { kind?: unknown },
+  ) {
+    return this.personas.add(
+      req.user,
+      extractBearerToken(req.headers.authorization),
+      id,
+      body ?? {},
+    );
+  }
+
+  /** Chooses which of the account's profiles to use (ADR-038 phase 4e). */
+  @Put(':id/active-profile')
+  @UseGuards(AuthGuard)
+  switchActiveProfile(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { profileId?: unknown; kind?: unknown },
+  ) {
+    return this.personas.switchActive(
+      req.user,
+      extractBearerToken(req.headers.authorization),
+      id,
+      body ?? {},
     );
   }
 

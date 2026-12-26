@@ -145,6 +145,18 @@ export const API_ONLY_PATHS = new Map([
     'apps/web/lib/profile/queries/guardian.query',
     'POST /accounts/:id/family-view on apps/api',
   ],
+  // ADR-038 phase 4e: signing in and choosing a persona.
+  [
+    'apps/web/app/api/accounts/',
+    'POST /accounts/sign-in and /accounts/login-eligibility on apps/api',
+  ],
+  ['apps/web/app/(auth)/', 'GET /accounts/mine and /org-directory/… on apps/api'],
+  ['apps/web/lib/auth/', 'GET /org-directory/default on apps/api'],
+  ['apps/web/app/actions/add-persona', 'POST /accounts/:id/personas on apps/api'],
+  [
+    'apps/web/app/actions/switch-active-persona',
+    'PUT /accounts/:id/active-profile on apps/api',
+  ],
   // ADR-038 phase 4c: anyone's profile as the app shows it.
   ['apps/web/lib/profile/builders/', 'POST /profiles/views on apps/api'],
   ...[

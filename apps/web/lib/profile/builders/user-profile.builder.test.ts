@@ -13,7 +13,9 @@ import {
 const view = (id: string) => ({ ids: { id, orgId: 'org-1', accountId: `a-${id}` } });
 
 describe('profile views from apps/api', () => {
-  beforeEach(() => post.mockReset());
+  beforeEach(() => {
+    post.mockReset();
+  });
 
   it('asks once for each distinct profile and keys them by id', async () => {
     post.mockResolvedValue([view('p1'), view('p2')]);

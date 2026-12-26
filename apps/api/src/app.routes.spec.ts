@@ -94,6 +94,7 @@ const PUBLIC_ROUTES: Record<string, string> = {
   'GET /org-directory/default': "a workspace's id, name and address (ADR-038 4d)",
   'GET /org-directory/slug/:slug': "a workspace's id, name and address (ADR-038 4d)",
   'GET /org-directory/id/:id': "a workspace's id, name and address (ADR-038 4d)",
+  'POST /accounts/login-eligibility': 'whether an email may sign in (ADR-038 4e)',
   'GET /referrals/offer': 'public referral offer copy',
   'GET /referrals/links/:code': 'resolve a referral code',
   'GET /booking/public/tutor-links/:code': 'a tutor invitation link page (ADR-032)',

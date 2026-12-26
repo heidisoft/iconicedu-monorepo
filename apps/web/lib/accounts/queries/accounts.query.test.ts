@@ -9,11 +9,7 @@ vi.mock('@iconicedu/web/lib/api/http-client', () => ({
   createApiClient: () => ({ get }),
 }));
 
-import {
-  getAccountByAuthUserId,
-  getAccountByAuthUserIdInOrg,
-  getAccountsByAuthUserId,
-} from './accounts.query';
+import { getAccountByAuthUserId, getAccountByAuthUserIdInOrg } from './accounts.query';
 
 const FIRST = { id: 'account-1', org_id: 'org-1' };
 const SECOND = { id: 'account-2', org_id: 'org-2' };
@@ -53,17 +49,13 @@ it('falls back to the first account outside the person’s workspaces', async ()
   expect((await getAccountByAuthUserId({} as never, 'auth-1')).data).toEqual(FIRST);
 });
 
-it('finds the account in one workspace, and lists them all', async () => {
+it('finds the account in one workspace', async () => {
   expect(
     (await getAccountByAuthUserIdInOrg({} as never, 'auth-1', 'org-2')).data,
   ).toEqual(SECOND);
   expect(
     (await getAccountByAuthUserIdInOrg({} as never, 'auth-1', 'org-9')).data,
   ).toBeNull();
-  expect((await getAccountsByAuthUserId({} as never, 'auth-1')).data).toEqual([
-    FIRST,
-    SECOND,
-  ]);
 });
 
 it('reports a failed lookup instead of guessing a workspace', async () => {
