@@ -33,8 +33,10 @@ import {
   UNPLACED_CREDIT_REFUND_DAYS,
   UNPLACED_CREDIT_WARNING_DAYS,
 } from './credit-refund-plan';
-import { requireBillingStaff } from './require-billing-staff';
+import { billingScope, requireBillingStaff } from './require-billing-staff';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Tx = Prisma.TransactionClient;
 type Decider = { kind: 'staff'; accountId: string } | { kind: 'system' };
@@ -212,7 +214,9 @@ export class CreditRefundsService implements OnModuleInit {
       includeCardFee?: boolean;
     },
   ) {
-    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.refund');
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.refund', {
+      familyId: input.familyId,
+    });
     const request = await this.createRequest(orgId, input.familyId, input, {
       origin: 'staff',
       requestedByKind: 'staff',
@@ -264,7 +268,12 @@ export class CreditRefundsService implements OnModuleInit {
   }
 
   async approve(authUserId: string, orgId: string, requestId: string, reason?: string) {
-    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.refund');
+    const staffId = await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.refund',
+      await this.requestFamily(orgId, { requestId }),
+    );
     await this.approveRequest(
       orgId,
       requestId,
@@ -275,7 +284,12 @@ export class CreditRefundsService implements OnModuleInit {
   }
 
   async reject(authUserId: string, orgId: string, requestId: string, reason: string) {
-    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.refund');
+    const staffId = await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.refund',
+      await this.requestFamily(orgId, { requestId }),
+    );
     await this.prisma.$transaction(async (tx) => {
       const request = await this.lockRequest(tx, orgId, requestId);
       if (request.status !== 'requested')
@@ -312,7 +326,12 @@ export class CreditRefundsService implements OnModuleInit {
     portionId: string,
     reference: string,
   ) {
-    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.refund');
+    const staffId = await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.refund',
+      await this.requestFamily(orgId, { portionId }),
+    );
     const requestId = await this.prisma.$transaction(async (tx) => {
       const [portion] = await tx.$queryRaw<Array<{ requestId: string; status: string }>>`
         select request_id as "requestId", status from public.credit_refund_portions
@@ -353,9 +372,22 @@ export class CreditRefundsService implements OnModuleInit {
     orgId: string,
     status?: string,
   ): Promise<StaffRefundRequestsVM> {
-    await requireBillingStaff(authUserId, orgId, 'billing.view');
+    // Everyone's from the role, or those of the families a team gives refunds on (ADR-037).
+    const families = await billingScope(authUserId, orgId, 'family', 'billing.refund');
+    const accounts = families
+      ? (
+          await this.prisma.familyBillingAccount.findMany({
+            where: { orgId, familyId: { in: families } },
+            select: { id: true },
+          })
+        ).map((account) => account.id)
+      : null;
     const requests = await this.prisma.creditRefundRequest.findMany({
-      where: { orgId, ...(status ? { status } : {}) },
+      where: {
+        orgId,
+        ...(status ? { status } : {}),
+        ...(accounts ? { billingAccountId: { in: accounts } } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
@@ -641,6 +673,32 @@ export class CreditRefundsService implements OnModuleInit {
       });
       return request;
     });
+  }
+
+  /**
+   * The family a refund request (or one of its portions) is for, for a team's check
+   * (ADR-037). Unknown requests check the role alone, and are then not found.
+   */
+  private async requestFamily(
+    orgId: string,
+    of: { requestId: string } | { portionId: string },
+  ) {
+    const id = 'requestId' in of ? of.requestId : of.portionId;
+    if (!UUID.test(id)) return undefined;
+    const [row] =
+      'requestId' in of
+        ? await this.prisma.$queryRaw<Array<{ familyId: string }>>`
+            select account.family_id as "familyId"
+              from public.credit_refund_requests request
+              join public.family_billing_accounts account on account.id = request.billing_account_id
+             where request.org_id = ${orgId}::uuid and request.id = ${id}::uuid`
+        : await this.prisma.$queryRaw<Array<{ familyId: string }>>`
+            select account.family_id as "familyId"
+              from public.credit_refund_portions portion
+              join public.credit_refund_requests request on request.id = portion.request_id
+              join public.family_billing_accounts account on account.id = request.billing_account_id
+             where portion.org_id = ${orgId}::uuid and portion.id = ${id}::uuid`;
+    return row ? { familyId: row.familyId } : undefined;
   }
 
   private async lockRequest(tx: Tx, orgId: string, requestId: string) {

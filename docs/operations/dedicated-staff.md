@@ -102,8 +102,11 @@ menu or its page, after a confirmation.
   the role.
 - **Support from a team.** `support.answer` from a team opens the Support queue for questions from
   the team's families and tutors, and in the categories routed to the team. Their replies count as
-  staff's answer only there, and only someone who may answer a request can be assigned it. Billing
-  and assessments come in later steps of ADR-037.
+  staff's answer only there, and only someone who may answer a request can be assigned it.
+- **Billing from a team.** `billing.view`, `billing.operate` and `billing.refund` from a team (only an
+  owner can give them) open **Billing → Families** and **Refunds** for the team's families, and a
+  tutor's **Rates** for its tutors. The rest of Billing (overview, queues, month end, reports, tutor
+  earnings, settings) stays with the role. Assessments come in a later step of ADR-037.
 - **Nobody can hand out what they don't hold.** A permission someone doesn't hold through their role
   is greyed out for them. Adding people to a team, or giving it a classroom, family or tutor (on its
   page, from a classroom, family or tutor, or as the team for new families or tutors), needs every

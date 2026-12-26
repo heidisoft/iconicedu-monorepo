@@ -86,6 +86,8 @@ import {
   readCardFeePolicy,
 } from './card-fee';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, '$queryRaw'>;
 
@@ -1136,7 +1138,12 @@ export class FamilyBillingService implements OnModuleInit {
     paymentId: string,
     input: { note: string },
   ) {
-    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
+    const staffId = await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.operate',
+      await this.paymentFamily(orgId, paymentId),
+    );
     const note = input.note.trim();
     if (!note) throw new BadRequestException('Describe what was done');
     await this.prisma.$transaction(async (tx) => {
@@ -1190,7 +1197,12 @@ export class FamilyBillingService implements OnModuleInit {
 
   /** Staff retry a payment whose settlement keeps failing, ignoring the sweep's limit. */
   async retrySettlement(authUserId: string, orgId: string, paymentId: string) {
-    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
+    const staffId = await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.operate',
+      await this.paymentFamily(orgId, paymentId),
+    );
     const payment = await this.prisma.familyPayment.findFirst({
       where: { orgId, id: paymentId, status: 'paid' },
       select: { id: true },
@@ -1203,8 +1215,22 @@ export class FamilyBillingService implements OnModuleInit {
     return { settled: Boolean(result), unappliedMinor: result?.unappliedMinor ?? 0 };
   }
 
+  /**
+   * The family a payment is from, for a team's check (ADR-037). Unknown payments check the
+   * role alone, and are then not found.
+   */
+  private async paymentFamily(orgId: string, paymentId: string) {
+    if (!UUID.test(paymentId)) return undefined;
+    const [row] = await this.prisma.$queryRaw<Array<{ familyId: string }>>`
+      select account.family_id as "familyId"
+        from public.family_payments payment
+        join public.family_billing_accounts account on account.id = payment.billing_account_id
+       where payment.org_id = ${orgId}::uuid and payment.id = ${paymentId}::uuid`;
+    return row ? { familyId: row.familyId } : undefined;
+  }
+
   async summaryForStaff(authUserId: string, orgId: string, familyId: string) {
-    await requireBillingStaff(authUserId, orgId, 'billing.view');
+    await requireBillingStaff(authUserId, orgId, 'billing.view', { familyId });
     return this.summaryOf(orgId, familyId);
   }
 
@@ -1214,7 +1240,7 @@ export class FamilyBillingService implements OnModuleInit {
     familyId: string,
     input: { currency: string; selection: FamilyPaymentSelection },
   ) {
-    await requireBillingStaff(authUserId, orgId, 'billing.view');
+    await requireBillingStaff(authUserId, orgId, 'billing.view', { familyId });
     const account = await this.account(orgId, familyId, input.currency);
     return this.quoteFor(this.prisma, account, input.selection);
   }
@@ -1236,7 +1262,9 @@ export class FamilyBillingService implements OnModuleInit {
       reason?: string;
     },
   ) {
-    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate', {
+      familyId,
+    });
     if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0)
       throw new BadRequestException(
         'Amount must be a positive whole number of minor units',

@@ -104,6 +104,11 @@ export type AdminMenuOptions = {
   teamsPage?: boolean;
   /** The caller's admin permissions; null or omitted shows every page (the API decides). */
   permissions?: readonly OrgPermissionKey[] | null;
+  /**
+   * The role's alone, without teams, for menus whose organization-wide pages a team
+   * doesn't open (Billing, ADR-037). Omitted, `permissions` is used.
+   */
+  rolePermissions?: readonly OrgPermissionKey[] | null;
 };
 
 const SAFETY_PAGE_ICONS: Record<ChannelsAreaPageId, AdminSideMenuItem['icon']> = {
@@ -255,18 +260,23 @@ export function buildAdminAreaGroups(
       return groups.filter((group) => group.items.length > 0);
     }
     case 'billing':
-      return billingOperationGroups(adminPermissionCheck(options.permissions)).map(
-        ({ label, sections }) => ({
-          label,
-          items: sections.map((section) => ({
-            ...section,
-            href:
-              section.id === 'overview'
-                ? `${admin}/billing`
-                : `${admin}/billing/${section.id}`,
-          })),
-        }),
-      );
+      return billingOperationGroups(
+        adminPermissionCheck(
+          options.rolePermissions === undefined
+            ? options.permissions
+            : options.rolePermissions,
+        ),
+        adminPermissionCheck(options.permissions),
+      ).map(({ label, sections }) => ({
+        label,
+        items: sections.map((section) => ({
+          ...section,
+          href:
+            section.id === 'overview'
+              ? `${admin}/billing`
+              : `${admin}/billing/${section.id}`,
+        })),
+      }));
     case 'reports':
       return reportGroups(adminPermissionCheck(options.permissions), {
         assessments: options.assessments ?? false,

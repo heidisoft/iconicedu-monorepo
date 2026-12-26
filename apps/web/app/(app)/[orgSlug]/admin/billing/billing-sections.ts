@@ -21,7 +21,9 @@ import type { OrgPermissionKey } from '@iconicedu/shared-types';
 
 /**
  * Billing operations' sections, grouped as the side menu shows them, with the
- * permission each is for (ADR-014). The API checks every call on its own.
+ * permission each is for (ADR-014). The API checks every call on its own. `team` sections
+ * also open from a team's permission, showing only the team's families (ADR-037); the
+ * rest are organization-wide and need the role.
  */
 export const BILLING_OPERATION_GROUPS = [
   {
@@ -45,7 +47,13 @@ export const BILLING_OPERATION_GROUPS = [
   {
     label: 'Families',
     sections: [
-      { id: 'families', label: 'Families', icon: Users, permission: 'billing.view' },
+      {
+        id: 'families',
+        label: 'Families',
+        icon: Users,
+        permission: 'billing.view',
+        team: true,
+      },
       {
         id: 'booking',
         label: 'Book for a family',
@@ -64,7 +72,13 @@ export const BILLING_OPERATION_GROUPS = [
         icon: Banknote,
         permission: 'billing.view',
       },
-      { id: 'refunds', label: 'Refunds', icon: Undo2, permission: 'billing.refund' },
+      {
+        id: 'refunds',
+        label: 'Refunds',
+        icon: Undo2,
+        permission: 'billing.refund',
+        team: true,
+      },
       {
         id: 'legacy',
         label: 'Legacy payment links',
@@ -136,26 +150,41 @@ export const BILLING_OPERATION_GROUPS = [
 export type BillingOperationSection =
   (typeof BILLING_OPERATION_GROUPS)[number]['sections'][number]['id'];
 
-const ALL_SECTIONS: ReadonlyArray<{
+type SectionRule = {
   id: BillingOperationSection;
   permission: OrgPermissionKey;
-}> = BILLING_OPERATION_GROUPS.flatMap(
-  ({
-    sections,
-  }): ReadonlyArray<{ id: BillingOperationSection; permission: OrgPermissionKey }> =>
-    sections,
+  team?: boolean;
+};
+
+const ALL_SECTIONS: ReadonlyArray<SectionRule> = BILLING_OPERATION_GROUPS.flatMap(
+  ({ sections }): ReadonlyArray<SectionRule> => sections,
 );
+
+type Check = (permission: OrgPermissionKey) => boolean;
+
+/** Whether a section opens: from the role, or for a `team` section from a team too. */
+function opens(section: SectionRule, can: Check, teamCan: Check) {
+  return (
+    can(section.permission) || (Boolean(section.team) && teamCan(section.permission))
+  );
+}
 
 /**
  * The section a legacy `?section=` value opens. Anything unknown, or a section the caller
- * may not use, opens the overview (which needs only `billing.view`, as the page does).
+ * may not use, opens the overview (which needs only `billing.view` from the role), or for
+ * someone with billing only through a team, the first section they may use.
  */
 export function resolveBillingSection(
   section: string | undefined,
-  can: (permission: OrgPermissionKey) => boolean = () => true,
+  /** The role's permissions. */
+  can: Check = () => true,
+  /** Permissions from a team as well (ADR-037), for the `team` sections. */
+  teamCan: Check = () => false,
 ): BillingOperationSection {
   const match = ALL_SECTIONS.find(({ id }) => id === section);
-  return match && can(match.permission) ? match.id : 'overview';
+  if (match && opens(match, can, teamCan)) return match.id;
+  if (can('billing.view')) return 'overview';
+  return ALL_SECTIONS.find((rule) => opens(rule, can, teamCan))?.id ?? 'overview';
 }
 
 export function billingSectionHref(
@@ -167,9 +196,9 @@ export function billingSectionHref(
 }
 
 /** The menu groups, keeping only the sections the caller may use. */
-export function billingOperationGroups(can: (permission: OrgPermissionKey) => boolean) {
+export function billingOperationGroups(can: Check, teamCan: Check = () => false) {
   return BILLING_OPERATION_GROUPS.map(({ label, sections }) => ({
     label,
-    sections: sections.filter((section) => can(section.permission)),
+    sections: sections.filter((section) => opens(section as SectionRule, can, teamCan)),
   })).filter(({ sections }) => sections.length > 0);
 }

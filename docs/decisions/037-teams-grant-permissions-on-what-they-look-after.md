@@ -1,7 +1,7 @@
 # ADR-037 — Teams grant permissions on what they look after
 
 **Date:** 2026-12-25
-**Status:** Accepted (steps 1 and 2 of §8 and the families, people and support parts of step 3 built 2026-12-25; billing and step 4 to come)
+**Status:** Accepted (steps 1 to 3 of §8 built 2026-12-25; step 4, assessments, to come)
 
 Amends [ADR-012](012-granular-permissions-and-editable-builtin-roles.md) (access comes from roles
 alone) and supersedes §4 and the team-creating part of §5 of
@@ -307,6 +307,26 @@ categories of §6); then billing.
 - `support.answer` from a team opens the Support queue on the web (`STAFF_TEAM_ACTIVE_PERMISSION_KEYS`).
   The support staff picker still lists role holders only.
 
+**Step 3, billing, as built.** Billing has no database rules of its own (the API reads it with
+the service role), so this part is the API and the web app only.
+
+- `requireBillingStaff` takes an optional family or tutor. With one, `billing.view`,
+  `billing.operate` and `billing.refund` count from a team that looks after it; `billing.close`
+  and `billing.settings` never do. `billingScope` gives a list the families or tutors it may show.
+- Per family: the Billing family search (only the team's families), a family's billing page and
+  summary, a payment quote, recording a payment from outside Stripe, reconciling or retrying a
+  payment, a document's PDF and resending it, the family's currency, starting a refund, approving or
+  rejecting one, recording a manual payout, and the refunds list (only the team's families). The
+  family is looked up from the document, payment or refund when the call names only that.
+- Per tutor: the tutor’s rates (`GET .../tutors/:tutorProfileId/rates`), shown on their page.
+- Organization-wide billing stays with the role: the overview, exception queue, past due, bills and
+  top-ups, payments received, month end, payouts, reports, classroom activation and tools, rate
+  approvals, tutor earnings and offers, and settings. Tutor earnings stays with the role because its
+  section also loads the organization's margins and cover-ups.
+- On the web, `billing.view`, `billing.operate` and `billing.refund` from a team open Billing
+  (`STAFF_TEAM_ACTIVE_PERMISSION_KEYS`), but only its **Families** and **Refunds** sections (`team`
+  in `billing-sections.ts`). Someone with billing only from a team starts on Families.
+
 ## Alternatives considered
 
 | Option                                               | Why rejected                                                                                                                                    |
@@ -366,5 +386,6 @@ categories of §6); then billing.
   `20261229230000_team_permissions_in_channels.sql`; API `apps/api/src/lib/auth/team-access.ts`
 - Step 3: migrations `20261230000000_family_access_by_permission.sql` and
   `20261230010000_support_by_team_permission.sql`; API
-  `apps/api/src/modules/admin-users/admin-user-directory.service.ts` and
-  `apps/api/src/modules/support/support.service.ts`
+  `apps/api/src/modules/admin-users/admin-user-directory.service.ts`,
+  `apps/api/src/modules/support/support.service.ts` and
+  `apps/api/src/modules/billing/require-billing-staff.ts`

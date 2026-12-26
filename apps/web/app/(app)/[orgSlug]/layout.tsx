@@ -248,6 +248,7 @@ export default async function Layout({
     dedicatedStaff: dedicatedStaffEnabled,
     teamsPage: !staffAccess || staffAccess.permissions.includes('users.view'),
     permissions: adminPermissions,
+    rolePermissions: staffAccess?.permissions ?? null,
   };
 
   return (

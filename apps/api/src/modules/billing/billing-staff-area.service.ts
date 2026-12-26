@@ -42,10 +42,12 @@ import {
 } from './billing-staff-area';
 import { UNPLACED_CREDIT_REFUND_DAYS } from './credit-refund-plan';
 import { FamilyBillingService } from './family-billing.service';
-import { requireBillingStaff } from './require-billing-staff';
+import { billingScope, requireBillingStaff } from './require-billing-staff';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 import { academyTotals, chargeInAcademy } from './academy-currency-figures';
 import { academyCurrencyOf } from './family-currency';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, '$queryRaw'>;
@@ -484,7 +486,8 @@ export class BillingStaffAreaService {
     query: { q?: string; filter?: StaffFamilyFilter },
     now = new Date(),
   ): Promise<StaffFamilySearchVM> {
-    await requireBillingStaff(authUserId, orgId, 'billing.view');
+    // Everyone from the role, or the families a team gives billing on (ADR-037).
+    const families = await billingScope(authUserId, orgId, 'family');
     const org = await this.orgBilling(orgId, now);
     const pattern = query.q?.trim()
       ? `%${query.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
@@ -548,6 +551,7 @@ export class BillingStaffAreaService {
           from public.families family
           join billed on billed.family_id = family.id
          where family.org_id = ${orgId}::uuid and family.deleted_at is null
+           and (${families}::uuid[] is null or family.id = any(${families}::uuid[]))
            and (${pattern}::text is null or family.display_name ilike ${pattern}
                 or exists (select 1 from public.tutoring_enrollments enrollment
                              join public.profiles learner on learner.id = enrollment.learner_profile_id
@@ -585,7 +589,7 @@ export class BillingStaffAreaService {
     orgId: string,
     familyId: string,
   ): Promise<StaffFamilyDetailVM> {
-    await requireBillingStaff(authUserId, orgId, 'billing.view');
+    await requireBillingStaff(authUserId, orgId, 'billing.view', { familyId });
     const [family] = await this.prisma.$queryRaw<Array<{ name: string }>>`
       select display_name as name from public.families
        where org_id = ${orgId}::uuid and id = ${familyId}::uuid and deleted_at is null`;
@@ -1453,8 +1457,27 @@ export class BillingStaffAreaService {
 
   // --- Document PDF and resend (TASK-009) -----------------------------------------
 
+  /**
+   * The family a document bills, for a team's check (ADR-037). Unknown documents check the
+   * role alone, and are then not found.
+   */
+  private async documentFamily(orgId: string, documentId: string) {
+    if (!UUID.test(documentId)) return undefined;
+    const [row] = await this.prisma.$queryRaw<Array<{ familyId: string }>>`
+      select account.family_id as "familyId"
+        from public.billing_documents document
+        join public.family_billing_accounts account on account.id = document.billing_account_id
+       where document.org_id = ${orgId}::uuid and document.id = ${documentId}::uuid`;
+    return row ? { familyId: row.familyId } : undefined;
+  }
+
   async documentPdf(authUserId: string, orgId: string, documentId: string) {
-    await requireBillingStaff(authUserId, orgId, 'billing.view');
+    await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.view',
+      await this.documentFamily(orgId, documentId),
+    );
     const document = await readDocumentDetail(this.prisma, orgId, documentId);
     const [org] = await this.prisma.$queryRaw<Array<{ name: string }>>`
       select name from public.orgs where id = ${orgId}::uuid`;
@@ -1475,7 +1498,12 @@ export class BillingStaffAreaService {
     documentId: string,
     operationKey: string,
   ): Promise<ResendBillingDocumentResultVM> {
-    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
+    const staffId = await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.operate',
+      await this.documentFamily(orgId, documentId),
+    );
     return this.prisma.$transaction(async (tx) => {
       const [document] = await tx.$queryRaw<
         Array<{

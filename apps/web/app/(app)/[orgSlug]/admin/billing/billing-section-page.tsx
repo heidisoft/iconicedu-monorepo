@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { notFound, permanentRedirect } from 'next/navigation';
+import { openingPermissions } from '@iconicedu/shared-types';
 
 import { BillingOperations } from './billing-operations';
 import {
@@ -35,8 +36,12 @@ export async function renderBillingSectionPage(
   const adminContext = await requireAdminOrgContext(org.id);
   if (!adminContext.ok) notFound();
 
-  const can = adminPermissionCheck((await getOrgAccess(org.id))?.permissions);
-  const active = resolveBillingSection(requested, can);
+  const access = await getOrgAccess(org.id);
+  // Organization-wide sections need the role; Families and Refunds open from a team too,
+  // and show only its families (ADR-037).
+  const can = adminPermissionCheck(access?.permissions);
+  const teamCan = adminPermissionCheck(access ? openingPermissions(access) : undefined);
+  const active = resolveBillingSection(requested, can, teamCan);
   if (active !== requested || redirectLegacyUrl) {
     permanentRedirect(billingSectionHref(orgSlug, active));
   }
@@ -54,7 +59,7 @@ export async function renderBillingSectionPage(
       <BillingOperations
         orgId={org.id}
         section={active}
-        actions={adminActionPermissions(can).billing}
+        actions={adminActionPermissions(teamCan).billing}
       />
       {extra?.(org.id)}
     </AdminPageShell>

@@ -87,6 +87,26 @@ it('lists only the billing sections the person may use', () => {
   expect(resolveBillingSection('reports', can)).toBe('reports');
 });
 
+it('opens only Families and Refunds to billing from a team (ADR-037)', () => {
+  // The menu passes the role's permissions apart from those a team adds.
+  expect(
+    buildAdminAreaGroups('billing', {
+      ...OPTIONS,
+      permissions: ['billing.view', 'billing.operate', 'billing.refund'],
+      rolePermissions: [],
+    }).map(({ label, items }) => [label, items.map(({ id }) => id)]),
+  ).toEqual([['Families', ['families', 'refunds']]]);
+  const role = adminPermissionCheck([]);
+  const team = adminPermissionCheck(['billing.view']);
+  expect(resolveBillingSection('reports', role, team)).toBe('families');
+  expect(resolveBillingSection(undefined, role, team)).toBe('families');
+  expect(resolveBillingSection('families', role, team)).toBe('families');
+  // With billing from the role, the overview stays the start.
+  expect(
+    resolveBillingSection('nope', adminPermissionCheck(['billing.view']), team),
+  ).toBe('overview');
+});
+
 it('lists only the reports the person may open, and learning only with assessments', () => {
   const ids = (
     permissions: AdminMenuOptions['permissions'],

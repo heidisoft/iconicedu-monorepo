@@ -23,6 +23,8 @@ import { CreditRefundsService } from './credit-refunds.service';
 
 jest.mock('./require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
+  // Everyone, as for the role; teams are tested live.
+  billingScope: jest.fn(async () => null),
 }));
 const { requireBillingStaff } = jest.requireMock('./require-billing-staff') as {
   requireBillingStaff: jest.Mock;

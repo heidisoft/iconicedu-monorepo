@@ -456,7 +456,7 @@ export class BillingPricingService {
     requestedCurrency: string | undefined,
     asOf: string,
   ): Promise<TutorPricingWithBoundsVM> {
-    await this.requireBillingStaff(authUserId, orgId, 'billing.view');
+    await requireBillingStaff(authUserId, orgId, 'billing.view', { tutorProfileId });
     const tutor = await this.prisma.$queryRaw<Array<{ id: string }>>`
       select profile_id as id from public.educator_profiles
        where org_id = ${orgId}::uuid and profile_id = ${tutorProfileId}::uuid

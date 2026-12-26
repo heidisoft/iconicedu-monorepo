@@ -222,7 +222,7 @@ export class FamilyCurrenciesService {
   }
 
   async forStaff(authUserId: string, orgId: string, familyId: string) {
-    await requireBillingStaff(authUserId, orgId, 'billing.view');
+    await requireBillingStaff(authUserId, orgId, 'billing.view', { familyId });
     return this.familyVM(orgId, familyId);
   }
 
@@ -261,7 +261,9 @@ export class FamilyCurrenciesService {
     input: SetFamilyBillingCurrencyPayload,
     moveClasses?: MoveClasses,
   ) {
-    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.operate', {
+      familyId,
+    });
     const reason = input.reason?.trim();
     if (!reason) throw new BadRequestException('A reason is required');
     return this.change(

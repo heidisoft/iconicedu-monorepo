@@ -55,11 +55,13 @@ export function isStaffTeamPermissionKey(
 
 /**
  * ADR-037 §8: the team permissions that open an area (the classroom pages, the Users
- * pages for the people in a team's families and its tutors, and the support queue for the
- * requests a team answers), whose records the API and the database then filter. messages.view, messages.post, messages.moderate and sessions.host
- * also hold through teams, but inside a classroom's channel, where the database checks
- * them (channel_permission_for_user); they open no area, so the organization-wide
- * moderation queue stays with the role. Others open nothing until their step is built.
+ * pages for the people in a team's families and its tutors, the support queue for the
+ * requests a team answers, and Billing's Families and Refunds for a team's families),
+ * whose records the API and the database then filter. messages.view, messages.post,
+ * messages.moderate and sessions.host also hold through teams, but inside a classroom's
+ * channel, where the database checks them (channel_permission_for_user); they open no
+ * area, so the organization-wide moderation queue stays with the role. Others open
+ * nothing until their step is built.
  */
 export const STAFF_TEAM_ACTIVE_PERMISSION_KEYS = [
   'classrooms.view',
@@ -69,6 +71,9 @@ export const STAFF_TEAM_ACTIVE_PERMISSION_KEYS = [
   'users.view',
   'users.update',
   'support.answer',
+  'billing.view',
+  'billing.operate',
+  'billing.refund',
 ] as const satisfies readonly StaffTeamPermissionKey[];
 
 /**

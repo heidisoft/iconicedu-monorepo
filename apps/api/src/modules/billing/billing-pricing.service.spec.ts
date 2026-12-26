@@ -12,6 +12,14 @@ import { notifyTutorRateSubmitted } from './tutor-rate-notices';
 import { fakeBillingAuditWriter } from '../../../test/billing-audit';
 
 jest.mock('@iconicedu/api/lib/auth/org-access');
+// A check on one tutor goes through the role check here; teams are tested live.
+jest.mock('@iconicedu/api/lib/auth/team-access', () => ({
+  requireOrgPermissionOn: (authUserId: string, orgId: string, permission: string) =>
+    jest
+      .requireMock('@iconicedu/api/lib/auth/org-access')
+      .requireOrgPermission(authUserId, orgId, permission),
+  requireOrgPermissionScope: jest.fn(),
+}));
 jest.mock('@iconicedu/api/lib/supabase/service');
 jest.mock('./tutor-rate-approval', () => ({
   ...jest.requireActual('./tutor-rate-approval'),

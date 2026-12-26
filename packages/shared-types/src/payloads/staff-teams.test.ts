@@ -16,7 +16,7 @@ describe('openingPermissions', () => {
     expect(
       openingPermissions({
         permissions: [],
-        teamPermissions: ['billing.view', 'messages.view', 'classrooms.schedule'],
+        teamPermissions: ['assessments.view', 'messages.view', 'classrooms.schedule'],
       }),
     ).toEqual(['classrooms.schedule']);
   });
@@ -28,6 +28,15 @@ describe('openingPermissions', () => {
         teamPermissions: ['users.view', 'users.update'],
       }),
     ).toEqual(['users.view', 'users.update']);
+  });
+
+  it('opens Billing from a team that looks after families', () => {
+    expect(
+      openingPermissions({
+        permissions: [],
+        teamPermissions: ['billing.view', 'billing.refund'],
+      }),
+    ).toEqual(['billing.view', 'billing.refund']);
   });
 
   it('is the role’s permissions when there are no teams', () => {
