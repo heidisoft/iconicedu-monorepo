@@ -1,29 +1,3 @@
 {
-  "files": {
-    "apps/web/lib/messages/queries/messages.query.ts": [
-      "message_audio_recording",
-      "message_design_file_update",
-      "message_event_reminder",
-      "message_feedback_request",
-      "message_file",
-      "message_homework_submission",
-      "message_image",
-      "message_lesson_assignment",
-      "message_link_preview",
-      "message_live_session_started",
-      "message_payment_reminder",
-      "message_progress_update",
-      "message_reaction_counts",
-      "message_reactions",
-      "message_saves",
-      "message_session_booking",
-      "message_session_complete",
-      "message_session_summary",
-      "message_text",
-      "messages",
-      "thread_participants",
-      "threads"
-    ],
-    "apps/web/lib/profile/queries/profiles.query.ts": ["profiles"]
-  }
+  "files": {}
 }

@@ -438,6 +438,23 @@ The baseline went from 6 files to 3.
 
 The baseline went from 3 files to 2.
 
+**5f, messages and threads (built).**
+
+- Web's message builders get a channel's messages (all, or a page), some by id, or a thread's
+  from `GET /messages/rows`. It returns each message's typed payload, its reactions with the
+  profile id of each person who reacted, and which of them the profile saved. That is one call
+  where there were up to nineteen table reads. Threads and their participants come from
+  `GET /messages/thread-rows`.
+- Both read with the person's session, as web did, so nothing changes for anyone. They return
+  the rows web already built its views from, so storage paths, reactions and session feedback
+  are still worked out in web as before.
+- Every id the endpoint takes is checked as a UUID before use, because the thread read builds
+  a filter from the parent message's id.
+- `lib/messages/queries/messages.query.ts`, `lib/profile/queries/profiles.query.ts` and their
+  selects were removed.
+
+The baseline went from 2 files to none.
+
 **Phase 5, messages, channels and classrooms.**
 
 - Messages:

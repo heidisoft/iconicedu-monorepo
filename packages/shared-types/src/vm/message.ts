@@ -5,6 +5,13 @@ import type {
   UUID,
 } from '@iconicedu/shared-types/shared/shared';
 import type { UserProfileVM } from '@iconicedu/shared-types/vm/profile';
+import type {
+  MessageReactionCountRow,
+  MessageReactionRow,
+  MessageRow,
+  ThreadParticipantRow,
+  ThreadRow,
+} from '@iconicedu/shared-types/rows/message';
 import type { LiveSessionProviderVM } from '@iconicedu/shared-types/vm/channel';
 
 export interface ReactionVM {
@@ -468,4 +475,29 @@ export interface ScheduledMessageVM {
   lastError?: string | null;
   urgent?: boolean;
   askAcknowledgement?: boolean;
+}
+
+/**
+ * Messages as the person's session sees them, with what web needs to build their views
+ * (`GET /messages/rows`): each message's typed payload, its reactions with the reacting
+ * people's profile ids, and which of them the profile saved.
+ */
+export interface MessageRowsVM {
+  /** Oldest first. */
+  messages: MessageRow[];
+  /** For a page of a channel: whether older messages remain, and the cursor to them. */
+  hasMore: boolean;
+  nextCursor: string | null;
+  payloads: { message_id: string; payload: Record<string, unknown> }[];
+  reactionCounts: MessageReactionCountRow[];
+  reactions: MessageReactionRow[];
+  /** The profile of each account that reacted. */
+  reactionProfiles: { id: string; account_id: string }[];
+  savedMessageIds: string[];
+}
+
+/** Threads with their participants (`GET /messages/thread-rows`). */
+export interface ThreadRowsVM {
+  threads: ThreadRow[];
+  participants: ThreadParticipantRow[];
 }
