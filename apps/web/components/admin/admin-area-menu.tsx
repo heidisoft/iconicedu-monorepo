@@ -427,7 +427,12 @@ export function buildAdminAreaGroups(
         { label: 'Status', items: STATUS_VIEW_IDS.map(view) },
         {
           label: 'Families',
-          items: [family('all'), family('mine'), family('needs-lead')],
+          items: [
+            family('all'),
+            family('mine'),
+            family('needs-lead'),
+            family('archived'),
+          ],
         },
         {
           label: 'Staffing',

@@ -106,4 +106,22 @@ describe('GET /api/admin/families/list', () => {
     expect(await list('all')).toMatchObject({ status: 200, rows: [{ familyId: 'led' }] });
     expect((await list('mine')).status).toBe(500);
   });
+
+  it('asks the API for archived families only from the Archived view (ADR-040)', async () => {
+    getAdminFamilyRows.mockResolvedValue([row('gone')]);
+    staffSummary.mockResolvedValue({ targets: [] });
+    const response = await GET(
+      new Request(
+        `${APP_URL}/api/admin/families/list?orgSlug=acme&staff=archived&status=archived`,
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(getAdminFamilyRows).toHaveBeenLastCalledWith('org-1', 'archived');
+    // The Archived view is not a staff view: its rows are not filtered by lead.
+    await expect(response.json()).resolves.toMatchObject({
+      rows: [{ familyId: 'gone', staff: null }],
+    });
+    await list('all');
+    expect(getAdminFamilyRows).toHaveBeenLastCalledWith('org-1', 'active');
+  });
 });

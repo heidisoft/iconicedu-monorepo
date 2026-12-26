@@ -26,6 +26,7 @@ import { DefaultFamilyLeadSetting } from '@iconicedu/web/components/admin/defaul
 import { DedicatedStaffEditor } from '@iconicedu/web/components/admin/dedicated-staff-editor';
 import type { AdminFamilyRow } from '@iconicedu/web/lib/admin/families';
 import { FamiliesTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/families-table';
+import { useFamilyActions } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/family-actions';
 
 import {
   FAMILY_VIEWS,
@@ -37,7 +38,10 @@ const PAGE_SIZE = 10;
 type FamiliesDashboardProps = {
   orgSlug: string;
   view?: FamilyViewId;
-  /** Shows each family's lead, and offers each family's dedicated staff (ADR-036). */
+  /**
+   * The organization: shows each family's lead and offers its dedicated staff (ADR-036),
+   * and its rename, archive and restore actions (ADR-040 §1).
+   */
   staffOrgId?: string;
 };
 
@@ -82,6 +86,7 @@ export function FamiliesDashboard({
           ...(debouncedSearch ? { search: debouncedSearch } : {}),
           ...(invitesFilter !== 'all' ? { invites: invitesFilter } : {}),
           ...(staffOrgId ? { staff: view } : {}),
+          ...(view === 'archived' ? { status: 'archived' } : {}),
         });
         const res = await fetch(`/api/admin/families/list?${params.toString()}`);
         const json = (await res.json()) as {
@@ -107,6 +112,11 @@ export function FamiliesDashboard({
   React.useEffect(() => {
     if (ready) void fetchPage(pageIndex);
   }, [ready, fetchPage, pageIndex]);
+
+  const familyActions = useFamilyActions(
+    staffOrgId ?? '',
+    () => void fetchPage(pageIndex),
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -160,6 +170,14 @@ export function FamiliesDashboard({
               <FamiliesTable
                 rows={rows}
                 onOpenStaff={staffOrgId ? setStaffFamily : undefined}
+                {...(staffOrgId
+                  ? {
+                      onRename: familyActions.onRename,
+                      onArchive: familyActions.onArchive,
+                      onRestore: familyActions.onRestore,
+                      pendingFamilyId: familyActions.pendingFamilyId,
+                    }
+                  : {})}
               />
             </div>
           )}
@@ -172,6 +190,8 @@ export function FamiliesDashboard({
           onPageChange={setPageIndex}
         />
       </div>
+
+      {staffOrgId ? familyActions.dialogs : null}
 
       {staffOrgId ? (
         <Dialog

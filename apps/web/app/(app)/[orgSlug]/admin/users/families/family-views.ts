@@ -1,6 +1,9 @@
-import { House, UserCheck, UserRoundX } from 'lucide-react';
+import { Archive, House, UserCheck, UserRoundX } from 'lucide-react';
 
-/** Preset views of the Families list. The last two follow dedicated staff (ADR-036). */
+/**
+ * Preset views of the Families list. `mine` and `needs-lead` follow dedicated staff
+ * (ADR-036); `archived` lists archived families (ADR-040 §1), the others active ones.
+ */
 export const FAMILY_VIEWS = {
   all: {
     label: 'Manage families',
@@ -19,6 +22,12 @@ export const FAMILY_VIEWS = {
     title: 'Families that need a lead',
     description: 'Nobody leads these, or their lead can’t act right now.',
     icon: UserRoundX,
+  },
+  archived: {
+    label: 'Archived',
+    title: 'Archived families',
+    description: 'Families that left, kept for records. Restore one to bring it back.',
+    icon: Archive,
   },
 } as const;
 

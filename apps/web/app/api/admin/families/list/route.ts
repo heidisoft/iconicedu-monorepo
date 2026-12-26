@@ -14,6 +14,7 @@ export async function GET(request: Request) {
   const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
   const search = url.searchParams.get('search')?.trim() ?? '';
   const invites = url.searchParams.get('invites') ?? 'all';
+  const status = url.searchParams.get('status') === 'archived' ? 'archived' : 'active';
 
   if (!orgSlug) {
     return NextResponse.json(
@@ -51,7 +52,7 @@ export async function GET(request: Request) {
       org.id,
       'family',
       url.searchParams.get('staff'),
-      await getAdminFamilyRows(org.id),
+      await getAdminFamilyRows(org.id, status),
       (row) => row.familyId,
     );
 

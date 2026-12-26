@@ -56,4 +56,31 @@ export type AdminFamilyRowVM = {
   updatedAt: string;
   /** Who leads it: null for nobody, undefined when not asked for or unknown. */
   staff?: StaffAssignmentSummaryVM | null;
+  /** When it was archived (ADR-040 §1); null while it is active. */
+  archivedAt: string | null;
+  /** What the reader may do to this family: rename needs `users.update`, archive `users.remove`. */
+  actions: AdminFamilyActionsVM;
+};
+
+/** The family row actions the reader may use, from their role or a team (ADR-037). */
+export type AdminFamilyActionsVM = {
+  rename: boolean;
+  archive: boolean;
+};
+
+/** Which families `GET /admin/users/:orgId/families` lists. */
+export type AdminFamilyStatus = 'active' | 'archived';
+
+/** `PATCH /admin/users/:orgId/families/:familyId` */
+export type AdminFamilyRenamePayload = {
+  displayName: string;
+};
+
+/** The answer to rename, archive and restore. */
+export type AdminFamilyChangeResult = {
+  familyId: UUID;
+  displayName: string;
+  archivedAt: string | null;
+  /** False when the family was already in the state asked for. */
+  changed: boolean;
 };

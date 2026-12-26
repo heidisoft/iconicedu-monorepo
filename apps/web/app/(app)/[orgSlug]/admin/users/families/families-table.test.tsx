@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 
 import type { AdminFamilyRow } from '@iconicedu/web/lib/admin/families';
@@ -21,6 +22,8 @@ const row: AdminFamilyRow = {
   familyLinkCount: 2,
   createdAt: '2026-12-01T00:00:00Z',
   updatedAt: '2026-12-01T00:00:00Z',
+  archivedAt: null,
+  actions: { rename: true, archive: true },
 };
 
 it('lists each family as a table row with its people in columns', () => {
@@ -48,12 +51,68 @@ it('says when there are no families', () => {
   expect(screen.getByText('No families found.')).toBeInTheDocument();
 });
 
-it('opens a family’s dedicated staff, only when that is offered', async () => {
+it('renames from the row, and offers lead, team and archive in its menu', async () => {
+  const user = userEvent.setup();
   const onOpenStaff = vi.fn();
-  const { rerender } = render(<FamiliesTable rows={[row]} onOpenStaff={onOpenStaff} />);
+  const onRename = vi.fn();
+  const onArchive = vi.fn();
+  render(
+    <FamiliesTable
+      rows={[row]}
+      onOpenStaff={onOpenStaff}
+      onRename={onRename}
+      onArchive={onArchive}
+      onRestore={vi.fn()}
+    />,
+  );
   expect(screen.getByRole('columnheader', { name: 'Lead' })).toBeInTheDocument();
-  screen.getByRole('button', { name: 'Dedicated staff of Rivera family' }).click();
-  expect(onOpenStaff).toHaveBeenCalledWith(row);
-  rerender(<FamiliesTable rows={[row]} />);
+
+  await user.click(screen.getByRole('button', { name: 'Edit Rivera family' }));
+  expect(onRename).toHaveBeenCalledWith(row);
+
+  await user.click(
+    screen.getByRole('button', { name: 'More actions for Rivera family' }),
+  );
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+    'Change lead and team',
+    'Archive',
+  ]);
+  await user.click(screen.getByRole('menuitem', { name: 'Archive' }));
+  expect(onArchive).toHaveBeenCalledWith(row);
+});
+
+it('offers only what the reader may do', () => {
+  render(
+    <FamiliesTable
+      rows={[{ ...row, actions: { rename: false, archive: false } }]}
+      onRename={vi.fn()}
+      onArchive={vi.fn()}
+      onRestore={vi.fn()}
+    />,
+  );
   expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull();
+});
+
+it('shows when an archived family was archived, and offers only Restore', async () => {
+  const user = userEvent.setup();
+  const onRestore = vi.fn();
+  const archived = { ...row, archivedAt: '2026-12-20T10:00:00Z' };
+  render(
+    <FamiliesTable
+      rows={[archived]}
+      onOpenStaff={vi.fn()}
+      onArchive={vi.fn()}
+      onRestore={onRestore}
+    />,
+  );
+  expect(screen.getByText(/^Archived /)).toBeInTheDocument();
+  await user.click(
+    screen.getByRole('button', { name: 'More actions for Rivera family' }),
+  );
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+    'Restore',
+  ]);
+  await user.click(screen.getByRole('menuitem', { name: 'Restore' }));
+  expect(onRestore).toHaveBeenCalledWith(archived);
 });

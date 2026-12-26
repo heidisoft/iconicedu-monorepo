@@ -4,8 +4,10 @@ import {
   Delete,
   Get,
   Header,
+  HttpCode,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   Query,
@@ -53,18 +55,56 @@ export class AdminUsersController {
     return this.participants.list(req.user.id, orgId);
   }
 
-  /** The admin Families list: the families the reader may view (ADR-038 phase 4f). */
+  /**
+   * The admin Families list: the families the reader may view (ADR-038 phase 4f),
+   * active ones unless `status=archived` (ADR-040 §1).
+   */
   @Get('families')
   @Header('Cache-Control', 'no-store')
   listFamilies(
     @Req() req: AuthenticatedRequest,
     @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Query('status') status?: string,
   ) {
     return this.families.list(
       req.user.id,
       extractBearerToken(req.headers.authorization),
       orgId,
+      status === 'archived' ? 'archived' : 'active',
     );
+  }
+
+  /** Renames a family (ADR-040 §1). */
+  @Patch('families/:familyId')
+  renameFamily(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Body() body: unknown,
+  ) {
+    return this.families.rename(req.user.id, orgId, familyId, body);
+  }
+
+  /** Archives a family, unless it has classes booked or a bill unpaid (ADR-040 §1). */
+  @Post('families/:familyId/archive')
+  @HttpCode(200)
+  archiveFamily(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+  ) {
+    return this.families.archive(req.user.id, orgId, familyId);
+  }
+
+  /** Brings an archived family back (ADR-040 §1). */
+  @Post('families/:familyId/restore')
+  @HttpCode(200)
+  restoreFamily(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+  ) {
+    return this.families.restore(req.user.id, orgId, familyId);
   }
 
   /** Invites someone by email, or sends them a login link. */

@@ -1,8 +1,11 @@
 'use client';
 
 import {
+  Archive,
+  ArchiveRestore,
   Badge,
-  Button,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
   Table,
   TableBody,
   TableCell,
@@ -13,6 +16,8 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@iconicedu/ui-web/ui/avatar';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import { UserCheck, Users } from 'lucide-react';
+import { formatCalendarDay } from '@iconicedu/utils';
+import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
 import {
   ADMIN_TABLE_CLASS,
   ADMIN_TABLE_HEADER_CLASS,
@@ -28,9 +33,27 @@ import { StaffLeadCell } from '@iconicedu/web/components/admin/staff-lead-cell';
 
 type FamiliesTableProps = {
   rows: AdminFamilyRow[];
-  /** Shows each family's lead, with a button that opens its dedicated staff. */
+  /** Shows each family's lead, and offers its dedicated staff in the row menu. */
   onOpenStaff?: (family: AdminFamilyRow) => void;
+  /** Renames a family the reader may update (ADR-040 §1). */
+  onRename?: (family: AdminFamilyRow) => void;
+  /** Archives an active family, or restores an archived one, when the reader may. */
+  onArchive?: (family: AdminFamilyRow) => void;
+  onRestore?: (family: AdminFamilyRow) => void;
+  /** The family whose action is running: its menu shows a spinner. */
+  pendingFamilyId?: string | null;
 };
+
+function hasRowActions(
+  row: AdminFamilyRow,
+  { onOpenStaff, onRename, onArchive, onRestore }: FamiliesTableProps,
+) {
+  return Boolean(
+    (onRename && row.actions?.rename) ||
+    (onOpenStaff && !row.archivedAt) ||
+    (row.actions?.archive && (row.archivedAt ? onRestore : onArchive)),
+  );
+}
 
 function getInitials(name: string) {
   return (name.trim()[0] ?? '?').toUpperCase();
@@ -66,7 +89,9 @@ function Members({ people }: { people: AdminFamilyParticipant[] }) {
   );
 }
 
-export function FamiliesTable({ rows, onOpenStaff }: FamiliesTableProps) {
+export function FamiliesTable(props: FamiliesTableProps) {
+  const { rows, onOpenStaff, onRename, onArchive, onRestore, pendingFamilyId } = props;
+  const withActions = rows.some((row) => hasRowActions(row, props));
   if (!rows.length) {
     return (
       <p className="px-6 py-10 text-center text-sm text-muted-foreground">
@@ -95,7 +120,7 @@ export function FamiliesTable({ rows, onOpenStaff }: FamiliesTableProps) {
           <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden lg:table-cell pr-6')}>
             Pending invites
           </TableHead>
-          {onOpenStaff ? (
+          {withActions ? (
             <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6')}>
               <span className="sr-only">Actions</span>
             </TableHead>
@@ -110,7 +135,14 @@ export function FamiliesTable({ rows, onOpenStaff }: FamiliesTableProps) {
                 <div className="flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground">
                   <Users className="size-4" aria-hidden />
                 </div>
-                <span className="font-medium">{row.displayName}</span>
+                <div className="flex min-w-0 flex-col">
+                  <span className="font-medium">{row.displayName}</span>
+                  {row.archivedAt ? (
+                    <span className="text-xs text-muted-foreground">
+                      Archived {formatCalendarDay(row.archivedAt.slice(0, 10))}
+                    </span>
+                  ) : null}
+                </div>
               </div>
             </TableCell>
             <TableCell className="py-3">
@@ -152,18 +184,47 @@ export function FamiliesTable({ rows, onOpenStaff }: FamiliesTableProps) {
                 <span className="text-muted-foreground">—</span>
               )}
             </TableCell>
-            {onOpenStaff ? (
+            {withActions ? (
               <TableCell className="py-3 pr-6 text-right">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`Dedicated staff of ${row.displayName}`}
-                  onClick={() => onOpenStaff(row)}
-                >
-                  <UserCheck className="size-4" aria-hidden />
-                  <span className="hidden sm:inline">Staff</span>
-                </Button>
+                {hasRowActions(row, props) ? (
+                  <AdminRowActions
+                    name={row.displayName}
+                    editTitle="Rename family"
+                    onEdit={
+                      onRename && row.actions?.rename ? () => onRename(row) : undefined
+                    }
+                    pending={pendingFamilyId === row.familyId}
+                  >
+                    {(onOpenStaff && !row.archivedAt) || row.actions?.archive ? (
+                      <>
+                        {onOpenStaff && !row.archivedAt ? (
+                          <DropdownMenuItem onSelect={() => onOpenStaff(row)}>
+                            <UserCheck className="size-4" />
+                            Change lead and team
+                          </DropdownMenuItem>
+                        ) : null}
+                        {row.actions?.archive && row.archivedAt && onRestore ? (
+                          <DropdownMenuItem onSelect={() => onRestore(row)}>
+                            <ArchiveRestore className="size-4" />
+                            Restore
+                          </DropdownMenuItem>
+                        ) : null}
+                        {row.actions?.archive && !row.archivedAt && onArchive ? (
+                          <>
+                            {onOpenStaff ? <DropdownMenuSeparator /> : null}
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onSelect={() => onArchive(row)}
+                            >
+                              <Archive className="size-4" />
+                              Archive
+                            </DropdownMenuItem>
+                          </>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </AdminRowActions>
+                ) : null}
               </TableCell>
             ) : null}
           </TableRow>

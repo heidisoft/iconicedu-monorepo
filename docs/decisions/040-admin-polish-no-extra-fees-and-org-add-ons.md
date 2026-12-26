@@ -70,14 +70,21 @@ and noise to others. Their menus, reports and notifications appear for everyone.
 
 The Families list gets the shared admin row actions and views:
 
-- **Views:** Active, Archived, Mine and Needs a lead, as Classrooms has.
-- **Row actions:** Open, Rename, Change lead, Hand over, Archive or Restore.
+- **Views:** Manage families, Mine and Needs a lead list active families; Archived lists the
+  archived ones.
+- **Row actions:**
+  - Edit renames the family.
+  - The row menu offers Change lead and team, then Archive, or Restore on an archived family.
+  - Each action is shown only to readers allowed to use it: `users.update` to rename,
+    `users.remove` to archive or restore, from the role or from a team that looks after the
+    family (ADR-037).
 - **A family page:** guardians, children, lead and team, pending invites and billing summary,
   with the same actions.
 
-Archiving a family archives its link records and hides it from the lists. It doesn't delete
-accounts or billing history. The API refuses to archive while the family has active enrollments
-or an unpaid balance, and says which one blocks it. Restoring returns the family as it was.
+Archiving a family sets `families.archived_at` and hides it from the active lists. Its links,
+its people's accounts and its billing history stay as they were, so restoring needs nothing
+else. The API refuses to archive while the family has an active or paused enrollment, or an
+issued bill that isn't paid, and says which one blocks it.
 
 Staff assignment uses the same pattern wherever it appears, on the family, the classroom and the
 person: assign, change, remove and hand over. Each change goes to the audit log (ADR-031) with
@@ -219,6 +226,8 @@ are the product's own switch.
 Each step is one change, with tests, merged on its own:
 
 1. Families life cycle and the staff assignment pattern (§1).
+   - 1a: views, row actions, rename, archive and restore. Built 2026-12-26.
+   - 1b: the family page.
 2. Teams sub-pages (§2).
 3. Family prices for staff only (§3), then the tutor page tabs (§4).
 4. Staff page: Teams tab and "Looks after" (§5).

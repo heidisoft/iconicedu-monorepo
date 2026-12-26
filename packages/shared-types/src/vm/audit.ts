@@ -76,6 +76,9 @@ export const API_AUDIT_ACTIONS = [
   'account.email_changed',
   'account.password_changed',
   'account.sessions_revoked',
+  'family.renamed',
+  'family.archived',
+  'family.restored',
 ] as const;
 
 export type ApiAuditAction = (typeof API_AUDIT_ACTIONS)[number];

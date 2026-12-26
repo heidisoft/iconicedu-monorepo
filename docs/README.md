@@ -56,6 +56,7 @@ Internal engineers, operators, and AI assistants.
 - [Channel Audiences And Announcements](operations/channel-audiences.md)
 - [Support Queue](operations/support-queue.md)
 - [Dedicated Staff](operations/dedicated-staff.md)
+- [Family Life Cycle](operations/family-life-cycle.md)
 - [Tutor Options](operations/tutor-options.md)
 - [Lesson Counts](operations/lesson-counts.md)
 - [Tutor Invitation Links](operations/tutor-invitation-links.md)

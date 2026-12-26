@@ -1,12 +1,30 @@
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import type {
+  AdminFamilyChangeResult,
   AdminFamilyParticipantVM,
   AdminFamilyRowVM,
+  AdminFamilyStatus,
   FamilyLinkInviteRow,
 } from '@iconicedu/shared-types';
 import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
-import { assertMayHoldSomewhere } from '@iconicedu/api/lib/auth/team-access';
+import {
+  assertMayHoldSomewhere,
+  inScope,
+  permissionScope,
+  requireOrgPermissionOn,
+} from '@iconicedu/api/lib/auth/team-access';
+import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
+import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
+
+/** A family's name, as staff type it: 1 to 80 characters once trimmed. */
+export const FAMILY_NAME_MAX = 80;
 
 // Keeps each `in` filter well inside a URL.
 const CHUNK = 200;
@@ -18,7 +36,10 @@ type FamilyData = {
   display_name: string;
   created_at: string;
   updated_at: string | null;
+  archived_at: string | null;
 };
+type ServiceClient = ReturnType<typeof createSupabaseServiceClient>;
+type FamilyRecord = { id: string; display_name: string; archived_at: string | null };
 type LinkData = {
   family_id: string;
   guardian_account_id: string;
@@ -118,19 +139,27 @@ export class AdminFamiliesService {
     authUserId: string,
     token: string,
     orgId: string,
+    status: AdminFamilyStatus = 'active',
   ): Promise<AdminFamilyRowVM[]> {
-    assertMayHoldSomewhere(await loadOrgAccess(authUserId, orgId), 'users.view');
+    const access = await loadOrgAccess(authUserId, orgId);
+    assertMayHoldSomewhere(access, 'users.view');
     const db: SessionClient = createSupabaseSessionClient(token);
 
+    const query = db
+      .from('families')
+      .select('id, display_name, created_at, updated_at, archived_at')
+      .eq('org_id', orgId)
+      .is('deleted_at', null);
     const families = rows<FamilyData>(
-      await db
-        .from('families')
-        .select('id, display_name, created_at, updated_at')
-        .eq('org_id', orgId)
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false }),
+      await (status === 'archived'
+        ? query.not('archived_at', 'is', null).order('archived_at', { ascending: false })
+        : query.is('archived_at', null).order('created_at', { ascending: false })),
     );
     if (!families.length) return [];
+    const [renameScope, archiveScope] = await Promise.all([
+      permissionScope(authUserId, access, 'users.update', 'family'),
+      permissionScope(authUserId, access, 'users.remove', 'family'),
+    ]);
     const familyIds = families.map((family) => family.id);
 
     const [links, invites] = await Promise.all([
@@ -225,7 +254,228 @@ export class AdminFamiliesService {
         familyLinkCount: familyLinks.length,
         createdAt: family.created_at,
         updatedAt: family.updated_at ?? family.created_at,
+        archivedAt: family.archived_at,
+        actions: {
+          rename: inScope(renameScope, family.id),
+          archive: inScope(archiveScope, family.id),
+        },
       };
     });
   }
+
+  /** `PATCH /admin/users/:orgId/families/:familyId`: needs `users.update` on the family. */
+  async rename(
+    authUserId: string,
+    orgId: string,
+    familyId: string,
+    body: unknown,
+  ): Promise<AdminFamilyChangeResult> {
+    const displayName = parseFamilyName(body);
+    const access = await requireOrgPermissionOn(authUserId, orgId, 'users.update', {
+      familyId,
+    });
+    const db = createSupabaseServiceClient();
+    const family = await loadFamily(db, orgId, familyId);
+    if (family.display_name === displayName) return result(family, false);
+
+    const { error } = await db
+      .from('families')
+      .update({ display_name: displayName, updated_by: access.accountId })
+      .eq('org_id', orgId)
+      .eq('id', familyId);
+    if (error) throw new InternalServerErrorException('Could not rename the family');
+    await recordOrgAuditEvent(db, {
+      orgId,
+      actorAccountId: access.accountId,
+      action: 'family.renamed',
+      targetType: 'family',
+      targetId: familyId,
+      details: { before: family.display_name, after: displayName },
+      subjectAccountIds: await familyAccountIds(db, orgId, familyId),
+    });
+    return result({ ...family, display_name: displayName }, true);
+  }
+
+  /**
+   * `POST /admin/users/:orgId/families/:familyId/archive`: needs `users.remove` on the
+   * family. Refused while lessons are booked or a bill is unpaid, so nothing a family
+   * still owes or attends disappears from the lists.
+   */
+  async archive(
+    authUserId: string,
+    orgId: string,
+    familyId: string,
+  ): Promise<AdminFamilyChangeResult> {
+    const access = await requireOrgPermissionOn(authUserId, orgId, 'users.remove', {
+      familyId,
+    });
+    const db = createSupabaseServiceClient();
+    const family = await loadFamily(db, orgId, familyId);
+    if (family.archived_at) return result(family, false);
+
+    const blocker = await archiveBlocker(db, orgId, familyId);
+    if (blocker) throw new ConflictException(blocker);
+
+    const archivedAt = new Date().toISOString();
+    const { error } = await db
+      .from('families')
+      .update({
+        archived_at: archivedAt,
+        archived_by: access.accountId,
+        updated_by: access.accountId,
+      })
+      .eq('org_id', orgId)
+      .eq('id', familyId)
+      .is('archived_at', null);
+    if (error) throw new InternalServerErrorException('Could not archive the family');
+    await recordOrgAuditEvent(db, {
+      orgId,
+      actorAccountId: access.accountId,
+      action: 'family.archived',
+      targetType: 'family',
+      targetId: familyId,
+      details: { name: family.display_name },
+      subjectAccountIds: await familyAccountIds(db, orgId, familyId),
+    });
+    return result({ ...family, archived_at: archivedAt }, true);
+  }
+
+  /** `POST /admin/users/:orgId/families/:familyId/restore`: needs `users.remove`. */
+  async restore(
+    authUserId: string,
+    orgId: string,
+    familyId: string,
+  ): Promise<AdminFamilyChangeResult> {
+    const access = await requireOrgPermissionOn(authUserId, orgId, 'users.remove', {
+      familyId,
+    });
+    const db = createSupabaseServiceClient();
+    const family = await loadFamily(db, orgId, familyId);
+    if (!family.archived_at) return result(family, false);
+
+    const { error } = await db
+      .from('families')
+      .update({ archived_at: null, archived_by: null, updated_by: access.accountId })
+      .eq('org_id', orgId)
+      .eq('id', familyId);
+    if (error) throw new InternalServerErrorException('Could not restore the family');
+    await recordOrgAuditEvent(db, {
+      orgId,
+      actorAccountId: access.accountId,
+      action: 'family.restored',
+      targetType: 'family',
+      targetId: familyId,
+      details: { name: family.display_name },
+      subjectAccountIds: await familyAccountIds(db, orgId, familyId),
+    });
+    return result({ ...family, archived_at: null }, true);
+  }
+}
+
+export function parseFamilyName(body: unknown): string {
+  const raw =
+    body && typeof body === 'object' && !Array.isArray(body)
+      ? (body as { displayName?: unknown }).displayName
+      : undefined;
+  const name = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
+  if (!name) throw new BadRequestException('Give the family a name');
+  if (name.length > FAMILY_NAME_MAX) {
+    throw new BadRequestException(
+      `A family name is at most ${FAMILY_NAME_MAX} characters`,
+    );
+  }
+  return name;
+}
+
+function result(family: FamilyRecord, changed: boolean): AdminFamilyChangeResult {
+  return {
+    familyId: family.id,
+    displayName: family.display_name,
+    archivedAt: family.archived_at,
+    changed,
+  };
+}
+
+async function loadFamily(
+  db: ServiceClient,
+  orgId: string,
+  familyId: string,
+): Promise<FamilyRecord> {
+  const { data, error } = await db
+    .from('families')
+    .select('id, display_name, archived_at')
+    .eq('org_id', orgId)
+    .eq('id', familyId)
+    .is('deleted_at', null)
+    .maybeSingle<FamilyRecord>();
+  if (error) throw new InternalServerErrorException('Could not load the family');
+  if (!data) throw new NotFoundException('Family not found');
+  return data;
+}
+
+/** Everyone in the family, so they see the change in their own activity. */
+async function familyAccountIds(
+  db: ServiceClient,
+  orgId: string,
+  familyId: string,
+): Promise<string[]> {
+  const { data, error } = await db
+    .from('family_links')
+    .select('guardian_account_id, child_account_id')
+    .eq('org_id', orgId)
+    .eq('family_id', familyId)
+    .is('deleted_at', null)
+    .returns<Array<{ guardian_account_id: string; child_account_id: string }>>();
+  if (error) throw new InternalServerErrorException('Could not load the family');
+  return [
+    ...new Set(
+      (data ?? []).flatMap((link) => [link.guardian_account_id, link.child_account_id]),
+    ),
+  ];
+}
+
+/** Why the family can't be archived yet, or null when it can. */
+export async function archiveBlocker(
+  db: ServiceClient,
+  orgId: string,
+  familyId: string,
+): Promise<string | null> {
+  const enrollments = await db
+    .from('tutoring_enrollments')
+    .select('id', { count: 'exact', head: true })
+    .eq('org_id', orgId)
+    .eq('billing_family_id', familyId)
+    .in('status', ['active', 'paused']);
+  if (enrollments.error) {
+    throw new InternalServerErrorException('Could not check the family’s classes');
+  }
+  if ((enrollments.count ?? 0) > 0) {
+    return 'This family still has classes booked. Withdraw them before archiving the family.';
+  }
+
+  const accounts = await db
+    .from('family_billing_accounts')
+    .select('id')
+    .eq('org_id', orgId)
+    .eq('family_id', familyId)
+    .returns<Array<{ id: string }>>();
+  if (accounts.error) {
+    throw new InternalServerErrorException('Could not check the family’s bills');
+  }
+  const accountIds = (accounts.data ?? []).map((account) => account.id);
+  if (!accountIds.length) return null;
+  const unpaid = await db
+    .from('billing_documents')
+    .select('id', { count: 'exact', head: true })
+    .eq('org_id', orgId)
+    .in('billing_account_id', accountIds)
+    .neq('kind', 'credit_note')
+    .eq('status', 'issued');
+  if (unpaid.error) {
+    throw new InternalServerErrorException('Could not check the family’s bills');
+  }
+  if ((unpaid.count ?? 0) > 0) {
+    return 'This family has a bill that isn’t paid. Settle or void it before archiving the family.';
+  }
+  return null;
 }
