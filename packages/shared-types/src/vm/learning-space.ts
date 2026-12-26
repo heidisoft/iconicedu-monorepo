@@ -6,7 +6,11 @@ import type {
 } from '@iconicedu/shared-types/vm/channel';
 import type { ClassScheduleVM } from '@iconicedu/shared-types/vm/class-schedule';
 import type { UserProfileVM } from '@iconicedu/shared-types/vm/profile';
-import type { LearningSpaceRow } from '@iconicedu/shared-types/rows/learning-space';
+import type {
+  LearningSpaceChannelRow,
+  LearningSpaceParticipantRow,
+  LearningSpaceRow,
+} from '@iconicedu/shared-types/rows/learning-space';
 
 export type LearningSpaceKindVM = 'one_on_one' | 'small_group' | 'large_class';
 export type LearningSpaceStatusVM = 'active' | 'archived' | 'completed' | 'paused';
@@ -148,6 +152,27 @@ export interface AdminClassroomListItemVM {
   primaryChannelId: UUID | null;
   channelThemeKey: string | null;
   schedules: AdminClassroomScheduleVM[];
+}
+
+/**
+ * The classrooms the person can see, with their channel links and participants
+ * (`GET /spaces/relations`), for the web sidebar.
+ */
+export interface LearningSpaceRelationsVM {
+  spaces: LearningSpaceRow[];
+  channels: LearningSpaceChannelRow[];
+  participants: LearningSpaceParticipantRow[];
+}
+
+/**
+ * The classroom one of the person's channels belongs to, with its links, its participants
+ * and its next class (`GET /spaces/by-channel/:channelId`), for the classroom page.
+ */
+export interface LearningSpaceByChannelVM {
+  space: LearningSpaceRow;
+  channels: LearningSpaceChannelRow[];
+  participants: LearningSpaceParticipantRow[];
+  nextScheduleId: UUID | null;
 }
 
 /** The admin classroom page (`GET /admin/learning-spaces/:id`). */

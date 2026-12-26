@@ -3,12 +3,14 @@ import {
   Controller,
   Get,
   Param,
+  ParseUUIDPipe,
   Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import { SpacesService } from '@iconicedu/api/modules/spaces/spaces.service';
+import { LearningSpaceRelationsService } from '@iconicedu/api/modules/spaces/learning-space-relations.service';
 import {
   extractBearerToken,
   type AuthenticatedRequest,
@@ -22,7 +24,35 @@ function requireOrgId(orgId: string | undefined): asserts orgId is string {
 
 @Controller('spaces')
 export class SpacesController {
-  constructor(private readonly spacesService: SpacesService) {}
+  constructor(
+    private readonly spacesService: SpacesService,
+    private readonly relations: LearningSpaceRelationsService,
+  ) {}
+
+  /** The classrooms the person can see, with their links and people (web's sidebar). */
+  @Get('relations')
+  @UseGuards(AuthGuard)
+  relationsList(
+    @Req() req: AuthenticatedRequest,
+    @Query('orgId', ParseUUIDPipe) orgId: string,
+  ) {
+    return this.relations.list(extractBearerToken(req.headers.authorization), orgId);
+  }
+
+  /** The classroom a channel belongs to, or null (web's classroom page). */
+  @Get('by-channel/:channelId')
+  @UseGuards(AuthGuard)
+  byChannel(
+    @Req() req: AuthenticatedRequest,
+    @Param('channelId', ParseUUIDPipe) channelId: string,
+    @Query('orgId', ParseUUIDPipe) orgId: string,
+  ) {
+    return this.relations.byChannel(
+      extractBearerToken(req.headers.authorization),
+      orgId,
+      channelId,
+    );
+  }
 
   @Get()
   @UseGuards(AuthGuard)

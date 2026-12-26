@@ -31,12 +31,6 @@
       "thread_participants",
       "threads"
     ],
-    "apps/web/lib/profile/queries/profiles.query.ts": ["profiles"],
-    "apps/web/lib/spaces/builders/learning-space.builder.ts": ["class_schedules"],
-    "apps/web/lib/spaces/queries/learning-space-relations.query.ts": [
-      "learning_space_channels",
-      "learning_space_participants"
-    ],
-    "apps/web/lib/spaces/queries/learning-spaces.query.ts": ["learning_spaces"]
+    "apps/web/lib/profile/queries/profiles.query.ts": ["profiles"]
   }
 }

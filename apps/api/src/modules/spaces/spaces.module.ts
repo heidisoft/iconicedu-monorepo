@@ -8,12 +8,14 @@ import { LearningSpaceLifecycleService } from '@iconicedu/api/modules/spaces/lea
 import { LearningSpaceWriteService } from '@iconicedu/api/modules/spaces/learning-space-write.service';
 import { SpacesController } from '@iconicedu/api/modules/spaces/spaces.controller';
 import { SpacesService } from '@iconicedu/api/modules/spaces/spaces.service';
+import { LearningSpaceRelationsService } from '@iconicedu/api/modules/spaces/learning-space-relations.service';
 
 @Module({
   imports: [AuthModule, RemindersModule, SchedulesModule],
   controllers: [SpacesController, AdminLearningSpacesController],
   providers: [
     SpacesService,
+    LearningSpaceRelationsService,
     LearningSpaceLifecycleService,
     LearningSpaceWriteService,
     AdminClassroomsReadService,

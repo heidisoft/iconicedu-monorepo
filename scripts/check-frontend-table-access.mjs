@@ -157,6 +157,11 @@ export const API_ONLY_PATHS = new Map([
     'apps/web/app/actions/switch-active-persona',
     'PUT /accounts/:id/active-profile on apps/api',
   ],
+  // ADR-038 phase 5d: classrooms in the sidebar and on the classroom page.
+  [
+    'apps/web/lib/spaces/',
+    'GET /spaces/relations and /spaces/by-channel/:channelId on apps/api',
+  ],
   // ADR-038 phase 5c: a live session's attendance.
   [
     'apps/web/lib/admin/live-session-attendance',

@@ -409,6 +409,19 @@ The baseline went from 8 files to 7.
 
 The baseline went from 7 files to 6.
 
+**5d, classrooms in the sidebar and on the classroom page (built).**
+
+- The sidebar's classrooms come from `GET /spaces/relations`: the classrooms the person can see,
+  with their channel links and participants. The classroom page finds its classroom with
+  `GET /spaces/by-channel/:channelId`, which also returns the next class still to come.
+- Both read with the person's session, as web did, so row-level security still decides and
+  nothing changes for anyone. They return the rows web already built its view from, so the
+  view code is unchanged.
+- The `lib/spaces/` queries and two unused builders were removed, and `lib/spaces/` is now
+  API-only in the guard.
+
+The baseline went from 6 files to 3.
+
 **Phase 5, messages, channels and classrooms.**
 
 - Messages:
