@@ -403,13 +403,13 @@ the service role), so this part is the API and the web app only.
   checks that every team-grantable key is only checked with a target where teams apply.
 - Many permission-bearing teams make "why can I see this" harder. The source shown in §5 answers it.
 
-## Open questions
+## Settled questions
 
-- Should a person's own profile and the parent-facing app ever show which team gives access, or is
-  that only for admins? Until decided, only people with `roles.manage` see it (step 2).
-- Should owners be able to keep `teams.manage` holders from making permission-bearing teams at all
-  (only owners), rather than relying on "can't give what you don't hold"? Step 1 relies on the rule;
-  an owner can also take `teams.manage` off a role.
+- **Who sees which team gives someone their access?** Only people with `roles.manage`, as built in
+  step 2. A person's own profile and the parent-facing app don't show it. Decided 2026-12-25.
+- **Who may create teams that grant permissions?** Anyone with `teams.manage`, under the rule that
+  they can't give a team a permission they don't hold themselves (step 1). An owner who wants to
+  stop this takes `teams.manage` off the role. Decided 2026-12-25.
 
 ## References
 

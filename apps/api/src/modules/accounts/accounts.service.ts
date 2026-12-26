@@ -133,8 +133,6 @@ export class AccountsService {
           country_code: null,
           country_name: null,
           region: null,
-          city: null,
-          postal_code: null,
           deleted_at: deletedAt,
           updated_at: deletedAt,
         })
@@ -143,13 +141,15 @@ export class AccountsService {
         throw new InternalServerErrorException(profileUpdateError.message);
       }
 
-      // What staff noted about the person goes with the rest of their details.
-      const { error: staffNotesError } = await serviceSupabase
-        .from('profile_staff_notes')
-        .delete()
-        .in('profile_id', profileIds);
-      if (staffNotesError) {
-        throw new InternalServerErrorException(staffNotesError.message);
+      // What staff noted about the person, and where they live, go with the rest.
+      for (const table of ['profile_staff_notes', 'profile_private_details']) {
+        const { error: detailsError } = await serviceSupabase
+          .from(table)
+          .delete()
+          .in('profile_id', profileIds);
+        if (detailsError) {
+          throw new InternalServerErrorException(detailsError.message);
+        }
       }
     }
 

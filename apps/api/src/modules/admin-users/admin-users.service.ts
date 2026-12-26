@@ -30,6 +30,10 @@ import {
 import type { ParsedAdminAccountUpdate } from './admin-users.dto';
 import { loadAdminUserEditor } from './admin-user-editor';
 import {
+  readPrivateDetails,
+  savePrivateDetails,
+} from '@iconicedu/api/lib/profile/private-details';
+import {
   createSupabaseServiceClient,
   type SupabaseServiceClient,
 } from '@iconicedu/api/lib/supabase/service';
@@ -312,6 +316,8 @@ export class AdminUsersService {
         throw new InternalServerErrorException('Unable to change the sign-in email');
     }
 
+    // City and postal code live apart from the profile, out of other members' sight.
+    const { city, postal_code: postalCode, ...profileFields } = input.profile;
     const { error: profileError } = await supabase
       .from('profiles')
       .update(
@@ -323,7 +329,7 @@ export class AdminUsersService {
           timezone: input.timezone,
           country_name: input.countryName,
           country_code: input.countryCode,
-          ...input.profile,
+          ...profileFields,
           updated_at: now,
         }),
       )
@@ -332,6 +338,31 @@ export class AdminUsersService {
       .is('deleted_at', null);
     if (profileError)
       throw new InternalServerErrorException('Unable to save the profile');
+    if (city !== undefined || postalCode !== undefined) {
+      const { data: profiles, error } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('account_id', account.id)
+        .eq('org_id', orgId)
+        .is('deleted_at', null)
+        .returns<Array<{ id: string }>>();
+      if (error) throw new InternalServerErrorException('Unable to save the profile');
+      const current = await readPrivateDetails(
+        supabase,
+        (profiles ?? []).map((row) => row.id),
+      );
+      for (const { id } of profiles ?? []) {
+        await savePrivateDetails(supabase, {
+          profileId: id,
+          orgId,
+          city: city === undefined ? (current.get(id)?.city ?? null) : city,
+          postalCode:
+            postalCode === undefined
+              ? (current.get(id)?.postal_code ?? null)
+              : postalCode,
+        });
+      }
+    }
 
     if (input.primaryRole && input.roleStatus === 'active') {
       const { error } = await supabase.from('user_roles').upsert(

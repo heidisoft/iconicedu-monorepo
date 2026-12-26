@@ -22,8 +22,6 @@ export const PROFILE_SELECT = [
   'country_code',
   'country_name',
   'region',
-  'city',
-  'postal_code',
   'ui_theme_key',
   'created_at',
   'updated_at',

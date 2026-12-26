@@ -330,7 +330,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO public.profiles (
   id, org_id, account_id, kind, display_name, first_name, last_name,
   avatar_source, avatar_seed, timezone, locale, status,
-  country_code, country_name, region, city, postal_code, ui_theme_key,
+  country_code, country_name, region, ui_theme_key,
   created_by, updated_by
 )
 SELECT format('d8000000-0000-0000-0000-00000000%s020', n)::uuid,
@@ -338,8 +338,15 @@ SELECT format('d8000000-0000-0000-0000-00000000%s020', n)::uuid,
        format('d8000000-0000-0000-0000-00000000%s010', n)::uuid,
        'guardian', format('%s %s', first_name, left(last_name, 1)), first_name, last_name,
        'seed', format('d8000000-0000-0000-0000-00000000%s010', n), 'America/New_York',
-       'en-US', 'active', 'US', 'United States', 'New York', 'Brooklyn', '11201', 'teal',
+       'en-US', 'active', 'US', 'United States', 'New York', 'teal',
        'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c'
+  FROM seed_parents
+ON CONFLICT DO NOTHING;
+
+-- City and postal code are private to the person and their guardians.
+INSERT INTO public.profile_private_details (profile_id, org_id, city, postal_code)
+SELECT format('d8000000-0000-0000-0000-00000000%s020', n)::uuid,
+       '6d121c93-6deb-4130-8fb0-fb449999d21b', 'Brooklyn', '11201'
   FROM seed_parents
 ON CONFLICT DO NOTHING;
 

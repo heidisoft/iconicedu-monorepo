@@ -118,6 +118,19 @@ column on `profiles` with a column revoke: Postgres then refuses every `select *
 table, including PostgREST's embedded `profiles(*)`. `profile-columns.live.db.spec.ts`
 fails if any `profiles` column is unreadable to signed-in users.
 
+A person's city and postal code are private to them and their guardians. They live in
+`profile_private_details` (`20261230060000_profile_address_private.sql`), whose row-level
+policy lets a signed-in user read a row only when `can_edit_family_profile()` allows it
+(their own profile, or a child they look after); nobody writes it with their session.
+Country and region stay on `profiles` and remain visible to other members. apps/api adds
+`city` and `postal_code` to the profile rows it returns, reading the table with the
+caller's session so the policy decides (`apps/api/src/lib/profile/private-details.ts`);
+other members get `null`. `get_profile_settings` and `save_profile_settings` read and
+write the table, and location saves (`PUT /profiles/:id/location`, which the web sidebar
+now uses) write it with the service role after the profiles update succeeds. Staff see
+the values on the admin person page, which apps/api loads with the service role.
+`profile-private-details.live.db.spec.ts` covers who may read them.
+
 Apply `20261126170000_profile_family_settings.sql`,
 `20261126190000_profile_section_updates.sql` and
 `20261126210000_mobile_family_child_invitations.sql` before deploying the API and mobile

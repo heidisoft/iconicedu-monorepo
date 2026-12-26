@@ -26,6 +26,10 @@ import { isValidTimezone, isCurrencyCode } from '@iconicedu/utils';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { setUpNewFamilyStaff } from '@iconicedu/api/lib/staff-assignments/default-family-lead';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import {
+  savePrivateDetails,
+  withPrivateDetails,
+} from '@iconicedu/api/lib/profile/private-details';
 import { NotificationPreferencesService } from '@iconicedu/api/modules/notification-preferences/notification-preferences.service';
 import { trySetFamilyCurrencyAtSignUp } from '@iconicedu/api/modules/billing/family-currency';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
@@ -148,14 +152,16 @@ export class ProfilesService {
       .eq('id', profileId)
       .single();
     if (error) throw new InternalServerErrorException(error.message);
-    return data;
+    // City and postal code only where the reader may see them (their own, their child's).
+    const [row] = await withPrivateDetails(supabase, [data as { id: string }]);
+    return row;
   }
 
   async list(accessToken: string, ids: string[]) {
     const supabase = createSupabaseSessionClient(accessToken);
     const { data, error } = await supabase.from('profiles').select('*').in('id', ids);
     if (error) throw new InternalServerErrorException(error.message);
-    return data ?? [];
+    return withPrivateDetails(supabase, (data ?? []) as Array<{ id: string }>);
   }
 
   async byAccount(accessToken: string, accountId: string) {
@@ -163,13 +169,13 @@ export class ProfilesService {
     const { data, error } = await supabase
       .from('profiles')
       .select(
-        'id, org_id, account_id, kind, status, display_name, first_name, last_name, avatar_url, avatar_seed, ui_theme_key, hide_role, hide_status, timezone, locale, languages_spoken, country_code, country_name, city, region, postal_code, deleted_at',
+        'id, org_id, account_id, kind, status, display_name, first_name, last_name, avatar_url, avatar_seed, ui_theme_key, hide_role, hide_status, timezone, locale, languages_spoken, country_code, country_name, region, deleted_at',
       )
       .eq('account_id', accountId)
       .is('deleted_at', null)
       .order('created_at', { ascending: true });
     if (error) throw new InternalServerErrorException(error.message);
-    return data ?? [];
+    return withPrivateDetails(supabase, data ?? []);
   }
 
   async updateLocation(
@@ -177,20 +183,28 @@ export class ProfilesService {
     profileId: string,
     input: ProfileLocationInput,
   ) {
-    const values = normalizeProfileLocation(input);
+    const { city, postal_code: postalCode, ...values } = normalizeProfileLocation(input);
     const supabase = createSupabaseSessionClient(accessToken);
+    // The reader's own session makes this write, so the profiles policies decide who may
+    // change the location; city and postal code follow only once that succeeds.
     const { data, error } = await supabase
       .from('profiles')
       .update({ ...values, updated_at: new Date().toISOString() })
       .eq('id', profileId)
       .is('deleted_at', null)
-      .select('id')
-      .single();
-    if (error)
+      .select('id, org_id')
+      .single<{ id: string; org_id: string }>();
+    if (error || !data)
       throw new InternalServerErrorException(
         'Could not save your location. Please try again.',
       );
-    return data;
+    await savePrivateDetails(createSupabaseServiceClient(), {
+      profileId: data.id,
+      orgId: data.org_id,
+      city,
+      postalCode,
+    });
+    return { id: data.id };
   }
 
   /**
@@ -295,7 +309,7 @@ export class ProfilesService {
         .eq('org_id', account.org_id)
         .is('deleted_at', null)
         .maybeSingle();
-      if (activeProfile) return activeProfile;
+      if (activeProfile) return (await withPrivateDetails(supabase, [activeProfile]))[0];
     }
 
     let fallbackQuery = supabase
@@ -320,7 +334,7 @@ export class ProfilesService {
         .is('deleted_at', null);
     }
 
-    return fallback ?? null;
+    return fallback ? (await withPrivateDetails(supabase, [fallback]))[0] : null;
   }
 
   async byAccountIds(accessToken: string, orgId: string, accountIds: string[]) {
@@ -329,13 +343,13 @@ export class ProfilesService {
     const { data, error } = await supabase
       .from('profiles')
       .select(
-        'id, org_id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, kind, status, ui_theme_key, hide_role, hide_status, timezone, locale, languages_spoken, country_code, country_name, city, region, postal_code',
+        'id, org_id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, kind, status, ui_theme_key, hide_role, hide_status, timezone, locale, languages_spoken, country_code, country_name, region',
       )
       .eq('org_id', orgId)
       .in('account_id', accountIds)
       .is('deleted_at', null);
     if (error) throw new InternalServerErrorException(error.message);
-    return data ?? [];
+    return withPrivateDetails(supabase, data ?? []);
   }
 
   async createChildProfile(
@@ -440,6 +454,14 @@ export class ProfilesService {
       cleanupContext.profileCreated = Boolean(
         (profileRow as { wasCreated?: boolean }).wasCreated,
       );
+      if (input.city || input.postalCode) {
+        await savePrivateDetails(serviceClient, {
+          profileId: profileRow.id,
+          orgId: guardianAccount.org_id,
+          city: input.city ?? null,
+          postalCode: input.postalCode ?? null,
+        });
+      }
 
       await this.notificationPreferencesService.seedDefaults(accessToken, {
         orgId: guardianAccount.org_id,
@@ -626,8 +648,6 @@ export class ProfilesService {
       country_code: input.input.countryCode ?? null,
       country_name: input.input.countryName ?? null,
       region: input.input.region ?? null,
-      city: input.input.city ?? null,
-      postal_code: input.input.postalCode ?? null,
       ui_theme_key: input.input.themeKey ?? null,
       created_by: input.guardianAccount.id,
       updated_by: input.guardianAccount.id,
@@ -812,6 +832,9 @@ export class ProfilesService {
       .returns<ProfileRow[]>();
     if (profilesError) throw new InternalServerErrorException(profilesError.message);
     if (!profiles?.length) return [];
+    const privateDetails = new Map(
+      (await withPrivateDetails(supabase, profiles)).map((row) => [row.id, row]),
+    );
 
     const profileIds = profiles.map((row) => row.id);
     const { data: childRows, error: childError } = await supabase
@@ -889,8 +912,8 @@ export class ProfilesService {
           countryCode: row.country_code,
           countryName: row.country_name,
           region: row.region,
-          city: row.city,
-          postalCode: row.postal_code,
+          city: privateDetails.get(row.id)?.city ?? null,
+          postalCode: privateDetails.get(row.id)?.postal_code ?? null,
         },
         meta: {
           createdAt: row.created_at,

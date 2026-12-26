@@ -76,8 +76,9 @@ export function mapBaseProfile(
       countryCode: profileRow.country_code,
       countryName: profileRow.country_name,
       region: profileRow.region,
-      city: profileRow.city,
-      postalCode: profileRow.postal_code,
+      // Only on rows apps/api returns to the person or their guardians.
+      city: profileRow.city ?? null,
+      postalCode: profileRow.postal_code ?? null,
     },
     meta: {
       createdAt: profileRow.created_at,

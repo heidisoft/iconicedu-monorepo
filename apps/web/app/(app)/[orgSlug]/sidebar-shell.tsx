@@ -2450,21 +2450,20 @@ export function SidebarShell({
       countryName?: string | null;
     }) => {
       try {
-        const { error } = await supabase
-          .from('profiles')
-          .update({
+        if (!input.countryCode) {
+          throw new Error('Please select a country.');
+        }
+        // apps/api checks the address for the country and keeps city and postal code
+        // in the private details only the person and their guardians can read.
+        await createApiClient(supabase).put<{ id: string }>(
+          `/profiles/${input.profileId}/location`,
+          {
+            countryCode: input.countryCode,
             city: input.city,
             region: input.region,
-            postal_code: input.postalCode,
-            country_code: input.countryCode ?? null,
-            country_name: input.countryName ?? null,
-          })
-          .eq('id', input.profileId)
-          .eq('org_id', input.orgId);
-
-        if (error) {
-          throw error;
-        }
+            postalCode: input.postalCode,
+          },
+        );
 
         setSidebarData((prev) => ({
           ...prev,

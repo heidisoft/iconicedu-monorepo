@@ -84,14 +84,20 @@ ON CONFLICT DO NOTHING;
 INSERT INTO public.profiles (
   id, org_id, account_id, kind, display_name, first_name, last_name,
   avatar_source, avatar_seed, timezone, locale, status,
-  country_code, country_name, region, city, postal_code, ui_theme_key,
+  country_code, country_name, region, ui_theme_key,
   created_by, updated_by
 ) VALUES
   ('d1000000-0000-0000-0000-000000000020', '6d121c93-6deb-4130-8fb0-fb449999d21b',
    'd1000000-0000-0000-0000-000000000010', 'child', 'Noah H', 'Noah', 'Hines',
    'seed', 'd1000000-0000-0000-0000-000000000010', 'America/New_York', 'en-US', 'active',
-   'US', 'United States', 'New York', 'New York', '10314', 'indigo',
+   'US', 'United States', 'New York', 'indigo',
    '66bd5628-af1e-4bf4-9263-e0f097d388bd', '66bd5628-af1e-4bf4-9263-e0f097d388bd')
+ON CONFLICT DO NOTHING;
+
+-- City and postal code are private to the person and their guardians.
+INSERT INTO public.profile_private_details (profile_id, org_id, city, postal_code) VALUES
+  ('d1000000-0000-0000-0000-000000000020', '6d121c93-6deb-4130-8fb0-fb449999d21b',
+   'New York', '10314')
 ON CONFLICT DO NOTHING;
 
 UPDATE public.accounts

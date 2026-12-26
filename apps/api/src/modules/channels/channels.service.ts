@@ -446,7 +446,6 @@ function buildDirectMessageChannelResult(
     avatar_url?: string | null;
     avatar_seed?: string | null;
     timezone?: string | null;
-    city?: string | null;
     country_code?: string | null;
     country_name?: string | null;
     kind?: string | null;
@@ -468,7 +467,8 @@ function buildDirectMessageChannelResult(
     avatarUrl: targetProfile.avatar_url ?? null,
     avatarRole: targetProfile.kind ?? null,
     avatarTimezone: targetProfile.timezone ?? null,
-    avatarCity: targetProfile.city ?? null,
+    // Another member's city is theirs to keep (20261230060000); the field stays for old apps.
+    avatarCity: null,
     avatarCountryCode: targetProfile.country_code ?? null,
     avatarCountryName: targetProfile.country_name ?? null,
     avatarThemeKey: targetProfile.ui_theme_key ?? null,
@@ -755,7 +755,7 @@ export class ChannelsService {
       supabase
         .from('channel_members')
         .select(
-          'channel_id, profile_id, profile:profiles!profile_id(id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, city, country_code, country_name, kind, ui_theme_key)',
+          'channel_id, profile_id, profile:profiles!profile_id(id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, country_code, country_name, kind, ui_theme_key)',
         )
         .in('channel_id', channelIds)
         .is('deleted_at', null),
@@ -937,7 +937,7 @@ export class ChannelsService {
         supabase
           .from('channel_members')
           .select(
-            'channel_id, profile_id, profile:profiles!profile_id(id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, city, country_code, country_name, kind, ui_theme_key)',
+            'channel_id, profile_id, profile:profiles!profile_id(id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, country_code, country_name, kind, ui_theme_key)',
           )
           .in('channel_id', channelIds)
           .is('deleted_at', null),
@@ -1068,7 +1068,7 @@ export class ChannelsService {
       supabase
         .from('profiles')
         .select(
-          'id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, city, country_code, country_name, kind, ui_theme_key',
+          'id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, country_code, country_name, kind, ui_theme_key',
         )
         .eq('id', input.otherProfileId)
         .is('deleted_at', null)
@@ -1111,7 +1111,7 @@ export class ChannelsService {
       writeSupabase
         .from('profiles')
         .select(
-          'id, org_id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, city, country_code, country_name, kind, ui_theme_key',
+          'id, org_id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, country_code, country_name, kind, ui_theme_key',
         )
         .eq('id', input.otherProfileId)
         .eq('org_id', input.orgId)

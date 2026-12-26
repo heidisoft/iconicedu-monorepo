@@ -10,6 +10,10 @@ import { resolveProfileAvatarUrl } from '@iconicedu/web/lib/profile/avatar-url';
 import { mapBaseProfile } from '@iconicedu/web/lib/profile/mappers/base-profile.mapper';
 import { getChildProfilesDetails } from '@iconicedu/web/lib/profile/queries/child.query';
 import { getChildProfilesByAccountIds } from '@iconicedu/web/lib/profile/queries/profiles.query';
+import {
+  getProfilePrivateDetails,
+  withProfilePrivateDetails,
+} from '@iconicedu/web/lib/profile/queries/private-details.query';
 import { getAccountsByIds } from '@iconicedu/web/lib/accounts/queries/accounts.query';
 import { parseGradeLevel } from '@iconicedu/shared-types';
 
@@ -36,7 +40,15 @@ export async function loadChildProfiles(
   }
 
   const profileIds = profiles.data.map((row) => row.id);
-  const { childRows, gradeRows } = await getChildProfilesDetails(supabase, profileIds);
+  const [{ childRows, gradeRows }, privateDetails] = await Promise.all([
+    getChildProfilesDetails(supabase, profileIds),
+    // A guardian can read their children's city and postal code; apps/api adds them.
+    getProfilePrivateDetails(supabase, profileIds),
+  ]);
+  const childProfiles = withProfilePrivateDetails(
+    profiles.data as ProfileRow[],
+    privateDetails,
+  );
   const accountIds = profiles.data.map((row) => row.account_id);
   const accountsResponse = await getAccountsByIds(supabase, orgId, accountIds);
   const accountById = new Map(
@@ -54,7 +66,7 @@ export async function loadChildProfiles(
   );
 
   const profilesWithAvatar = await Promise.all(
-    profiles.data.map(async (row) => ({
+    childProfiles.map(async (row) => ({
       row,
       avatarUrl: await resolveAvatarUrl(
         supabase,

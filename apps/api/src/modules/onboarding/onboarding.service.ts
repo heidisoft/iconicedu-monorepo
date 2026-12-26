@@ -1,3 +1,7 @@
+import {
+  readPrivateDetails,
+  savePrivateDetails,
+} from '@iconicedu/api/lib/profile/private-details';
 import { assignDefaultTutorTeam } from '@iconicedu/api/lib/staff-teams/default-tutor-team';
 import {
   ReferralsService,
@@ -405,7 +409,7 @@ export class OnboardingService {
     const { data: profile, error: profileError } = await serviceSupabase
       .from('profiles')
       .select(
-        'id, kind, display_name, first_name, last_name, timezone, city, region, postal_code, country_code',
+        'id, kind, display_name, first_name, last_name, timezone, region, country_code',
       )
       .eq('account_id', account.id)
       .eq('org_id', account.org_id)
@@ -421,9 +425,7 @@ export class OnboardingService {
           | 'first_name'
           | 'last_name'
           | 'timezone'
-          | 'city'
           | 'region'
-          | 'postal_code'
           | 'country_code'
         >
       >();
@@ -437,9 +439,12 @@ export class OnboardingService {
       firstName = profile.first_name ?? '';
       lastName = profile.last_name ?? '';
       timezone = profile.timezone ?? '';
-      city = profile.city ?? '';
+      const address = (await readPrivateDetails(serviceSupabase, [profile.id])).get(
+        profile.id,
+      );
+      city = address?.city ?? '';
       region = profile.region ?? '';
-      postalCode = profile.postal_code ?? '';
+      postalCode = address?.postal_code ?? '';
       countryCode = profile.country_code ?? '';
     }
 
@@ -1131,15 +1136,22 @@ export class OnboardingService {
         last_name: from.last_name,
         timezone: from.timezone,
         locale: from.locale,
-        city: from.city,
         region: from.region,
-        postal_code: from.postal_code,
         country_code: from.country_code,
         country_name: from.country_name,
       })
       .eq('id', input.profileId)
       .eq('org_id', input.account.org_id);
     if (error) throw new InternalServerErrorException(error.message);
+    const address = (await readPrivateDetails(supabase, [from.id])).get(from.id);
+    if (address) {
+      await savePrivateDetails(supabase, {
+        profileId: input.profileId,
+        orgId: input.account.org_id,
+        city: address.city,
+        postalCode: address.postal_code,
+      });
+    }
 
     const { data: staff, error: staffError } = await supabase
       .from('staff_profiles')

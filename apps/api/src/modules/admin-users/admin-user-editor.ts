@@ -11,6 +11,7 @@ import type {
 } from '@iconicedu/shared-types';
 import { parseGradeLevel } from '@iconicedu/shared-types';
 import type { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import { withPrivateDetails } from '@iconicedu/api/lib/profile/private-details';
 import {
   formatDisplayName,
   resolveAvatarSource,
@@ -43,8 +44,6 @@ const PROFILE_SELECT = [
   'country_code',
   'country_name',
   'region',
-  'city',
-  'postal_code',
   'ui_theme_key',
   'created_at',
   'updated_at',
@@ -355,7 +354,9 @@ export async function loadAdminUserEditor(
       .maybeSingle<EditorAccountRow>(),
   );
   if (!account) return null;
-  const row = await loadProfileRow(supabase, account);
+  const profileRow = await loadProfileRow(supabase, account);
+  // Staff read the person's city and postal code with the service role.
+  const row = profileRow ? (await withPrivateDetails(supabase, [profileRow]))[0]! : null;
   const base = row ? baseProfileOf(row, account.email ?? null) : null;
   let profile: UserProfileVM | null = null;
   if (row && base) {

@@ -30,6 +30,10 @@ import { getNotificationDefaults } from '@iconicedu/web/lib/profile/queries/noti
 import { seedSignupDefaultNotificationPreferences } from '@iconicedu/web/lib/profile/queries/notification-defaults-seed.query';
 import { getNotificationScopedDefaults } from '@iconicedu/web/lib/profile/queries/notification-scoped-defaults.query';
 import { getPresence } from '@iconicedu/web/lib/profile/queries/presence.query';
+import {
+  getProfilePrivateDetails,
+  withProfilePrivateDetails,
+} from '@iconicedu/web/lib/profile/queries/private-details.query';
 import { mapProfilePresenceRowToVM } from '@iconicedu/web/lib/profile/mappers/presence.mapper';
 import {
   getProfilesByAccountId,
@@ -255,13 +259,22 @@ export async function buildSidebarUser(
     }
   }
 
-  const [notificationDefaults, notificationScopedDefaults, presence, avatarUrl] =
-    await Promise.all([
-      loadNotificationDefaults(supabase, profileRow.org_id, profileRow.id),
-      loadNotificationScopedDefaults(supabase, profileRow.org_id, profileRow.id),
-      loadPresence(supabase, profileRow.org_id, profileRow.id),
-      resolveAvatarUrl(supabase, profileRow.avatar_source, profileRow.avatar_url ?? null),
-    ]);
+  const [
+    notificationDefaults,
+    notificationScopedDefaults,
+    presence,
+    avatarUrl,
+    privateDetails,
+  ] = await Promise.all([
+    loadNotificationDefaults(supabase, profileRow.org_id, profileRow.id),
+    loadNotificationScopedDefaults(supabase, profileRow.org_id, profileRow.id),
+    loadPresence(supabase, profileRow.org_id, profileRow.id),
+    resolveAvatarUrl(supabase, profileRow.avatar_source, profileRow.avatar_url ?? null),
+    // City and postal code are private to the person (and their guardians), so they
+    // come from apps/api rather than the profiles row.
+    getProfilePrivateDetails(supabase, [profileRow.id]),
+  ]);
+  [profileRow] = withProfilePrivateDetails([profileRow], privateDetails);
 
   const baseProfile = mapBaseProfile(profileRow, {
     notificationDefaults,
