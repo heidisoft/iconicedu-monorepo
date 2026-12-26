@@ -140,11 +140,11 @@ export default function BookScreen() {
     subject: string;
   }>();
 
-  const learnerId =
-    selectedLearnerId ??
-    (options.data?.learners.length === 1
-      ? options.data.learners[0]?.learnerProfileId
-      : undefined);
+  // ADR-040 §9: booking starts on a student: the only child, or the first of
+  // several. A guardian can still choose another.
+  const learnerId = selectedLearnerId ?? options.data?.learners[0]?.learnerProfileId;
+  // With one child the learner is settled; "Change" shows the choices again.
+  const [choosingLearner, setChoosingLearner] = useState(false);
   const learner = options.data?.learners.find(
     (item) => item.learnerProfileId === learnerId,
   );
@@ -892,33 +892,53 @@ export default function BookScreen() {
                   });
                 }}
               />
-              <View style={s.chips}>
-                {options.data.learners.map((item) => (
+              {options.data.learners.length === 1 && !choosingLearner ? (
+                <View style={s.chips}>
+                  <View style={[s.chip, s.chipSelected]}>
+                    <Text style={s.chipText}>
+                      {options.data.learners[0]!.displayName ?? 'Learner'}
+                    </Text>
+                  </View>
                   <TouchableOpacity
-                    key={item.learnerProfileId}
                     accessibilityRole="button"
-                    accessibilityState={{ selected: item.learnerProfileId === learnerId }}
-                    onPress={() => {
-                      setLearnerId(item.learnerProfileId);
-                      setChosenTutorId(undefined);
-                      setSlots(undefined);
-                    }}
-                    style={[
-                      s.chip,
-                      item.learnerProfileId === learnerId && s.chipSelected,
-                    ]}
+                    accessibilityLabel="Change the learner"
+                    onPress={() => setChoosingLearner(true)}
+                    style={s.chip}
                   >
-                    <Text style={s.chipText}>{item.displayName ?? 'Learner'}</Text>
+                    <Text style={s.chipText}>Change</Text>
                   </TouchableOpacity>
-                ))}
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  onPress={() => setAddingChild(true)}
-                  style={s.chip}
-                >
-                  <Text style={s.chipText}>+ Add a child</Text>
-                </TouchableOpacity>
-              </View>
+                </View>
+              ) : (
+                <View style={s.chips}>
+                  {options.data.learners.map((item) => (
+                    <TouchableOpacity
+                      key={item.learnerProfileId}
+                      accessibilityRole="button"
+                      accessibilityState={{
+                        selected: item.learnerProfileId === learnerId,
+                      }}
+                      onPress={() => {
+                        setLearnerId(item.learnerProfileId);
+                        setChosenTutorId(undefined);
+                        setSlots(undefined);
+                      }}
+                      style={[
+                        s.chip,
+                        item.learnerProfileId === learnerId && s.chipSelected,
+                      ]}
+                    >
+                      <Text style={s.chipText}>{item.displayName ?? 'Learner'}</Text>
+                    </TouchableOpacity>
+                  ))}
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={() => setAddingChild(true)}
+                    style={s.chip}
+                  >
+                    <Text style={s.chipText}>+ Add a child</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
               {options.data.familyOffer && (
                 <Text style={s.muted}>{OFFER_COPY.family(options.data.familyOffer)}</Text>
               )}

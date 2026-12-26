@@ -1,7 +1,7 @@
 # ADR-040 — Admin polish, no extra fees, and add-ons an organization switches on
 
 **Date:** 2026-12-26
-**Status:** Accepted 2026-12-26; built one step at a time (§12)
+**Status:** Accepted 2026-12-26; built 2026-12-26, one step at a time (§12)
 
 Supersedes the card fee of [ADR-035](035-one-family-pricing-rule-in-the-familys-currency.md)
 (phase 2) and the gift processing fee of [ADR-033](033-gifts-to-tutors-through-the-academy.md).
@@ -251,7 +251,10 @@ Each step is one change, with tests, merged on its own:
    the first booking hold, family credit account, lesson charge or payment, moving every billing
    setting and each family that had chosen the old one; Currencies shows tutors paid in each
    currency.
-9. Booking starts on a student, and the parent's mobile home (§9).
+9. Booking starts on a student, and the parent's mobile home (§9). Built 2026-12-26: mobile
+   booking selects the only child (settled, with **Change**) or the first of several; the
+   parent's mobile Home keeps the contact card until lessons are coming, then shows the contact
+   as "Ask …" in the Support button's place. Every step of this ADR is built.
 
 ## Alternatives considered
 

@@ -9,7 +9,10 @@ import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { ParentReferralExplainer } from '@/components/home/parent-referral-explainer';
 import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { AssignedWorkRow } from '@/components/home/assigned-work-row';
-import { FamilyContactsCard } from '@/components/home/family-contacts-card';
+import {
+  FamilyContactButton,
+  FamilyContactsCard,
+} from '@/components/home/family-contacts-card';
 import { ParentHomeTiles } from '@/components/home/parent-home-tiles';
 import React, { useState, useCallback, useRef } from 'react';
 import {
@@ -831,6 +834,38 @@ export default function HomeScreen() {
     },
   });
   const supportTourAnchor = useTourAnchor(TOUR_ANCHORS.homeSupport);
+  const supportButton = supportChannel?.id ? (
+    <TouchableOpacity
+      {...supportTourAnchor}
+      style={s.supportBtn}
+      onPress={() =>
+        router.push({
+          pathname: '/(app)/channel/[channelId]',
+          params: {
+            channelId: supportChannel.id,
+            topic: supportChannel.topic ?? 'Live Support',
+            iconKey: supportChannel.icon_key ?? 'life-buoy',
+            themeKey: supportChannel.themeKey ?? '',
+            messageUiThemeKey: supportChannel.messageUiThemeKey ?? 'feed',
+            isLearningSpace: '0',
+            purpose: 'support',
+          },
+        })
+      }
+      activeOpacity={0.8}
+      accessibilityLabel="Open live support"
+    >
+      <View style={s.supportIconWrap}>
+        <LifeBuoy size={14} color={supportPalette.text} />
+      </View>
+      <Text style={s.supportBtnText}>Support</Text>
+    </TouchableOpacity>
+  ) : null;
+  // ADR-040 §9: with lessons coming, the parent's contact takes the Support
+  // button's place at the top right and the contact card goes.
+  const isGuardianHome =
+    profileData?.kind === 'guardian' && Boolean(guardianProfileId && orgId);
+  const contactInHeader = isGuardianHome && sessions.length > 0;
   useScreenTour('home', {
     ready: isHomeFocused && !homeHeaderLoading && !overviewLoading,
   });
@@ -1057,33 +1092,15 @@ export default function HomeScreen() {
             </Text>
             <View style={s.headlineRow}>
               <Text style={s.headline}>Welcome back</Text>
-              {supportChannel?.id ? (
-                <TouchableOpacity
-                  {...supportTourAnchor}
-                  style={s.supportBtn}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/(app)/channel/[channelId]',
-                      params: {
-                        channelId: supportChannel.id,
-                        topic: supportChannel.topic ?? 'Live Support',
-                        iconKey: supportChannel.icon_key ?? 'life-buoy',
-                        themeKey: supportChannel.themeKey ?? '',
-                        messageUiThemeKey: supportChannel.messageUiThemeKey ?? 'feed',
-                        isLearningSpace: '0',
-                        purpose: 'support',
-                      },
-                    })
-                  }
-                  activeOpacity={0.8}
-                  accessibilityLabel="Open live support"
-                >
-                  <View style={s.supportIconWrap}>
-                    <LifeBuoy size={14} color={supportPalette.text} />
-                  </View>
-                  <Text style={s.supportBtnText}>Support</Text>
-                </TouchableOpacity>
-              ) : null}
+              {contactInHeader ? (
+                <FamilyContactButton
+                  orgId={orgId!}
+                  profileId={guardianProfileId!}
+                  fallback={supportButton}
+                />
+              ) : (
+                supportButton
+              )}
             </View>
           </View>
         )}
@@ -1188,8 +1205,8 @@ export default function HomeScreen() {
         </View>
 
         {profileData?.kind === 'staff' ? <AssignedWorkRow /> : null}
-        {profileData?.kind === 'guardian' && guardianProfileId && orgId ? (
-          <FamilyContactsCard orgId={orgId} profileId={guardianProfileId} />
+        {isGuardianHome && !contactInHeader ? (
+          <FamilyContactsCard orgId={orgId!} profileId={guardianProfileId!} />
         ) : null}
 
         {enableCompletedSessionsList ? null : showRecentlyCompletedSkeleton ? (

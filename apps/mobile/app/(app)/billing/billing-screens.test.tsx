@@ -1391,6 +1391,51 @@ it('requests a subject no tutor teaches, from booking', async () => {
   });
 });
 
+describe('booking starts on a student (ADR-040 §9)', () => {
+  const options = (learners: Array<{ id: string; name: string }>) => ({
+    currency: 'USD',
+    learners: learners.map(({ id, name }) => ({
+      learnerProfileId: id,
+      displayName: name,
+      gradeRequired: false,
+    })),
+    subjects: [],
+    requestableSubjects: [{ subjectId: 'subject-2', name: 'Science' }],
+  });
+
+  it('settles an only child, and still lets the guardian change it', async () => {
+    mockApi.fetchBookingOptions.mockResolvedValue(
+      options([{ id: 'learner-1', name: 'Ana' }]),
+    );
+    renderWithQuery(<BookScreen />);
+    expect(await screen.findByText('Ana')).toBeTruthy();
+    expect(screen.queryByText('+ Add a child')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Change the learner'));
+    expect(screen.getByText('+ Add a child')).toBeTruthy();
+  });
+
+  it('starts on the first of several children', async () => {
+    mockApi.fetchBookingOptions.mockResolvedValue(
+      options([
+        { id: 'learner-1', name: 'Ana' },
+        { id: 'learner-2', name: 'Ben' },
+      ]),
+    );
+    mockSubmitClassRequest.mockResolvedValue({ success: true, channelId: 'chan-1' });
+    renderWithQuery(<BookScreen />);
+    fireEvent.press(await screen.findByText('Science'));
+    // No "choose the learner first": Ana is chosen.
+    expect(screen.queryByText('Choose the learner above first.')).toBeNull();
+    fireEvent.press(screen.getByText('Ben'));
+    fireEvent.press(screen.getByText('Send request'));
+    await waitFor(() =>
+      expect(mockSubmitClassRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ studentProfileIds: ['learner-2'] }),
+      ),
+    );
+  });
+});
+
 it('asks which subject before requesting "Something else"', async () => {
   mockApi.fetchBookingOptions.mockResolvedValue({
     currency: 'USD',

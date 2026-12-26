@@ -54,9 +54,18 @@ jest.mock('@/components/home/assigned-work-row', () => ({
     return <Text>Assigned work row</Text>;
   },
 }));
-jest.mock('@/components/home/family-contacts-card', () => ({
-  FamilyContactsCard: () => null,
-}));
+jest.mock('@/components/home/family-contacts-card', () => {
+  const { Text } = jest.requireActual('react-native');
+  return {
+    FamilyContactsCard: () => <Text>Your contact card</Text>,
+    FamilyContactButton: ({ fallback }: { fallback: React.ReactNode }) => (
+      <>
+        <Text>Ask Marc</Text>
+        {fallback}
+      </>
+    ),
+  };
+});
 jest.mock('@/components/home/family-actions-tile', () => ({
   FamilyActionsTile: (props: Parameters<typeof mockFamilyActions>[0]) => {
     const { Text } = require('react-native');
@@ -371,6 +380,25 @@ describe('HomeScreen', () => {
     // Section label plus the Upcoming Sessions overview tile caption.
     expect(screen.getAllByText('Next week')).toHaveLength(2);
     expect(screen.queryByText('Next up')).toBeNull();
+  });
+
+  it('keeps the contact card while no lessons are coming (ADR-040 §9)', () => {
+    const screen = render(<HomeScreen />);
+    expect(screen.getByText('Your contact card')).toBeTruthy();
+    expect(screen.queryByText('Ask Marc')).toBeNull();
+  });
+
+  it('moves the contact to the top right once lessons are coming (ADR-040 §9)', () => {
+    mockUpcomingSessions = [
+      {
+        id: 'session-1',
+        startAt: new Date(Date.now() + 86_400_000).toISOString(),
+        status: 'scheduled',
+      },
+    ];
+    const screen = render(<HomeScreen />);
+    expect(screen.getByText('Ask Marc')).toBeTruthy();
+    expect(screen.queryByText('Your contact card')).toBeNull();
   });
 
   it('refreshes home data when the tab receives focus', async () => {

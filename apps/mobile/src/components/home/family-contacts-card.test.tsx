@@ -1,7 +1,8 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { FamilyContactsCard } from './family-contacts-card';
+import { Text } from 'react-native';
+import { FamilyContactButton, FamilyContactsCard } from './family-contacts-card';
 
 const mockPush = jest.fn();
 const mockContacts = jest.fn();
@@ -130,4 +131,48 @@ it('says when they are away and who covers', async () => {
   expect(
     await screen.findByText('Away until Jan 2, 2027. Sam is covering.'),
   ).toBeTruthy();
+});
+
+describe('FamilyContactButton (ADR-040 §9)', () => {
+  function showButton() {
+    client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <FamilyContactButton
+          orgId="org-1"
+          profileId="mum"
+          fallback={<Text>Support</Text>}
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  it('asks the contact by first name, in the same sheet', async () => {
+    mockContacts.mockResolvedValue({ contacts: [{ ...lee, displayName: 'Marc Diaz' }] });
+    mockAsk.mockResolvedValue({ channelId: 'support-1', messageId: 'm-1' });
+    showButton();
+    expect(await screen.findByText('Ask Marc')).toBeTruthy();
+    expect(screen.queryByText('Support')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Ask Marc Diaz a question'));
+    fireEvent.changeText(screen.getByLabelText('Your question'), 'When is pickup?');
+    fireEvent.press(screen.getByLabelText('Send'));
+    await waitFor(() => expect(mockAsk).toHaveBeenCalled());
+  });
+
+  it('keeps the Support button for families without a contact', async () => {
+    mockContacts.mockResolvedValue({ contacts: [] });
+    showButton();
+    await waitFor(() => expect(mockContacts).toHaveBeenCalled());
+    expect(screen.getByText('Support')).toBeTruthy();
+    expect(screen.queryByText(/^Ask /)).toBeNull();
+  });
+
+  it('keeps the Support button while Dedicated staff & teams is off', () => {
+    mockDedicatedStaff = false;
+    showButton();
+    expect(screen.getByText('Support')).toBeTruthy();
+    expect(mockContacts).not.toHaveBeenCalled();
+  });
 });

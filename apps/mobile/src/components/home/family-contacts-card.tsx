@@ -25,20 +25,83 @@ export function FamilyContactsCard(props: FamilyContactsCardProps) {
   return hasAddOn('dedicated_staff') ? <FamilyContacts {...props} /> : null;
 }
 
+/** The parent's contacts, or none while Dedicated staff & teams is off. */
+export function useFamilyContacts(orgId: string, profileId: string) {
+  const { hasAddOn } = useOrgPermissions();
+  const on = hasAddOn('dedicated_staff');
+  const { data } = useQuery({
+    queryKey: ['myContacts', orgId, profileId] as const,
+    queryFn: () => fetchMyContacts(orgId),
+    enabled: on && Boolean(orgId && profileId),
+    staleTime: 60_000,
+    retry: 1,
+  });
+  return on ? (data?.contacts ?? []) : [];
+}
+
+/**
+ * ADR-040 §9: with lessons coming, the parent's contact sits at the top right in
+ * place of Support: their avatar and "Ask Marc", opening the ask-a-question sheet.
+ * Families without a contact keep `fallback` (the Support button).
+ */
+export function FamilyContactButton({
+  orgId,
+  profileId,
+  fallback,
+}: FamilyContactsCardProps & { fallback: React.ReactNode }) {
+  const { colors } = useTheme();
+  const openSupport = useOpenSupport(orgId);
+  const [asking, setAsking] = useState<FamilyContactVM | null>(null);
+  const [contact] = useFamilyContacts(orgId, profileId);
+  if (!contact) return <>{fallback}</>;
+  const firstName = contact.displayName.trim().split(/\s+/)[0] || contact.displayName;
+  const initial = (
+    <View style={[styles.buttonAvatar, { backgroundColor: colors.tealBg }]}>
+      <Text style={[styles.buttonText, { color: colors.teal }]}>
+        {contact.displayName.slice(0, 1).toUpperCase()}
+      </Text>
+    </View>
+  );
+  return (
+    <>
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={`Ask ${contact.displayName} a question`}
+        onPress={() => setAsking(contact)}
+        activeOpacity={0.8}
+        style={[
+          styles.button,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+      >
+        {contact.avatarUrl ? (
+          <AvatarImage
+            uri={contact.avatarUrl}
+            fallback={initial}
+            style={styles.buttonAvatar}
+          />
+        ) : (
+          initial
+        )}
+        <Text style={[styles.buttonText, { color: colors.text }]}>Ask {firstName}</Text>
+      </TouchableOpacity>
+      <AskQuestionSheet
+        orgId={orgId}
+        contact={asking}
+        onClose={() => setAsking(null)}
+        onOpenConversation={openSupport ?? undefined}
+      />
+    </>
+  );
+}
+
 function FamilyContacts({ orgId, profileId }: FamilyContactsCardProps) {
   const router = useRouter();
   const { colors } = useTheme();
   const openSupport = useOpenSupport(orgId);
   const [opening, setOpening] = useState(false);
   const [asking, setAsking] = useState<FamilyContactVM | null>(null);
-  const { data } = useQuery({
-    queryKey: ['myContacts', orgId, profileId] as const,
-    queryFn: () => fetchMyContacts(orgId),
-    enabled: Boolean(orgId && profileId),
-    staleTime: 60_000,
-    retry: 1,
-  });
-  const contacts = data?.contacts ?? [];
+  const contacts = useFamilyContacts(orgId, profileId);
   if (!contacts.length) return null;
 
   const message = async (contact: FamilyContactVM) => {
@@ -167,4 +230,22 @@ const styles = StyleSheet.create({
   name: { fontSize: 15, fontWeight: '600' },
   detail: { fontSize: 14 },
   action: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  button: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 44,
+    paddingLeft: 4,
+    paddingRight: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  buttonAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buttonText: { fontSize: 14, fontWeight: '600' },
 });

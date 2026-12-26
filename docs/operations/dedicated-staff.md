@@ -353,7 +353,11 @@ contact**:
 
 - **Web:** in the sidebar above their name, on every page. It opens a card with who they are, what
   they look after and, while away, who covers. Also on Home and on their support requests.
-- **Mobile:** at the top of the Messages tab, and on Home.
+- **Mobile:** at the top of the Messages tab, and on Home. On Home, a family with no lessons coming
+  sees the **Your contact** card. Once lessons are coming, the card goes and the contact takes the
+  **Support** button's place at the top right: their avatar and "Ask Marc", which opens the same
+  ask-a-question sheet. Families without a contact keep **Support**
+  ([ADR-040](../decisions/040-admin-polish-no-extra-fees-and-org-add-ons.md) §9).
 
 **Ask a question** opens a small composer where the parent is. It says who will answer (their contact,
 or who covers while they are away) and sends a new question to the support channel
