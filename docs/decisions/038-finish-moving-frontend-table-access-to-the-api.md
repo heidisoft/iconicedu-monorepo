@@ -394,6 +394,21 @@ guard. The baseline went from 12 files to 8.
 
 The baseline went from 8 files to 7.
 
+**5c, a live session's attendance (built).**
+
+- The admin attendance page for one session reads `GET /live-sessions/:sessionId/attendance`.
+  The API checks `classrooms.attendance`, from the role or from a team that looks after the
+  session's classroom, the same check as the session's quality events, which now share it. Web
+  read the six tables with the person's session before, so row-level security alone decided:
+  any member of the class's channel could read them, and staff whose team looks after the class
+  but who were not in the channel could not. Both now follow the permission.
+- The view is built in the API from the same builder, moved with its tests. It returns only the
+  profile fields the page shows.
+- Web's list of sessions and two other attendance reads had no callers and were removed, as
+  was `getProfilesByIds`.
+
+The baseline went from 7 files to 6.
+
 **Phase 5, messages, channels and classrooms.**
 
 - Messages:

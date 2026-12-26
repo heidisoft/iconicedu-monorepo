@@ -56,10 +56,6 @@ vi.mock('@iconicedu/web/lib/profile/builders/user-profile.builder', () => ({
   }),
 }));
 
-vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
-  getProfilesByIds: (...args: unknown[]) => getProfilesByIds(...args),
-}));
-
 describe('buildDirectMessageChannelsWithMessages', () => {
   it('returns only channels that match the accountId', async () => {
     getChannelsByOrg.mockResolvedValue({

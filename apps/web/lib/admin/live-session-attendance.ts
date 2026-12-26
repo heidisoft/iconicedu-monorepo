@@ -1,63 +1,16 @@
 import type {
   LiveSessionQualityEventVM,
   LiveSessionAttendanceDetailVM,
-  LiveSessionAttendanceFilterVM,
-  LiveSessionAttendanceListItemVM,
 } from '@iconicedu/shared-types';
 
-import {
-  buildLiveSessionAttendanceDetailVM,
-  buildLiveSessionAttendanceListItemVM,
-} from '@iconicedu/web/lib/admin/live-session-attendance.builder';
-import {
-  getLiveSessionAttendanceDetailRows,
-  listLiveSessionAttendanceRows,
-} from '@iconicedu/web/lib/admin/live-session-attendance.query';
-import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 
-export async function getAdminLiveSessionAttendanceList(
-  orgId: string,
-  filters: LiveSessionAttendanceFilterVM = {},
-): Promise<LiveSessionAttendanceListItemVM[]> {
-  if (!orgId) {
-    return [];
-  }
-
-  const supabase = await createSupabaseServerClient();
-  const rows = await listLiveSessionAttendanceRows(supabase, orgId, filters);
-
-  const channelById = new Map(rows.channels.map((channel) => [channel.id, channel]));
-  const learningSpaceLinkByChannelId = new Map(
-    rows.learningSpaceLinks.map((link) => [link.channel_id, link]),
-  );
-  const learningSpaceById = new Map(
-    rows.learningSpaces.map((learningSpace) => [learningSpace.id, learningSpace]),
-  );
-  const participantsBySessionId = new Map<string, typeof rows.participants>();
-  rows.participants.forEach((participant) => {
-    const bucket = participantsBySessionId.get(participant.live_session_id) ?? [];
-    bucket.push(participant);
-    participantsBySessionId.set(participant.live_session_id, bucket);
-  });
-  const profileById = new Map(rows.profiles.map((profile) => [profile.id, profile]));
-
-  return rows.sessions.map((session) => {
-    const link = learningSpaceLinkByChannelId.get(session.channel_id) ?? null;
-    return buildLiveSessionAttendanceListItemVM({
-      session,
-      channel: channelById.get(session.channel_id) ?? null,
-      learningSpaceLink: link,
-      learningSpace: link
-        ? (learningSpaceById.get(link.learning_space_id) ?? null)
-        : null,
-      participants: participantsBySessionId.get(session.id) ?? [],
-      starterProfile: profileById.get(session.started_by_profile_id) ?? null,
-      profiles: rows.profiles,
-    });
-  });
-}
-
+/**
+ * One live session's attendance, from apps/api (`GET /live-sessions/:id/attendance`),
+ * which checks `classrooms.attendance`. Null when there is no such session, or the
+ * person may not see it.
+ */
 export async function getAdminLiveSessionAttendanceDetail(
   orgId: string,
   liveSessionId: string,
@@ -67,21 +20,18 @@ export async function getAdminLiveSessionAttendanceDetail(
   }
 
   const supabase = await createSupabaseServerClient();
-  const rows = await getLiveSessionAttendanceDetailRows(supabase, orgId, liveSessionId);
-  if (!rows.session) {
-    return null;
+  try {
+    return await createApiClient(supabase).get<LiveSessionAttendanceDetailVM>(
+      `/live-sessions/${encodeURIComponent(liveSessionId)}/attendance`,
+      { orgId },
+      { cache: 'no-store' },
+    );
+  } catch (error) {
+    if (error instanceof ApiHttpError && (error.status === 403 || error.status === 404)) {
+      return null;
+    }
+    throw error;
   }
-
-  return buildLiveSessionAttendanceDetailVM({
-    session: rows.session,
-    channel: rows.channel,
-    learningSpaceLink: rows.learningSpaceLink,
-    learningSpace: rows.learningSpace,
-    participants: rows.participants,
-    events: rows.events,
-    profiles: rows.profiles,
-    starterProfile: rows.starterProfile,
-  });
 }
 
 export type LiveSessionQualityEventRow = LiveSessionQualityEventVM;

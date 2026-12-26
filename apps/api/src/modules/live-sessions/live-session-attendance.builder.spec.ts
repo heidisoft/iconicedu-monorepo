@@ -1,9 +1,7 @@
-import { describe, expect, it } from 'vitest';
-
 import {
   buildLiveSessionAttendanceDetailVM,
   buildLiveSessionAttendanceListItemVM,
-} from '@iconicedu/web/lib/admin/live-session-attendance.builder';
+} from './live-session-attendance.builder';
 
 describe('live-session-attendance.builder', () => {
   const session = {

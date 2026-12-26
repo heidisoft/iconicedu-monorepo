@@ -1,5 +1,6 @@
 import { LiveSessionQualityController } from './live-session-quality.controller';
 import { LiveSessionQualityService } from './live-session-quality.service';
+import { LiveSessionAttendanceService } from './live-session-attendance.service';
 import { ScreenAnnotationsService } from '../screen-annotations/screen-annotations.service';
 import {
   ScreenAnnotationsController,
@@ -19,6 +20,7 @@ import { LiveSessionWebhooksController } from '@iconicedu/api/modules/live-sessi
   imports: [AuthModule],
   providers: [
     LiveSessionQualityService,
+    LiveSessionAttendanceService,
     ScreenAnnotationsService,
     LiveSessionsService,
     ClassroomMeetingSettingsService,

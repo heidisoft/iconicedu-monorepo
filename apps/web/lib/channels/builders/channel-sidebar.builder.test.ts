@@ -30,10 +30,6 @@ vi.mock('@iconicedu/web/lib/messages/queries/messages.query', () => ({
     getThreadReadStatesByAccountId(...args),
 }));
 
-vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
-  getProfilesByIds: (...args: unknown[]) => getProfilesByIds(...args),
-}));
-
 vi.mock('@iconicedu/web/lib/messages/builders/channel-messages.builder', () => ({
   buildChannelMessages: (...args: unknown[]) => buildChannelMessages(...args),
 }));
