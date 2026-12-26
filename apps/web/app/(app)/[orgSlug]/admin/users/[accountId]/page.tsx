@@ -13,7 +13,6 @@ import {
   getDashboardProfileContext,
 } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import type {
-  AdminUserAccessResponse,
   AdminUserFamilyResponse,
   OrgMemberAccessResponse,
 } from '@iconicedu/shared-types';
@@ -87,21 +86,15 @@ export default async function EditUserPage({
   const { supabase: sessionClient, account: dashboardAccount } =
     await getDashboardAccountContext(orgSlug);
 
-  // What the reader may do to this person: by role, or through a team that looks after
-  // their family or them as a tutor (ADR-037). Nothing shows without view.
-  const personAccess = await createApiClient(sessionClient)
-    .get<AdminUserAccessResponse>(
-      `/admin/users/${dashboardAccount.org_id}/accounts/${encodeURIComponent(accountId)}/access`,
-      undefined,
-      { cache: 'no-store' },
-    )
-    .catch(() => null);
-  if (!personAccess?.view) notFound();
-
-  // Family links load from apps/api alongside the profile; a failure only
-  // affects the Family tab, so it degrades to an error state there.
+  // The preview asks apps/api what the reader may do to this person (their role, or a team
+  // that looks after their family or them as a tutor, ADR-037) and reads nothing without
+  // view. Family links load from apps/api alongside it; a failure only affects the Family
+  // tab, so it degrades to an error state there.
   const [preview, family] = await Promise.all([
-    getAdminUserProfilePreview(accountId, { orgId: dashboardAccount.org_id }),
+    getAdminUserProfilePreview(accountId, {
+      orgId: dashboardAccount.org_id,
+      api: createApiClient(sessionClient),
+    }),
     createApiClient(sessionClient)
       .get<AdminUserFamilyResponse>(
         `/admin/users/${dashboardAccount.org_id}/accounts/${encodeURIComponent(accountId)}/family`,
@@ -109,6 +102,7 @@ export default async function EditUserPage({
       .catch(() => null),
   ]);
   if (!preview) notFound();
+  const personAccess = preview.access;
   const actions = await getAdminActions(dashboardAccount.org_id);
 
   const { account, profile } = preview;

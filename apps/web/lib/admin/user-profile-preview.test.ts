@@ -3,13 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const {
   createSupabaseServiceClientMock,
   getAccountByIdMock,
-  requireAdminOrgContextMock,
   getUserRolesMock,
   buildUserProfileByAccountIdMock,
 } = vi.hoisted(() => ({
   createSupabaseServiceClientMock: vi.fn(),
   getAccountByIdMock: vi.fn(),
-  requireAdminOrgContextMock: vi.fn(),
   getUserRolesMock: vi.fn(),
   buildUserProfileByAccountIdMock: vi.fn(),
 }));
@@ -20,10 +18,6 @@ vi.mock('@iconicedu/web/lib/supabase/service', () => ({
 
 vi.mock('@iconicedu/web/lib/accounts/queries/accounts.query', () => ({
   getAccountById: getAccountByIdMock,
-}));
-
-vi.mock('@iconicedu/web/lib/admin/require-admin-org-context', () => ({
-  requireAdminOrgContext: (...args: unknown[]) => requireAdminOrgContextMock(...args),
 }));
 
 vi.mock('@iconicedu/web/lib/profile/queries/roles.query', () => ({
@@ -37,13 +31,40 @@ vi.mock('@iconicedu/web/lib/profile/builders/user-profile.builder', () => ({
 
 import { getAdminUserProfilePreview } from '@iconicedu/web/lib/admin/user-profile-preview';
 
+const FULL = { view: true, update: true, changeRole: true };
+const apiGet = vi.fn();
+const api = { get: apiGet } as unknown as Parameters<
+  typeof getAdminUserProfilePreview
+>[1]['api'];
+
 describe('getAdminUserProfilePreview', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    apiGet.mockResolvedValue(FULL);
+  });
+
+  it('reads nothing when apps/api says the reader may not view the person', async () => {
+    apiGet.mockResolvedValue({ view: false, update: false, changeRole: false });
+    await expect(
+      getAdminUserProfilePreview('account-1', { orgId: 'org-1', api }),
+    ).resolves.toBeNull();
+    apiGet.mockRejectedValue(new Error('403'));
+    await expect(
+      getAdminUserProfilePreview('account-1', { orgId: 'org-1', api }),
+    ).resolves.toBeNull();
+    expect(apiGet).toHaveBeenCalledWith(
+      '/admin/users/org-1/accounts/account-1/access',
+      undefined,
+      { cache: 'no-store' },
+    );
+    expect(createSupabaseServiceClientMock).not.toHaveBeenCalled();
+    expect(getAccountByIdMock).not.toHaveBeenCalled();
   });
 
   it('returns null when account id is blank', async () => {
-    await expect(getAdminUserProfilePreview('   ')).resolves.toBeNull();
+    await expect(
+      getAdminUserProfilePreview('   ', { orgId: 'org-1', api }),
+    ).resolves.toBeNull();
     expect(createSupabaseServiceClientMock).not.toHaveBeenCalled();
   });
 
@@ -52,7 +73,9 @@ describe('getAdminUserProfilePreview', () => {
     createSupabaseServiceClientMock.mockReturnValue(supabase);
     getAccountByIdMock.mockResolvedValue({ data: null });
 
-    await expect(getAdminUserProfilePreview('account-1')).resolves.toBeNull();
+    await expect(
+      getAdminUserProfilePreview('account-1', { orgId: 'org-1', api }),
+    ).resolves.toBeNull();
     expect(getAccountByIdMock).toHaveBeenCalledWith(supabase, 'account-1');
   });
 
@@ -65,11 +88,6 @@ describe('getAdminUserProfilePreview', () => {
         org_id: 'org-1',
         email: 'iconicedudev+person@gmail.com',
       },
-    });
-    requireAdminOrgContextMock.mockResolvedValue({
-      ok: true,
-      orgId: 'org-1',
-      actorProfileId: 'profile-admin-1',
     });
     getUserRolesMock.mockResolvedValue({
       data: [
@@ -113,7 +131,9 @@ describe('getAdminUserProfilePreview', () => {
       },
     });
 
-    await expect(getAdminUserProfilePreview('account-1')).resolves.toMatchObject({
+    await expect(
+      getAdminUserProfilePreview('account-1', { orgId: 'org-1', api }),
+    ).resolves.toMatchObject({
       account: { ids: { id: 'account-1', orgId: 'org-1' } },
       profile: { ids: { id: 'profile-1', orgId: 'org-1', accountId: 'account-1' } },
       metadata: {
@@ -131,11 +151,6 @@ describe('getAdminUserProfilePreview', () => {
       },
     });
 
-    expect(requireAdminOrgContextMock).toHaveBeenCalledWith('org-1', {
-      allowStaff: true,
-      permission: 'users.view',
-      teams: true,
-    });
     expect(getUserRolesMock).toHaveBeenCalledWith(supabase, 'account-1', 'org-1');
     expect(buildUserProfileByAccountIdMock).toHaveBeenCalledWith(supabase, 'account-1', {
       accountEmail: 'iconicedudev+person@gmail.com',
@@ -156,10 +171,9 @@ describe('getAdminUserProfilePreview', () => {
     });
 
     await expect(
-      getAdminUserProfilePreview('account-1', { orgId: 'org-1' }),
+      getAdminUserProfilePreview('account-1', { orgId: 'org-1', api }),
     ).resolves.toBeNull();
 
-    expect(requireAdminOrgContextMock).not.toHaveBeenCalled();
     expect(getUserRolesMock).not.toHaveBeenCalled();
     expect(buildUserProfileByAccountIdMock).not.toHaveBeenCalled();
   });

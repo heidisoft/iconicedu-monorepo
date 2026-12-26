@@ -274,8 +274,10 @@ categories of §6); then billing.
   The web app's own service-role directory read is gone. The Families list reads with the person's
   session, so the database scopes it.
 - A person's page asks `GET /admin/users/:orgId/accounts/:accountId/access` first (view, edit,
-  change role) and shows nothing without view. A team may edit its people's details; changing a
-  role or approval still needs `users.update` from the role. Their family links, settings and
+  change role) and shows nothing without view. The web profile preview, which still reads
+  with the service role, makes that call itself before reading and hands the page its answer.
+  A team may edit its people's details; changing a role or approval still needs `users.update`
+  from the role. Their family links, settings and
   profile sections check the same.
 - Who looks after a family or classroom (`GET /staff-assignments`) and the leads shown in the
   Families and Classrooms lists (`GET /staff-assignments/summary`) now follow the same rule, for

@@ -1,11 +1,14 @@
-import type { UserAccountVM, UserProfileVM } from '@iconicedu/shared-types';
+import type {
+  AdminUserAccessResponse,
+  UserAccountVM,
+  UserProfileVM,
+} from '@iconicedu/shared-types';
 
 import {
   mapAccountRowToVM,
   mapUserRoles,
 } from '@iconicedu/web/lib/accounts/mappers/account.mapper';
 import { getAccountById } from '@iconicedu/web/lib/accounts/queries/accounts.query';
-import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { getUserRoles } from '@iconicedu/web/lib/profile/queries/roles.query';
 import { buildUserProfileByAccountId } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
 import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
@@ -31,10 +34,22 @@ export type AdminUserProfilePreview = {
   account: UserAccountVM | null;
   profile: UserProfileVM | null;
   metadata: AdminUserProfilePreviewMetadata;
+  /** What the reader may do to this person, as apps/api answered. */
+  access: AdminUserAccessResponse;
+};
+
+/** The reader's own apps/api client (their session), for the access check. */
+type PreviewApi = {
+  get<T>(
+    path: string,
+    params?: undefined,
+    options?: Pick<RequestInit, 'cache'>,
+  ): Promise<T>;
 };
 
 type GetAdminUserProfilePreviewOptions = {
-  orgId?: string;
+  orgId: string;
+  api: PreviewApi;
 };
 
 function dedupeIds(values: Array<string | null | undefined>): string[] {
@@ -87,13 +102,30 @@ function buildAdminUserProfilePreviewMetadata(
   };
 }
 
+/**
+ * A person's profile for the admin page. It reads with the service role, so it first asks
+ * apps/api whether the reader may view this person (their role, or a team that looks after
+ * their family or them as a tutor, ADR-037) and reads nothing otherwise. The page uses the
+ * answer it returns, so the check can't be skipped or reordered.
+ */
 export async function getAdminUserProfilePreview(
   accountId: string,
-  options: GetAdminUserProfilePreviewOptions = {},
+  options: GetAdminUserProfilePreviewOptions,
 ): Promise<AdminUserProfilePreview | null> {
   const normalizedAccountId = accountId.trim();
 
   if (!normalizedAccountId) {
+    return null;
+  }
+
+  const access = await options.api
+    .get<AdminUserAccessResponse>(
+      `/admin/users/${encodeURIComponent(options.orgId)}/accounts/${encodeURIComponent(normalizedAccountId)}/access`,
+      undefined,
+      { cache: 'no-store' },
+    )
+    .catch(() => null);
+  if (!access?.view) {
     return null;
   }
 
@@ -105,18 +137,8 @@ export async function getAdminUserProfilePreview(
     return null;
   }
 
-  if (options.orgId && accountRow.org_id !== options.orgId) {
+  if (accountRow.org_id !== options.orgId) {
     return null;
-  }
-
-  // The page asks apps/api whether the reader may see this person first (ADR-037).
-  const authContext = await requireAdminOrgContext(accountRow.org_id, {
-    allowStaff: true,
-    permission: 'users.view',
-    teams: true,
-  });
-  if (!authContext.ok) {
-    throw new Error(authContext.message);
   }
 
   const [rolesResponse, profile] = await Promise.all([
@@ -138,5 +160,6 @@ export async function getAdminUserProfilePreview(
     account,
     profile,
     metadata: buildAdminUserProfilePreviewMetadata(account, profile),
+    access,
   };
 }
