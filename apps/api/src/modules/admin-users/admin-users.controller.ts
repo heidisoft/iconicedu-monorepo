@@ -60,6 +60,17 @@ export class AdminUsersController {
     return this.adminUsers.access(req.user.id, orgId, accountId);
   }
 
+  /** What the admin person page edits, with what the reader may do (ADR-037). */
+  @Get('accounts/:accountId/editor')
+  @Header('Cache-Control', 'no-store')
+  editor(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+  ) {
+    return this.adminUsers.editor(req.user.id, orgId, accountId);
+  }
+
   /** Parents/guardians and children linked to an account, for the admin Family tab. */
   @Get('accounts/:accountId/family')
   getFamily(

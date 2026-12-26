@@ -273,9 +273,10 @@ categories of §6); then billing.
   everyone for the role and, for a team member, the people in the team's families and its tutors.
   The web app's own service-role directory read is gone. The Families list reads with the person's
   session, so the database scopes it.
-- A person's page asks `GET /admin/users/:orgId/accounts/:accountId/access` first (view, edit,
-  change role) and shows nothing without view. The web profile preview, which still reads
-  with the service role, makes that call itself before reading and hands the page its answer.
+- A person's page loads from `GET /admin/users/:orgId/accounts/:accountId/editor`, which
+  checks view first (the same answer as `.../access`: view, edit, change role), returns 404
+  without it, and only then reads the account and profile. The web app no longer reads the
+  person with the service role (moved into apps/api 2026-12-25).
   A team may edit its people's details; changing a role or approval still needs `users.update`
   from the role. Their family links, settings and
   profile sections check the same.

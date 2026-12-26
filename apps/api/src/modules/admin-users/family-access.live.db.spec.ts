@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -175,6 +175,40 @@ describeLive('family and people access (live)', () => {
     await expect(
       users.access(owner.authUserId, world.orgId, dad.accountId),
     ).resolves.toEqual({ view: true, update: true, changeRole: true });
+  });
+
+  it('loads a person’s page only for those who may view them, reading nothing otherwise', async () => {
+    must(
+      await world.service
+        .from('child_profiles')
+        .upsert(
+          { profile_id: kid.profileId, org_id: world.orgId, school_name: 'Hill School' },
+          { onConflict: 'profile_id' },
+        ),
+    );
+    const forKid = await users.editor(sam.authUserId, world.orgId, kid.accountId);
+    expect(forKid.access).toEqual({ view: true, update: true, changeRole: false });
+    expect(forKid.account).toMatchObject({
+      accountId: kid.accountId,
+      orgId: world.orgId,
+    });
+    expect(forKid.profile).toMatchObject({ kind: 'child', schoolName: 'Hill School' });
+    expect(forKid.profile?.ids.id).toBe(kid.profileId);
+
+    const forTutor = await users.editor(sam.authUserId, world.orgId, tia.accountId);
+    expect(forTutor.profile?.kind).toBe('educator');
+    const forStaff = await users.editor(owner.authUserId, world.orgId, rae.accountId);
+    expect(forStaff.profile?.kind).toBe('staff');
+    expect(forStaff.access.changeRole).toBe(true);
+
+    // Another family's parent: 404, as if they weren't there.
+    await expect(
+      users.editor(sam.authUserId, world.orgId, dad.accountId),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    // Someone from another organization isn't found either.
+    await expect(
+      users.editor(owner.authUserId, world.orgId, '00000000-0000-4000-8000-000000000000'),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('lets a member edit their families’ people, but not others or anyone’s role', async () => {

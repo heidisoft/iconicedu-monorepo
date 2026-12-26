@@ -13,10 +13,11 @@ import {
   getDashboardProfileContext,
 } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import type {
+  AdminUserEditorResponse,
   AdminUserFamilyResponse,
   OrgMemberAccessResponse,
 } from '@iconicedu/shared-types';
-import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
 import { tutorOptionsApi } from '@iconicedu/web/lib/api/tutor-options';
 import { TutorLessonTally } from '@iconicedu/web/components/admin/tutor-lesson-tally';
@@ -28,8 +29,6 @@ import { AssignedWorkLists } from '@iconicedu/web/components/admin/assigned-work
 import { MemberAccessSources } from '@iconicedu/web/components/admin/member-access-sources';
 import { StaffAwayEditor } from '@iconicedu/web/components/admin/staff-away-editor';
 import { StaffHandover } from '@iconicedu/web/components/admin/staff-handover';
-import { getAdminUserProfilePreview } from '@iconicedu/web/lib/admin/user-profile-preview';
-import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { UserEditForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/user-edit-form';
 import type { UserEditInitialData } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/user-edit-form';
 import {
@@ -86,31 +85,33 @@ export default async function EditUserPage({
   const { supabase: sessionClient, account: dashboardAccount } =
     await getDashboardAccountContext(orgSlug);
 
-  // The preview asks apps/api what the reader may do to this person (their role, or a team
-  // that looks after their family or them as a tutor, ADR-037) and reads nothing without
-  // view. Family links load from apps/api alongside it; a failure only affects the Family
-  // tab, so it degrades to an error state there.
-  const [preview, family] = await Promise.all([
-    getAdminUserProfilePreview(accountId, {
-      orgId: dashboardAccount.org_id,
-      api: createApiClient(sessionClient),
-    }),
+  // apps/api checks the reader may view this person (their role, or a team that looks after
+  // their family or them as a tutor, ADR-037) before it reads anything, and answers 404
+  // otherwise. Family links load alongside; a failure only affects the Family tab, so it
+  // degrades to an error state there.
+  const [editor, family] = await Promise.all([
+    createApiClient(sessionClient)
+      .get<AdminUserEditorResponse>(
+        `/admin/users/${encodeURIComponent(dashboardAccount.org_id)}/accounts/${encodeURIComponent(accountId)}/editor`,
+        undefined,
+        { cache: 'no-store' },
+      )
+      .catch((failure: unknown) => {
+        if (failure instanceof ApiHttpError && failure.status === 404) return null;
+        throw failure;
+      }),
     createApiClient(sessionClient)
       .get<AdminUserFamilyResponse>(
         `/admin/users/${dashboardAccount.org_id}/accounts/${encodeURIComponent(accountId)}/family`,
       )
       .catch(() => null),
   ]);
-  if (!preview) notFound();
-  const personAccess = preview.access;
+  if (!editor) notFound();
+  const { access: personAccess, account, profile } = editor;
   const actions = await getAdminActions(dashboardAccount.org_id);
 
-  const { account, profile } = preview;
-  if (!account) notFound();
-
-  const supabase = createSupabaseServiceClient();
   const profileId = profile?.ids.id ?? null;
-  const orgId = account.ids.orgId;
+  const orgId = account.orgId;
   const kind = profile?.kind ?? null;
   // Staff with billing view see a tutor's rates; the API checks the permission each
   // change needs.
@@ -156,22 +157,11 @@ export default async function EditUserPage({
     },
   });
 
-  const { data: rawAccount } = await supabase
-    .from('accounts')
-    .select('primary_role, role_status, email')
-    .eq('id', accountId)
-    .is('deleted_at', null)
-    .maybeSingle<{
-      primary_role: string | null;
-      role_status: string | null;
-      email: string | null;
-    }>();
-
   const childExt = profile?.kind === 'child' ? profile : null;
   const educatorExt = profile?.kind === 'educator' ? profile : null;
   const staffExt = profile?.kind === 'staff' ? profile : null;
 
-  const accountEmail = rawAccount?.email ?? account.contacts.email ?? '';
+  const accountEmail = account.email ?? '';
   const displayName = profile?.profile.displayName ?? (accountEmail || 'Unknown User');
 
   const initialData: UserEditInitialData = {
@@ -184,18 +174,18 @@ export default async function EditUserPage({
     firstName: profile?.profile.firstName ?? '',
     lastName: profile?.profile.lastName ?? '',
     bio: profile?.kind !== 'child' ? (profile?.profile.bio ?? '') : '',
-    primaryRole: rawAccount?.primary_role ?? 'unassigned',
-    roleStatus: rawAccount?.role_status ?? 'unassigned',
+    primaryRole: account.primaryRole ?? 'unassigned',
+    roleStatus: account.roleStatus ?? 'unassigned',
     timezone: profile?.prefs.timezone ?? '',
     countryName: profile?.location?.countryName ?? '',
     // contact, preferences and address — same fields as the user's own settings
-    phoneE164: account.contacts.phoneE164 ?? '',
-    whatsappE164: account.contacts.whatsappE164 ?? '',
+    phoneE164: account.phoneE164 ?? '',
+    whatsappE164: account.whatsappE164 ?? '',
     locale: profile?.prefs.locale ?? '',
     languagesSpoken: profile?.prefs.languagesSpoken ?? [],
     themeKey: profile?.ui?.themeKey ?? '',
     preferredCurrency: profile?.prefs.preferredCurrency ?? '',
-    preferredContactChannels: account.contacts.preferredContactChannels ?? [],
+    preferredContactChannels: account.preferredContactChannels,
     city: profile?.location?.city ?? '',
     region: profile?.location?.region ?? '',
     postalCode: profile?.location?.postalCode ?? '',

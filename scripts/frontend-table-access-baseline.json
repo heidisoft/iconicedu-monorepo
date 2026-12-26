@@ -21,7 +21,6 @@
     ],
     "apps/web/app/(app)/[orgSlug]/admin/classrooms/[classroomId]/page.tsx": ["profiles"],
     "apps/web/app/(app)/[orgSlug]/admin/classrooms/new/page.tsx": ["profiles"],
-    "apps/web/app/(app)/[orgSlug]/admin/users/[accountId]/page.tsx": ["accounts"],
     "apps/web/app/(app)/[orgSlug]/admin/users/actions/invite-user.ts": ["accounts"],
     "apps/web/app/(app)/[orgSlug]/sidebar-shell.tsx": [
       "accounts",

@@ -73,11 +73,11 @@ function buildChildDisplayName(firstName: string, lastName: string) {
   return first || last;
 }
 
-function resolveAvatarSource(value?: string | null): AvatarSource {
+export function resolveAvatarSource(value?: string | null): AvatarSource {
   return value === 'upload' || value === 'external' ? value : 'seed';
 }
 
-function resolveThemeKey(value?: string | null): ThemeKey | null {
+export function resolveThemeKey(value?: string | null): ThemeKey | null {
   const allowed = new Set<ThemeKey>([
     'slate',
     'gray',
@@ -105,7 +105,7 @@ function resolveThemeKey(value?: string | null): ThemeKey | null {
   return allowed.has(value as ThemeKey) ? (value as ThemeKey) : null;
 }
 
-function formatDisplayName(profileRow: ProfileRow): string {
+export function formatDisplayName(profileRow: ProfileRow): string {
   const display = profileRow.display_name?.trim() ?? '';
   if (display) return display;
   return buildChildDisplayName(profileRow.first_name ?? '', profileRow.last_name ?? '');

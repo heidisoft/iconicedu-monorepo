@@ -17,6 +17,7 @@ import {
   type AdminTutorDetailsInput,
   type AdminFamilyMemberVM,
   type AdminUserAccessResponse,
+  type AdminUserEditorResponse,
   type AdminUserFamilyResponse,
   type AdminUserSettingsInput,
   type GradeLevel,
@@ -27,6 +28,7 @@ import {
   requireOrgPermissionOn,
 } from '@iconicedu/api/lib/auth/team-access';
 import type { ParsedAdminAccountUpdate } from './admin-users.dto';
+import { loadAdminUserEditor } from './admin-user-editor';
 import {
   createSupabaseServiceClient,
   type SupabaseServiceClient,
@@ -77,6 +79,27 @@ export class AdminUsersService {
       update: view && update,
       changeRole: view && access.permissions.includes('users.update'),
     };
+  }
+
+  /**
+   * What the admin person page edits. Asks whether the reader may view this person first
+   * (their role, or a team that looks after their family or them, ADR-037) and reads nothing
+   * otherwise.
+   */
+  async editor(
+    authUserId: string,
+    orgId: string,
+    accountId: string,
+  ): Promise<AdminUserEditorResponse> {
+    const access = await this.access(authUserId, orgId, accountId);
+    if (!access.view) throw new NotFoundException('Person not found');
+    const loaded = await loadAdminUserEditor(
+      createSupabaseServiceClient(),
+      orgId,
+      accountId,
+    );
+    if (!loaded) throw new NotFoundException('Person not found');
+    return { access, ...loaded };
   }
 
   /** Parents/guardians and children linked to an account through active family links. */

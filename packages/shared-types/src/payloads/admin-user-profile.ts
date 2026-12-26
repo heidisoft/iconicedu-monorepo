@@ -1,5 +1,9 @@
 import type { DayAvailability } from '@iconicedu/shared-types/shared/availability';
-import type { EducatorGradeEntry } from '@iconicedu/shared-types/vm/profile';
+import type {
+  EducatorGradeEntry,
+  UserProfileVM,
+} from '@iconicedu/shared-types/vm/profile';
+import type { ContactChannelVM } from '@iconicedu/shared-types/vm/account';
 
 /**
  * Role-specific profile details an org admin edits for another user.
@@ -190,6 +194,29 @@ export type AdminUserAccessResponse = {
   update: boolean;
   /** Change their role or approval: `users.update` from the reader's role only. */
   changeRole: boolean;
+};
+
+/** The account fields the admin person page edits. */
+export type AdminUserEditorAccountVM = {
+  accountId: string;
+  orgId: string;
+  email: string | null;
+  phoneE164: string | null;
+  whatsappE164: string | null;
+  preferredContactChannels: ContactChannelVM[];
+  primaryRole: string | null;
+  roleStatus: string | null;
+};
+
+/**
+ * `GET /admin/users/:orgId/accounts/:accountId/editor`: what the admin person page edits,
+ * with what the reader may do. 404 when the reader may not view the person (ADR-037).
+ */
+export type AdminUserEditorResponse = {
+  access: AdminUserAccessResponse;
+  account: AdminUserEditorAccountVM;
+  /** With its child, tutor or staff details; no presence or notification settings. */
+  profile: UserProfileVM | null;
 };
 
 export type AdminUserFamilyResponse = {
