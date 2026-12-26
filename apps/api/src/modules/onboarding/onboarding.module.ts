@@ -5,6 +5,7 @@ import { BillingPricingModule } from '@iconicedu/api/modules/billing/billing-pri
 import { NotificationPreferencesModule } from '@iconicedu/api/modules/notification-preferences/notification-preferences.module';
 import { OnboardingController } from '@iconicedu/api/modules/onboarding/onboarding.controller';
 import { OnboardingService } from '@iconicedu/api/modules/onboarding/onboarding.service';
+import { ProfileOnboardingStatusService } from '@iconicedu/api/modules/onboarding/profile-onboarding-status.service';
 
 @Module({
   imports: [
@@ -14,6 +15,6 @@ import { OnboardingService } from '@iconicedu/api/modules/onboarding/onboarding.
     ReferralsModule,
   ],
   controllers: [OnboardingController],
-  providers: [OnboardingService],
+  providers: [OnboardingService, ProfileOnboardingStatusService],
 })
 export class OnboardingModule {}

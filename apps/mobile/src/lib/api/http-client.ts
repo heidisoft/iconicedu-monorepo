@@ -57,6 +57,10 @@ async function parseResponse<T>(response: Response): Promise<T> {
   if (response.status === 204) {
     return undefined as T;
   }
+  // The API sends an empty body when a handler returns null ("nothing visible").
+  if (response.headers?.get('content-length') === '0') {
+    return null as T;
+  }
 
   return response.json() as Promise<T>;
 }

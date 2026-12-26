@@ -1,7 +1,7 @@
 # ADR-038 — Finish moving frontend table access to apps/api, in phases
 
 **Date:** 2026-12-25
-**Status:** Proposed (phase 0 built 2026-12-25)
+**Status:** Accepted (phases 0 and 1 built 2026-12-25)
 
 Carries out [ADR-004](004-api-first-frontend-boundary.md), which made `apps/api` the only owner of
 table reads and writes and left the frontends' existing direct table access as "migration debt".
@@ -44,9 +44,9 @@ Each phase removes its files from the baseline. A phase is done when none of its
 | Phase | What                                                              | Files (approx.) |
 | ----- | ----------------------------------------------------------------- | --------------- |
 | 0     | Delete dead code                                                  | 6 (built)       |
-| 1     | Switch to endpoints `apps/api` already has                        | 7               |
+| 1     | Switch to endpoints `apps/api` has, or nearly has                 | 6 (built)       |
 | 2     | Remove service-role table access from web                         | 12              |
-| 3     | Move the remaining writes                                         | 8               |
+| 3     | Move the remaining writes                                         | 9               |
 | 4     | One endpoint for the signed-in user; then the shared read helpers | 10              |
 | 5     | Messages, channels and classrooms                                 | 11              |
 
@@ -62,18 +62,35 @@ Each phase removes its files from the baseline. A phase is done when none of its
 The two activity-feed folders are now API-only paths in the guard, so the code can't return to
 web. The baseline went from 54 files and 148 pairs to 48 and 135.
 
-**Phase 1, switch to existing endpoints.** Check each endpoint returns what the caller uses
-before switching, and add what it lacks to the endpoint rather than keeping the direct access.
+**Phase 1, switch to existing endpoints (built).** Checking each endpoint against what its
+caller uses showed that three needed more than a switch:
 
-- Web `app/api/presence` → `POST /presence`.
-- Web `app/api/activity-feed/read` → `POST /activity-feed/read`. The inbox in `ui-web` posts to
-  this route by default.
+- Web `app/api/presence` → `POST /presence`. The endpoint now also takes the custom status (text,
+  emoji, expiry, or clear). The web route stays as a pass-through because the page-close beacon
+  (`navigator.sendBeacon`) can't send a token.
+- Web `app/api/activity-feed/read` → `POST /activity-feed/read`. It also stays as a
+  pass-through, since the inbox in `ui-web` posts to it by default.
+- Web `lib/activity-feed/queries/activity-feed.query.ts` → `GET /activity-feed`. The endpoint's
+  actors now carry what the web built: account, signed avatar, bio, presence and the public part
+  of their location. An item with no leading, or only an icon, leads with its actor's avatar.
+  The web query, its column list and its mapper are gone.
 - Mobile `hooks/use-online-profile-ids.ts` → `GET /presence`.
-- Mobile `lib/api/spaces/queries.ts` → `GET /spaces/:id/channels` and `/participants`.
-- Web `lib/dashboard/class-request.ts` → `POST /onboarding/class-request`.
-- Web `lib/activity-feed/queries/activity-feed.query.ts` → `GET /activity-feed`.
-- Web `lib/onboarding/queries/status.query.ts` → `GET /onboarding/status`, plus an endpoint for
-  the step it saves.
+- Mobile `lib/api/spaces/queries.ts` → new `GET /spaces/channel-meta?channelId=`. The
+  `/spaces/:id/…` routes lacked the live-session config and the people, so the header moved
+  into one endpoint read with the caller's session.
+- Web `lib/onboarding/queries/status.query.ts` → new `GET` and `PUT /onboarding/profile-status`.
+  `GET /onboarding/status` is about the account, not one profile's saved step.
+
+Two helpers moved to `@iconicedu/utils` so web and the API share them: deriving presence status
+and mapping a presence row. Mobile's API client now reads an empty body (a handler that returned
+`null`) as `null`.
+
+`lib/dashboard/class-request.ts` moved to phase 3. `POST /onboarding/class-request` behaves
+differently: it opens a new channel each time and writes the message itself, while the web reuses
+the channel, checks subjects against the catalog, uses the profile for the workspace, and posts
+through the message action. Joining the two is a change in behaviour, not a switch.
+
+The phase 1 folders are API-only paths in the guard. The baseline went from 48 files to 42.
 
 **Phase 2, remove service-role table access from web.** One area at a time:
 
@@ -99,6 +116,8 @@ before switching, and add what it lacks to the endpoint rather than keeping the 
   - `app/api/admin/users/delete-user`, `…/invite-row`;
   - `app/actions/remove-family-member.ts`.
 - Mobile onboarding's child and tutor details (`lib/api/onboarding/queries.ts`).
+- The dashboard class request (`lib/dashboard/class-request.ts`), joined with
+  `POST /onboarding/class-request` (moved from phase 1).
 - `lib/profile/queries/roles.query.ts` and `educator.query.ts`, reads and writes together, and
   the write half of `profiles.query.ts` and `accounts.query.ts`.
 

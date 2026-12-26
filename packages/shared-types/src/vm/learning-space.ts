@@ -1,5 +1,9 @@
 import type { IdsBaseVM, ISODateTime, UUID } from '@iconicedu/shared-types/shared/shared';
-import type { ChannelVM } from '@iconicedu/shared-types/vm/channel';
+import type {
+  ChannelVM,
+  LiveSessionModeVM,
+  LiveSessionProviderVM,
+} from '@iconicedu/shared-types/vm/channel';
 import type { ClassScheduleVM } from '@iconicedu/shared-types/vm/class-schedule';
 import type { UserProfileVM } from '@iconicedu/shared-types/vm/profile';
 import type { LearningSpaceRow } from '@iconicedu/shared-types/rows/learning-space';
@@ -138,4 +142,32 @@ export interface AdminClassroomDetailVM {
   classroom: LearningSpaceRow;
   primaryChannelId: UUID | null;
   context: LearningSpaceEditContextVM;
+}
+
+/** A participant named in a classroom channel's header. */
+export interface SpaceChannelParticipantVM {
+  name: string;
+  kind: 'educator' | 'guardian' | 'child' | 'staff' | 'system';
+  themeKey?: string | null;
+}
+
+/**
+ * The header of a classroom's primary channel (`GET /spaces/channel-meta`):
+ * the classroom's names, its look, its people and how to join it live.
+ */
+export interface SpaceChannelMetaVM {
+  title: string | null;
+  subtitle: string | null;
+  iconKey: string | null;
+  themeKey: string | null;
+  description: string | null;
+  messageUiThemeKey: 'classic' | 'feed';
+  liveSession: {
+    enabled: boolean;
+    provider: LiveSessionProviderVM;
+    mode: LiveSessionModeVM | null;
+    joinUrl: string | null;
+  } | null;
+  studentProfiles: Array<{ name: string; themeKey?: string | null }>;
+  participantProfiles: SpaceChannelParticipantVM[];
 }

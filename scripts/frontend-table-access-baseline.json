@@ -5,7 +5,6 @@
       "channel_media",
       "channels"
     ],
-    "apps/mobile/src/hooks/use-online-profile-ids.ts": ["profile_presence"],
     "apps/mobile/src/lib/api/channel/queries.ts": ["family_links"],
     "apps/mobile/src/lib/api/onboarding/queries.ts": [
       "accounts",
@@ -14,10 +13,6 @@
       "educator_availabilities",
       "educator_profile_grade_levels",
       "educator_profile_subjects"
-    ],
-    "apps/mobile/src/lib/api/spaces/queries.ts": [
-      "learning_space_channels",
-      "learning_space_participants"
     ],
     "apps/web/app/(app)/[orgSlug]/admin/classrooms/[classroomId]/page.tsx": ["profiles"],
     "apps/web/app/(app)/[orgSlug]/admin/classrooms/new/page.tsx": ["profiles"],
@@ -46,7 +41,6 @@
       "messages"
     ],
     "apps/web/app/actions/remove-family-member.ts": ["accounts", "family_links"],
-    "apps/web/app/api/activity-feed/read/route.ts": ["activity_feed_items"],
     "apps/web/app/api/admin/activity/events/failed/route.ts": ["activity_events"],
     "apps/web/app/api/admin/activity/suppression/route.ts": [
       "activity_event_suppression_rules",
@@ -66,12 +60,7 @@
     "apps/web/app/api/admin/users/invite-row/route.ts": ["accounts"],
     "apps/web/app/api/messages/channel-files/route.ts": ["messages"],
     "apps/web/app/api/messages/file-download/route.ts": ["channel_members"],
-    "apps/web/app/api/presence/route.ts": ["profile_presence"],
     "apps/web/lib/accounts/queries/accounts.query.ts": ["accounts"],
-    "apps/web/lib/activity-feed/queries/activity-feed.query.ts": [
-      "activity_feed_items",
-      "activity_feed_sections"
-    ],
     "apps/web/lib/admin/learning-space-update.ts": [
       "learning_space_channels",
       "learning_spaces"
@@ -144,7 +133,6 @@
       "thread_participants",
       "threads"
     ],
-    "apps/web/lib/onboarding/queries/status.query.ts": ["user_onboarding_status"],
     "apps/web/lib/org/queries/org.query.ts": ["orgs"],
     "apps/web/lib/profile/queries/active-profile.query.ts": ["profiles"],
     "apps/web/lib/profile/queries/child.query.ts": [

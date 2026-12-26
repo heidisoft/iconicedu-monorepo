@@ -66,6 +66,12 @@ export {
 } from './session-reauth';
 
 export { buildSenderProfile, mapRowToMessageVM } from './message-mappers';
+export {
+  PRESENCE_AWAY_AFTER_MS,
+  PRESENCE_OFFLINE_AFTER_MS,
+  deriveDisplayStatusFromPresenceRow,
+  mapProfilePresenceRowToVM,
+} from './presence';
 
 export {
   type LinkPreviewFetchOptions,

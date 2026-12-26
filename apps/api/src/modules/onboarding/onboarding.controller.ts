@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import {
   extractBearerToken,
@@ -6,16 +6,44 @@ import {
 } from '@iconicedu/api/lib/http/authenticated-request';
 import { parseCreateWorkspaceInput } from '@iconicedu/api/modules/onboarding/create-workspace.dto';
 import { OnboardingService } from '@iconicedu/api/modules/onboarding/onboarding.service';
+import {
+  ProfileOnboardingStatusService,
+  type SaveProfileOnboardingStatusInput,
+} from '@iconicedu/api/modules/onboarding/profile-onboarding-status.service';
 
 @Controller()
 export class OnboardingController {
-  constructor(private readonly onboardingService: OnboardingService) {}
+  constructor(
+    private readonly onboardingService: OnboardingService,
+    private readonly profileOnboardingStatus: ProfileOnboardingStatusService,
+  ) {}
 
   @Get('onboarding/status')
   @UseGuards(AuthGuard)
   status(@Req() req: AuthenticatedRequest) {
     return this.onboardingService.getStatus(
       extractBearerToken(req.headers.authorization),
+    );
+  }
+
+  @Get('onboarding/profile-status')
+  @UseGuards(AuthGuard)
+  profileStatus(@Req() req: AuthenticatedRequest, @Query('profileId') profileId: string) {
+    return this.profileOnboardingStatus.get(
+      extractBearerToken(req.headers.authorization),
+      profileId,
+    );
+  }
+
+  @Put('onboarding/profile-status')
+  @UseGuards(AuthGuard)
+  saveProfileStatus(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: SaveProfileOnboardingStatusInput,
+  ) {
+    return this.profileOnboardingStatus.save(
+      extractBearerToken(req.headers.authorization),
+      body ?? {},
     );
   }
 

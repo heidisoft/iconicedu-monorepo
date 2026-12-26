@@ -6,6 +6,10 @@ import {
 import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import { permissionScope } from '@iconicedu/api/lib/auth/team-access';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
+import type {
+  SpaceChannelMetaVM,
+  SpaceChannelParticipantVM,
+} from '@iconicedu/shared-types';
 
 const STAFF_ENGAGEMENT_PAGE_SIZE = 1000;
 
@@ -15,6 +19,62 @@ function resolveMessageUiThemeKey(uiDefaults: unknown): 'classic' | 'feed' | nul
   }
   const value = (uiDefaults as { messageUiThemeKey?: unknown }).messageUiThemeKey;
   return value === 'classic' || value === 'feed' ? value : null;
+}
+
+const PARTICIPANT_KINDS = new Set<SpaceChannelParticipantVM['kind']>([
+  'educator',
+  'guardian',
+  'child',
+  'staff',
+  'system',
+]);
+const LIVE_PROVIDERS = new Set(['daily', 'zoom', 'jitsi', 'custom']);
+
+type MetaParticipantProfile = {
+  display_name: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  kind: string | null;
+  ui_theme_key: string | null;
+};
+
+/** A channel's live-session config, when it is turned on with a known provider. */
+export function liveSessionFromConfig(value: unknown): SpaceChannelMetaVM['liveSession'] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const config = value as Record<string, unknown>;
+  if (config.enabled !== true || typeof config.provider !== 'string') return null;
+  if (!LIVE_PROVIDERS.has(config.provider)) return null;
+  const joinUrl = typeof config.joinUrl === 'string' ? config.joinUrl.trim() : '';
+  return {
+    enabled: true,
+    provider: config.provider as NonNullable<
+      SpaceChannelMetaVM['liveSession']
+    >['provider'],
+    mode: config.mode === 'video' || config.mode === 'audio' ? config.mode : null,
+    joinUrl: joinUrl || null,
+  };
+}
+
+/** Names each participant once per kind, and each child once as a student. */
+export function channelMetaPeople(profiles: Array<MetaParticipantProfile | null>) {
+  const studentProfiles: SpaceChannelMetaVM['studentProfiles'] = [];
+  const participantProfiles: SpaceChannelParticipantVM[] = [];
+  for (const profile of profiles) {
+    const kind = profile?.kind as SpaceChannelParticipantVM['kind'] | undefined;
+    if (!profile || !kind || !PARTICIPANT_KINDS.has(kind)) continue;
+    const name =
+      profile.display_name?.trim() ||
+      [profile.first_name, profile.last_name].filter(Boolean).join(' ').trim();
+    if (!name) continue;
+    const themeKey = profile.ui_theme_key ?? null;
+    if (!participantProfiles.some((p) => p.name === name && p.kind === kind)) {
+      participantProfiles.push({ name, kind, themeKey });
+    }
+    if (kind === 'child' && !studentProfiles.some((s) => s.name === name)) {
+      studentProfiles.push({ name, themeKey });
+    }
+  }
+  return { studentProfiles, participantProfiles };
 }
 
 @Injectable()
@@ -390,6 +450,77 @@ export class SpacesService {
       .is('deleted_at', null);
     if (error) throw new InternalServerErrorException(error.message);
     return data ?? [];
+  }
+
+  /**
+   * The header of a classroom's primary channel. Reads with the caller's
+   * session, so a channel they cannot see comes back as null.
+   */
+  async channelMeta(
+    accessToken: string,
+    channelId: string,
+  ): Promise<SpaceChannelMetaVM | null> {
+    const supabase = createSupabaseSessionClient(accessToken);
+    const { data, error } = await supabase
+      .from('learning_space_channels')
+      .select(
+        `
+        space:learning_spaces!learning_space_id(id, title, subject, icon_key, description, deleted_at),
+        channel:channels!channel_id(ui_theme_key, ui_defaults, live_session_config)
+      `,
+      )
+      .eq('channel_id', channelId)
+      .eq('is_primary', true)
+      .is('deleted_at', null)
+      .maybeSingle();
+    if (error) throw new InternalServerErrorException(error.message);
+
+    const one = <T>(value: T | T[] | null | undefined) =>
+      (Array.isArray(value) ? value[0] : value) ?? null;
+    const space = one(
+      data?.space as unknown as {
+        id: string;
+        title: string | null;
+        subject: string | null;
+        icon_key: string | null;
+        description: string | null;
+        deleted_at: string | null;
+      } | null,
+    );
+    const channel = one(
+      data?.channel as unknown as {
+        ui_theme_key: string | null;
+        ui_defaults: unknown;
+        live_session_config: unknown;
+      } | null,
+    );
+    if (!space || space.deleted_at) return null;
+
+    const participants = await supabase
+      .from('learning_space_participants')
+      .select(
+        'profile:profiles!profile_id(display_name, first_name, last_name, kind, ui_theme_key)',
+      )
+      .eq('learning_space_id', space.id)
+      .is('deleted_at', null);
+    if (participants.error) {
+      throw new InternalServerErrorException(participants.error.message);
+    }
+
+    return {
+      title: space.title ?? null,
+      subtitle: space.subject ?? null,
+      iconKey: space.icon_key ?? null,
+      themeKey: channel?.ui_theme_key ?? null,
+      description: space.description ?? null,
+      messageUiThemeKey: resolveMessageUiThemeKey(channel?.ui_defaults) ?? 'feed',
+      liveSession: liveSessionFromConfig(channel?.live_session_config),
+      ...channelMetaPeople(
+        (participants.data ?? []).map((row) =>
+          one(row.profile as unknown as MetaParticipantProfile | null),
+        ),
+      ),
+    };
   }
 
   async supportChannel(accessToken: string, orgId: string) {

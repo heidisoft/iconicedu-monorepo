@@ -293,18 +293,13 @@ export function useProfilePresenceSummary(orgId: string, profileId: string) {
       });
     };
 
-    void supabase
-      .from('profile_presence')
-      .select('profile_id, live_status, display_status, last_seen_at, deleted_at')
-      .eq('org_id', orgId)
-      .eq('profile_id', profileId)
-      .is('deleted_at', null)
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (cancelled || error) return;
-        dbRow = (data as PresenceRow | null) ?? null;
+    void apiGet<PresenceRow[]>('/presence', { orgId, profileIds: profileId })
+      .then((rows) => {
+        if (cancelled) return;
+        dbRow = rows.find((row) => row.profile_id === profileId) ?? null;
         syncSummary();
-      });
+      })
+      .catch(() => undefined);
 
     const unsubscribeRealtimePresence = subscribeToOrgRealtimePresence(
       orgId,

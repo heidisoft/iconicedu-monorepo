@@ -45,6 +45,21 @@ export const API_ONLY_PATHS = new Map([
     'apps/web/lib/activity-feed/suppression/',
     'the activity worker in apps/api (apps/api/src/lib/activity-feed/suppression)',
   ],
+  // ADR-038 phase 1: reads that apps/api already served, or now serves.
+  [
+    'apps/web/lib/activity-feed/',
+    'GET /activity-feed via buildActivityFeedForProfile (apps/web/lib/activity-feed/builders)',
+  ],
+  ['apps/web/app/api/activity-feed/', 'POST /activity-feed/read on apps/api'],
+  ['apps/web/app/api/presence/', 'POST /presence on apps/api'],
+  [
+    'apps/web/lib/onboarding/',
+    'GET and PUT /onboarding/profile-status (apps/web/lib/api/onboarding-status.ts)',
+  ],
+  [
+    'apps/mobile/src/lib/api/spaces/',
+    'GET /spaces/channel-meta and the other /spaces routes',
+  ],
 ]);
 
 function apiOnlyReplacement(filePath) {

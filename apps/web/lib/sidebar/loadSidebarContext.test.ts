@@ -37,13 +37,9 @@ vi.mock('@iconicedu/web/lib/onboarding/determineOnboardingStep', () => ({
   determineOnboardingStep: () => null,
 }));
 
-vi.mock('@iconicedu/web/lib/onboarding/queries/status.query', () => ({
-  getUserOnboardingStatusByProfileId: vi.fn(async () => ({ data: null })),
-  upsertUserOnboardingStatus: vi.fn(async () => ({ data: null, error: null })),
-}));
-
-vi.mock('@iconicedu/web/lib/onboarding/mappers', () => ({
-  mapUserOnboardingStatusRowToVM: (row: unknown) => row,
+vi.mock('@iconicedu/web/lib/api/onboarding-status', () => ({
+  getProfileOnboardingStatus: vi.fn(async () => null),
+  saveProfileOnboardingStatus: vi.fn(async () => null),
 }));
 
 vi.mock('@iconicedu/web/lib/accounts/queries/accounts.query', () => ({

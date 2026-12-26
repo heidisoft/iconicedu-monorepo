@@ -41,6 +41,18 @@ export class SpacesController {
     );
   }
 
+  @Get('channel-meta')
+  @UseGuards(AuthGuard)
+  channelMeta(@Req() req: AuthenticatedRequest, @Query('channelId') channelId: string) {
+    if (!channelId || typeof channelId !== 'string') {
+      throw new BadRequestException('channelId is required');
+    }
+    return this.spacesService.channelMeta(
+      extractBearerToken(req.headers.authorization),
+      channelId,
+    );
+  }
+
   @Get('channels')
   @UseGuards(AuthGuard)
   channelsForProfile(

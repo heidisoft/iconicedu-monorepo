@@ -19,10 +19,9 @@ import {
 } from '@iconicedu/web/lib/accounts/queries/accounts.query';
 import { determineOnboardingStep } from '@iconicedu/web/lib/onboarding/determineOnboardingStep';
 import {
-  getUserOnboardingStatusByProfileId,
-  upsertUserOnboardingStatus,
-} from '@iconicedu/web/lib/onboarding/queries/status.query';
-import { mapUserOnboardingStatusRowToVM } from '@iconicedu/web/lib/onboarding/mappers';
+  getProfileOnboardingStatus,
+  saveProfileOnboardingStatus,
+} from '@iconicedu/web/lib/api/onboarding-status';
 import {
   buildChannelsSidebarProjection,
   getLatestMessagesByChannelId,
@@ -96,15 +95,11 @@ export async function loadSidebarContext(
   );
 
   const computedStep = determineOnboardingStep(profileVM, accountVM);
-  const statusResponse = await getUserOnboardingStatusByProfileId(
+  // The sidebar still loads when the status cannot be read, as it did before.
+  let onboardingStatus: UserOnboardingStatusVM | null = await getProfileOnboardingStatus(
     supabase,
     profileVM.ids.id,
-  );
-
-  let onboardingStatus: UserOnboardingStatusVM | null = null;
-  if (statusResponse.data) {
-    onboardingStatus = mapUserOnboardingStatusRowToVM(statusResponse.data);
-  }
+  ).catch(() => null);
 
   const shouldSyncOnboardingStatus =
     (computedStep &&
@@ -114,16 +109,16 @@ export async function loadSidebarContext(
     (!computedStep && onboardingStatus && !onboardingStatus.completed);
 
   if (shouldSyncOnboardingStatus) {
-    const { data } = await upsertUserOnboardingStatus(supabase, {
+    const saved = await saveProfileOnboardingStatus(supabase, {
       profileId: profileVM.ids.id,
       orgId: profileVM.ids.orgId,
       currentStep: computedStep,
       lastCompletedStep: onboardingStatus?.currentStep ?? null,
       completed: !computedStep,
-    });
+    }).catch(() => null);
 
-    if (data) {
-      onboardingStatus = mapUserOnboardingStatusRowToVM(data);
+    if (saved) {
+      onboardingStatus = saved;
     }
   }
 

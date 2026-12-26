@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { requireEffectiveActorContext } from '@iconicedu/web/lib/family-view/actor-context';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -42,23 +43,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ updated: 0 });
   }
 
-  const now = new Date().toISOString();
-  const updateResponse = await supabase
-    .from('activity_feed_items')
-    .update({
-      is_read: true,
-      read_at: now,
-      updated_at: now,
-      updated_by: actor.profile.id,
-    })
-    .eq('org_id', actor.account.org_id)
-    .eq('recipient_profile_id', actor.profile.id)
-    .in('id', idsToUpdate)
-    .not('is_read', 'is', true)
-    .is('deleted_at', null);
-
-  if (updateResponse.error) {
-    return NextResponse.json({ error: updateResponse.error.message }, { status: 500 });
+  // apps/api marks them with the reader's session, so row-level security decides (ADR-038).
+  try {
+    await createApiClient(supabase).post('/activity-feed/read', {
+      orgId: actor.account.org_id,
+      profileId: actor.profile.id,
+      ids: idsToUpdate,
+    });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Unable to mark as read' },
+      { status: 500 },
+    );
   }
 
   return NextResponse.json({ updated: idsToUpdate.length });

@@ -62,7 +62,7 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [035](035-one-family-pricing-rule-in-the-familys-currency.md) | One family pricing rule, families billed in their own currency, and the card fee on the bill     | Accepted |
 | [036](036-staff-teams-for-classrooms.md)                      | Staff teams that look after classrooms                                                           | Accepted |
 | [037](037-teams-grant-permissions-on-what-they-look-after.md) | Teams grant permissions on what they look after                                                  | Accepted |
-| [038](038-finish-moving-frontend-table-access-to-the-api.md)  | Finish moving frontend table access to apps/api, in phases                                       | Proposed |
+| [038](038-finish-moving-frontend-table-access-to-the-api.md)  | Finish moving frontend table access to apps/api, in phases                                       | Accepted |
 
 ## Creating a new ADR
 
