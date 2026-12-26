@@ -61,18 +61,6 @@ export async function getFamilyLinksByOrg(supabase: SupabaseClient, orgId: strin
     .returns<FamilyLinkRow[]>();
 }
 
-export async function deleteFamilyLinksByGuardianAccountId(
-  supabase: SupabaseClient,
-  orgId: string,
-  guardianAccountId: string,
-) {
-  return supabase
-    .from('family_links')
-    .delete()
-    .eq('guardian_account_id', guardianAccountId)
-    .eq('org_id', orgId);
-}
-
 export async function getFamilyInvitesByFamilyIds(
   supabase: SupabaseClient,
   orgId: string,

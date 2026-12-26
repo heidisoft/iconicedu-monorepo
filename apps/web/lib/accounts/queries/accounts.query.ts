@@ -136,24 +136,6 @@ export async function getAccountByEmail(
     .maybeSingle<AccountRow>();
 }
 
-export async function insertInvitedAccount(
-  supabase: SupabaseClient,
-  payload: { orgId: string; email: string; createdBy: string },
-) {
-  return supabase
-    .from('accounts')
-    .insert({
-      org_id: payload.orgId,
-      email: payload.email,
-      preferred_contact_channels: ['email'],
-      status: 'invited',
-      created_by: payload.createdBy,
-      updated_by: payload.createdBy,
-    })
-    .select(ACCOUNT_SELECT)
-    .single<AccountRow>();
-}
-
 export async function updateAccountAuthUserId(
   supabase: SupabaseClient,
   accountId: string,
@@ -191,32 +173,6 @@ export async function updateAccountStatus(
     .maybeSingle<AccountRow>();
 }
 
-export async function updateAccountRoleState(
-  supabase: SupabaseClient,
-  input: {
-    accountId: string;
-    orgId: string;
-    primaryRole: AccountRow['primary_role'] | null;
-    roleStatus: NonNullable<AccountRow['role_status']>;
-    onboardingCompletedAt?: string | null;
-    updatedBy?: string | null;
-  },
-) {
-  return supabase
-    .from('accounts')
-    .update({
-      primary_role: input.primaryRole,
-      role_status: input.roleStatus,
-      onboarding_completed_at: input.onboardingCompletedAt ?? null,
-      updated_by: input.updatedBy ?? null,
-    })
-    .eq('id', input.accountId)
-    .eq('org_id', input.orgId)
-    .is('deleted_at', null)
-    .select(ACCOUNT_SELECT)
-    .maybeSingle<AccountRow>();
-}
-
 export async function updateAccountActiveProfile(
   supabase: SupabaseClient,
   input: {
@@ -237,12 +193,4 @@ export async function updateAccountActiveProfile(
     .is('deleted_at', null)
     .select(ACCOUNT_SELECT)
     .maybeSingle<AccountRow>();
-}
-
-export async function deleteAccountById(
-  supabase: SupabaseClient,
-  accountId: string,
-  orgId: string,
-) {
-  return supabase.from('accounts').delete().eq('id', accountId).eq('org_id', orgId);
 }

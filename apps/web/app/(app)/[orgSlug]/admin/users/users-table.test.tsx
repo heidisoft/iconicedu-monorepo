@@ -11,6 +11,17 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 
+const { apiPost, apiDelete } = vi.hoisted(() => ({
+  apiPost: vi.fn(),
+  apiDelete: vi.fn(),
+}));
+vi.mock('@iconicedu/web/lib/api/http-client', () => ({
+  createApiClient: () => ({ post: apiPost, delete: apiDelete }),
+}));
+vi.mock('@iconicedu/web/lib/supabase/client', () => ({
+  createSupabaseBrowserClient: () => ({}),
+}));
+
 vi.mock('@iconicedu/web/app/(app)/[orgSlug]/admin/users/invite-dialog', () => ({
   InviteUserDialog: () => <div>Invite user</div>,
 }));
@@ -251,6 +262,7 @@ describe('UsersTable', () => {
     vi.stubGlobal('fetch', vi.fn());
     render(
       <UsersTable
+        orgId="org-1"
         orgSlug="i"
         initialPage={{
           rows: [
@@ -285,6 +297,49 @@ describe('UsersTable', () => {
       screen.getByRole('menuitem', { name: 'Generate login link' }),
     ).toBeInTheDocument();
     expect(screen.getAllByRole('menuitem').at(-1)).toHaveTextContent('Delete');
+  });
+
+  it('resends an invite and generates a login link through apps/api', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: vi.fn(async () => undefined) },
+      configurable: true,
+    });
+    apiPost.mockResolvedValue({ email: 'x', inviteUrl: 'https://link', emailSent: true });
+    render(
+      <UsersTable
+        orgId="org-1"
+        orgSlug="i"
+        initialPage={{
+          rows: [
+            buildRow({
+              id: 'invited-user',
+              displayName: 'Invited User',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+            }),
+          ].map((row) => ({ ...row, status: 'invited' })),
+          total: 1,
+          pageCount: 1,
+        }}
+      />,
+    );
+    const more = screen.getByRole('button', { name: 'More actions for Invited User' });
+    more.focus();
+    fireEvent.keyDown(more, { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Generate login link' }));
+
+    await waitFor(() =>
+      expect(apiPost).toHaveBeenCalledWith(
+        '/admin/users/org-1/accounts/invited-user/invite',
+        expect.objectContaining({
+          profileKind: 'staff',
+          mode: 'link',
+          linkType: 'magiclink',
+          intent: 'login',
+          redirectBaseUrl: window.location.origin,
+        }),
+      ),
+    );
   });
 
   it('hides invite and delete from a role that may only view people', async () => {

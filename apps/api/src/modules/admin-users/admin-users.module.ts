@@ -1,12 +1,14 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@iconicedu/api/modules/auth/auth.module';
+import { NotificationPreferencesModule } from '@iconicedu/api/modules/notification-preferences/notification-preferences.module';
 import { AdminUsersController } from './admin-users.controller';
 import { AdminUsersService } from './admin-users.service';
 import { AdminUserDirectoryService } from './admin-user-directory.service';
+import { AdminUserLifecycleService } from './admin-user-lifecycle.service';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, NotificationPreferencesModule],
   controllers: [AdminUsersController],
-  providers: [AdminUsersService, AdminUserDirectoryService],
+  providers: [AdminUsersService, AdminUserDirectoryService, AdminUserLifecycleService],
 })
 export class AdminUsersModule {}

@@ -223,3 +223,29 @@ export type AdminUserFamilyResponse = {
   guardians: AdminFamilyMemberVM[];
   children: AdminFamilyMemberVM[];
 };
+
+/** An admin's invite or login link for someone (`/admin/users/:orgId/invites`). */
+export type AdminInviteInput = {
+  email: string;
+  profileKind: 'guardian' | 'staff' | 'educator' | 'child';
+  mode?: 'invite' | 'link';
+  linkType?: 'invite' | 'magiclink';
+  intent?: 'login' | 'get-started';
+  redirectTo?: string | null;
+  /** The web origin the admin is on: the default redirect goes back there. */
+  redirectBaseUrl: string;
+};
+
+/** For someone already in the directory (`…/accounts/:accountId/invite`). */
+export type AdminAccountInviteInput = Omit<AdminInviteInput, 'email' | 'profileKind'> & {
+  profileKind?: AdminInviteInput['profileKind'];
+};
+
+export type AdminInviteResultVM = {
+  email: string;
+  inviteUrl: string;
+  actionLink?: string | null;
+  /** False when the email already had a sign-in, so a login link was made instead. */
+  emailSent: boolean;
+  alreadyRegistered?: boolean;
+};

@@ -127,7 +127,7 @@ export function StaffHome({
                 </Link>
               </Button>
             ) : null}
-            {permissions.invite ? <InviteUserDialog /> : null}
+            {permissions.invite ? <InviteUserDialog orgId={orgId} /> : null}
           </>
         }
       />

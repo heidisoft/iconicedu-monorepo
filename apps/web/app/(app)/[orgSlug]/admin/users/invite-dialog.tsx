@@ -28,9 +28,17 @@ import {
   AdminFormStatus,
   AdminSubmitButton,
 } from '@iconicedu/web/components/admin/admin-form';
-import { inviteAdminUserAction } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/actions/invite-user';
+import type { AdminInviteInput, AdminInviteResultVM } from '@iconicedu/shared-types';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
-export function InviteUserDialog({ className }: { className?: string }) {
+export function InviteUserDialog({
+  orgId,
+  className,
+}: {
+  orgId: string;
+  className?: string;
+}) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
@@ -56,10 +64,18 @@ export function InviteUserDialog({ className }: { className?: string }) {
     setErrorMessage(null);
 
     const formData = new FormData(event.currentTarget);
-    formData.set('mode', 'invite');
-    formData.set('linkType', 'invite');
     try {
-      const result = await inviteAdminUserAction(formData);
+      const result = await createApiClient(
+        createSupabaseBrowserClient(),
+      ).post<AdminInviteResultVM>(`/admin/users/${orgId}/invites`, {
+        email: String(formData.get('email') ?? ''),
+        profileKind: String(
+          formData.get('profileKind') ?? profileKind,
+        ) as AdminInviteInput['profileKind'],
+        mode: 'invite',
+        linkType: 'invite',
+        redirectBaseUrl: window.location.origin,
+      } satisfies AdminInviteInput);
       const inviteLink = result.actionLink ?? result.inviteUrl;
       if (inviteLink) {
         setGeneratedInviteUrl(inviteLink);

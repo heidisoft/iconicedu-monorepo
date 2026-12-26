@@ -93,6 +93,16 @@ export const API_ONLY_PATHS = new Map([
     'apps/web/lib/sidebar/loadSidebarContext.ts',
     'POST /family-invites/auto-accept on apps/api',
   ],
+  // ADR-038 phase 3a: inviting and removing people.
+  [
+    'apps/web/app/(app)/[orgSlug]/admin/users/',
+    'POST /admin/users/:orgId/invites, …/accounts/:accountId/invite and DELETE …/accounts/:accountId',
+  ],
+  ['apps/web/app/api/admin/users/', 'the /admin/users/:orgId routes on apps/api'],
+  [
+    'apps/web/app/actions/remove-family-member.ts',
+    'DELETE /profiles/:id/family-child on apps/api',
+  ],
 ]);
 
 function apiOnlyReplacement(filePath) {

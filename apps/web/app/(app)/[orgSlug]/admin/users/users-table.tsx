@@ -93,11 +93,19 @@ import {
   USERS_PAGE_SIZE,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/users-table.utils';
 import type { AdminUserRow, AdminUserRowsPage } from '@iconicedu/web/lib/admin/users';
-import type { AvatarSource, ThemeKey } from '@iconicedu/shared-types';
+import type {
+  AdminInviteResultVM,
+  AvatarSource,
+  ThemeKey,
+} from '@iconicedu/shared-types';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
 export type UserRow = AdminUserRow;
 
 type UsersTableProps = {
+  /** The workspace's id, for the invite and remove calls to apps/api. */
+  orgId?: string | null;
   orgSlug: string;
   /** Default first page rendered on the server; skips the initial client fetch. */
   initialPage?: AdminUserRowsPage | null;
@@ -206,6 +214,7 @@ const LIST_DEFAULTS = {
 };
 
 export function UsersTable({
+  orgId = null,
   orgSlug,
   initialPage,
   view = 'all',
@@ -416,17 +425,9 @@ export function UsersTable({
     }
     setDeletingId(confirmDeleteUser.id);
     try {
-      const response = await fetch('/api/admin/users/delete-user', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ accountId: confirmDeleteUser.id }),
-      });
-      const result = await response.json();
-      if (!result?.success) {
-        throw new Error(result?.message ?? 'Failed to delete user');
-      }
+      await createApiClient(createSupabaseBrowserClient()).delete(
+        `/admin/users/${confirmDeleteUser.orgId}/accounts/${confirmDeleteUser.id}`,
+      );
       setConfirmDeleteUser(null);
       void fetchPage(pageIndex);
     } catch (error) {
@@ -448,26 +449,19 @@ export function UsersTable({
       const redirectTo = `${window.location.origin.replace(/\/$/, '')}/auth/callback?profileKind=${encodeURIComponent(
         row.profileKind ?? 'guardian',
       )}`;
-      const response = await fetch('/api/admin/users/invite-row', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          accountId: row.id,
-          profileKind: row.profileKind ?? 'guardian',
-          mode,
-          linkType: mode === 'invite' ? 'invite' : 'magiclink',
-          intent: mode === 'link' ? 'login' : 'get-started',
-          redirectTo,
-        }),
+      const result = await createApiClient(
+        createSupabaseBrowserClient(),
+      ).post<AdminInviteResultVM>(`/admin/users/${row.orgId}/accounts/${row.id}/invite`, {
+        profileKind: row.profileKind ?? 'guardian',
+        mode,
+        linkType: mode === 'invite' ? 'invite' : 'magiclink',
+        intent: mode === 'link' ? 'login' : 'get-started',
+        redirectTo,
+        redirectBaseUrl: window.location.origin,
       });
 
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result?.message ?? 'Unable to perform invite action');
-      }
-
       if (mode === 'link') {
-        const link = result?.payload?.actionLink ?? result?.payload?.inviteUrl;
+        const link = result?.actionLink ?? result?.inviteUrl;
         if (!link) {
           throw new Error('Invite link missing');
         }
@@ -645,7 +639,7 @@ export function UsersTable({
       <AdminPageHeading
         title={preset.title}
         description={preset.description}
-        actions={actions.invite ? <InviteUserDialog /> : undefined}
+        actions={actions.invite && orgId ? <InviteUserDialog orgId={orgId} /> : undefined}
       />
 
       <div className="rounded-xl border bg-card overflow-hidden">

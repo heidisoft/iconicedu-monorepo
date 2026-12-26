@@ -1,17 +1,22 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Param,
   ParseUUIDPipe,
+  Post,
   Put,
   Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
-import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
+import {
+  extractBearerToken,
+  type AuthenticatedRequest,
+} from '@iconicedu/api/lib/http/authenticated-request';
 import {
   parseAdminAccountUpdate,
   parseAdminProfileDetails,
@@ -19,6 +24,11 @@ import {
 } from './admin-users.dto';
 import { AdminUsersService } from './admin-users.service';
 import { AdminUserDirectoryService } from './admin-user-directory.service';
+import {
+  AdminUserLifecycleService,
+  type AdminAccountInviteInput,
+  type AdminInviteInput,
+} from './admin-user-lifecycle.service';
 
 @Controller('admin/users/:orgId')
 @UseGuards(AuthGuard)
@@ -26,7 +36,50 @@ export class AdminUsersController {
   constructor(
     private readonly adminUsers: AdminUsersService,
     private readonly directory: AdminUserDirectoryService,
+    private readonly lifecycle: AdminUserLifecycleService,
   ) {}
+
+  /** Invites someone by email, or sends them a login link. */
+  @Post('invites')
+  invite(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: AdminInviteInput,
+  ) {
+    return this.lifecycle.invite(
+      req.user.id,
+      extractBearerToken(req.headers.authorization),
+      orgId,
+      body,
+    );
+  }
+
+  /** Invites, or sends a login link to, someone already in the directory. */
+  @Post('accounts/:accountId/invite')
+  inviteAccount(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() body: AdminAccountInviteInput,
+  ) {
+    return this.lifecycle.inviteAccount(
+      req.user.id,
+      extractBearerToken(req.headers.authorization),
+      orgId,
+      accountId,
+      body,
+    );
+  }
+
+  /** Removes someone from this workspace. */
+  @Delete('accounts/:accountId')
+  remove(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+  ) {
+    return this.lifecycle.remove(req.user.id, orgId, accountId);
+  }
 
   /** The Users directory, scoped to the people the reader may see (ADR-037). */
   @Get('directory')

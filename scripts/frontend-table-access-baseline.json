@@ -16,7 +16,6 @@
     ],
     "apps/web/app/(app)/[orgSlug]/admin/classrooms/[classroomId]/page.tsx": ["profiles"],
     "apps/web/app/(app)/[orgSlug]/admin/classrooms/new/page.tsx": ["profiles"],
-    "apps/web/app/(app)/[orgSlug]/admin/users/actions/invite-user.ts": ["accounts"],
     "apps/web/app/(app)/[orgSlug]/sidebar-shell.tsx": [
       "accounts",
       "channel_members",
@@ -31,13 +30,6 @@
       "staff_profile_specialties",
       "staff_profiles"
     ],
-    "apps/web/app/actions/remove-family-member.ts": ["accounts", "family_links"],
-    "apps/web/app/api/admin/users/delete-user/route.ts": [
-      "accounts",
-      "family_links",
-      "profiles"
-    ],
-    "apps/web/app/api/admin/users/invite-row/route.ts": ["accounts"],
     "apps/web/app/api/messages/channel-files/route.ts": ["messages"],
     "apps/web/app/api/messages/file-download/route.ts": ["channel_members"],
     "apps/web/lib/accounts/queries/accounts.query.ts": ["accounts"],

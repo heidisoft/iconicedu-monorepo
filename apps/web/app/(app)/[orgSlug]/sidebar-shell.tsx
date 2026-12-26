@@ -36,7 +36,6 @@ import {
   revokeFamilyInviteAction,
   sendFamilyInviteAction,
 } from '@iconicedu/web/app/actions/family-invite';
-import { removeFamilyMemberAction } from '@iconicedu/web/app/actions/remove-family-member';
 import { createChildProfileAction } from '@iconicedu/web/app/actions/create-child-profile';
 import { saveEducatorAvailabilityAction } from '@iconicedu/web/app/actions/educator-availability';
 import { upsertUserOnboardingStatusAction } from '@iconicedu/web/app/actions/onboarding-status';
@@ -2007,7 +2006,21 @@ export function SidebarShell({
   const handleFamilyMemberRemove = React.useCallback(
     async (input: { childAccountId: string }) => {
       try {
-        await removeFamilyMemberAction(input);
+        const currentProfile = sidebarData.user.profile;
+        const child =
+          currentProfile.kind === 'guardian'
+            ? currentProfile.children?.items?.find(
+                (item) => item.ids.accountId === input.childAccountId,
+              )
+            : undefined;
+        if (!child) {
+          throw new Error('Family member not found.');
+        }
+        // apps/api checks the guardian link and its scope, and refuses a child who
+        // has classes or another guardian (they ask support instead).
+        await createApiClient(supabase).delete(
+          `/profiles/${encodeURIComponent(child.ids.id)}/family-child`,
+        );
         setSidebarData((prev) => {
           const profile = prev.user.profile;
           if (profile.kind !== 'guardian' || !profile.children?.items) {
@@ -2039,7 +2052,7 @@ export function SidebarShell({
         throw error;
       }
     },
-    [setSidebarData],
+    [sidebarData.user.profile, setSidebarData, supabase],
   );
 
   const handleEducatorAvailabilitySave = React.useCallback(

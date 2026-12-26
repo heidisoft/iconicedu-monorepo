@@ -68,8 +68,18 @@ async function getStaffEnabled(orgSlug: string): Promise<boolean> {
   }
 }
 
+/** The workspace's id, for the actions that call apps/api; null when it fails. */
+async function getUsersPageOrgId(orgSlug: string): Promise<string | null> {
+  try {
+    return (await getDashboardAccountContext(orgSlug)).account.org_id;
+  } catch {
+    return null;
+  }
+}
+
 export async function renderUsersViewPage(orgSlug: string, view: UserViewId) {
-  const [initialPage, actions, staffEnabled] = await Promise.all([
+  const [orgId, initialPage, actions, staffEnabled] = await Promise.all([
+    getUsersPageOrgId(orgSlug),
     getInitialUsersPage(orgSlug, view),
     getUsersPageActions(orgSlug),
     view === 'tutors' ? getStaffEnabled(orgSlug) : false,
@@ -81,6 +91,7 @@ export async function renderUsersViewPage(orgSlug: string, view: UserViewId) {
       menu={<AdminAreaMenu area="users" activeId={view} />}
     >
       <UsersTable
+        orgId={orgId}
         orgSlug={orgSlug}
         initialPage={initialPage}
         view={view}

@@ -136,14 +136,31 @@ Changes to the original list:
 
 The phase 2 paths are API-only paths in the guard. The baseline went from 42 files to 33.
 
-**Phase 3, move the remaining writes.**
+**Phase 3, move the remaining writes.** Built in steps, each committed on its own.
+
+**3a, inviting and removing people (built).** As in phase 2, outcome tests pinned the web code
+first and were ported to the API unchanged.
+
+- The admin invite dialog → `POST /admin/users/:orgId/invites`. The directory's resend-invite and
+  login-link actions → `POST /admin/users/:orgId/accounts/:accountId/invite`. Removing someone →
+  `DELETE /admin/users/:orgId/accounts/:accountId`. All three check the role permission
+  (`users.invite` or `users.remove`), as the web did. The org now comes from the route.
+  Before, the row invite checked the account's org but created the invite in the caller's current
+  workspace. Removing an account now reports a failed delete instead of ignoring it.
+- A guardian removing a family member → `DELETE /profiles/:id/family-child`, the hardened
+  database function mobile already used. The web action deleted the account with the service role
+  without checking that a family link existed, so a guardian could delete any account that had
+  never signed in. Removal is now a soft delete, it needs the `manage_children` scope, and a child
+  with classes or another guardian is referred to support.
+- `lib/auth/admin-actions.ts` and `lib/auth/admin.ts` (service-role auth administration) had no
+  callers left and were deleted, together with the query helpers that only they used.
+
+The baseline went from 33 files to 29.
+
+The rest of phase 3:
 
 - The tutor and staff profile details the sidebar saves (`sidebar-shell.tsx`: subjects, grades,
   badges, tags, specialties).
-- Inviting, deleting and removing people:
-  - `admin/users/actions/invite-user.ts`;
-  - `app/api/admin/users/delete-user`, `…/invite-row`;
-  - `app/actions/remove-family-member.ts`.
 - Mobile onboarding's child and tutor details (`lib/api/onboarding/queries.ts`).
 - The dashboard class request (`lib/dashboard/class-request.ts`), joined with
   `POST /onboarding/class-request` (moved from phase 1).
