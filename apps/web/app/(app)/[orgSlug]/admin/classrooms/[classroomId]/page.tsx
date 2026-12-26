@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { Pencil } from 'lucide-react';
 import { Badge } from '@iconicedu/ui-web';
+import { hasAddOn } from '@iconicedu/shared-types';
 
 import {
   getDashboardAccountContext,
@@ -118,13 +119,16 @@ export default async function EditClassroomPage({
           />
         }
         staffPanel={
-          <AdminEditorCard>
-            <DedicatedStaffEditor
-              orgId={org.id}
-              target={{ learningSpaceId: classroomId }}
-              teamsHref={`/${orgSlug}/admin/users/teams`}
-            />
-          </AdminEditorCard>
+          // Leads and teams are the Dedicated staff & teams add-on (ADR-040 §8).
+          hasAddOn(orgAccess, 'dedicated_staff') ? (
+            <AdminEditorCard>
+              <DedicatedStaffEditor
+                orgId={org.id}
+                target={{ learningSpaceId: classroomId }}
+                teamsHref={`/${orgSlug}/admin/users/teams`}
+              />
+            </AdminEditorCard>
+          ) : undefined
         }
       />
     </AdminPageShell>

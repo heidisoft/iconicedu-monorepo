@@ -1,6 +1,8 @@
 'use client';
 
 import * as React from 'react';
+
+import { useAddOn } from '@iconicedu/web/components/admin/admin-area-menu';
 import { useRouter } from 'next/navigation';
 
 import {
@@ -316,7 +318,11 @@ export function ChannelForm({
     membership,
   });
 
-  const creatableTypes = CREATABLE_TYPES;
+  // A community needs the Community channels add-on (ADR-040 §8).
+  const communityOn = useAddOn('community_channels');
+  const creatableTypes = communityOn
+    ? CREATABLE_TYPES
+    : CREATABLE_TYPES.filter((option) => option !== 'community');
   const [template, setTemplate] = React.useState<GeneralTemplate>('blank');
   const applyTemplate = (next: GeneralTemplate) => {
     setTemplate(next);

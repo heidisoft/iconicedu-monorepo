@@ -3,6 +3,16 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ChannelsBrowseScreen from './channels-browse';
 
+// ADR-040 §8: the organization has every add-on on.
+jest.mock('@/hooks/use-org-permissions', () => ({
+  useOrgPermissions: () => ({
+    can: () => false,
+    canSomewhere: () => false,
+    hasAddOn: () => true,
+    isReady: true,
+  }),
+}));
+
 jest.mock('@/components/sheets/native-sheet', () => ({
   NativeSheet: (props: { visible: boolean; children: React.ReactNode }) =>
     props.visible ? props.children : null,

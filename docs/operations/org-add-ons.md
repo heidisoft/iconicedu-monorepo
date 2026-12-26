@@ -14,15 +14,18 @@ Migration: `20261231030000_org_add_ons.sql`. API: `apps/api/src/modules/org-add-
 
 ## The Add-ons
 
-| Add-on                  | Key                  | Enforced                                                        |
-| ----------------------- | -------------------- | --------------------------------------------------------------- |
-| Tutor gifts             | `tutor_gifts`        | Yes: gift endpoints, the Gifts page and the Tutor payouts panel |
-| Dedicated staff & teams | `dedicated_staff`    | Not yet (ADR-040 step 7b)                                       |
-| Assessments             | `assessments`        | Not yet (ADR-040 step 7b)                                       |
-| Community channels      | `community_channels` | Not yet (ADR-040 step 7b)                                       |
-| Parent referrals        | `parent_referrals`   | Not yet (ADR-040 step 7b)                                       |
+What each one turns on, and what goes away while it is off:
 
-Until an add-on is enforced, switching it has no effect beyond the audit log.
+| Add-on                  | Key                  | While it is off                                                                                                                                                                                                                                                                                       |
+| ----------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tutor gifts             | `tutor_gifts`        | Gift endpoints answer 404. No Gifts page or link, and no gifts panel on Tutor payouts.                                                                                                                                                                                                                |
+| Dedicated staff & teams | `dedicated_staff`    | `staff-assignments` and `staff-teams` answer 404. Teams give no permissions or reach (ADR-037). New families and tutors join no team and get no lead, classrooms go to no team, and support requests are routed to no team. Notices go to every member of staff who may act, as with nobody assigned. |
+| Assessments             | `assessments`        | Every assessment endpoint answers 404, public links included, and the Learning report is gone. No assessment pages or menus.                                                                                                                                                                          |
+| Community channels      | `community_channels` | Nobody can read, post in, join or moderate a community channel; it is left out of channel lists and Browse channels. `community` endpoints answer 404, the published pages go offline, and a new community can't be made.                                                                             |
+| Parent referrals        | `parent_referrals`   | Referral links answer "unavailable", sharing and reviewing answer 404, and a referral typed at sign-up is dropped (the sign-up goes ahead). The PostHog flag must also be on.                                                                                                                         |
+
+The Dedicated staff report goes with Dedicated staff & teams, and the Learning report with
+Assessments (`REPORT_ADD_ONS` in `packages/shared-types/src/vm/reports.ts`).
 
 ## Switching One
 
@@ -37,11 +40,20 @@ Until an add-on is enforced, switching it has no effect beyond the audit log.
 - **Storage:** `org_add_ons (org_id, add_on, enabled, changed_at, changed_by_account_id)`. A
   missing row means off. The table is API-only: RLS is on and `anon` and `authenticated` have no
   grants.
-- **API:** a controller or route an add-on owns carries `@UseGuards(AuthGuard, AddOnGuard)` and
-  `@RequiresAddOn('<key>')`. With the add-on off, `AddOnGuard` answers **404** for the `:orgId` in
-  the path, so the endpoint looks like it doesn't exist. Code that has the org id elsewhere calls
-  `requireAddOn(orgId, key)`. Payment webhooks are never guarded: a payment already taken is always
-  recorded.
+- **API:** a controller an add-on owns carries `@UseGuards(AuthGuard, AddOnGuard)` and
+  `@RequiresAddOn('<key>')`. `AddOnGuard` finds the organization in the path (`:orgId`), then the
+  query, then the body, and answers **404** while the add-on is off, or when the request names no
+  organization, so the endpoint looks like it doesn't exist. Code that finds the organization from
+  a record (an assessment section, a referral link) calls `requireAddOn(orgId, key)` or
+  `addOnEnabled(...)` once it has it. Payment webhooks are never guarded: a payment already taken is
+  always recorded.
+- **SQL:** functions that other functions call by name are wrapped. The original becomes
+  `<name>_core` and a wrapper under the old name asks `org_has_add_on(org_id, key)` first:
+  `resolve_conversation_access` (community channels) and the team functions
+  (`team_permissions_for_user`, `team_scope_for_user`, `my_staff_teams_for_user`,
+  `support_category_team`, `dedicated_staff`, `tutor_home_staff` and the `assign_*` /
+  `add_classroom_to_home_teams` functions). None is used by a policy or a trigger, so every caller
+  goes through the wrapper. Change the `_core` function to change what they do.
 - **Web and mobile:** `GET /org-access/:orgId/me` (and the slug form) returns `addOns`, the keys
   switched on, with the caller's roles and permissions. The apps check it with `hasAddOn(access,
 key)` from `@iconicedu/shared-types` and never decide it themselves. When the API can't answer,
@@ -65,5 +77,9 @@ for the local academy, so each can be tried after `supabase db reset`.
 2. The key, label and description in `ORG_ADD_ON_KEYS` and `ORG_ADD_ON_DETAILS`
    (`packages/shared-types/src/vm/org-add-ons.ts`).
 3. The guard on every endpoint it owns, and a test that calls them with it off and expects 404.
-4. The web and mobile menus and pages, behind `hasAddOn`.
+   Specs that mock Supabase use `apps/api/test/add-ons-mock.ts`; live specs get every add-on on
+   from `LiveConversations.start()` and switch one with `world.setAddOn`.
+4. The web and mobile menus and pages: `requireOrgAddOn` in a page's layout, `useAddOn` in a
+   client component, the menu's `addOns` option, and `hasAddOn` from `useOrgPermissions` on
+   mobile.
 5. A row in the table above.

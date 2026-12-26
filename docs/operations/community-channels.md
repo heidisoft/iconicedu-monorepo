@@ -6,6 +6,9 @@ How community channels work, who runs them, and how to run the 8-week pilot (ADR
 Migrations: `20261226220000_community_purpose.sql` and `20261226230000_community_channels.sql`. API:
 `apps/api/src/modules/community`.
 
+Communities are the **Community channels** add-on: an organization without it switched on sees no
+community and cannot create one ([Organization Add-ons](org-add-ons.md)).
+
 A community is a topic channel for the adults of one organization, such as "Grade 5 maths". Nobody
 is added to one. People find it in **Browse channels** and join after agreeing to the rules.
 

@@ -29,7 +29,12 @@ jest.mock('@/hooks/use-account', () => ({
   useAccount: () => ({ data: { org_id: 'org-1' } }),
 }));
 jest.mock('@/hooks/use-org-permissions', () => ({
-  useOrgPermissions: () => ({ can: mockCan, canSomewhere: mockCan, isReady: true }),
+  useOrgPermissions: () => ({
+    can: mockCan,
+    canSomewhere: mockCan,
+    hasAddOn: () => true,
+    isReady: true,
+  }),
 }));
 jest.mock('@/lib/api/staff-assignments', () => ({
   fetchMyAssignedWork: (...args: unknown[]) => mockWork(...args),

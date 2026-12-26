@@ -1,5 +1,8 @@
 # Parent referrals
 
+Referrals are the **Parent referrals** add-on: an organization without it switched on shows no
+referral slide, and its links stop resolving ([Organization Add-ons](org-add-ons.md)).
+
 The parent homepage shows a flat pink referral slide and a separate yellow Add
 Child slide in one dismissible, vertical carousel at the start of Overview. Both
 have dark-theme variants. Dismissal is a device-local preference scoped to the

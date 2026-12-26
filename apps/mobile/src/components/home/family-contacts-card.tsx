@@ -7,19 +7,25 @@ import { formatCalendarDay } from '@iconicedu/utils';
 import { AskQuestionSheet } from '@/components/home/ask-question-sheet';
 import { AvatarImage } from '@/components/profile/avatar-image';
 import { useOpenSupport } from '@/hooks/use-open-support';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { ensureDirectMessageChannelForProfiles } from '@/lib/api/channel/queries';
 import { fetchMyContacts } from '@/lib/api/staff-assignments';
 import { useTheme } from '@/providers/theme-provider';
 
 /** Who a parent can ask (ADR-029). Nothing at all when there is nobody to show. */
-export function FamilyContactsCard({
-  orgId,
-  profileId,
-}: {
+type FamilyContactsCardProps = {
   orgId: string;
   /** The parent's own profile. */
   profileId: string;
-}) {
+};
+
+/** Only with the Dedicated staff & teams add-on on (ADR-040 §8). */
+export function FamilyContactsCard(props: FamilyContactsCardProps) {
+  const { hasAddOn } = useOrgPermissions();
+  return hasAddOn('dedicated_staff') ? <FamilyContacts {...props} /> : null;
+}
+
+function FamilyContacts({ orgId, profileId }: FamilyContactsCardProps) {
   const router = useRouter();
   const { colors } = useTheme();
   const openSupport = useOpenSupport(orgId);

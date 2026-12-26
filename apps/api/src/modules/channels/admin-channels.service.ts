@@ -17,6 +17,7 @@ import {
   type ChannelRow,
 } from '@iconicedu/shared-types';
 import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
+import { addOnEnabled, NOT_COMMUNITY } from '@iconicedu/api/lib/org/add-ons';
 import {
   createSupabaseServiceClient,
   type SupabaseServiceClient,
@@ -164,6 +165,12 @@ export class AdminChannelsService {
     if (error) throw new InternalServerErrorException(error.message);
     const row = channel.data;
     if (!row) throw new NotFoundException('Channel not found');
+    // ADR-040 §8: a community is hidden while the add-on is off.
+    if (
+      row.purpose === 'community' &&
+      !(await addOnEnabled(orgId, 'community_channels', supabase))
+    )
+      throw new NotFoundException('Channel not found');
     return {
       id: channelId,
       orgId,
@@ -241,6 +248,9 @@ export class AdminChannelsService {
     // Conditions that need OR go into one filter: two separate `or` params on one
     // request are not reliably combined, so several groups are AND-ed explicitly.
     const anyOf: string[] = [];
+    // ADR-040 §8: communities are hidden while the add-on is off.
+    if (!(await addOnEnabled(orgId, 'community_channels', supabase)))
+      anyOf.push(NOT_COMMUNITY);
     if (query.purpose === 'learning-space')
       anyOf.push('purpose.eq.learning-space,primary_entity_kind.eq.learning_space');
     if (term) {

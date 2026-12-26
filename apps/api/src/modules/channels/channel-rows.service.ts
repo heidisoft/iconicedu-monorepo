@@ -7,6 +7,7 @@ import type {
   ChannelRow,
   ChannelRowsVM,
 } from '@iconicedu/shared-types';
+import { addOnEnabled } from '@iconicedu/api/lib/org/add-ons';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 
 type Db = ReturnType<typeof createSupabaseSessionClient>;
@@ -72,9 +73,15 @@ export class ChannelRowsService {
       .is('deleted_at', null);
     if (input.channelId) query = query.eq('id', input.channelId);
     if (input.dmKey) query = query.eq('dm_key', input.dmKey);
-    const channels = rows(
+    const all = rows(
       await query.order('created_at', { ascending: false }).returns<ChannelRow[]>(),
     );
+    // ADR-040 §8: communities are hidden while the add-on is off.
+    const channels =
+      all.some((channel) => channel.purpose === 'community') &&
+      !(await addOnEnabled(input.orgId, 'community_channels'))
+        ? all.filter((channel) => channel.purpose !== 'community')
+        : all;
     const channelIds = channels.map((channel) => channel.id);
     const accountIds = input.accountId ? [input.accountId] : [];
     const [members, capabilities, readStates, threads] = await Promise.all([

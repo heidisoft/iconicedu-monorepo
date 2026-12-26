@@ -21,6 +21,7 @@ import {
 } from '@iconicedu/web/components/admin/admin-editor-tabs';
 import { AdminPageHeading } from '@iconicedu/web/components/admin/admin-page-layout';
 import { DedicatedStaffEditor } from '@iconicedu/web/components/admin/dedicated-staff-editor';
+import { useAddOn } from '@iconicedu/web/components/admin/admin-area-menu';
 import { AuditEventList } from '@iconicedu/web/components/audit/audit-event-list';
 import { FamilyMember } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/families-table';
 import { useFamilyActions } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/family-actions';
@@ -30,6 +31,7 @@ import {
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/family-views';
 
 const TABS = ['overview', 'staff', 'history'] as const;
+const TABS_WITHOUT_STAFF = ['overview', 'history'] as const;
 
 /** How a guardian is related to a child, as the family link records it. */
 export const FAMILY_RELATION_LABEL: Record<FamilyRelation, string> = {
@@ -133,7 +135,12 @@ export function FamilyPage({
   from: FamilyViewId;
 }) {
   const router = useRouter();
-  const [tab, changeTab] = useAdminEditorTab(TABS, 'overview');
+  // Leads and teams are the Dedicated staff & teams add-on (ADR-040 §8).
+  const dedicated = useAddOn('dedicated_staff');
+  const [tab, changeTab] = useAdminEditorTab<(typeof TABS)[number]>(
+    dedicated ? TABS : TABS_WITHOUT_STAFF,
+    'overview',
+  );
   const actions = useFamilyActions(orgId, () => router.refresh());
   const archived = Boolean(family.archivedAt);
   const pending = actions.pendingFamilyId === family.familyId;
@@ -219,7 +226,9 @@ export function FamilyPage({
             groups={[
               [
                 { id: 'overview', label: 'Family', icon: Users },
-                { id: 'staff', label: 'Lead and team', icon: UserCheck },
+                ...(dedicated
+                  ? [{ id: 'staff', label: 'Lead and team', icon: UserCheck }]
+                  : []),
               ],
               [{ id: 'history', label: 'History', icon: History }],
             ]}
@@ -309,24 +318,26 @@ export function FamilyPage({
             ) : null}
           </TabsContent>
 
-          <TabsContent value="staff" className="mt-0">
-            {archived ? (
-              <AdminEditorCard>
-                <p className="text-sm text-muted-foreground">
-                  Restore this family to change its lead and team.
-                </p>
-              </AdminEditorCard>
-            ) : (
-              <AdminEditorCard>
-                <DedicatedStaffEditor
-                  orgId={orgId}
-                  target={{ familyId: family.familyId }}
-                  teamsHref={`/${orgSlug}/admin/users/teams`}
-                  onSaved={() => router.refresh()}
-                />
-              </AdminEditorCard>
-            )}
-          </TabsContent>
+          {dedicated ? (
+            <TabsContent value="staff" className="mt-0">
+              {archived ? (
+                <AdminEditorCard>
+                  <p className="text-sm text-muted-foreground">
+                    Restore this family to change its lead and team.
+                  </p>
+                </AdminEditorCard>
+              ) : (
+                <AdminEditorCard>
+                  <DedicatedStaffEditor
+                    orgId={orgId}
+                    target={{ familyId: family.familyId }}
+                    teamsHref={`/${orgSlug}/admin/users/teams`}
+                    onSaved={() => router.refresh()}
+                  />
+                </AdminEditorCard>
+              )}
+            </TabsContent>
+          ) : null}
 
           <TabsContent value="history" className="mt-0">
             {tab === 'history' ? (

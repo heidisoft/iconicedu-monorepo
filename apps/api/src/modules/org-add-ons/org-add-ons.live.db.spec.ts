@@ -31,7 +31,7 @@ describeLive('org add-ons (live)', () => {
 
   beforeAll(async () => {
     world = new LiveConversations();
-    await world.start();
+    await world.start({ addOns: false });
     [owner, staff] = await Promise.all([
       world.person('staff', { role: 'owner', name: 'Olive' }),
       world.person('staff', { role: 'admin', name: 'Ada' }),

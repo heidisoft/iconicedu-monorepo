@@ -28,6 +28,8 @@ export function buildAdminMenuSections(
     includePaymentSettings?: boolean;
     /** Sign-up rules and the organization audit log. */
     includeMemberPolicies?: boolean;
+    /** The Community channels add-on (ADR-040 §8); omitted counts as on. */
+    includeCommunity?: boolean;
     /** The caller's permissions; areas they lack are left out. Omit to show every area. */
     can?: AdminPermissionCheck;
   } = {},
@@ -51,7 +53,9 @@ export function buildAdminMenuSections(
   const channelsUrl = can('channels.view')
     ? `${admin}/channels`
     : (() => {
-        const [first] = channelsAreaSafetyPages(can);
+        const [first] = channelsAreaSafetyPages(can, {
+          community: options.includeCommunity ?? true,
+        });
         return first ? `${admin}/${first.path}` : null;
       })();
   const sections: AdminMenuSectionVM[] = [

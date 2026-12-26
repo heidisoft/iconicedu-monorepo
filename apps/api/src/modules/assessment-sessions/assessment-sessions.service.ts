@@ -4,6 +4,7 @@ import {
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
+import { loadEnabledAddOns, requireAddOn } from '@iconicedu/api/lib/org/add-ons';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import type {
   AssessmentSessionVM,
@@ -77,6 +78,8 @@ export class AssessmentSessionsService {
       .single();
 
     if (!delivery) throw new NotFoundException('Delivery not found');
+    // ADR-040 §8: no new attempts while the organization has Assessments off.
+    await requireAddOn(delivery.org_id as string, 'assessments', supabase);
 
     const deliveryRow = delivery as DeliveryJoinRow;
     const profileId = await this.resolveStartProfileId(deliveryRow, body);
@@ -522,13 +525,23 @@ export class AssessmentSessionsService {
     const supabase = createSupabaseServiceClient();
     const { data: accounts, error: accountsError } = await supabase
       .from('accounts')
-      .select('id')
+      .select('id, org_id')
       .eq('auth_user_id', authUserId)
       .is('deleted_at', null);
 
     if (accountsError) throw new BadRequestException(accountsError.message);
 
-    const accountIds = (accounts ?? []).map((account) => account.id as string);
+    // ADR-040 §8: only organizations with Assessments on.
+    const withAssessments = await Promise.all(
+      (accounts ?? []).map(async (account) =>
+        (await loadEnabledAddOns(supabase, account.org_id as string)).includes(
+          'assessments',
+        )
+          ? (account.id as string)
+          : null,
+      ),
+    );
+    const accountIds = withAssessments.filter((id): id is string => id !== null);
     if (accountIds.length === 0) return [];
 
     const { data: profiles, error: profilesError } = await supabase

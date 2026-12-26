@@ -1,4 +1,5 @@
 import type { OrgPermissionKey } from '../payloads/org-access';
+import type { OrgAddOnKey } from './org-add-ons';
 
 /** The admin reports, in menu order. `overview` draws on the others. */
 export const REPORT_IDS = [
@@ -25,6 +26,15 @@ export const REPORT_PERMISSIONS: Record<ReportId, OrgPermissionKey> = {
   finance: 'reports.finance',
   // Names staff and families, which `reports.view` promises not to (ADR-029).
   staff: 'reports.people',
+};
+
+/**
+ * The reports that belong to an add-on (ADR-040 §8): they exist only while it is on.
+ * Learning is assessment results; Dedicated staff is leads and what they look after.
+ */
+export const REPORT_ADD_ONS: Partial<Record<ReportId, OrgAddOnKey>> = {
+  learning: 'assessments',
+  staff: 'dedicated_staff',
 };
 
 export function isReportId(value: unknown): value is ReportId {

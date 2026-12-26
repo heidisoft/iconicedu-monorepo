@@ -171,7 +171,6 @@ The **add-ons** are off until an owner switches them on:
 | Assessments             | Tests, curriculum and deliveries, for staff and students                          |
 | Community channels      | Community channels for adults and held posts                                      |
 | Parent referrals        | Referral links, rewards and referral reports                                      |
-| Learning spaces         | Shared learning spaces outside classrooms                                         |
 
 How it works:
 
@@ -187,7 +186,7 @@ How it works:
 - **Not a feature flag:** a PostHog flag (ADR-034) decides whether the platform has released
   something. An add-on decides whether this organization uses it. Where both exist (parent
   referrals), both must be on.
-- **Organizations that exist today:** Assessments, Parent referrals and Learning spaces are
+- **Organizations that exist today:** Assessments and Parent referrals are
   already on `main`, so the migration switches them on for organizations that have used them.
   Gifts, Dedicated staff & teams and Community channels are new on this branch and start off.
 
@@ -241,7 +240,11 @@ Each step is one change, with tests, merged on its own:
    - 7a. Built 2026-12-26 (`20261231030000_org_add_ons.sql`): the table, Settings → Add-ons
      (owners switch, audited), `addOns` on `/org-access/.../me`, the `AddOnGuard`, and Tutor
      gifts enforced end to end. See [Organization Add-ons](../operations/org-add-ons.md).
-   - 7b. Dedicated staff & teams, Assessments, Community channels and Parent referrals.
+   - 7b. Built 2026-12-26 (`20261231040000`, `20261231050000`, `20261231051000`): Dedicated
+     staff & teams, Assessments, Community channels and Parent referrals are enforced in the
+     API, in SQL where other functions ask, and on web and mobile.
+   - **Learning spaces** was dropped as an add-on on 2026-12-26: in this product learning
+     spaces are the classrooms, which are core.
 8. Tutor options layout, academy currency, tutors per currency (§9).
 9. Booking starts on a student, and the parent's mobile home (§9).
 

@@ -10,7 +10,9 @@ import {
   UserCheck,
 } from 'lucide-react';
 import {
+  REPORT_ADD_ONS,
   REPORT_PERMISSIONS,
+  type OrgAddOnKey,
   REPORT_PRESETS,
   type OrgPermissionKey,
   type ReportId,
@@ -107,16 +109,27 @@ export function reportHref(basePath: string, id: ReportId): string {
   return id === 'overview' ? base : `${base}/${id}`;
 }
 
-/** The menu groups, keeping only the reports the caller may open. */
+/**
+ * The menu groups, keeping only the reports the caller may open. Learning also needs the
+ * assessments flag, and a report of an add-on needs it on (ADR-040 §8).
+ */
 export function reportGroups(
   can: (permission: OrgPermissionKey) => boolean,
-  { assessments }: { assessments: boolean },
+  {
+    assessments,
+    hasAddOn = () => true,
+  }: { assessments: boolean; hasAddOn?: (addOn: OrgAddOnKey) => boolean },
 ) {
   return REPORT_GROUPS.map(({ label, reports }) => ({
     label,
-    reports: reports.filter(
-      ({ id }) => can(REPORT_PERMISSIONS[id]) && (id !== 'learning' || assessments),
-    ),
+    reports: reports.filter(({ id }) => {
+      const addOn = REPORT_ADD_ONS[id];
+      return (
+        can(REPORT_PERMISSIONS[id]) &&
+        (id !== 'learning' || assessments) &&
+        (!addOn || hasAddOn(addOn))
+      );
+    }),
   })).filter(({ reports }) => reports.length > 0);
 }
 

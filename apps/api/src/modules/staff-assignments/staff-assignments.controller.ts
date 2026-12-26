@@ -12,6 +12,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { AddOnGuard, RequiresAddOn } from '@iconicedu/api/lib/org/add-ons';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import {
   extractBearerToken,
@@ -25,7 +26,9 @@ import { StaffWorkService } from './staff-work.service';
 
 /** Who looks after each family and classroom (ADR-029). */
 @Controller('staff-assignments')
-@UseGuards(AuthGuard)
+// ADR-040 §8: 404 while the organization has Dedicated staff & teams off.
+@UseGuards(AuthGuard, AddOnGuard)
+@RequiresAddOn('dedicated_staff')
 export class StaffAssignmentsController {
   constructor(
     private readonly assignments: StaffAssignmentsService,

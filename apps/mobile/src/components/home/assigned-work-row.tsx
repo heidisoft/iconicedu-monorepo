@@ -3,13 +3,20 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ChevronRight, Users } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { useMyAssignedWork } from '@/hooks/use-my-assigned-work';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { useTheme } from '@/providers/theme-provider';
 
 const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
 
 /** Staff Home's way into what they look after. Hidden from someone with nothing assigned. */
+/** Only with the Dedicated staff & teams add-on on (ADR-040 §8). */
 export function AssignedWorkRow() {
+  const { hasAddOn } = useOrgPermissions();
+  return hasAddOn('dedicated_staff') ? <AssignedWork /> : null;
+}
+
+function AssignedWork() {
   const router = useRouter();
   const { colors } = useTheme();
   const { query } = useMyAssignedWork();

@@ -1,8 +1,10 @@
 import { cache } from 'react';
 import { notFound, redirect } from 'next/navigation';
 import {
+  hasAddOn,
   openingPermissions,
   type OrgAccessVM,
+  type OrgAddOnKey,
   type OrgPermissionKey,
 } from '@iconicedu/shared-types';
 
@@ -82,6 +84,19 @@ export async function requireAdminPermission(
     typeof permission === 'string' ? [permission] : permission;
   if (accepted.some((key) => can(key))) return;
   redirect(firstAdminHref(`/${orgSlug}`, can) ?? `/${orgSlug}`);
+}
+
+/**
+ * For the layout of an add-on's pages (ADR-040 §8): 404 while the organization has it
+ * off, also when apps/api cannot answer. The API refuses its endpoints the same way.
+ */
+export async function requireOrgAddOn(
+  orgSlug: string,
+  addOn: OrgAddOnKey,
+): Promise<void> {
+  const org = await getRequestOrgBySlug(orgSlug);
+  if (!org) notFound();
+  if (!hasAddOn(await getOrgAccess(org.id), addOn)) notFound();
 }
 
 /**

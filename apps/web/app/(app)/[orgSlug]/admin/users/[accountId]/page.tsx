@@ -1,7 +1,11 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
-import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
+import { hasAddOn } from '@iconicedu/shared-types';
+import {
+  getAdminActions,
+  getOrgAccess,
+} from '@iconicedu/web/lib/admin/org-access.server';
 import { Badge } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 
@@ -109,15 +113,19 @@ export default async function EditUserPage({
   // change needs.
   const tutorRatesEnabled = kind === 'educator' && actions.billing.view;
 
+  // Leads and teams are the Dedicated staff & teams add-on (ADR-040 §8): without it the
+  // Teams and Looks after tabs are left out.
+  const dedicated = hasAddOn(await getOrgAccess(orgId), 'dedicated_staff');
   // What a staff member looks after; undefined leaves the tab out.
   const loadAssignedWork = () =>
     staffAssignmentsApi
       .person(createApiClient(sessionClient), dashboardAccount.org_id, accountId)
       .catch(() => null);
-  const assignedWork = kind === 'staff' ? await loadAssignedWork() : undefined;
+  const assignedWork =
+    dedicated && kind === 'staff' ? await loadAssignedWork() : undefined;
   // The teams a staff member is on (ADR-040 §5); null when they couldn't be read.
   const staffTeams =
-    kind === 'staff'
+    dedicated && kind === 'staff'
       ? await staffTeamsApi.list(createApiClient(sessionClient), orgId).catch(() => null)
       : undefined;
   // What this tutor may do themselves (ADR-032); null when it couldn't be read.

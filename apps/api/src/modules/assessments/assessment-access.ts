@@ -10,6 +10,7 @@ import {
   permissionScope,
   type PermissionTarget,
 } from '@iconicedu/api/lib/auth/team-access';
+import { requireAddOn } from '@iconicedu/api/lib/org/add-ons';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
 const MANAGER_ROLES = ['owner', 'admin', 'staff'] as const;
@@ -41,12 +42,16 @@ function requireOrgId(orgId: string | undefined | null): string {
  * The caller's account in `orgId`. Callers pass the *verified* auth user id
  * (`req.user.id`); accounts carry their own primary key, so they are matched on
  * `auth_user_id`, never on `id`.
+ *
+ * Every role and team check goes through here, so it is also where Assessments, an
+ * add-on, answers 404 while the organization has it off (ADR-040 §8).
  */
 async function findCallerAccount(
   supabase: ReturnType<typeof createSupabaseServiceClient>,
   authUserId: string,
   orgId: string,
 ): Promise<AccountRow | null> {
+  await requireAddOn(orgId, 'assessments', supabase);
   if (!authUserId) return null;
   const { data, error } = await supabase
     .from('accounts')
@@ -489,6 +494,8 @@ async function loadSessionForAccess(
     ? data?.assessment_deliveries[0]
     : data?.assessment_deliveries;
   if (!data || !delivery?.org_id) throw new NotFoundException('Session not found');
+  // Anonymous sessions never reach findCallerAccount (ADR-040 §8).
+  await requireAddOn(delivery.org_id, 'assessments', supabase);
   return {
     profileId: data.profile_id,
     orgId: delivery.org_id,

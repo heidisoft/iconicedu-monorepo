@@ -96,9 +96,14 @@ export default async function Layout({
     viewingAsProfileId: familyViewResolution.viewingAsProfileId,
   });
   const subjectOptions = await getSubjectOptionsOrDefaults(supabase, account.org_id);
-  const assessmentsEnabled = await enableAssessments.run({
-    identify: { profileId: familyViewResolution.effectiveProfile.id },
-  });
+  // The person's access and the organization's add-ons (ADR-040 §8), asked once.
+  const orgAccess = await getOrgAccess(account.org_id);
+  // Assessments are released by the platform flag and used when the add-on is on.
+  const assessmentsEnabled =
+    hasAddOn(orgAccess, 'assessments') &&
+    (await enableAssessments.run({
+      identify: { profileId: familyViewResolution.effectiveProfile.id },
+    }));
   const paymentsEnabled = true;
   // Guardians see booking and Billing; the API checks billing permission per family.
   const billingEnabled =
@@ -117,8 +122,6 @@ export default async function Layout({
   const preferredCurrencyEnabled =
     Boolean(familyViewResolution.guardianProfile) &&
     !familyViewResolution.isViewingAsChild;
-  // The person's access and the organization's add-ons (ADR-040 §8), asked once.
-  const orgAccess = await getOrgAccess(account.org_id);
   // ADR-033: gifts to tutors, for families who book and for tutors, when the
   // organization has the Tutor gifts add-on on.
   const tutorGiftsEnabled =
@@ -195,6 +198,8 @@ export default async function Layout({
     teamsPage: !staffAccess || staffAccess.permissions.includes('users.view'),
     permissions: adminPermissions,
     rolePermissions: staffAccess?.permissions ?? null,
+    // Unanswered means none: an add-on's pages are never offered on a guess.
+    addOns: orgAccess?.addOns ?? [],
   };
 
   return (
@@ -211,6 +216,7 @@ export default async function Layout({
           includeBillingOperations: billingOperationsEnabled,
           includePaymentSettings: paymentsEnabled,
           includeMemberPolicies: memberPoliciesEnabled,
+          includeCommunity: hasAddOn(orgAccess, 'community_channels'),
           can: adminCan,
         })}
         adminMenu={adminMenu}

@@ -20,6 +20,9 @@ Staff teams ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)): migrati
 ([ADR-037](../decisions/037-teams-grant-permissions-on-what-they-look-after.md)), API
 `apps/api/src/modules/staff-teams` and `apps/api/src/lib/auth/team-access.ts`.
 
+Dedicated staff and teams are the **Dedicated staff & teams** add-on: an organization without it
+switched on assigns no leads or teams and shows none of these pages ([Organization Add-ons](org-add-ons.md)).
+
 Phases 1 to 5 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned, can
 see what is theirs, hear about it first, and are covered when they are away or leave. Families can see
 their contact if the organization chooses.

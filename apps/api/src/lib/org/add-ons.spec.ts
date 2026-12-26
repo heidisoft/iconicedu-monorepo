@@ -27,11 +27,15 @@ class Marked {
   plain() {}
 }
 
-function context(handler: () => void, orgId?: string): ExecutionContext {
+function context(
+  handler: () => void,
+  orgId?: string,
+  where: 'params' | 'query' | 'body' = 'params',
+): ExecutionContext {
   return {
     getHandler: () => handler,
     getClass: () => Marked,
-    switchToHttp: () => ({ getRequest: () => ({ params: { orgId } }) }),
+    switchToHttp: () => ({ getRequest: () => ({ [where]: { orgId } }) }),
   } as unknown as ExecutionContext;
 }
 
@@ -65,6 +69,28 @@ describe('org add-ons', () => {
     fakeClient(['tutor_gifts']);
     await expect(
       guard.canActivate(context(Marked.prototype.handler, 'not-a-uuid')),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it.each(['query', 'body'] as const)(
+    'finds the organization in the %s',
+    async (where) => {
+      const client = fakeClient(['tutor_gifts']);
+      await expect(
+        guard.canActivate(context(Marked.prototype.handler, ORG, where)),
+      ).resolves.toBe(true);
+      expect(client.from).toHaveBeenCalledWith('org_add_ons');
+      fakeClient([]);
+      await expect(
+        guard.canActivate(context(Marked.prototype.handler, ORG, where)),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    },
+  );
+
+  it('answers 404 for a route that names no organization', async () => {
+    fakeClient(['tutor_gifts']);
+    await expect(
+      guard.canActivate(context(Marked.prototype.handler, undefined)),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 

@@ -7,7 +7,12 @@ import {
   resolveAssessmentActorProfile,
 } from './assessment-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import { addOnsOff } from '../../../test/add-ons-mock';
 
+// ADR-040 §8: every add-on on, unless a test switches one off.
+jest.mock('@iconicedu/api/lib/org/add-ons', () =>
+  jest.requireActual('../../../test/add-ons-mock').addOnsModule(),
+);
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
 }));
@@ -179,6 +184,20 @@ describe('requireAssessmentOrgManager', () => {
     await expect(
       requireAssessmentOrgManager('auth-staff', ORG, 'assessments.view'),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+describe('with the Assessments add-on off (ADR-040 §8)', () => {
+  beforeEach(() => addOnsOff.add('assessments'));
+  afterEach(() => addOnsOff.clear());
+
+  it('answers 404 to managers, learners and public links alike', async () => {
+    await expect(
+      requireAssessmentOrgManager('auth-staff', ORG, 'assessments.view'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      requireAssessmentSessionAccess(undefined, 'sess-anon'),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });
 

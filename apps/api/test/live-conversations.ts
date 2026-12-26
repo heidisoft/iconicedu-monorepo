@@ -12,6 +12,7 @@ import { resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { Client } from 'pg';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { ORG_ADD_ON_KEYS, type OrgAddOnKey } from '@iconicedu/shared-types';
 
 export const liveTestsEnabled = process.env.LIVE_SUPABASE_TESTS === '1';
 
@@ -60,13 +61,39 @@ export class LiveConversations {
     );
   }
 
-  async start() {
+  /**
+   * Creates the organization with every add-on on (ADR-040 §8), so specs of the
+   * features behind them run as before. Specs of the add-ons switch them off.
+   */
+  async start(options: { addOns?: boolean } = {}) {
     must(
       await this.service.from('orgs').insert({
         id: this.orgId,
         name: 'Live conversations spec',
         slug: `live-${this.orgId}`,
       }),
+    );
+    if (options.addOns !== false)
+      must(
+        await this.service.from('org_add_ons').insert(
+          ORG_ADD_ON_KEYS.map((addOn) => ({
+            org_id: this.orgId,
+            add_on: addOn,
+            enabled: true,
+          })),
+        ),
+      );
+  }
+
+  /** Switches an add-on, as an owner would in Settings → Add-ons. */
+  async setAddOn(addOn: OrgAddOnKey, enabled: boolean) {
+    must(
+      await this.service
+        .from('org_add_ons')
+        .upsert(
+          { org_id: this.orgId, add_on: addOn, enabled },
+          { onConflict: 'org_id,add_on' },
+        ),
     );
   }
 

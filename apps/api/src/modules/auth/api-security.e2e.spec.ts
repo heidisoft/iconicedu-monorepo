@@ -66,6 +66,10 @@ function mockQuery(table: string) {
   return query;
 }
 
+// ADR-040 §8: every add-on on, unless a test switches one off.
+jest.mock('@iconicedu/api/lib/org/add-ons', () =>
+  jest.requireActual('../../../test/add-ons-mock').addOnsModule(),
+);
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: () => ({ from: (table: string) => mockQuery(table) }),
 }));

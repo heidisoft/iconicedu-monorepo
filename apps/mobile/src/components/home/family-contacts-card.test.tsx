@@ -9,6 +9,17 @@ const mockEnsure = jest.fn();
 const mockSupport = jest.fn();
 const mockAsk = jest.fn();
 
+// ADR-040 §8: the organization has every add-on on, unless a test says otherwise.
+let mockDedicatedStaff = true;
+jest.mock('@/hooks/use-org-permissions', () => ({
+  useOrgPermissions: () => ({
+    can: () => false,
+    canSomewhere: () => false,
+    hasAddOn: () => mockDedicatedStaff,
+    isReady: true,
+  }),
+}));
+
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('@/providers/theme-provider', () => ({
   useTheme: () => ({ colors: require('@/lib/theme').lightColors }),
@@ -53,8 +64,16 @@ function show() {
 afterEach(() => client?.clear());
 beforeEach(() => {
   jest.clearAllMocks();
+  mockDedicatedStaff = true;
   mockSupport.mockReturnValue({ data: { id: 'support-1' } });
   mockContacts.mockResolvedValue({ contacts: [lee] });
+});
+
+it('shows nothing, and asks for nothing, while Dedicated staff & teams is off', () => {
+  mockDedicatedStaff = false;
+  show();
+  expect(screen.queryByText('Looks after your family, Algebra')).toBeNull();
+  expect(mockContacts).not.toHaveBeenCalled();
 });
 
 it('says who they are, and asks them a question right there', async () => {

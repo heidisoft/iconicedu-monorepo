@@ -27,6 +27,7 @@ import {
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { isBlockedPair } from '@iconicedu/api/lib/community/community-posts';
 import { enforceRateLimit } from '@iconicedu/api/lib/org/rate-limit';
+import { addOnEnabled } from '@iconicedu/api/lib/org/add-ons';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { ThreadsService } from '@iconicedu/api/modules/threads/threads.service';
@@ -1529,6 +1530,32 @@ export class ChannelsService {
       .order('updated_at', { ascending: false });
     if (error) throw new InternalServerErrorException(error.message);
     if (!data?.length) return [];
+    // ADR-040 §8: communities are hidden while the add-on is off.
+    if (!(await addOnEnabled(input.orgId, 'community_channels')))
+      return this.toChannelList(
+        accessToken,
+        data.filter((channel) => channel.purpose !== 'community'),
+      );
+    return this.toChannelList(accessToken, data);
+  }
+
+  private async toChannelList(
+    accessToken: string,
+    data: Array<{
+      id: string;
+      org_id: string;
+      topic: string | null;
+      description: string | null;
+      kind: string;
+      updated_at: string;
+      ui_defaults: unknown;
+      icon_key: string | null;
+      ui_theme_key: string | null;
+      purpose: string | null;
+      channel_read_state: unknown;
+    }>,
+  ): Promise<ChannelListItem[]> {
+    if (!data.length) return [];
 
     const lastMessages = await this.fetchLastMessages(
       accessToken,
@@ -1675,7 +1702,23 @@ export class ChannelsService {
       p_profile_id: acting.profile.id,
     });
     if (error) throw new InternalServerErrorException(error.message);
-    return ((data ?? []) as Array<Record<string, unknown>>).map((row) => ({
+    let rows = (data ?? []) as Array<Record<string, unknown>>;
+    // ADR-040 §8: communities can't be found while the add-on is off.
+    if (
+      rows.length &&
+      !(await addOnEnabled(input.orgId, 'community_channels', supabase))
+    ) {
+      const { data: communities, error: communityError } = await supabase
+        .from('channels')
+        .select('id')
+        .eq('org_id', input.orgId)
+        .eq('purpose', 'community')
+        .returns<Array<{ id: string }>>();
+      if (communityError) throw new InternalServerErrorException(communityError.message);
+      const hidden = new Set((communities ?? []).map(({ id }) => id));
+      rows = rows.filter((row) => !hidden.has(String(row.channel_id)));
+    }
+    return rows.map((row) => ({
       channelId: String(row.channel_id),
       topic: String(row.topic ?? ''),
       description: (row.description as string | null) ?? null,

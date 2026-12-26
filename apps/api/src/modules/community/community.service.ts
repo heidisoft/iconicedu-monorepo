@@ -40,6 +40,7 @@ import {
   createSupabaseServiceClient,
   type SupabaseServiceClient,
 } from '@iconicedu/api/lib/supabase/service';
+import { addOnEnabled } from '@iconicedu/api/lib/org/add-ons';
 import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
 
 const QUEUE_LIMIT = 200;
@@ -731,18 +732,25 @@ export class CommunityService {
       published_at: string;
       items: CommunityPageVM['items'];
     }>;
-    return rows.map((row) => ({
-      slug: row.slug,
-      title: row.title,
-      orgName: row.org_name,
-      orgSlug: row.org_slug,
-      publishedAt: row.published_at,
-      items: row.items.map(({ authorName, authorKind, body }) => ({
-        authorName,
-        authorKind,
-        body,
-      })),
-    }));
+    // ADR-040 §8: an organization's pages go offline while Community channels is off.
+    const supabase = createSupabaseServiceClient();
+    const orgsOn = new Set<string>();
+    for (const orgId of new Set(rows.map((row) => row.org_id)))
+      if (await addOnEnabled(orgId, 'community_channels', supabase)) orgsOn.add(orgId);
+    return rows
+      .filter((row) => orgsOn.has(row.org_id))
+      .map((row) => ({
+        slug: row.slug,
+        title: row.title,
+        orgName: row.org_name,
+        orgSlug: row.org_slug,
+        publishedAt: row.published_at,
+        items: row.items.map(({ authorName, authorKind, body }) => ({
+          authorName,
+          authorKind,
+          body,
+        })),
+      }));
   }
 
   async page(slug: string): Promise<CommunityPageVM> {

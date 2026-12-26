@@ -4,6 +4,8 @@ import { useAdminListState } from '@iconicedu/web/components/admin/use-admin-lis
 import { AdminListPagination } from '@iconicedu/web/components/admin/admin-list-pagination';
 
 import * as React from 'react';
+
+import { useAddOn } from '@iconicedu/web/components/admin/admin-area-menu';
 import Link from 'next/link';
 
 import {
@@ -83,6 +85,7 @@ export function LearningSpacesDashboard({
   const setSearch = (value: string) => setFilter('search', value);
   const setStatusFilter = (value: string) => setFilter('statusFilter', value);
   const setParticipantFilter = (value: string) => setFilter('participantFilter', value);
+  const dedicated = useAddOn('dedicated_staff');
   const [participantFilterOpen, setParticipantFilterOpen] = React.useState(false);
   const [participantOptions, setParticipantOptions] = React.useState<UserProfileVM[]>([]);
 
@@ -92,7 +95,8 @@ export function LearningSpacesDashboard({
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
     ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
     ...(participantFilter !== 'all' ? { participantId: participantFilter } : {}),
-    staff: isStaffListView(view) ? view : 'all',
+    // Leads are the Dedicated staff & teams add-on (ADR-040 §8).
+    ...(dedicated ? { staff: isStaffListView(view) ? view : 'all' } : {}),
   }).toString();
   const {
     rows,
@@ -302,7 +306,7 @@ export function LearningSpacesDashboard({
                 orgSlug={orgSlug}
                 view={view}
                 actions={actions}
-                showStaff
+                showStaff={dedicated}
                 onChanged={() => void reload()}
               />
             </div>

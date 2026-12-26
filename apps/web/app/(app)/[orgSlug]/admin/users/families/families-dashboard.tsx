@@ -24,6 +24,7 @@ import {
 } from '@iconicedu/ui-web';
 import { DefaultFamilyLeadSetting } from '@iconicedu/web/components/admin/default-family-lead-setting';
 import { DedicatedStaffEditor } from '@iconicedu/web/components/admin/dedicated-staff-editor';
+import { useAddOn } from '@iconicedu/web/components/admin/admin-area-menu';
 import type { AdminFamilyRow } from '@iconicedu/web/lib/admin/families';
 import { FamiliesTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/families-table';
 import { useFamilyActions } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/family-actions';
@@ -59,6 +60,8 @@ export function FamiliesDashboard({
   const [pageCount, setPageCount] = React.useState(1);
   const [loading, setLoading] = React.useState(true);
   const [staffFamily, setStaffFamily] = React.useState<AdminFamilyRow | null>(null);
+  // Leads and teams are the Dedicated staff & teams add-on (ADR-040 §8).
+  const leadsOrgId = useAddOn('dedicated_staff') ? staffOrgId : undefined;
   const [fetchError, setFetchError] = React.useState<string | null>(null);
 
   const {
@@ -86,7 +89,7 @@ export function FamiliesDashboard({
           page: String(page),
           ...(debouncedSearch ? { search: debouncedSearch } : {}),
           ...(invitesFilter !== 'all' ? { invites: invitesFilter } : {}),
-          ...(staffOrgId ? { staff: view } : {}),
+          ...(leadsOrgId ? { staff: view } : {}),
           ...(view === 'archived' ? { status: 'archived' } : {}),
         });
         const res = await fetch(`/api/admin/families/list?${params.toString()}`);
@@ -107,7 +110,7 @@ export function FamiliesDashboard({
         setLoading(false);
       }
     },
-    [orgSlug, debouncedSearch, invitesFilter, staffOrgId, view],
+    [orgSlug, debouncedSearch, invitesFilter, leadsOrgId, view],
   );
 
   React.useEffect(() => {
@@ -123,8 +126,8 @@ export function FamiliesDashboard({
     <div className="flex flex-col gap-4">
       <AdminPageHeading title={preset.title} description={preset.description} />
 
-      {staffOrgId && view === 'needs-lead' ? (
-        <DefaultFamilyLeadSetting orgId={staffOrgId} />
+      {leadsOrgId && view === 'needs-lead' ? (
+        <DefaultFamilyLeadSetting orgId={leadsOrgId} />
       ) : null}
 
       <div className="rounded-xl border bg-card overflow-hidden">
@@ -161,7 +164,7 @@ export function FamiliesDashboard({
               {fetchError}
             </p>
           ) : loading && rows.length === 0 ? (
-            <AdminRowsSkeleton columns={staffOrgId ? 6 : 5} />
+            <AdminRowsSkeleton columns={leadsOrgId ? 6 : 5} />
           ) : !loading && rows.length === 0 ? (
             <p className="px-6 py-10 text-center text-sm text-muted-foreground">
               No families found.
@@ -175,7 +178,7 @@ export function FamiliesDashboard({
                     ? (row) => familyPageHref(orgSlug, row.familyId, view)
                     : undefined
                 }
-                onOpenStaff={staffOrgId ? setStaffFamily : undefined}
+                onOpenStaff={leadsOrgId ? setStaffFamily : undefined}
                 {...(staffOrgId
                   ? {
                       onRename: familyActions.onRename,
@@ -199,7 +202,7 @@ export function FamiliesDashboard({
 
       {staffOrgId ? familyActions.dialogs : null}
 
-      {staffOrgId ? (
+      {leadsOrgId ? (
         <Dialog
           open={staffFamily !== null}
           onOpenChange={(open) => {
@@ -214,7 +217,7 @@ export function FamiliesDashboard({
             {staffFamily ? (
               <DedicatedStaffEditor
                 key={staffFamily.familyId}
-                orgId={staffOrgId}
+                orgId={leadsOrgId}
                 target={{ familyId: staffFamily.familyId }}
                 teamsHref={`/${orgSlug}/admin/users/teams`}
                 onSaved={() => {

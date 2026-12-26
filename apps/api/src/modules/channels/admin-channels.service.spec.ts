@@ -8,6 +8,10 @@ import {
   toSearchTerm,
 } from './admin-channels.service';
 
+// ADR-040 §8: every add-on on, unless a test switches one off.
+jest.mock('@iconicedu/api/lib/org/add-ons', () =>
+  jest.requireActual('../../../test/add-ons-mock').addOnsModule(),
+);
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
 }));

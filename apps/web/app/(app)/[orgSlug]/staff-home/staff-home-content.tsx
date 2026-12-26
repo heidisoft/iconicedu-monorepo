@@ -1,4 +1,4 @@
-import { openingPermissions } from '@iconicedu/shared-types';
+import { hasAddOn, openingPermissions } from '@iconicedu/shared-types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { StaffHomeVM, UserProfileVM } from '@iconicedu/shared-types';
 
@@ -82,7 +82,8 @@ export async function StaffHomeContent({
       activeClassrooms={home?.activeClassrooms ?? null}
       people={home?.people ?? null}
       assignedWork={
-        assignedWork === undefined ? null : (
+        // Leads are the Dedicated staff & teams add-on (ADR-040 §8).
+        assignedWork === undefined || !hasAddOn(access, 'dedicated_staff') ? null : (
           <StaffHomeAssignedWork work={assignedWork} orgId={orgId} orgSlug={orgSlug} />
         )
       }

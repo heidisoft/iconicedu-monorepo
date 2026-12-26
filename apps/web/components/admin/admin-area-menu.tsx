@@ -32,7 +32,7 @@ import {
   Wrench,
   Signpost,
 } from 'lucide-react';
-import type { OrgPermissionKey } from '@iconicedu/shared-types';
+import type { OrgAddOnKey, OrgPermissionKey } from '@iconicedu/shared-types';
 import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions';
 import {
   channelsAreaSafetyPages,
@@ -94,6 +94,11 @@ export type AdminMenuOptions = {
    * their teams (ADR-037) doesn't list every team.
    */
   teamsPage?: boolean;
+  /**
+   * The add-ons the organization has on (ADR-040 §8); their pages are left out while
+   * off. Null or omitted shows every page (the API decides).
+   */
+  addOns?: readonly OrgAddOnKey[] | null;
   /** The caller's admin permissions; null or omitted shows every page (the API decides). */
   permissions?: readonly OrgPermissionKey[] | null;
   /**
@@ -110,6 +115,14 @@ const SAFETY_PAGE_ICONS: Record<ChannelsAreaPageId, AdminSideMenuItem['icon']> =
   'conversation-audit': Eye,
 };
 
+/** Whether an add-on's pages belong in the menus: unknown add-ons show them. */
+export function menuHasAddOn(
+  options: Pick<AdminMenuOptions, 'addOns'>,
+  addOn: OrgAddOnKey,
+): boolean {
+  return !options.addOns || options.addOns.includes(addOn);
+}
+
 const AdminMenuContext = createContext<AdminMenuOptions | null>(null);
 
 export function AdminMenuProvider({
@@ -125,6 +138,16 @@ export function AdminMenuProvider({
 /** The org's admin menu options; null outside the org layout. */
 export function useAdminMenuOptions() {
   return useContext(AdminMenuContext);
+}
+
+/**
+ * Whether the organization has an add-on on, for a client component inside the org
+ * layout (ADR-040 §8). Outside it, or when the layout didn't say, it counts as on and the
+ * API decides.
+ */
+export function useAddOn(addOn: OrgAddOnKey): boolean {
+  const options = useContext(AdminMenuContext);
+  return !options || menuHasAddOn(options, addOn);
 }
 
 export type AdminArea =
@@ -278,6 +301,7 @@ export function buildAdminAreaGroups(
     case 'reports':
       return reportGroups(adminPermissionCheck(options.permissions), {
         assessments: options.assessments ?? false,
+        hasAddOn: (addOn) => menuHasAddOn(options, addOn),
       }).map(({ label, reports }) => ({
         label,
         items: reports.map(({ id, label: name, icon }) => ({
@@ -430,6 +454,8 @@ export function buildAdminAreaGroups(
         href: id === 'all' ? `${admin}/users/families` : `${admin}/users/families/${id}`,
         icon: FAMILY_VIEWS[id].icon,
       });
+      // Leads and teams are the Dedicated staff & teams add-on (ADR-040 §8).
+      const dedicated = menuHasAddOn(options, 'dedicated_staff');
       return [
         { label: 'People', items: PEOPLE_VIEW_IDS.map(view) },
         { label: 'Status', items: STATUS_VIEW_IDS.map(view) },
@@ -437,8 +463,7 @@ export function buildAdminAreaGroups(
           label: 'Families',
           items: [
             family('all'),
-            family('mine'),
-            family('needs-lead'),
+            ...(dedicated ? [family('mine'), family('needs-lead')] : []),
             family('archived'),
           ],
         },
@@ -446,7 +471,7 @@ export function buildAdminAreaGroups(
           label: 'Staffing',
           // Staff teams (ADR-036), one sub-page each (ADR-040 §2).
           items:
-            options.teamsPage !== false
+            dedicated && options.teamsPage !== false
               ? [
                   {
                     id: 'teams',
@@ -483,7 +508,9 @@ export function buildAdminAreaGroups(
           label: 'Classrooms',
           items: [
             ...CLASSROOM_LIST_VIEW_IDS.map(view),
-            ...CLASSROOM_STAFF_VIEW_IDS.map(view),
+            ...(menuHasAddOn(options, 'dedicated_staff')
+              ? CLASSROOM_STAFF_VIEW_IDS.map(view)
+              : []),
           ],
         },
         { label: 'Status', items: CLASSROOM_STATUS_VIEW_IDS.map(view) },
@@ -511,14 +538,14 @@ export function buildAdminAreaGroups(
       const lists = can('channels.view');
       // Support, reports, community and auditing sit beside the channel lists, each behind its
       // own permission, so a moderator without channels.view still has a menu here.
-      const safety: AdminSideMenuItem[] = channelsAreaSafetyPages(can).map(
-        ({ id, label, path }) => ({
-          id,
-          label,
-          href: `${admin}/${path}`,
-          icon: SAFETY_PAGE_ICONS[id],
-        }),
-      );
+      const safety: AdminSideMenuItem[] = channelsAreaSafetyPages(can, {
+        community: menuHasAddOn(options, 'community_channels'),
+      }).map(({ id, label, path }) => ({
+        id,
+        label,
+        href: `${admin}/${path}`,
+        icon: SAFETY_PAGE_ICONS[id],
+      }));
       const groups: AdminSideMenuGroup[] = [
         { label: 'Conversations', items: lists ? CHANNEL_LIST_VIEW_IDS.map(view) : [] },
         { label: 'Safety & support', items: safety },

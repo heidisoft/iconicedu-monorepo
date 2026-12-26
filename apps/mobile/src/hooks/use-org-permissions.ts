@@ -1,6 +1,11 @@
 import { useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { openingPermissions, type OrgPermissionKey } from '@iconicedu/shared-types';
+import {
+  hasAddOn as orgHasAddOn,
+  openingPermissions,
+  type OrgAddOnKey,
+  type OrgPermissionKey,
+} from '@iconicedu/shared-types';
 import { getMyOrgAccess } from '@/lib/api/org-access';
 import { queryKeys } from '@/lib/api/query-keys';
 import { useAccount } from '@/hooks/use-account';
@@ -10,10 +15,13 @@ import { useAccount } from '@/hooks/use-account';
  * hiding controls. `can` is false until permissions load, and false if they fail to
  * load; the API decides either way. `canSomewhere` also counts the team permissions in
  * use (ADR-037), for screens whose records the API then limits to the team's.
+ * `hasAddOn` says whether the organization has an add-on on (ADR-040 §8); false until
+ * access loads, and if it fails, so an add-on's screens stay hidden.
  */
 export function useOrgPermissions(): {
   can: (permission: OrgPermissionKey) => boolean;
   canSomewhere: (permission: OrgPermissionKey) => boolean;
+  hasAddOn: (addOn: OrgAddOnKey) => boolean;
   isReady: boolean;
 } {
   const { data: account } = useAccount();
@@ -36,5 +44,14 @@ export function useOrgPermissions(): {
       Boolean(access && openingPermissions(access).includes(permission)),
     [access],
   );
-  return { can, canSomewhere, isReady: Boolean(orgId) && !query.isPending };
+  const hasAddOn = useCallback(
+    (addOn: OrgAddOnKey) => orgHasAddOn(access ?? null, addOn),
+    [access],
+  );
+  return {
+    can,
+    canSomewhere,
+    hasAddOn,
+    isReady: Boolean(orgId) && !query.isPending,
+  };
 }

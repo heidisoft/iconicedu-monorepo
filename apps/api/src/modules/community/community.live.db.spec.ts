@@ -316,4 +316,56 @@ describeLive('community channels (live)', () => {
     });
     expect(await feed(other)).toContain(questionId);
   });
+
+  it('hides every community while the add-on is off, and keeps it (ADR-040 §8)', async () => {
+    const access = () =>
+      channels.getAccess(tutor.authUserId, {
+        orgId: world.orgId,
+        profileId: tutor.profileId,
+        channelId,
+      });
+    const listed = async () =>
+      (
+        await channels.directory(tutor.authUserId, {
+          orgId: world.orgId,
+          profileId: tutor.profileId,
+        })
+      ).map((entry) => entry.channelId);
+    expect((await access()).canRead).toBe(true);
+    expect(await listed()).toContain(channelId);
+
+    await world.setAddOn('community_channels', false);
+    try {
+      expect(await access()).toMatchObject({ canRead: false, reason: 'no_access' });
+      expect(await listed()).not.toContain(channelId);
+      await expect(send(tutor, 'Anyone here?')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(
+        new AdminChannelWriteService().create(owner.authUserId, world.orgId, {
+          basics: {
+            kind: 'channel',
+            purpose: 'community',
+            topic: 'Secondary maths',
+            visibility: 'public',
+            description: null,
+            iconKey: null,
+          },
+          postingPolicy: {
+            kind: 'members-only',
+            allowThreads: true,
+            allowReactions: true,
+          },
+          participants: [],
+          membership: { joinMode: 'open', audienceKinds: ['guardian'] },
+          community: { slowModeSeconds: 0, approvalPosts: 0 },
+        } as never),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    } finally {
+      await world.setAddOn('community_channels', true);
+    }
+    // Back on: the same members, the same messages.
+    expect((await access()).canRead).toBe(true);
+    expect(await feed(tutor)).toContain(questionId);
+  });
 });

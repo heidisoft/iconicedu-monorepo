@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { isReportId } from '@iconicedu/shared-types';
+import { isReportId, REPORT_ADD_ONS } from '@iconicedu/shared-types';
+
+import { requireOrgAddOn } from '@iconicedu/web/lib/admin/org-access.server';
 
 import { renderReportPage } from '../report-page';
 import { reportSection } from '../report-sections';
@@ -30,5 +32,8 @@ export default async function ReportPage({
   const { orgSlug, report } = await params;
   // The overview has the area's own address.
   if (!isReportId(report) || report === 'overview') notFound();
+  // A report of an add-on exists only while it is on (ADR-040 §8).
+  const addOn = REPORT_ADD_ONS[report];
+  if (addOn) await requireOrgAddOn(orgSlug, addOn);
   return renderReportPage(orgSlug, report, await searchParams);
 }

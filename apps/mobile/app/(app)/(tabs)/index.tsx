@@ -7,6 +7,7 @@ import {
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { ParentReferralExplainer } from '@/components/home/parent-referral-explainer';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { AssignedWorkRow } from '@/components/home/assigned-work-row';
 import { FamilyContactsCard } from '@/components/home/family-contacts-card';
 import { ParentHomeTiles } from '@/components/home/parent-home-tiles';
@@ -456,9 +457,11 @@ function makeStyles(C: AppColors) {
 
 export default function HomeScreen() {
   const isHomeFocused = useIsFocused();
-  const enableParentReferrals = useMobileFeatureFlag(
-    mobileFeatureFlagKeys.enableParentReferrals,
-  );
+  // Released by the platform flag, used when the organization has the add-on on (ADR-040 §8).
+  const { hasAddOn } = useOrgPermissions();
+  const enableParentReferrals =
+    useMobileFeatureFlag(mobileFeatureFlagKeys.enableParentReferrals) &&
+    hasAddOn('parent_referrals');
   const enableCompletedSessionsList = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMobileCompletedSessionsList,
   );

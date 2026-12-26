@@ -294,6 +294,22 @@ it('lists the user views, grouped by people and status, beside families and staf
   expect(groups[1]!.items.map(({ id }) => id)).toEqual(['pending', 'archived']);
 });
 
+it('hides what an add-on brings while the organization has it off', () => {
+  const none: AdminMenuOptions = { ...OPTIONS, addOns: [] };
+  const hrefs = (area: AdminArea, options: AdminMenuOptions) =>
+    buildAdminAreaGroups(area, options).flatMap((g) => g.items.map((i) => i.href));
+
+  expect(hrefs('users', OPTIONS)).toContain('/i/admin/users/teams');
+  expect(hrefs('users', none)).not.toContain('/i/admin/users/teams');
+  expect(hrefs('users', none)).not.toContain('/i/admin/users/families/mine');
+  expect(hrefs('channels', OPTIONS)).toContain('/i/admin/community');
+  expect(hrefs('channels', none)).not.toContain('/i/admin/community');
+  // Switched on, each comes back.
+  expect(hrefs('channels', { ...OPTIONS, addOns: ['community_channels'] })).toContain(
+    '/i/admin/community',
+  );
+});
+
 it('highlights the People list a person belongs to on their edit page', () => {
   expect(userViewForKind('educator')).toBe('tutors');
   expect(userViewForKind('guardian')).toBe('parents');

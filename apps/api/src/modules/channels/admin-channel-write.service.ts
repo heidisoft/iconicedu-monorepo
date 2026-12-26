@@ -23,6 +23,7 @@ import {
 } from '@iconicedu/utils';
 import { requireActiveAccount } from '@iconicedu/api/lib/actor/resolve-acting-profile';
 import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import { addOnEnabled } from '@iconicedu/api/lib/org/add-ons';
 import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
 import {
   createSupabaseServiceClient,
@@ -100,6 +101,12 @@ export class AdminChannelWriteService {
         'A class’s channel is created with its classroom, not here',
       );
     }
+    // ADR-040 §8: a community needs the Community channels add-on.
+    if (
+      type === 'community' &&
+      !(await addOnEnabled(orgId, 'community_channels', supabase))
+    )
+      throw new NotFoundException('Community channels are not switched on');
     const membership =
       payload.membership ?? defaultMembership(type, payload.basics.visibility);
     this.assertAllowed(payload, membership);

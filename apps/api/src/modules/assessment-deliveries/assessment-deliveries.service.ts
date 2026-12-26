@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { randomBytes } from 'crypto';
+import { requireAddOn } from '@iconicedu/api/lib/org/add-ons';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import type {
   AssessmentDeliveryVM,
@@ -97,6 +98,8 @@ export class AssessmentDeliveriesService {
       .single();
 
     if (error || !data) throw new NotFoundException('Delivery not found');
+    // A public link stops working while Assessments is off (ADR-040 §8).
+    await requireAddOn(data.org_id as string, 'assessments', supabase);
     const test = data.assessment_tests as {
       title?: string;
       mode?: string;

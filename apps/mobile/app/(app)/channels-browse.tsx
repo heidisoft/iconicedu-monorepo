@@ -12,6 +12,7 @@ import { fetchChannelDirectory, leaveChannel } from '@/lib/api/channel/directory
 import { joinConversation } from '@/lib/api/channel/queries';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
 
 function makeStyles(C: AppColors) {
   return StyleSheet.create({
@@ -51,7 +52,11 @@ export default function ChannelsBrowseScreen() {
     enabled: !!orgId && !!profileId,
   });
 
-  const community = (profile as { kind?: string } | undefined)?.kind !== 'child';
+  // A community needs the Community channels add-on (ADR-040 §8).
+  const { hasAddOn } = useOrgPermissions();
+  const community =
+    hasAddOn('community_channels') &&
+    (profile as { kind?: string } | undefined)?.kind !== 'child';
 
   const openChannel = (channelId: string) => router.push(`/channel/${channelId}`);
 

@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { addOnEnabled } from '@iconicedu/api/lib/org/add-ons';
 import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import {
   publishContactChangedNotices,
@@ -124,12 +125,22 @@ export async function assignFamilyLeadFromTeam(
  * Everything staffing does when a family is made, in order: the lead for new families
  * (ADR-029), the team for new families (ADR-036 §11), then, when the first gave nobody, a lead
  * from that team (§12). Every place that makes a family calls this, so none can miss a step.
+ * Only with the Dedicated staff & teams add-on on (ADR-040 §8).
  */
 export async function setUpNewFamilyStaff(
   supabase: SupabaseServiceClient,
   orgId: string,
   familyId: string,
 ): Promise<void> {
+  try {
+    if (!(await addOnEnabled(orgId, 'dedicated_staff', supabase))) return;
+  } catch (error) {
+    logger.error(
+      `Could not check the add-ons for new family ${familyId}`,
+      error instanceof Error ? error.stack : undefined,
+    );
+    return;
+  }
   await assignDefaultFamilyLead(supabase, orgId, familyId);
   await assignDefaultFamilyTeam(supabase, orgId, familyId);
   await assignFamilyLeadFromTeam(supabase, orgId, familyId);

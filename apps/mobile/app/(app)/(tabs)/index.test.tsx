@@ -4,6 +4,16 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 let mockReferralEnabled = true;
 let mockCompletedSessionsListEnabled = false;
 let mockCompletionSummary = { completed: 7, pending: 2 };
+// ADR-040 §8: the organization has every add-on on.
+jest.mock('@/hooks/use-org-permissions', () => ({
+  useOrgPermissions: () => ({
+    can: () => false,
+    canSomewhere: () => false,
+    hasAddOn: () => true,
+    isReady: true,
+  }),
+}));
+
 jest.mock('@/hooks/use-mobile-feature-flag', () => ({
   useMobileFeatureFlag: (key: string) =>
     key === 'enable-mobile-completed-sessions-list'

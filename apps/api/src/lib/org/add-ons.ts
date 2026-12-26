@@ -29,6 +29,18 @@ export async function loadEnabledAddOns(
   return (data ?? []).map((row) => row.add_on).filter(isOrgAddOnKey);
 }
 
+/** Whether the organization has the add-on on. */
+export async function addOnEnabled(
+  orgId: string,
+  addOn: OrgAddOnKey,
+  supabase: ServiceClient = createSupabaseServiceClient(),
+): Promise<boolean> {
+  return (await loadEnabledAddOns(supabase, orgId)).includes(addOn);
+}
+
+/** PostgREST filter that leaves out community channels (`purpose` may be null). */
+export const NOT_COMMUNITY = 'purpose.is.null,purpose.neq.community';
+
 /**
  * Refuses with 404 when the organization has the add-on off, so its endpoints look
  * like they don't exist (ADR-040 §8). Use it with the endpoint's permission check.
@@ -47,9 +59,25 @@ const ADD_ON_METADATA = 'org-add-on';
 /** Marks a controller or route as owned by an add-on; `AddOnGuard` checks it. */
 export const RequiresAddOn = (addOn: OrgAddOnKey) => SetMetadata(ADD_ON_METADATA, addOn);
 
+type OrgRequest = {
+  params?: Record<string, unknown>;
+  query?: Record<string, unknown>;
+  body?: unknown;
+};
+
+/** The organization a request names: its `:orgId`, else `?orgId=`, else `orgId` in the body. */
+function requestOrgId(request: OrgRequest): unknown {
+  const body =
+    request.body && typeof request.body === 'object'
+      ? (request.body as Record<string, unknown>)
+      : undefined;
+  return request.params?.orgId ?? request.query?.orgId ?? body?.orgId;
+}
+
 /**
- * Answers 404 for a route `@RequiresAddOn` marks when the `:orgId` in its path has the
- * add-on off. Put it after `AuthGuard`.
+ * Answers 404 for a route `@RequiresAddOn` marks when the organization it names (path,
+ * then query, then body) has the add-on off, or when it names none. Put it after
+ * `AuthGuard`.
  */
 @Injectable()
 export class AddOnGuard implements CanActivate {
@@ -61,9 +89,9 @@ export class AddOnGuard implements CanActivate {
       [context.getHandler(), context.getClass()],
     );
     if (!addOn) return true;
-    const orgId = context.switchToHttp().getRequest<{ params?: Record<string, string> }>()
-      .params?.orgId;
-    if (!orgId || !UUID.test(orgId)) throw new NotFoundException('Not found');
+    const orgId = requestOrgId(context.switchToHttp().getRequest<OrgRequest>());
+    if (typeof orgId !== 'string' || !UUID.test(orgId))
+      throw new NotFoundException('Not found');
     await requireAddOn(orgId, addOn);
     return true;
   }

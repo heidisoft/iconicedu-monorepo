@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import {
   ORG_PERMISSION_DETAILS,
+  REPORT_ADD_ONS,
   REPORT_PERMISSIONS,
   type OrgPermissionKey,
   type ReportCell,
@@ -16,6 +17,7 @@ import {
 } from '@iconicedu/shared-types';
 import { getLocalDate, minorToMajor } from '@iconicedu/utils';
 import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import { requireAddOn } from '@iconicedu/api/lib/org/add-ons';
 import { toCsv } from '@iconicedu/api/modules/billing/billing-staff-area';
 import { BillingStaffAreaService } from '@iconicedu/api/modules/billing/billing-staff-area.service';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
@@ -60,6 +62,12 @@ import { buildStaffReport } from './staff-reports';
  * The admin reports. Each has its own permission, and all of them need
  * `reports.view`. Money never mixes currencies: a report covers one at a time.
  */
+/** A report that belongs to an add-on answers 404 while it is off (ADR-040 §8). */
+async function requireReportAddOn(orgId: string, report: ReportId): Promise<void> {
+  const addOn = REPORT_ADD_ONS[report];
+  if (addOn) await requireAddOn(orgId, addOn);
+}
+
 @Injectable()
 export class ReportsService {
   constructor(
@@ -75,6 +83,7 @@ export class ReportsService {
     now = new Date(),
   ): Promise<ReportVM> {
     const can = await this.authorize(authUserId, orgId, [REPORT_PERMISSIONS[report]]);
+    await requireReportAddOn(orgId, report);
     return this.build(orgId, report, query, can, now);
   }
 
@@ -91,6 +100,7 @@ export class ReportsService {
       REPORT_PERMISSIONS[report],
       'reports.export',
     ]);
+    await requireReportAddOn(orgId, report);
     const data = await this.build(orgId, report, query, can, now);
     const table = data.tables.find(({ id }) => id === tableId);
     if (!table) throw new NotFoundException('That report has no such table.');

@@ -11,7 +11,11 @@ import {
   ALL_ADMIN_ACTIONS,
   type UserActionPermissions,
 } from '@iconicedu/web/lib/admin/admin-permissions';
-import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
+import { hasAddOn } from '@iconicedu/shared-types';
+import {
+  getAdminActions,
+  getOrgAccess,
+} from '@iconicedu/web/lib/admin/org-access.server';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import {
   getAdminUserRowsPaginated,
@@ -78,7 +82,12 @@ export async function renderUsersViewPage(orgSlug: string, view: UserViewId) {
         initialPage={initialPage}
         view={view}
         actions={actions}
-        staffEnabled={view === 'tutors'}
+        // A tutor's teams are the Dedicated staff & teams add-on (ADR-040 §8).
+        staffEnabled={
+          view === 'tutors' &&
+          orgId !== null &&
+          hasAddOn(await getOrgAccess(orgId), 'dedicated_staff')
+        }
       />
     </AdminPageShell>
   );

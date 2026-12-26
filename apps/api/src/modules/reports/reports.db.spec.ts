@@ -14,6 +14,10 @@ import { BillingStaffAreaService } from '@iconicedu/api/modules/billing/billing-
 import { ensureBillingAccount } from '@iconicedu/api/modules/billing/credit-ledger.repository';
 import { ReportsService } from './reports.service';
 
+// ADR-040 §8: every add-on on, unless a test switches one off.
+jest.mock('@iconicedu/api/lib/org/add-ons', () =>
+  jest.requireActual('../../../test/add-ons-mock').addOnsModule(),
+);
 jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
   requireOrgPermission: jest.fn(),
 }));

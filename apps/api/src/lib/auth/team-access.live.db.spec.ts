@@ -224,6 +224,19 @@ describeLive('team permission checks (live)', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('gives nothing through teams while Dedicated staff & teams is off (ADR-040 §8)', async () => {
+    await world.setAddOn('dedicated_staff', false);
+    try {
+      expect((await loadOrgAccess(sam.authUserId, world.orgId)).teamPermissions).toEqual(
+        [],
+      );
+      expect(await holds(sam, 'classrooms.view', ours.spaceId)).toBe(false);
+    } finally {
+      await world.setAddOn('dedicated_staff', true);
+    }
+    expect(await holds(sam, 'classrooms.view', ours.spaceId)).toBe(true);
+  });
+
   it('stops when the membership ends, the classroom leaves the team or the team is archived', async () => {
     const check = () => holds(sam, 'classrooms.view', ours.spaceId);
     const at = new Date().toISOString();

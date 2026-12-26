@@ -1,8 +1,14 @@
+import { addOnsOff } from '../../../test/add-ons-mock';
 import { ReferralsService, normalizeReferralInput } from './referrals.service';
+
 const mockRpc = jest.fn();
 const mockFrom = jest.fn();
 const mockUser = jest.fn();
 const mockFlag = jest.fn();
+// ADR-040 §8: every add-on on, unless a test switches one off.
+jest.mock('@iconicedu/api/lib/org/add-ons', () =>
+  jest.requireActual('../../../test/add-ons-mock').addOnsModule(),
+);
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: () => ({ rpc: mockRpc, from: mockFrom }),
 }));
@@ -20,6 +26,13 @@ beforeEach(() => {
   mockFlag.mockResolvedValue(true);
   mockRpc.mockResolvedValue({ data: { code }, error: null });
   mockUser.mockResolvedValue({ data: { user: { id: user } }, error: null });
+  // The organization a link or referral belongs to.
+  mockFrom.mockReturnValue({
+    select: () => ({
+      eq: () => ({ maybeSingle: async () => ({ data: { org_id: org }, error: null }) }),
+    }),
+  });
+  addOnsOff.clear();
 });
 it('normalizes an optional parent name without matching it to an account', () => {
   expect(normalizeReferralInput({ referrerName: '  Test Parent  ' })).toEqual({
@@ -125,6 +138,37 @@ it('reports a lookup outage as retryable instead of treating a valid code as mis
   });
   await expect(new ReferralsService().resolve(code)).rejects.toMatchObject({
     status: 503,
+  });
+});
+
+describe('with the Parent referrals add-on off (ADR-040 §8)', () => {
+  beforeEach(() => addOnsOff.add('parent_referrals'));
+
+  it.each(['link', 'resolve', 'review', 'list'] as const)(
+    'refuses %s',
+    async (action) => {
+      const service = new ReferralsService();
+      const operations = {
+        link: () => service.link('token', org),
+        resolve: () => service.resolve(code),
+        review: () =>
+          service.review('token', org, { status: 'approved', note: 'Verified parent' }),
+        list: () => service.list('token', org),
+      };
+      await expect(operations[action]()).rejects.toMatchObject({ status: 404 });
+      expect(mockRpc).not.toHaveBeenCalled();
+    },
+  );
+
+  it('drops a referral given at sign-up instead of failing it', async () => {
+    await expect(
+      new ReferralsService().record(user, org, { referrerName: 'Test Parent' }),
+    ).resolves.toBeUndefined();
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+
+  it('still shows the platform offer, which names no organization', async () => {
+    await expect(new ReferralsService().offer()).resolves.toBeDefined();
   });
 });
 

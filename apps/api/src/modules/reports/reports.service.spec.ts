@@ -1,9 +1,14 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { REPORT_IDS, REPORT_PERMISSIONS } from '@iconicedu/shared-types';
 import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import * as data from './report-data';
+import { addOnsOff } from '../../../test/add-ons-mock';
 import { ReportsService } from './reports.service';
 
+// ADR-040 §8: every add-on on, unless a test switches one off.
+jest.mock('@iconicedu/api/lib/org/add-ons', () =>
+  jest.requireActual('../../../test/add-ons-mock').addOnsModule(),
+);
 jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
   requireOrgPermission: jest.fn(),
 }));
@@ -85,6 +90,21 @@ describe('ReportsService', () => {
       const result = await service.get('u', 'o', report, {}, NOW);
       expect(result).toMatchObject({ report, from: '2026-11-17', to: '2026-12-16' });
       expect(result.metrics.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('has no Learning or Dedicated staff report while its add-on is off (ADR-040 §8)', async () => {
+    const service = setup(Object.values(REPORT_PERMISSIONS));
+    addOnsOff.add('assessments').add('dedicated_staff');
+    try {
+      for (const report of ['learning', 'staff'] as const) {
+        await expect(service.get('u', 'o', report, {}, NOW)).rejects.toBeInstanceOf(
+          NotFoundException,
+        );
+      }
+      await expect(service.get('u', 'o', 'sessions', {}, NOW)).resolves.toBeDefined();
+    } finally {
+      addOnsOff.clear();
     }
   });
 

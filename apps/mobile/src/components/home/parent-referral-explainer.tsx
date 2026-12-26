@@ -1,5 +1,6 @@
 import { NativeSheet } from '@/components/sheets/native-sheet';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { queryKeys } from '@/lib/api/query-keys';
 import React, { useEffect, useRef, useState } from 'react';
@@ -29,7 +30,10 @@ export function ParentReferralExplainer({
   orgId: string;
 }) {
   const { colors } = useTheme();
-  const enabled = useMobileFeatureFlag(mobileFeatureFlagKeys.enableParentReferrals);
+  const { hasAddOn } = useOrgPermissions();
+  const enabled =
+    useMobileFeatureFlag(mobileFeatureFlagKeys.enableParentReferrals) &&
+    hasAddOn('parent_referrals');
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   const [sharing, setSharing] = useState(false);

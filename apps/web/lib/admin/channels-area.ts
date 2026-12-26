@@ -16,6 +16,8 @@ export type ChannelsAreaPageId =
  */
 export function channelsAreaSafetyPages(
   can: AdminPermissionCheck,
+  /** Whether the Community channels add-on is on (ADR-040 §8); unknown shows it. */
+  { community = true }: { community?: boolean } = {},
 ): { id: ChannelsAreaPageId; label: string; path: string }[] {
   return [
     ...(can('support.answer')
@@ -24,7 +26,7 @@ export function channelsAreaSafetyPages(
     ...(MODERATION_PERMISSIONS.some((key) => can(key))
       ? [{ id: 'moderation' as const, label: 'Reported messages', path: 'moderation' }]
       : []),
-    ...(can('community.moderate')
+    ...(community && can('community.moderate')
       ? [{ id: 'community' as const, label: 'Community', path: 'community' }]
       : []),
     ...(can('messages.audit')

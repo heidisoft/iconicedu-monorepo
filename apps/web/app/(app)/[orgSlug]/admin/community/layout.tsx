@@ -1,10 +1,13 @@
 import type { ReactNode } from 'react';
 
-import { requireAdminPermission } from '@iconicedu/web/lib/admin/org-access.server';
+import {
+  requireAdminPermission,
+  requireOrgAddOn,
+} from '@iconicedu/web/lib/admin/org-access.server';
 
 /**
- * Needs `community.moderate`. No flag check: waiting posts and public pages must stay
- * manageable while the community is switched off.
+ * Needs the Community channels add-on (ADR-040 §8) and `community.moderate`. With the
+ * add-on off, waiting posts and published pages are kept, hidden, until it is back on.
  */
 export default async function Layout({
   children,
@@ -14,6 +17,7 @@ export default async function Layout({
   params: Promise<{ orgSlug: string }>;
 }) {
   const { orgSlug } = await params;
+  await requireOrgAddOn(orgSlug, 'community_channels');
   await requireAdminPermission(orgSlug, 'community.moderate');
   return children;
 }

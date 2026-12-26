@@ -11,6 +11,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { AddOnGuard, RequiresAddOn } from '@iconicedu/api/lib/org/add-ons';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import { CommunityService } from './community.service';
@@ -20,7 +21,9 @@ import { CommunityService } from './community.service';
  * `community.moderate`.
  */
 @Controller('community')
-@UseGuards(AuthGuard)
+// ADR-040 §8: 404 while the organization has Community channels off.
+@UseGuards(AuthGuard, AddOnGuard)
+@RequiresAddOn('community_channels')
 export class CommunityController {
   constructor(private readonly community: CommunityService) {}
 
