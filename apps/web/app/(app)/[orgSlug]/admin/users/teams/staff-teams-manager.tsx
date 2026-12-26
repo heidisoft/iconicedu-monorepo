@@ -42,6 +42,7 @@ import {
   ADMIN_TABLE_ROW_CLASS,
 } from '@iconicedu/web/components/admin/admin-table';
 import { AdminTableCard } from '@iconicedu/web/components/admin/admin-table-card';
+import { DefaultFamilyLeadSetting } from '@iconicedu/web/components/admin/default-family-lead-setting';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffTeamsApi } from '@iconicedu/web/lib/api/staff-teams';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
@@ -297,6 +298,117 @@ function NewcomerTeam({
   );
 }
 
+/** The organization's teams, routing and newcomer teams, as every Teams sub-page reads them. */
+function useStaffTeams(orgId: string) {
+  const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
+  const [load, setLoad] = React.useState<Load>({ kind: 'loading' });
+
+  const refresh = React.useCallback(
+    async (isCurrent: () => boolean = () => true) => {
+      try {
+        const data = await staffTeamsApi.list(api, orgId);
+        if (isCurrent()) setLoad({ kind: 'ready', data });
+      } catch (error) {
+        if (isCurrent()) setLoad({ kind: 'error', message: errorText(error) });
+      }
+    },
+    [api, orgId],
+  );
+
+  React.useEffect(() => {
+    let live = true;
+    void refresh(() => live);
+    return () => {
+      live = false;
+    };
+  }, [refresh]);
+
+  return { api, load, refresh };
+}
+
+/** A sub-page's body once the teams have loaded, or why they haven't. */
+function WhenLoaded({
+  load,
+  children,
+}: {
+  load: Load;
+  children: (data: StaffTeamsResponse) => React.ReactNode;
+}) {
+  if (load.kind === 'error') {
+    return (
+      <AdminEditorCard>
+        <p role="alert" className="text-sm text-destructive">
+          {load.message}
+        </p>
+      </AdminEditorCard>
+    );
+  }
+  if (load.kind === 'loading') {
+    return (
+      <AdminEditorCard>
+        <p className="text-sm text-muted-foreground" aria-busy>
+          Loading teams…
+        </p>
+      </AdminEditorCard>
+    );
+  }
+  return <>{children(load.data)}</>;
+}
+
+/**
+ * Users → Teams → Support routing (ADR-040 §2): which team answers each kind of support
+ * question (ADR-036 §9).
+ */
+export function SupportRoutingManager({ orgId }: { orgId: string }) {
+  const { load, refresh } = useStaffTeams(orgId);
+  return (
+    <div className="flex flex-col gap-4">
+      <AdminPageHeading
+        title="Support routing"
+        description="Which team answers each kind of support question. Without one, a question goes to the family’s own staff, or a tutor’s home team."
+      />
+      <WhenLoaded load={load}>
+        {(data) => <SupportRouting orgId={orgId} data={data} onSaved={() => refresh()} />}
+      </WhenLoaded>
+    </div>
+  );
+}
+
+/**
+ * Users → Teams → Newcomers (ADR-040 §2): the team new families and new tutors join
+ * (ADR-036 §11, §13), and the lead new families get.
+ */
+export function NewcomerTeamsManager({ orgId }: { orgId: string }) {
+  const { load, refresh } = useStaffTeams(orgId);
+  return (
+    <div className="flex flex-col gap-4">
+      <AdminPageHeading
+        title="Newcomers"
+        description="Who looks after families and tutors from the moment they join, so each has someone from the start."
+      />
+      <WhenLoaded load={load}>
+        {(data) => (
+          <>
+            <NewcomerTeam
+              who="families"
+              orgId={orgId}
+              data={data}
+              onSaved={() => refresh()}
+            />
+            <DefaultFamilyLeadSetting orgId={orgId} />
+            <NewcomerTeam
+              who="tutors"
+              orgId={orgId}
+              data={data}
+              onSaved={() => refresh()}
+            />
+          </>
+        )}
+      </WhenLoaded>
+    </div>
+  );
+}
+
 /** Who is on a team: the first few names, then how many more. */
 function MemberNames({ team }: { team: StaffTeamVM }) {
   if (!team.members.length) {
@@ -324,10 +436,10 @@ function MemberNames({ team }: { team: StaffTeamVM }) {
 }
 
 /**
- * Staff teams (ADR-036): named groups of staff that look after classrooms,
- * families and tutors. A classroom or family keeps its own lead; everyone on its
- * teams is also its team. Teams are created and edited on their own pages; support
- * categories can go to a team.
+ * Users → Teams → Teams (ADR-036, ADR-040 §2): named groups of staff that look after
+ * classrooms, families and tutors. A classroom or family keeps its own lead; everyone on
+ * its teams is also its team. Teams are created and edited on their own pages. Support
+ * routing and the newcomer teams have their own sub-pages.
  */
 export function StaffTeamsManager({
   orgId,
@@ -337,31 +449,10 @@ export function StaffTeamsManager({
   orgSlug: string;
 }) {
   const router = useRouter();
-  const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
-  const [load, setLoad] = React.useState<Load>({ kind: 'loading' });
+  const { api, load, refresh } = useStaffTeams(orgId);
   const [search, setSearch] = React.useState('');
   const [archiving, setArchiving] = React.useState<StaffTeamVM | null>(null);
   const [busy, setBusy] = React.useState(false);
-
-  const refresh = React.useCallback(
-    async (isCurrent: () => boolean = () => true) => {
-      try {
-        const data = await staffTeamsApi.list(api, orgId);
-        if (isCurrent()) setLoad({ kind: 'ready', data });
-      } catch (error) {
-        if (isCurrent()) setLoad({ kind: 'error', message: errorText(error) });
-      }
-    },
-    [api, orgId],
-  );
-
-  React.useEffect(() => {
-    let live = true;
-    void refresh(() => live);
-    return () => {
-      live = false;
-    };
-  }, [refresh]);
 
   const archive = async () => {
     if (!archiving) return;
@@ -546,24 +637,6 @@ export function StaffTeamsManager({
           </TableBody>
         </Table>
       </AdminTableCard>
-
-      {data ? (
-        <>
-          <NewcomerTeam
-            who="families"
-            orgId={orgId}
-            data={data}
-            onSaved={() => refresh()}
-          />
-          <NewcomerTeam
-            who="tutors"
-            orgId={orgId}
-            data={data}
-            onSaved={() => refresh()}
-          />
-          <SupportRouting orgId={orgId} data={data} onSaved={() => refresh()} />
-        </>
-      ) : null}
 
       <ArchiveTeamDialog
         team={archiving}

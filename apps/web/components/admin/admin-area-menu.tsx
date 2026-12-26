@@ -29,6 +29,7 @@ import {
   UserPlus,
   UsersRound,
   Wrench,
+  Signpost,
 } from 'lucide-react';
 import type { OrgPermissionKey } from '@iconicedu/shared-types';
 import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions';
@@ -436,7 +437,7 @@ export function buildAdminAreaGroups(
         },
         {
           label: 'Staffing',
-          // Staff teams (ADR-036).
+          // Staff teams (ADR-036), one sub-page each (ADR-040 §2).
           items:
             options.teamsPage !== false
               ? [
@@ -445,6 +446,18 @@ export function buildAdminAreaGroups(
                     label: 'Teams',
                     href: `${admin}/users/teams`,
                     icon: UsersRound,
+                  },
+                  {
+                    id: 'teams-routing',
+                    label: 'Support routing',
+                    href: `${admin}/users/teams/support-routing`,
+                    icon: Signpost,
+                  },
+                  {
+                    id: 'teams-newcomers',
+                    label: 'Newcomers',
+                    href: `${admin}/users/teams/newcomers`,
+                    icon: UserPlus,
                   },
                 ]
               : [],

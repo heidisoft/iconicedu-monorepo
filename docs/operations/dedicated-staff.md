@@ -60,7 +60,10 @@ as nobody's capacity or working hours are recorded. Classrooms get no suggestion
 
 A **team** is a named group of staff who look after classrooms together, such as a maths support
 group or a weekend desk ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)). Manage them in
-**Admin → Users → Teams**, a table of the teams with their members and what they look after. **New
+**Admin → Users → Teams**, a table of the teams with their members and what they look after. Two
+sibling pages under Staffing in the side menu hold the organization-wide team settings:
+**Support routing** (`…/users/teams/support-routing`) and **Newcomers** (`…/users/teams/newcomers`)
+([ADR-040](../decisions/040-admin-polish-no-extra-fees-and-org-add-ons.md) §2). **New
 team** and each team's name open the team's own page (`…/users/teams/new`, `…/users/teams/<id>`),
 with tabs for **Details** (a name and an optional description), **Members** (anyone who can be
 assigned) and **Looks after** (classrooms, families and tutors). A team is archived from its row's
@@ -144,7 +147,7 @@ A team can also be given **families** and **tutors** to look after: their home t
   under **Looks after → Classrooms** if needed. Only a booking gives a classroom the family's lead.
   The family and tutor dialogs offer the same as **Also look after the classrooms they're in now**,
   without a count; it needs `classrooms.view` and is skipped without it.
-- **New families can join a team from the start.** **New families** on the Teams page chooses a team
+- **New families can join a team from the start.** **New families** on the Newcomers page chooses a team
   that every family made from then on joins as its home team, in the same step that gives it the lead
   for new families (`PUT /staff-teams/new-families`, `staff.assign`; recorded as
   `staff_team.new_families`). The family is then on the team before its first booking, so that
@@ -157,7 +160,7 @@ A team can also be given **families** and **tutors** to look after: their home t
   picker suggests. The lead and the parent are told. So a team alone gives every parent a named person,
   and new families are spread across the team. Nobody who fits: the family needs a lead
   (`assign_family_lead_from_team()`).
-- **New tutors can join a team from the start.** **New tutors** on the Teams page chooses a team that
+- **New tutors can join a team from the start.** **New tutors** on the Newcomers page chooses a team that
   every tutor joins as their home team when they finish signing up as a tutor
   (`PUT /staff-teams/new-tutors`; recorded as `staff_team.new_tutors`;
   `assign_default_tutor_team()`, called from onboarding). Their first question then reaches the
@@ -168,7 +171,7 @@ A team can also be given **families** and **tutors** to look after: their home t
 
 ### Support routing
 
-**Support routing**, on the same page, sends a support category to a team, such as Payments and
+**Support routing**, its own page under Teams, sends a support category to a team, such as Payments and
 invoices to a billing team, or **Tutor pay** to a payouts team. A request in a routed category:
 
 - has **no automatic owner**; staff can still assign one;
@@ -203,13 +206,13 @@ then needs a lead:
 
 - **Staff Home** (web) counts **families that need a lead**, for people with `users.view` and
   `staff.assign`. It opens Admin → Users → Families → **Needs a lead**.
-- **Lead for new families**, at the top of that page, gives every family created from then on a lead at
+- **Lead for new families**, at the top of that page and on Users → Teams → **Newcomers**, gives every family created from then on a lead at
   once. It is **Nobody** until someone is chosen. The lead is told, and so is the parent if they can see
   their contact.
 - Families that existed before the choice, or that have ever had staff, are left alone.
 - If the chosen person is suspended or no longer staff, new families need a lead again and the setting
   says so. A handover does not change this setting.
-- If the Teams page has a **team for new families** ([Home teams](#home-teams)), the family joins it
+- If the Newcomers page has a **team for new families** ([Home teams](#home-teams)), the family joins it
   at the same moment, and when no lead for new families is chosen, its lead comes from that team.
 - If a child is invited by email, the lead is assigned at once, but the parent sees them only after the
   child accepts, and gets no notice then.

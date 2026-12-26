@@ -4,7 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { StaffTeamsResponse } from '@iconicedu/shared-types';
 
-import { StaffTeamsManager } from './staff-teams-manager';
+import {
+  NewcomerTeamsManager,
+  StaffTeamsManager,
+  SupportRoutingManager,
+} from './staff-teams-manager';
 import { teamsData } from './staff-teams.test-data';
 
 const { get, put, del, push } = vi.hoisted(() => ({
@@ -20,6 +24,9 @@ vi.mock('@iconicedu/web/lib/supabase/client', () => ({
   createSupabaseBrowserClient: () => ({}),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('@iconicedu/web/components/admin/default-family-lead-setting', () => ({
+  DefaultFamilyLeadSetting: () => <p>Lead for new families</p>,
+}));
 
 let data: StaffTeamsResponse;
 
@@ -30,6 +37,8 @@ beforeEach(() => {
 });
 
 const renderList = () => render(<StaffTeamsManager orgId="org" orgSlug="acme" />);
+const renderRouting = () => render(<SupportRoutingManager orgId="org" />);
+const renderNewcomers = () => render(<NewcomerTeamsManager orgId="org" />);
 const teamsTable = async () =>
   within(await screen.findByRole('table', { name: 'Staff teams' }));
 
@@ -114,8 +123,14 @@ it('shows teams read-only without teams.manage or staff.assign', async () => {
   expect(table.queryByRole('link', { name: 'Maths support' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'New team' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Edit Maths support' })).toBeNull();
+});
+
+it('shows routing read-only without staff.assign', async () => {
+  data.canAssign = false;
+  data.routing = [{ category: 'billing', teamId: 't1', keptToTeam: true }];
+  renderRouting();
   // Routing is shown, not offered to change.
-  expect(screen.getByText('Payments and invoices')).toBeInTheDocument();
+  expect(await screen.findByText('Payments and invoices')).toBeInTheDocument();
   expect(screen.getByText('Maths support · kept to the team')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Save routing' })).toBeNull();
 });
@@ -129,7 +144,7 @@ it('says when the teams can’t be loaded', async () => {
 it('sends a support category to a team', async () => {
   const user = userEvent.setup();
   put.mockResolvedValue([]);
-  renderList();
+  renderRouting();
   const save = await screen.findByRole('button', { name: 'Save routing' });
   expect(save).toBeDisabled();
   await user.selectOptions(screen.getByLabelText('Tutor pay'), 't1');
@@ -155,7 +170,7 @@ it('sends a support category to a team', async () => {
 it('chooses the team new families join', async () => {
   const user = userEvent.setup();
   put.mockResolvedValue({ teamId: 't1' });
-  renderList();
+  renderNewcomers();
   const select = await screen.findByLabelText('Team for new families');
   expect(select).toHaveValue('');
   const card = within(screen.getByRole('region', { name: 'New families' }));
@@ -174,7 +189,7 @@ it('turns the team for new families off', async () => {
   const user = userEvent.setup();
   data.newFamilyTeamId = 't1';
   put.mockResolvedValue({ teamId: null });
-  renderList();
+  renderNewcomers();
   const select = await screen.findByLabelText('Team for new families');
   expect(select).toHaveValue('t1');
   await user.selectOptions(select, '');
@@ -194,7 +209,7 @@ it('turns the team for new families off', async () => {
 it('chooses the team new tutors join when they sign up', async () => {
   const user = userEvent.setup();
   put.mockResolvedValue({ teamId: 't1' });
-  renderList();
+  renderNewcomers();
   const select = await screen.findByLabelText('Team for new tutors');
   expect(select).toHaveValue('');
   const card = within(screen.getByRole('region', { name: 'New tutors' }));
@@ -213,7 +228,7 @@ it('chooses the team new tutors join when they sign up', async () => {
 it('shows the team for new tutors read-only without staff.assign', async () => {
   data.canAssign = false;
   data.newTutorTeamId = 't1';
-  renderList();
+  renderNewcomers();
   expect(await screen.findByText('New tutors join Maths support.')).toBeInTheDocument();
   expect(screen.getByText('New families join no team.')).toBeInTheDocument();
 });
@@ -221,7 +236,7 @@ it('shows the team for new tutors read-only without staff.assign', async () => {
 it('shows the team for new families read-only without staff.assign', async () => {
   data.canAssign = false;
   data.newFamilyTeamId = 't1';
-  renderList();
+  renderNewcomers();
   expect(await screen.findByText('New families join Maths support.')).toBeInTheDocument();
   expect(screen.queryByLabelText('Team for new families')).toBeNull();
 });
@@ -239,10 +254,36 @@ it('lets someone who only assigns staff open a team, but not make or archive one
   expect(
     screen.queryByRole('button', { name: 'More actions for Maths support' }),
   ).toBeNull();
-  // Routing is theirs to change.
-  expect(screen.getByRole('button', { name: 'Save routing' })).toBeInTheDocument();
   await user.click(table.getByRole('button', { name: 'Edit Maths support' }));
   expect(push).toHaveBeenCalledWith('/acme/admin/users/teams/t1');
+});
+
+it('lets someone who only assigns staff change support routing', async () => {
+  data.canManage = false;
+  renderRouting();
+  expect(await screen.findByRole('button', { name: 'Save routing' })).toBeInTheDocument();
+});
+
+it('keeps routing and newcomers off the Teams list (ADR-040 §2)', async () => {
+  renderList();
+  await teamsTable();
+  expect(screen.queryByRole('button', { name: 'Save routing' })).toBeNull();
+  expect(screen.queryByLabelText('Team for new families')).toBeNull();
+});
+
+it('puts the lead for new families beside the newcomer teams', async () => {
+  renderNewcomers();
+  expect(await screen.findByLabelText('Team for new tutors')).toBeInTheDocument();
+  expect(screen.getByText('Lead for new families')).toBeInTheDocument();
+  expect(
+    screen.getByRole('heading', { level: 1, name: 'Newcomers' }),
+  ).toBeInTheDocument();
+});
+
+it('says when the routing can’t be loaded', async () => {
+  get.mockRejectedValue(new Error('The API is down.'));
+  renderRouting();
+  expect(await screen.findByRole('alert')).toHaveTextContent('The API is down.');
 });
 
 it('shows a team’s kind beside its name, but not Custom', async () => {

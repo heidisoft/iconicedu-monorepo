@@ -395,6 +395,12 @@ it('lists the dedicated staff views', () => {
       expect.arrayContaining([`${path}/mine`, `${path}/needs-lead`]),
     );
   }
-  // Staff teams (ADR-036) are part of dedicated staff.
-  expect(ids('users')).toContain('/i/admin/users/teams');
+  // Staff teams (ADR-036) are part of dedicated staff, one sub-page each (ADR-040 §2).
+  expect(ids('users')).toEqual(
+    expect.arrayContaining([
+      '/i/admin/users/teams',
+      '/i/admin/users/teams/support-routing',
+      '/i/admin/users/teams/newcomers',
+    ]),
+  );
 });

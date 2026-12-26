@@ -228,7 +228,7 @@ Each step is one change, with tests, merged on its own:
 1. Families life cycle and the staff assignment pattern (§1).
    - 1a: views, row actions, rename, archive and restore. Built 2026-12-26.
    - 1b: the family page. Built 2026-12-26.
-2. Teams sub-pages (§2).
+2. Teams sub-pages (§2). Built 2026-12-26.
 3. Family prices for staff only (§3), then the tutor page tabs (§4).
 4. Staff page: Teams tab and "Looks after" (§5).
 5. No extra fees (§6).
