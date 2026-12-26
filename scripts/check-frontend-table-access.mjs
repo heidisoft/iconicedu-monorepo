@@ -124,6 +124,8 @@ export const API_ONLY_PATHS = new Map([
     'apps/web/app/actions/educator-availability.ts',
     'PUT /profiles/:id/educator-availability on apps/api',
   ],
+  // ADR-038 phase 4a: entering a workspace.
+  ['apps/web/lib/accounts/getOrCreateAccount', 'POST /accounts/enter on apps/api'],
 ]);
 
 function apiOnlyReplacement(filePath) {

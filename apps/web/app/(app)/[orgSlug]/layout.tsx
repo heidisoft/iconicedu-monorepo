@@ -64,8 +64,7 @@ export default async function Layout({
 }) {
   const { orgSlug } = await params;
   const cookieStore = await cookies();
-  const { supabase, authUser, account, invite } =
-    await getDashboardAccountContext(orgSlug);
+  const { supabase, authUser, account } = await getDashboardAccountContext(orgSlug);
 
   if (
     shouldRedirectToAuthResume({
@@ -98,7 +97,6 @@ export default async function Layout({
   const { sidebarData, onboardingStatus } = await loadSidebarContext(supabase, {
     authUser,
     account,
-    familyInvite: invite,
     baseSidebarData,
     effectiveProfileRow: familyViewResolution.effectiveProfile,
     familySwitchOptions: familyViewResolution.familySwitchOptions.map((option) => ({

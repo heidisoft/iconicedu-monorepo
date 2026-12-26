@@ -7,7 +7,7 @@ const {
   requireAuthedUserMock,
   cookiesMock,
   buildOrgBySlugMock,
-  getOrCreateAccountMock,
+  enterWorkspaceMock,
   getAccountByIdMock,
   buildSidebarBaseDataMock,
   loadSidebarContextMock,
@@ -28,7 +28,7 @@ const {
   requireAuthedUserMock: vi.fn(),
   cookiesMock: vi.fn(),
   buildOrgBySlugMock: vi.fn(),
-  getOrCreateAccountMock: vi.fn(),
+  enterWorkspaceMock: vi.fn(),
   getAccountByIdMock: vi.fn(),
   buildSidebarBaseDataMock: vi.fn(),
   loadSidebarContextMock: vi.fn(),
@@ -73,8 +73,11 @@ vi.mock('@iconicedu/web/lib/org/builders/org.builder', () => ({
   buildOrgBySlug: (...args: unknown[]) => buildOrgBySlugMock(...args),
 }));
 
-vi.mock('@iconicedu/web/lib/accounts/getOrCreateAccount', () => ({
-  getOrCreateAccount: (...args: unknown[]) => getOrCreateAccountMock(...args),
+// ADR-038 phase 4a: apps/api finds, links or makes the account.
+vi.mock('@iconicedu/web/lib/api/http-client', () => ({
+  createApiClient: () => ({
+    post: (_path: string, _body: unknown) => enterWorkspaceMock(),
+  }),
 }));
 
 vi.mock('@iconicedu/web/lib/accounts/queries/accounts.query', () => ({
@@ -154,7 +157,7 @@ describe('org layout persona flags', () => {
     requireAuthedUserMock.mockReset();
     cookiesMock.mockReset();
     buildOrgBySlugMock.mockReset();
-    getOrCreateAccountMock.mockReset();
+    enterWorkspaceMock.mockReset();
     getAccountByIdMock.mockReset();
     buildSidebarBaseDataMock.mockReset();
     loadSidebarContextMock.mockReset();
@@ -176,7 +179,7 @@ describe('org layout persona flags', () => {
       get: vi.fn(() => undefined),
     });
     buildOrgBySlugMock.mockResolvedValue({ id: 'org-1', slug: 'iconic-academy' });
-    getOrCreateAccountMock.mockResolvedValue({
+    enterWorkspaceMock.mockResolvedValue({
       account: {
         id: 'account-1',
         org_id: 'org-1',

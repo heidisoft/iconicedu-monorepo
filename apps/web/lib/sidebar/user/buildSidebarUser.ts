@@ -1,5 +1,4 @@
 import type {
-  FamilyLinkInviteRow,
   NotificationDefaultsVM,
   NotificationScopedPreferenceVM,
   NotificationPreferenceVM,
@@ -16,18 +15,8 @@ import {
 } from '@iconicedu/web/lib/accounts/mappers/account.mapper';
 import { resolveProfileAvatarUrl } from '@iconicedu/web/lib/profile/avatar-url';
 import { mapBaseProfile } from '@iconicedu/web/lib/profile/mappers/base-profile.mapper';
-import {
-  deriveProfileKind,
-  profileKindFromRoleKey,
-  resolveAvatarSource,
-  resolveExternalAvatarUrl,
-} from '@iconicedu/web/lib/profile/derive';
-import {
-  getAccountById,
-  updateAccountActiveProfile,
-} from '@iconicedu/web/lib/accounts/queries/accounts.query';
+import { getAccountById } from '@iconicedu/web/lib/accounts/queries/accounts.query';
 import { getNotificationDefaults } from '@iconicedu/web/lib/profile/queries/notification-defaults.query';
-import { seedSignupDefaultNotificationPreferences } from '@iconicedu/web/lib/profile/queries/notification-defaults-seed.query';
 import { getNotificationScopedDefaults } from '@iconicedu/web/lib/profile/queries/notification-scoped-defaults.query';
 import { getPresence } from '@iconicedu/web/lib/profile/queries/presence.query';
 import {
@@ -35,22 +24,14 @@ import {
   withProfilePrivateDetails,
 } from '@iconicedu/web/lib/profile/queries/private-details.query';
 import { mapProfilePresenceRowToVM } from '@iconicedu/web/lib/profile/mappers/presence.mapper';
-import {
-  getProfilesByAccountId,
-  insertProfileForAccount,
-  updateProfileAvatar,
-  upsertProfileForAccount,
-} from '@iconicedu/web/lib/profile/queries/profiles.query';
+import { getProfilesByAccountId } from '@iconicedu/web/lib/profile/queries/profiles.query';
 import { getUserRoles } from '@iconicedu/web/lib/profile/queries/roles.query';
 import { buildChildProfile } from '@iconicedu/web/lib/profile/builders/child.builder';
 import { buildEducatorProfile } from '@iconicedu/web/lib/profile/builders/educator.builder';
 import { buildGuardianProfile } from '@iconicedu/web/lib/profile/builders/guardian.builder';
 import { buildStaffProfile } from '@iconicedu/web/lib/profile/builders/staff.builder';
 import { getGuardianFamilyInvites } from '@iconicedu/web/lib/profile/queries/family-link-invites.query';
-import {
-  findFamilyInviteForAccount,
-  mapFamilyLinkInviteRowToVM,
-} from '@iconicedu/web/lib/family/queries/invite.query';
+import { mapFamilyLinkInviteRowToVM } from '@iconicedu/web/lib/family/queries/invite.query';
 
 type PersonaDecisionReason = 'missing-role' | 'already-exists' | 'addable';
 type AddablePersonaKind = 'educator' | 'guardian' | 'child' | 'staff';
@@ -85,9 +66,8 @@ export async function buildSidebarUser(
     app_metadata?: Record<string, unknown>;
   },
   account: { id: string; org_id: string },
-  familyInvite?: FamilyLinkInviteRow | null,
-  profileKindOverride?: UserProfileVM['kind'],
-  effectiveProfileRow?: ProfileRow | null,
+  /** The profile being shown: the person's own, or a child they are viewing as. */
+  effectiveProfileRow: ProfileRow,
 ): Promise<{
   accountVM: UserAccountVM;
   profileVM: UserProfileVM;
@@ -117,26 +97,7 @@ export async function buildSidebarUser(
     userRoles,
   });
 
-  let profileRows = (profilesResponse.data ?? []) as ProfileRow[];
-  let profileRow: ProfileRow | null = null;
-  let createdProfile = false;
-  const externalAvatarUrl = resolveExternalAvatarUrl(user);
-  const inviteRow =
-    familyInvite ??
-    (await findFamilyInviteForAccount({
-      supabase,
-      orgId: account.org_id,
-      accountId: account.id,
-      email: user.email ?? null,
-    }));
-  const accountPrimaryRoleKind = accountRow.data?.primary_role
-    ? profileKindFromRoleKey(accountRow.data.primary_role)
-    : null;
-  const derivedKind =
-    profileKindOverride ??
-    inviteRow?.invited_role ??
-    accountPrimaryRoleKind ??
-    deriveProfileKind(userRoles);
+  const profileRows = (profilesResponse.data ?? []) as ProfileRow[];
   const addableEvaluation = buildAddablePersonaEvaluation({
     userRoles,
     primaryRole: accountRow.data?.primary_role ?? null,
@@ -148,116 +109,15 @@ export async function buildSidebarUser(
     accountId: account.id,
     orgId: account.org_id,
     activeProfileId: accountRow.data?.active_profile_id ?? null,
-    derivedKind,
+    derivedKind: effectiveProfileRow.kind as UserProfileVM['kind'],
     primaryRole: accountRow.data?.primary_role ?? null,
     evaluation: addableEvaluation,
   });
 
-  profileRow =
-    effectiveProfileRow ??
-    profileRows.find((row) => row.id === accountRow.data?.active_profile_id) ??
-    profileRows.find((row) => row.kind === derivedKind) ??
-    profileRows[0] ??
-    null;
-
-  if (
-    !effectiveProfileRow &&
-    (!profileRow || !profileRows.some((row) => row.kind === derivedKind))
-  ) {
-    const upserted = await upsertProfileForAccount(supabase, {
-      orgId: account.org_id,
-      accountId: account.id,
-      kind: derivedKind,
-      avatarSource: externalAvatarUrl ? 'external' : 'seed',
-      avatarUrl: externalAvatarUrl,
-      avatarSeed: user.id,
-      timezone: 'UTC',
-      locale: 'en-US',
-      status: 'active',
-      uiThemeKey: 'teal',
-    });
-
-    if (upserted.error?.code === '42P10') {
-      const fallback = await insertProfileForAccount(supabase, {
-        orgId: account.org_id,
-        accountId: account.id,
-        kind: derivedKind,
-        avatarSource: externalAvatarUrl ? 'external' : 'seed',
-        avatarUrl: externalAvatarUrl,
-        avatarSeed: user.id,
-        timezone: 'UTC',
-        locale: 'en-US',
-        status: 'active',
-        uiThemeKey: 'teal',
-      });
-
-      if (fallback.error) {
-        throw fallback.error;
-      }
-
-      profileRow = fallback.data ?? null;
-      createdProfile = Boolean(profileRow);
-      if (profileRow) {
-        profileRows = [
-          profileRow,
-          ...profileRows.filter((row) => row.id !== profileRow?.id),
-        ];
-      }
-    } else if (upserted.error) {
-      throw upserted.error;
-    } else {
-      profileRow = upserted.data ?? null;
-      createdProfile = Boolean(profileRow);
-      if (profileRow) {
-        profileRows = [
-          profileRow,
-          ...profileRows.filter((row) => row.id !== profileRow?.id),
-        ];
-      }
-    }
-  }
-
-  if (!profileRow) {
-    throw new Error('Profile record missing for authenticated user.');
-  }
-
-  if (!effectiveProfileRow && accountRow.data?.active_profile_id !== profileRow.id) {
-    await updateAccountActiveProfile(supabase, {
-      accountId: account.id,
-      orgId: account.org_id,
-      activeProfileId: profileRow.id,
-      updatedBy: user.id,
-    });
-  }
-
-  if (createdProfile) {
-    const seedResponse = await seedSignupDefaultNotificationPreferences(
-      supabase,
-      profileRow.org_id,
-      profileRow.id,
-    );
-    if (seedResponse.error) {
-      throw seedResponse.error;
-    }
-  }
-
-  if (
-    externalAvatarUrl &&
-    !profileRow.avatar_url &&
-    resolveAvatarSource(profileRow.avatar_source) === 'seed' &&
-    !profileRow.avatar_updated_at
-  ) {
-    const updated = await updateProfileAvatar(supabase, {
-      profileId: profileRow.id,
-      orgId: profileRow.org_id,
-      avatarUrl: externalAvatarUrl,
-      avatarSource: 'external',
-    });
-
-    if (updated.data) {
-      profileRow = updated.data;
-    }
-  }
+  // The account, the active profile and the sign-in photo are settled when the
+  // person enters the workspace (`POST /accounts/enter`, ADR-038 phase 4a), so
+  // building the sidebar only reads.
+  let profileRow = effectiveProfileRow;
 
   const [
     notificationDefaults,

@@ -1,6 +1,7 @@
 import { cache } from 'react';
 import { resolveOrgDashboardPath } from '@iconicedu/web/lib/org/resolve-dashboard-path';
-import { getOrCreateAccount } from '@iconicedu/web/lib/accounts/getOrCreateAccount';
+import type { AccountRow, FamilyLinkInviteRow } from '@iconicedu/shared-types';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { requireAuthedUser } from '@iconicedu/web/lib/auth/requireAuthedUser';
 import { buildUserProfileById } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
 import { getProfileByAccountId } from '@iconicedu/web/lib/profile/queries/profiles.query';
@@ -28,11 +29,11 @@ export const getDashboardAccountContext = cache(async (orgSlug: string) => {
     notFound();
   }
 
-  const { account, invite } = await getOrCreateAccount(supabase, {
-    orgId: requestedOrg.id,
-    authUserId: authUser.id,
-    authEmail: authUser.email ?? null,
-  });
+  // apps/api finds, links or makes the account (ADR-038 phase 4a).
+  const { account, invite } = await createApiClient(supabase).post<{
+    account: AccountRow;
+    invite: FamilyLinkInviteRow | null;
+  }>('/accounts/enter', { orgId: requestedOrg.id });
 
   if (account.org_id !== requestedOrg.id) {
     const destination = await resolveOrgDashboardPath(supabase, account.org_id);

@@ -8,7 +8,6 @@ import type {
   UserOnboardingStatusVM,
   UserProfileVM,
 } from '@iconicedu/shared-types';
-import type { FamilyLinkInviteRow } from '@iconicedu/shared-types';
 
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { buildSidebarUser } from '@iconicedu/web/lib/sidebar/user/buildSidebarUser';
@@ -39,9 +38,7 @@ export async function loadSidebarContext(
     };
     account: { id: string; org_id: string };
     baseSidebarData: Omit<SidebarLeftDataVM, 'user'>;
-    familyInvite?: FamilyLinkInviteRow | null;
-    profileKindOverride?: UserProfileVM['kind'];
-    effectiveProfileRow?: ProfileRow | null;
+    effectiveProfileRow: ProfileRow;
     familySwitchOptions?: SidebarLeftDataVM['user']['familySwitchOptions'];
     isViewingAsChild?: boolean;
     viewingAsProfileId?: string | null;
@@ -59,9 +56,7 @@ export async function loadSidebarContext(
       supabase,
       input.authUser,
       input.account,
-      input.familyInvite ?? null,
-      input.profileKindOverride,
-      input.effectiveProfileRow ?? null,
+      input.effectiveProfileRow,
     );
 
   const directMessages =

@@ -1,3 +1,4 @@
+import { WorkspaceEntryService } from '@iconicedu/api/modules/accounts/workspace-entry.service';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@iconicedu/api/modules/auth/auth.module';
 import { AccountsController } from '@iconicedu/api/modules/accounts/accounts.controller';
@@ -7,6 +8,6 @@ import { ProfileSelfServiceService } from '@iconicedu/api/modules/profiles/profi
 @Module({
   imports: [AuthModule],
   controllers: [AccountsController],
-  providers: [AccountsService, ProfileSelfServiceService],
+  providers: [AccountsService, ProfileSelfServiceService, WorkspaceEntryService],
 })
 export class AccountsModule {}

@@ -259,6 +259,28 @@ mean changing the riskiest path twice.
 - The remaining importers of `accounts.query.ts` and `profiles.query.ts` then move to existing
   endpoints, followed by the admin classroom pages' profile reads.
 
+Phase 4 is built in steps, each committed on its own.
+
+**4a, entering a workspace (built).** Every dashboard request calls `POST /accounts/enter`
+(idempotent, the person's session): it finds their account in the workspace, links one made for
+their email, or creates one, and returns it with their family invite. It also gives the person's own
+active profile their Google photo while it still has the seed photo. This replaces
+`getOrCreateAccount` and the writes `buildSidebarUser` made while it rendered, so building the
+sidebar now only reads. Specs ported the web behaviour, and a live test runs against the database.
+
+- The profile creation, default notification seeding and active-profile update in
+  `buildSidebarUser` never ran: the layout always passed the family-view profile, and an account
+  with no profile already fails earlier, in the active-profile lookup. They were removed, not
+  ported.
+- The photo was adopted onto the profile being shown. A parent viewing as their child could put
+  their own Google photo on a child who had never set one. It now goes only to the person's own
+  active profile.
+- Row-level security lets only org admins insert accounts or read someone else's, so linking an
+  account by email and creating one fail for everyone else, as they did on the web. Accounts are
+  made by onboarding and invites with the service role; whether this path should stay is open.
+
+The baseline went from 26 files to 25 (`invite.query.ts` keeps only its mapper).
+
 **Phase 5, messages, channels and classrooms.**
 
 - Messages:

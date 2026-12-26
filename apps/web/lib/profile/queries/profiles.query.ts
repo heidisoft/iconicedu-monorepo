@@ -83,34 +83,6 @@ export async function getProfileById(supabase: SupabaseClient, profileId: string
     .maybeSingle<ProfileRow>();
 }
 
-export async function upsertProfileForAccount(
-  supabase: SupabaseClient,
-  payload: ProfileInsertPayload,
-) {
-  return supabase
-    .from('profiles')
-    .upsert(
-      {
-        org_id: payload.orgId,
-        account_id: payload.accountId,
-        kind: payload.kind,
-        display_name: payload.displayName ?? null,
-        first_name: null,
-        last_name: null,
-        avatar_source: payload.avatarSource,
-        avatar_url: payload.avatarUrl,
-        avatar_seed: payload.avatarSeed,
-        timezone: payload.timezone,
-        locale: payload.locale,
-        status: payload.status,
-        ui_theme_key: payload.uiThemeKey,
-      },
-      { onConflict: 'org_id,account_id,kind' },
-    )
-    .select(PROFILE_SELECT)
-    .single<ProfileRow>();
-}
-
 export async function insertProfileForAccount(
   supabase: SupabaseClient,
   payload: ProfileInsertPayload,
@@ -162,27 +134,6 @@ export async function insertProfileForAccount(
     })
     .select(PROFILE_SELECT)
     .single<ProfileRow>();
-}
-
-export async function updateProfileAvatar(
-  supabase: SupabaseClient,
-  payload: {
-    profileId: string;
-    orgId: string;
-    avatarUrl: string;
-    avatarSource: string;
-  },
-) {
-  return supabase
-    .from('profiles')
-    .update({
-      avatar_source: payload.avatarSource,
-      avatar_url: payload.avatarUrl,
-    })
-    .eq('id', payload.profileId)
-    .eq('org_id', payload.orgId)
-    .select(PROFILE_SELECT)
-    .maybeSingle<ProfileRow>();
 }
 
 export async function getChildProfilesByAccountIds(

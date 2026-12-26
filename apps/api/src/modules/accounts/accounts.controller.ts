@@ -17,6 +17,7 @@ import {
   ProfileSelfServiceService,
   type AccountContactsInput,
 } from '@iconicedu/api/modules/profiles/profile-self-service.service';
+import { WorkspaceEntryService } from '@iconicedu/api/modules/accounts/workspace-entry.service';
 import {
   extractBearerToken,
   type AuthenticatedRequest,
@@ -27,7 +28,21 @@ export class AccountsController {
   constructor(
     private readonly accountsService: AccountsService,
     private readonly selfService: ProfileSelfServiceService,
+    private readonly workspaceEntry: WorkspaceEntryService,
   ) {}
+
+  /**
+   * Opening a workspace: the person's account there, found, linked or made, and
+   * their family invite (ADR-038 phase 4a). Safe to call on every request.
+   */
+  @Post('enter')
+  @UseGuards(AuthGuard)
+  enter(@Req() req: AuthenticatedRequest, @Body() body: { orgId?: string }) {
+    return this.workspaceEntry.enter(
+      extractBearerToken(req.headers.authorization),
+      typeof body?.orgId === 'string' ? body.orgId : '',
+    );
+  }
 
   /** The web sidebar's contact numbers and channels (ADR-038 phase 3b). */
   @Put(':id/contacts')

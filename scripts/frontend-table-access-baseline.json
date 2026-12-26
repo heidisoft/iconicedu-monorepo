@@ -34,7 +34,6 @@
       "family_link_invites",
       "family_links"
     ],
-    "apps/web/lib/family/queries/invite.query.ts": ["family_link_invites"],
     "apps/web/lib/messages/queries/messages.query.ts": [
       "channel_files",
       "channel_media",
