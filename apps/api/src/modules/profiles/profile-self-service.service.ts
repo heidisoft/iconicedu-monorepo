@@ -349,7 +349,7 @@ export class ProfileSelfServiceService {
     input: EducatorAvailabilityInput,
   ) {
     requireOrg(input);
-    const { error } = await createSupabaseSessionClient(token)
+    const { data, error } = await createSupabaseSessionClient(token)
       .from('educator_availabilities')
       .upsert(
         {
@@ -360,9 +360,22 @@ export class ProfileSelfServiceService {
           availability: input.availability ?? {},
         },
         { onConflict: 'profile_id' },
-      );
+      )
+      .select('class_types, weekly_commitment, availability')
+      .maybeSingle<{
+        class_types: string[] | null;
+        weekly_commitment: number | null;
+        availability: EducatorAvailabilityInput['availability'] | null;
+      }>();
     check(error);
-    return { success: true };
+    if (!data) {
+      throw new InternalServerErrorException('Unable to save your availability.');
+    }
+    return {
+      classTypes: data.class_types ?? null,
+      weeklyCommitment: data.weekly_commitment ?? null,
+      availability: data.availability ?? null,
+    };
   }
 
   /** Marks onboarding finished. The first date stands. */

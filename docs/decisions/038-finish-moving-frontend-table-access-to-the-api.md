@@ -229,10 +229,19 @@ Where the two differed, the joined request takes the better of each, so behaviou
 
 The baseline went from 27 files to 26.
 
-The rest of phase 3:
+**3e, the remaining writes (in progress).** A tutor saving their availability in the sidebar now
+calls `PUT /profiles/:id/educator-availability` (from 3c), which returns what was saved. The web
+action checked the org against the person's first account; the endpoint uses the caller's session
+instead, so row-level security decides, as it did for mobile.
 
-- `lib/profile/queries/roles.query.ts` and `educator.query.ts`, reads and writes together, and
-  the write half of `profiles.query.ts` and `accounts.query.ts`.
+Still to move in phase 3:
+
+- The writes made while signing in and choosing a profile: `getOrCreateAccount` and
+  `api/accounts/activate` (create and link the account, set its status), `add-persona` and
+  `switch-active-persona` (create a profile, set the active one), and the profile and avatar
+  repairs `buildSidebarUser` makes while it renders.
+- `roles.query.ts` (`getUserRoles`, read by the admin guards, the home page and the builders) and
+  the reads left in `educator.query.ts`.
 
 **Phase 4, one endpoint for the signed-in user.**
 

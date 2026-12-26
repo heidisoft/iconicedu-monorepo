@@ -297,12 +297,14 @@ describe('mobile onboarding steps (ADR-038 3c, moved from mobile)', () => {
       weeklyCommitment: 5,
       availability,
     });
-    await service.saveEducatorAvailability('token', ME, {
-      orgId: ORG,
-      classTypes: ['group'],
-      weeklyCommitment: 3,
-      availability,
-    });
+    await expect(
+      service.saveEducatorAvailability('token', ME, {
+        orgId: ORG,
+        classTypes: ['group'],
+        weeklyCommitment: 3,
+        availability,
+      }),
+    ).resolves.toEqual({ classTypes: ['group'], weeklyCommitment: 3, availability });
     expect(session.tables.educator_availabilities).toEqual([
       expect.objectContaining({
         profile_id: ME,

@@ -119,6 +119,11 @@ export const API_ONLY_PATHS = new Map([
     'apps/web/app/api/dashboard/class-requests/',
     'POST /onboarding/class-request on apps/api',
   ],
+  // ADR-038 phase 3e: a tutor's availability.
+  [
+    'apps/web/app/actions/educator-availability.ts',
+    'PUT /profiles/:id/educator-availability on apps/api',
+  ],
 ]);
 
 function apiOnlyReplacement(filePath) {

@@ -1,7 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import type {
-  DayAvailability,
   EducatorAvailabilityRow,
   EducatorProfileBadgeRow,
   EducatorProfileCurriculumTagRow,
@@ -79,37 +78,5 @@ export async function getEducatorAvailability(
     .select(EDUCATOR_AVAILABILITY_SELECT)
     .eq('profile_id', profileId)
     .is('deleted_at', null)
-    .maybeSingle<EducatorAvailabilityRow>();
-}
-
-export type EducatorAvailabilityUpsertInput = {
-  profileId: string;
-  orgId: string;
-  classTypes?: string[] | null;
-  weeklyCommitment?: number | null;
-  availability?: DayAvailability | null;
-  createdBy?: string | null;
-  updatedBy?: string | null;
-};
-
-export async function upsertEducatorAvailability(
-  supabase: SupabaseClient,
-  input: EducatorAvailabilityUpsertInput,
-) {
-  return supabase
-    .from('educator_availabilities')
-    .upsert(
-      {
-        profile_id: input.profileId,
-        org_id: input.orgId,
-        class_types: input.classTypes ?? null,
-        weekly_commitment: input.weeklyCommitment ?? null,
-        availability: input.availability ?? null,
-        created_by: input.createdBy ?? null,
-        updated_by: input.updatedBy ?? null,
-      },
-      { onConflict: 'profile_id' },
-    )
-    .select(EDUCATOR_AVAILABILITY_SELECT)
     .maybeSingle<EducatorAvailabilityRow>();
 }
