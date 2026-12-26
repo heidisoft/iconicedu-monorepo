@@ -68,21 +68,9 @@
     "apps/web/app/api/messages/file-download/route.ts": ["channel_members"],
     "apps/web/app/api/presence/route.ts": ["profile_presence"],
     "apps/web/lib/accounts/queries/accounts.query.ts": ["accounts"],
-    "apps/web/lib/activity-feed/projector/recipient-resolution.ts": [
-      "channel_members",
-      "learning_space_participants"
-    ],
     "apps/web/lib/activity-feed/queries/activity-feed.query.ts": [
       "activity_feed_items",
       "activity_feed_sections"
-    ],
-    "apps/web/lib/activity-feed/suppression/active-conversation-suppression.ts": [
-      "channel_read_state",
-      "profile_presence",
-      "profiles"
-    ],
-    "apps/web/lib/activity-feed/suppression/activity-verb-suppression.ts": [
-      "activity_event_suppression_rules"
     ],
     "apps/web/lib/admin/learning-space-update.ts": [
       "learning_space_channels",
@@ -156,15 +144,7 @@
       "thread_participants",
       "threads"
     ],
-    "apps/web/lib/messages/queries/support-thread-operations.query.ts": [
-      "messages",
-      "profiles",
-      "support_thread_assignments",
-      "threads",
-      "user_roles"
-    ],
     "apps/web/lib/onboarding/queries/status.query.ts": ["user_onboarding_status"],
-    "apps/web/lib/org/has-orgs.ts": ["orgs"],
     "apps/web/lib/org/queries/org.query.ts": ["orgs"],
     "apps/web/lib/profile/queries/active-profile.query.ts": ["profiles"],
     "apps/web/lib/profile/queries/child.query.ts": [
@@ -191,7 +171,6 @@
       "staff_profile_specialties",
       "staff_profiles"
     ],
-    "apps/web/lib/sidebar/direct-message-unread-persistence.ts": ["channel_read_state"],
     "apps/web/lib/sidebar/loadSidebarContext.ts": ["family_link_invites"],
     "apps/web/lib/spaces/builders/learning-space.builder.ts": ["class_schedules"],
     "apps/web/lib/spaces/queries/learning-space-relations.query.ts": [

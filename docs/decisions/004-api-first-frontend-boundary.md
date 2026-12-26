@@ -50,6 +50,8 @@ Reviews and repository guards should reject new `supabase.from(...)` use in `app
 
 Never add entries to the baseline by hand to get a new read past CI.
 
+[ADR-038](038-finish-moving-frontend-table-access-to-the-api.md) sets the phases in which the baseline is emptied.
+
 ## References
 
 - [`AGENTS.md`](../../AGENTS.md)

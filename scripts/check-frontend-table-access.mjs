@@ -36,6 +36,15 @@ export const API_ONLY_PATHS = new Map([
     'apps/web/app/actions/cancel-class-schedule-session.ts',
     'POST /schedules/session/cancel (the API resolves the schedule itself)',
   ],
+  // ADR-038 phase 0: activity projection and suppression run in apps/api only.
+  [
+    'apps/web/lib/activity-feed/projector/',
+    'the activity worker in apps/api (apps/api/src/lib/activity-feed/projector)',
+  ],
+  [
+    'apps/web/lib/activity-feed/suppression/',
+    'the activity worker in apps/api (apps/api/src/lib/activity-feed/suppression)',
+  ],
 ]);
 
 function apiOnlyReplacement(filePath) {
