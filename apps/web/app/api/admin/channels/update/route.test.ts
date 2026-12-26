@@ -4,11 +4,11 @@ import type { ChannelCreatePayload } from '@iconicedu/shared-types';
 import { POST } from '@iconicedu/web/app/api/admin/channels/update/route';
 import { resolveAppUrl } from '@iconicedu/web/lib/config/app-url';
 
-const updateChannelFromPayload = vi.fn();
+const updateAdminChannel = vi.fn();
 const APP_URL = resolveAppUrl();
 
-vi.mock('@iconicedu/web/lib/admin/channel-update', () => ({
-  updateChannelFromPayload: (...args: unknown[]) => updateChannelFromPayload(...args),
+vi.mock('@iconicedu/web/lib/admin/channel-writes', () => ({
+  updateAdminChannel: (...args: unknown[]) => updateAdminChannel(...args),
 }));
 
 describe('POST /api/admin/channels/update', () => {
@@ -51,7 +51,7 @@ describe('POST /api/admin/channels/update', () => {
       capabilities: [],
     };
 
-    updateChannelFromPayload.mockResolvedValueOnce(undefined);
+    updateAdminChannel.mockResolvedValueOnce(undefined);
 
     const response = await POST(
       new Request(`${APP_URL}/api/admin/channels/update`, {
@@ -63,7 +63,7 @@ describe('POST /api/admin/channels/update', () => {
       }),
     );
 
-    expect(updateChannelFromPayload).toHaveBeenCalledWith('channel-1', payload);
+    expect(updateAdminChannel).toHaveBeenCalledWith('channel-1', payload);
     expect(response.status).toBe(200);
     const responsePayload = await response.json();
     expect(responsePayload).toEqual({ success: true });

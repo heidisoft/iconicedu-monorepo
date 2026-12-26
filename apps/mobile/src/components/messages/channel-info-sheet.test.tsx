@@ -107,3 +107,51 @@ describe('channel-info-sheet notification controls', () => {
     expect(__test__.resolveNotificationScopeKind('dm')).toBe('channel');
   });
 });
+
+describe('channel-info-sheet files (ADR-038 5a)', () => {
+  it('shows the files apps/api lists, pictures as images', () => {
+    const items = __test__.toFileItems([
+      {
+        ids: { id: 'file-1', orgId: 'org-1', channelId: 'channel-1' },
+        kind: 'file',
+        url: 'https://signed.example/notes.pdf',
+        storagePath: 'org-1/channel-1/notes.pdf',
+        name: 'notes.pdf',
+        mimeType: 'application/pdf',
+        size: 1200,
+        createdAt: '2026-12-01T00:00:00Z',
+      },
+      {
+        ids: { id: 'media-1', orgId: 'org-1', channelId: 'channel-1' },
+        kind: 'file',
+        url: 'https://signed.example/photo.png',
+        storagePath: 'org-1/channel-1/photo.png',
+        name: 'Image',
+        mimeType: 'image/*',
+        createdAt: '2026-12-02T00:00:00Z',
+      },
+    ]);
+    expect(items).toEqual([
+      {
+        id: 'file-1',
+        name: 'notes.pdf',
+        url: 'https://signed.example/notes.pdf',
+        storagePath: 'org-1/channel-1/notes.pdf',
+        mimeType: 'application/pdf',
+        size: 1200,
+        createdAt: '2026-12-01T00:00:00Z',
+        kind: 'file',
+      },
+      {
+        id: 'media-1',
+        name: 'Image',
+        url: 'https://signed.example/photo.png',
+        storagePath: 'org-1/channel-1/photo.png',
+        mimeType: 'image/*',
+        size: undefined,
+        createdAt: '2026-12-02T00:00:00Z',
+        kind: 'image',
+      },
+    ]);
+  });
+});

@@ -51,3 +51,15 @@ it('keeps the legacy flag-off creation path unchanged', async () => {
   expect(response.status).toBe(200);
   expect(save).not.toHaveBeenCalled();
 });
+
+it('passes on the API refusing a role without create permission', async () => {
+  const { ApiHttpError } = await import('@iconicedu/web/lib/api/http-client');
+  create.mockRejectedValue(
+    new ApiHttpError(403, 'Create classrooms permission required'),
+  );
+  const response = await POST(request());
+  expect(response.status).toBe(403);
+  await expect(response.json()).resolves.toMatchObject({
+    message: 'Create classrooms permission required',
+  });
+});

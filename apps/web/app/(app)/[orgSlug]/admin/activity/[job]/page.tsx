@@ -1,14 +1,10 @@
 import type { Metadata } from 'next';
-import { enableAdminJobStorage } from '@iconicedu/web/flags';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft } from 'lucide-react';
 import {
   ADMIN_JOB_ACTIVITY_KINDS,
   type AdminJobActivityKind,
 } from '@iconicedu/shared-types';
 
-import { Button } from '@iconicedu/ui-web';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { JobActivityDetail } from '@iconicedu/web/app/(app)/[orgSlug]/admin/activity/job-activity-detail';
 import {
@@ -16,6 +12,7 @@ import {
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
 import { getAdminJobActivity } from '@iconicedu/web/lib/admin/job-activity';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 function isJobActivityKind(value: string): value is AdminJobActivityKind {
   return (ADMIN_JOB_ACTIVITY_KINDS as readonly string[]).includes(value);
@@ -48,7 +45,6 @@ export default async function AdminJobActivityDetailPage({
   const overview = await getAdminJobActivity(account.org_id, {
     kind: job,
     limit: 50,
-    includeStorage: await enableAdminJobStorage(),
   });
   const group = overview.groups.find((entry) => entry.kind === job);
 
@@ -57,19 +53,8 @@ export default async function AdminJobActivityDetailPage({
   }
 
   return (
-    <AdminPageShell title={group.title}>
-      <AdminPageHeading
-        title={group.title}
-        description={group.description}
-        actions={
-          <Button asChild variant="outline" size="sm">
-            <Link href={`/${orgSlug}/admin/activity`}>
-              <ArrowLeft className="mr-1 h-4 w-4" />
-              All jobs
-            </Link>
-          </Button>
-        }
-      />
+    <AdminPageShell title={group.title} menu={<AdminAreaMenu area="system" />}>
+      <AdminPageHeading title={group.title} description={group.description} />
       {group.storage && (
         <p className="text-sm text-muted-foreground">
           {group.storage.totalRecords.toLocaleString()} total records ·{' '}

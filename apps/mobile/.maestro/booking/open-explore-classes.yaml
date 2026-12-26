@@ -1,0 +1,48 @@
+appId: ${APP_ID}
+name: Open booking from Explore Classes on Home
+---
+# With booking on, the family suggestion "Request a class" (or the family
+# actions sheet once suggestions are dismissed), and "Explore More Classes" when
+# there are no sessions next week, open Book a class: classes are booked there,
+# and subjects nobody teaches yet are requested there.
+- tapOn: Home.*
+- runFlow:
+    when:
+      visible:
+        id: home-explore-classes
+    commands:
+      - tapOn:
+          id: home-explore-classes
+- runFlow:
+    when:
+      notVisible: 'Need another subject\?'
+    commands:
+      - runFlow:
+          when:
+            visible:
+              id: family-actions-tile
+          commands:
+            - tapOn:
+                id: family-actions-tile
+      - repeat:
+          while:
+            notVisible: Request a class
+          times: 8
+          commands:
+            - tapOn: Next family suggestion
+            # A tap while the card is still moving can skip past a suggestion.
+            - waitForAnimationToEnd
+      - tapOn: Request a class
+      # The card's title and its button share this label; only the button opens booking.
+      - runFlow:
+          when:
+            notVisible: 'Need another subject\?'
+          commands:
+            - tapOn:
+                text: Request a class
+                index: 1
+                optional: true
+- extendedWaitUntil:
+    visible: 'Need another subject\?'
+    timeout: 30000
+- waitForAnimationToEnd

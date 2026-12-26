@@ -118,7 +118,58 @@ describe('NOTIFICATION_REGISTRY', () => {
     expect(route).toBe('/(app)/(tabs)/inbox');
   });
 
+  it('opens Billing with the notice items preselected (TASK-025)', () => {
+    expect(
+      NOTIFICATION_REGISTRY.billing.getRoute({
+        billingQuery: '?family=f1&items=d1%2Cd2',
+      }),
+    ).toBe('/(app)/billing?family=f1&items=d1%2Cd2');
+    expect(NOTIFICATION_REGISTRY.billing.getRoute({})).toBe('/(app)/billing');
+  });
+
+  it('opens Earnings on its month for a tutor earnings statement (TASK-031)', () => {
+    expect(
+      NOTIFICATION_REGISTRY.billing.getRoute({ billingQuery: '?earningsMonth=2026-11' }),
+    ).toBe('/(app)/earnings?month=2026-11');
+    expect(NOTIFICATION_REGISTRY.billing.getRoute({ billingQuery: '?family=f1' })).toBe(
+      '/(app)/billing?family=f1',
+    );
+  });
+
+  it('opens the tutor’s rates for a decision, and the inbox for a request staff review on the web', () => {
+    const route = (tutorRate: string) =>
+      NOTIFICATION_REGISTRY.billing.getRoute({ billingQuery: `?tutorRate=${tutorRate}` });
+    expect(route('approved')).toBe('/(app)/teaching?tab=rates');
+    expect(route('declined')).toBe('/(app)/teaching?tab=rates');
+    expect(route('submitted')).toBe('/(app)/(tabs)/inbox');
+  });
+
+  it('opens the tutor’s cancellation terms for a decision, and the inbox for a request', () => {
+    const route = (step: string) =>
+      NOTIFICATION_REGISTRY.billing.getRoute({
+        billingQuery: `?cancellationTerms=${step}`,
+      });
+    expect(route('approved')).toBe('/(app)/teaching?tab=cancellations');
+    expect(route('declined')).toBe('/(app)/teaching?tab=cancellations');
+    expect(route('submitted')).toBe('/(app)/(tabs)/inbox');
+  });
+
   it('falls back to DEFAULT_NOTIFICATION_ROUTE for unknown prefKeys', () => {
     expect(DEFAULT_NOTIFICATION_ROUTE).toBe('/(app)/(tabs)/inbox');
+  });
+});
+
+describe('community notices', () => {
+  const route = (actionHref?: string) =>
+    NOTIFICATION_REGISTRY['community.notice'].getRoute({ actionHref, channelId: 'c1' });
+
+  it('opens the post that is up, or what is waiting for the person', () => {
+    expect(route('/academy/c/c1')).toBe('/(app)/channel/c1');
+    expect(route('/academy/community')).toBe('/(app)/community');
+  });
+
+  it('leaves deciding to the web, and opens the notice itself from a push', () => {
+    expect(route('/academy/admin/community')).toBe('/(app)/(tabs)/inbox');
+    expect(route()).toBe('/(app)/(tabs)/inbox');
   });
 });

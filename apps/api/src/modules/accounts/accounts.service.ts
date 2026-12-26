@@ -21,7 +21,10 @@ export class AccountsService {
       .from('accounts')
       .select('*')
       .eq('auth_user_id', user.id)
+      // People in several workspaces start in their first one.
       .is('deleted_at', null)
+      .order('created_at', { ascending: true })
+      .limit(1)
       .maybeSingle();
     if (error) throw new InternalServerErrorException(error.message);
     return data;
@@ -130,16 +133,23 @@ export class AccountsService {
           country_code: null,
           country_name: null,
           region: null,
-          city: null,
-          postal_code: null,
-          notes_internal: null,
-          lead_source: null,
           deleted_at: deletedAt,
           updated_at: deletedAt,
         })
         .in('id', profileIds);
       if (profileUpdateError) {
         throw new InternalServerErrorException(profileUpdateError.message);
+      }
+
+      // What staff noted about the person, and where they live, go with the rest.
+      for (const table of ['profile_staff_notes', 'profile_private_details']) {
+        const { error: detailsError } = await serviceSupabase
+          .from(table)
+          .delete()
+          .in('profile_id', profileIds);
+        if (detailsError) {
+          throw new InternalServerErrorException(detailsError.message);
+        }
       }
     }
 
@@ -190,7 +200,9 @@ export class AccountsService {
     const { error } = await supabase
       .from('accounts')
       .update({ status: 'active', updated_at: new Date().toISOString() })
-      .eq('auth_user_id', user.id);
+      .eq('auth_user_id', user.id)
+      // Signing in accepts an invitation; it never lifts a suspension.
+      .eq('status', 'invited');
     if (error) throw new InternalServerErrorException(error.message);
   }
 

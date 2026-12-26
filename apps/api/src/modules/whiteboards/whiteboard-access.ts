@@ -6,7 +6,7 @@ import type {
   WhiteboardRole,
 } from '@iconicedu/shared-types';
 import { platformFeatureFlagKeys } from '@iconicedu/shared-types';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
 export const hashWhiteboardToken = (token: string) =>

@@ -1,11 +1,11 @@
-import { randomUUID } from 'crypto';
-import type { SupabaseClient } from '@supabase/supabase-js';
-
 import { requireAdminAuthContext } from '@iconicedu/web/lib/admin/_auth-context';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-import { buildScheduleRowsForApi } from '@iconicedu/web/lib/admin/learning-space-create';
+import {
+  buildLearningSpaceWriteRequest,
+  buildScheduleRowsForApi,
+} from '@iconicedu/web/lib/admin/learning-space-create';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
-import { getLearningSpaceEditContext } from '@iconicedu/web/lib/api/schedules';
+import { getAdminClassroomDetail } from '@iconicedu/web/lib/api/admin-classrooms';
 import {
   type CanonicalLearningSpaceSchedule,
   buildCanonicalLearningSpaceSchedulesFromExisting,
@@ -19,8 +19,9 @@ import { FEED_MESSAGE_UI_THEME_KEY } from '@iconicedu/web/lib/channels/ui-defaul
 import type {
   ChannelUiDefaultsVM,
   LearningSpaceCreatePayload,
-  LearningSpaceParticipantPayload,
   LearningSpaceSchedulePayload,
+  LearningSpaceWriteRequest,
+  LearningSpaceWriteResult,
 } from '@iconicedu/shared-types';
 
 type ExistingScheduleSnapshot = {
@@ -83,6 +84,8 @@ type NormalizedIncomingSchedule = {
   /** Position in the original incoming `nextSchedules` array — lets callers align
    * pairing results back onto the raw payload without relying on object identity. */
   index: number;
+  /** The saved schedule the form edited, when it named one. */
+  id: string | null;
   startAt: string;
   endAt: string;
   timezone: string | null;
@@ -131,6 +134,7 @@ export type LearningSpaceScheduleDiffPlan = {
 };
 
 type SchedulePairingReason =
+  | 'same_id'
   | 'exact_structural'
   | 'fallback_nearest_same_timezone'
   | 'fallback_nearest_any_timezone';
@@ -299,6 +303,7 @@ function normalizeIncomingSchedulesForCompare(
     return {
       ...buildLearningSpaceScheduleHashBundleFromCanonical(canonical),
       index,
+      id: schedule.id ?? null,
       startAt: canonical.startAt,
       endAt: canonical.endAt,
       timezone: canonical.timezone,
@@ -329,6 +334,20 @@ function pairSchedulesForCompare(
       return candidate.index < currentBest.index ? candidate : currentBest;
     });
   };
+
+  // The form says which schedule each entry edits. The guesses below are for entries
+  // without a saved id, such as one removed and added again.
+  for (let nextIndex = 0; nextIndex < remainingNext.length; ) {
+    const nextItem = remainingNext[nextIndex]!;
+    const index = remainingPrevious.findIndex((item) => item.id === nextItem.id);
+    if (index === -1) {
+      nextIndex += 1;
+      continue;
+    }
+    const matched = remainingPrevious.splice(index, 1)[0]!;
+    pairs.push({ previous: matched, next: nextItem, reason: 'same_id' });
+    remainingNext.splice(nextIndex, 1);
+  }
 
   // Pass 1: exact structural signature match.
   for (let nextIndex = 0; nextIndex < remainingNext.length; ) {
@@ -496,6 +515,27 @@ export function buildLearningSpaceScheduleDiffPlan(input: {
   return plan;
 }
 
+/**
+ * The schedules part of a classroom write: each schedule carries the id of the
+ * existing schedule it updates in place (or null for a new one), and removals are
+ * listed explicitly rather than implied by what is left out.
+ */
+export function buildScheduleWrite(
+  schedules: LearningSpaceSchedulePayload[],
+  plan?: Pick<
+    LearningSpaceScheduleDiffPlan,
+    'previousIdByNextIndex' | 'removedScheduleIds'
+  >,
+): NonNullable<LearningSpaceWriteRequest['schedules']> {
+  return {
+    rows: buildScheduleRowsForApi(schedules).map((row, index) => ({
+      ...row,
+      id: plan?.previousIdByNextIndex[index] ?? null,
+    })),
+    removedScheduleIds: plan?.removedScheduleIds ?? [],
+  };
+}
+
 export async function updateLearningSpaceFromPayload(
   learningSpaceId: string,
   payload: LearningSpaceCreatePayload,
@@ -505,63 +545,27 @@ export async function updateLearningSpaceFromPayload(
   },
 ) {
   const supabase = await createSupabaseServerClient();
-  let orgId: string;
-  let actorProfileId: string;
-
-  if (actorContext) {
-    orgId = actorContext.orgId;
-    actorProfileId = actorContext.actorProfileId;
-  } else {
-    const authContext = await requireAdminAuthContext();
-    orgId = authContext.orgId;
-    actorProfileId = authContext.profileId;
-  }
-  const now = new Date().toISOString();
+  // The API records its own actor; only the org is needed here.
+  const orgId = actorContext
+    ? actorContext.orgId
+    : (await requireAdminAuthContext()).orgId;
   const nextParticipantsSnapshot = payload.participants ?? [];
 
-  const { data: learningSpace, error: learningSpaceError } = await supabase
-    .from('learning_spaces')
-    .select('id, org_id, kind, title, icon_key, subject, description')
-    .eq('id', learningSpaceId)
-    .eq('org_id', orgId)
-    .is('deleted_at', null)
-    .maybeSingle();
-
-  if (learningSpaceError) {
-    throw new Error(learningSpaceError.message);
-  }
-
-  if (!learningSpace) {
+  // apps/api checks the person may view this classroom and returns it with its
+  // primary channel and the edit snapshot. Everything below reads that snapshot
+  // into the exact local shapes the pre-existing diff logic already expects, so
+  // that logic (buildLearningSpaceScheduleDiffPlan, hash comparisons, etc.)
+  // needs no changes.
+  const detail = await getAdminClassroomDetail(supabase, orgId, learningSpaceId);
+  if (!detail) {
     throw new Error('Class not found');
   }
-
-  const { data: channelRow, error: channelError } = await supabase
-    .from('learning_space_channels')
-    .select('channel_id')
-    .eq('org_id', orgId)
-    .eq('learning_space_id', learningSpaceId)
-    .eq('is_primary', true)
-    .is('deleted_at', null)
-    .maybeSingle();
-
-  if (channelError) {
-    throw new Error(channelError.message);
-  }
-
-  const channelId = channelRow?.channel_id;
+  const learningSpace = detail.classroom;
+  const channelId = detail.primaryChannelId;
   if (!channelId) {
     throw new Error('Primary channel not found');
   }
-
-  // Everything below reads apps/api's edit-context response into the exact
-  // local shapes the pre-existing diff logic already expects, so that logic
-  // (buildLearningSpaceScheduleDiffPlan, hash comparisons, etc.) needs no
-  // changes — only the read mechanism moved server-side.
-  const editContext = await getLearningSpaceEditContext(supabase, {
-    orgId,
-    learningSpaceId,
-    channelId,
-  });
+  const editContext = detail.context;
 
   const existingParticipantsResponse = {
     data: editContext.participantProfileIds.map((profileId) => ({
@@ -764,63 +768,18 @@ export async function updateLearningSpaceFromPayload(
     return;
   }
 
-  await updateLearningSpace(supabase, {
-    id: learningSpaceId,
-    orgId,
-    title: payload.basics.title,
-    kind: payload.basics.kind,
-    iconKey: payload.basics.iconKey ?? null,
-    subject: payload.basics.subject ?? null,
-    description: payload.basics.description ?? null,
-    updatedBy: actorProfileId,
-    updatedAt: now,
-  });
-
-  await updateChannel(supabase, {
-    id: channelId,
-    orgId,
-    topic: payload.basics.title,
-    description: payload.basics.description ?? null,
-    iconKey: payload.basics.iconKey ?? null,
-    uiThemeKey: payload.settings?.themeKey ?? null,
-    uiDefaults: nextChannelUiDefaults,
-    liveSession: payload.liveSession ?? null,
-    updatedBy: actorProfileId,
-    updatedAt: now,
-  });
-
-  await replaceLearningSpaceParticipants(supabase, {
-    orgId,
-    learningSpaceId,
-    createdBy: actorProfileId,
-    createdAt: now,
-    participants: payload.participants,
-  });
-
-  await replaceChannelMembers(supabase, {
-    orgId,
-    channelId,
-    createdBy: actorProfileId,
-    createdAt: now,
-    participants: payload.participants,
-  });
-
-  if (hasSemanticScheduleChanges) {
-    await replaceLearningSpaceSchedules(supabase, {
+  // apps/api checks classrooms.update, and classrooms.schedule only when the
+  // schedules changed: roles that cannot change schedules can still edit details.
+  await createApiClient(supabase).put<LearningSpaceWriteResult>(
+    `/admin/learning-spaces/${encodeURIComponent(learningSpaceId)}`,
+    buildLearningSpaceWriteRequest(payload, {
       orgId,
-      learningSpaceId,
-      channelId,
-      createdBy: actorProfileId,
-      createdAt: now,
-      title: payload.basics.title,
-      description: payload.basics.description ?? null,
-      themeKey: payload.settings?.themeKey ?? null,
-      participants: payload.participants,
-      schedules: payload.schedules ?? [],
-      previousIdByNextIndex: scheduleDiffPlan.previousIdByNextIndex,
-      removedScheduleIds: scheduleDiffPlan.removedScheduleIds,
-    });
-  }
+      uiDefaults: nextChannelUiDefaults,
+      schedules: hasSemanticScheduleChanges
+        ? buildScheduleWrite(payload.schedules ?? [], scheduleDiffPlan)
+        : null,
+    }),
+  );
 
   const infoChangeSummaryParts: string[] = [];
   if ((learningSpace.title ?? null) !== (payload.basics.title ?? null)) {
@@ -861,221 +820,4 @@ export async function updateLearningSpaceFromPayload(
   if (hasSemanticScheduleChanges) {
     infoChangeSummaryParts.push('Class schedule has been updated');
   }
-}
-
-type UpdateLearningSpacePayload = {
-  id: string;
-  orgId: string;
-  title: string;
-  kind: string;
-  iconKey: string | null;
-  subject: string | null;
-  description: string | null;
-  updatedBy: string;
-  updatedAt: string;
-};
-
-async function updateLearningSpace(
-  supabase: SupabaseClient,
-  payload: UpdateLearningSpacePayload,
-) {
-  const { error } = await supabase
-    .from('learning_spaces')
-    .update({
-      title: payload.title,
-      kind: payload.kind,
-      icon_key: payload.iconKey,
-      subject: payload.subject,
-      description: payload.description,
-      updated_at: payload.updatedAt,
-      updated_by: payload.updatedBy,
-    })
-    .eq('org_id', payload.orgId)
-    .eq('id', payload.id)
-    .is('deleted_at', null);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-}
-
-type UpdateChannelPayload = {
-  id: string;
-  orgId: string;
-  topic: string;
-  description: string | null;
-  iconKey: string | null;
-  uiThemeKey: string | null;
-  uiDefaults: ChannelUiDefaultsVM | null | undefined;
-  liveSession: LearningSpaceCreatePayload['liveSession'];
-  updatedBy: string;
-  updatedAt: string;
-};
-
-async function updateChannel(supabase: SupabaseClient, payload: UpdateChannelPayload) {
-  const { error } = await supabase
-    .from('channels')
-    .update({
-      topic: payload.topic,
-      description: payload.description,
-      icon_key: payload.iconKey,
-      ui_theme_key: payload.uiThemeKey,
-      ui_defaults: payload.uiDefaults ?? null,
-      live_session_config: toStoredLiveSessionConfig(payload.liveSession),
-      updated_at: payload.updatedAt,
-      updated_by: payload.updatedBy,
-    })
-    .eq('org_id', payload.orgId)
-    .eq('id', payload.id)
-    .is('deleted_at', null);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-}
-
-async function ensureDeleted(
-  request: PromiseLike<{ error: { message: string } | null }>,
-) {
-  const { error } = await request;
-  if (error) {
-    throw new Error(error.message);
-  }
-}
-
-type ReplaceParticipantsPayload = {
-  orgId: string;
-  learningSpaceId: string;
-  participants: LearningSpaceParticipantPayload[];
-  createdBy: string;
-  createdAt: string;
-};
-
-async function replaceLearningSpaceParticipants(
-  supabase: SupabaseClient,
-  payload: ReplaceParticipantsPayload,
-) {
-  await ensureDeleted(
-    supabase
-      .from('learning_space_participants')
-      .delete()
-      .eq('org_id', payload.orgId)
-      .eq('learning_space_id', payload.learningSpaceId),
-  );
-
-  if (!payload.participants.length) {
-    return;
-  }
-
-  const rows = payload.participants.map((participant) => ({
-    id: randomUUID(),
-    org_id: payload.orgId,
-    learning_space_id: payload.learningSpaceId,
-    profile_id: participant.profileId,
-    created_at: payload.createdAt,
-    created_by: payload.createdBy,
-    updated_at: payload.createdAt,
-    updated_by: payload.createdBy,
-  }));
-
-  const { error } = await supabase.from('learning_space_participants').insert(rows);
-  if (error) {
-    throw new Error(error.message);
-  }
-}
-
-type ReplaceChannelMembersPayload = {
-  orgId: string;
-  channelId: string;
-  participants: LearningSpaceParticipantPayload[];
-  createdBy: string;
-  createdAt: string;
-};
-
-async function replaceChannelMembers(
-  supabase: SupabaseClient,
-  payload: ReplaceChannelMembersPayload,
-) {
-  await ensureDeleted(
-    supabase
-      .from('channel_members')
-      .delete()
-      .eq('org_id', payload.orgId)
-      .eq('channel_id', payload.channelId),
-  );
-
-  if (!payload.participants.length) {
-    return;
-  }
-
-  const rows = payload.participants.map((participant) => ({
-    id: randomUUID(),
-    org_id: payload.orgId,
-    channel_id: payload.channelId,
-    profile_id: participant.profileId,
-    joined_at: payload.createdAt,
-    role_in_channel: null,
-    created_at: payload.createdAt,
-    created_by: payload.createdBy,
-    updated_at: payload.createdAt,
-    updated_by: payload.createdBy,
-  }));
-
-  const { error } = await supabase.from('channel_members').insert(rows);
-  if (error) {
-    throw new Error(error.message);
-  }
-}
-
-type ReplaceSchedulesPayload = {
-  orgId: string;
-  learningSpaceId: string;
-  channelId: string;
-  createdBy: string;
-  createdAt: string;
-  title: string;
-  description: string | null;
-  themeKey?: string | null;
-  participants: LearningSpaceParticipantPayload[];
-  schedules: LearningSpaceCreatePayload['schedules'];
-  /** Index-aligned with `schedules`: the real `class_schedules.id` to update in
-   * place, or null/absent for a genuinely new schedule. Omitted entirely for a
-   * fresh learning-space creation, where every schedule is new. */
-  previousIdByNextIndex?: Array<string | null>;
-  /** Existing schedule ids with no match in `schedules` — sent explicitly so
-   * removal is an instruction, not an implicit "anything not resent gets deleted." */
-  removedScheduleIds?: string[];
-};
-
-export async function replaceLearningSpaceSchedules(
-  supabase: SupabaseClient,
-  payload: ReplaceSchedulesPayload,
-) {
-  const api = createApiClient(supabase);
-  const scheduleRows = buildScheduleRowsForApi(payload.schedules ?? []).map(
-    (row, index) => ({
-      ...row,
-      id: payload.previousIdByNextIndex?.[index] ?? null,
-    }),
-  );
-  await api.post('/schedules/learning-space/replace', {
-    orgId: payload.orgId,
-    learningSpaceId: payload.learningSpaceId,
-    channelId: payload.channelId,
-    createdBy: payload.createdBy,
-    title: payload.title,
-    description: payload.description,
-    themeKey: payload.themeKey ?? null,
-    participants: payload.participants
-      .filter((p) => p.kind !== 'system')
-      .map((p) => ({
-        profileId: p.profileId,
-        kind: p.kind,
-        displayName: p.displayName ?? null,
-        avatarUrl: p.avatarUrl ?? null,
-        themeKey: p.themeKey ?? null,
-      })),
-    schedules: scheduleRows,
-    removedScheduleIds: payload.removedScheduleIds ?? [],
-  });
 }

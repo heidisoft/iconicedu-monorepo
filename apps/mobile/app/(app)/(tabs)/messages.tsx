@@ -34,6 +34,7 @@ import Animated, {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { FamilyContactsCard } from '@/components/home/family-contacts-card';
 import {
   BookOpenCheck,
   MessageSquare,
@@ -42,9 +43,12 @@ import {
   User,
   BriefcaseBusiness,
   Sparkles,
+  Compass,
+  LifeBuoy,
 } from 'lucide-react-native';
 import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { useDirectMessages } from '@/hooks/use-direct-messages';
 import { useLearningSpaceChannels } from '@/hooks/use-learning-space-channels';
 import {
@@ -382,6 +386,7 @@ function makeStyles(C: AppColors) {
       flexGrow: 1,
       paddingBottom: 16,
     },
+    contactCard: { paddingHorizontal: 12, paddingBottom: 12 },
     listSearch: {
       height: SEARCH_HIDE_OFFSET + SEARCH_RESTING_GAP,
       paddingHorizontal: 12,
@@ -549,6 +554,14 @@ function makeStyles(C: AppColors) {
       backgroundColor: C.teal,
     },
 
+    browseChannels: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 20,
+      paddingVertical: 16,
+    },
+    browseChannelsText: { fontSize: 15, fontWeight: '500' },
     emptyWrap: {
       flex: 1,
       alignItems: 'center',
@@ -983,7 +996,8 @@ function ChannelRow({
   s: ReturnType<typeof makeStyles>;
   colors: AppColors;
 }) {
-  const isDm = item.kind === 'dm';
+  // Group messages open, read and are named like direct messages.
+  const isDm = item.kind === 'dm' || item.kind === 'group_dm';
   const participants = item.participants ?? [];
 
   // For supervised DMs, show both names and inject a synthetic child participant for the avatar
@@ -1710,7 +1724,9 @@ export default function MessagesScreen() {
   const isEmpty =
     visibleData.length === 0 ||
     visibleData.every((row) => '_type' in row && row._type === 'section-header');
-  const isStaffOrAdmin = profileKind === 'staff';
+  // Archiving is the channels.archive permission, which the API checks too.
+  const { can } = useOrgPermissions();
+  const canArchive = can('channels.archive');
 
   // ── Tile actions (swipe, long-press, "More") ─────────────────────────────
   const queryClient = useQueryClient();
@@ -1733,8 +1749,8 @@ export default function MessagesScreen() {
   );
   const canArchiveConversation = useCallback(
     (channel: ChannelListItem) =>
-      isStaffOrAdmin && (channel.kind === 'dm' || Boolean(channel.is_learning_space)),
-    [isStaffOrAdmin],
+      canArchive && (channel.kind === 'dm' || Boolean(channel.is_learning_space)),
+    [canArchive],
   );
   const confirmArchive = useCallback(
     (channel: ChannelListItem) => {
@@ -1915,7 +1931,7 @@ export default function MessagesScreen() {
       }
       const channel = item as ChannelListItem;
       const isHidden = hiddenChannelIds.has(channel.id);
-      const isDm = channel.kind === 'dm';
+      const isDm = channel.kind === 'dm' || channel.kind === 'group_dm';
       const participants = channel.participants ?? [];
       // For supervised DMs, topic = the partner's name (child is excluded from participants).
       // The DM screen will build "ChildName <> PartnerName" from these two values.
@@ -2133,24 +2149,32 @@ export default function MessagesScreen() {
             snapToEnd={false}
             decelerationRate="normal"
             ListHeaderComponent={
-              <View style={s.listSearch}>
-                <ConversationSearchBar
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  onFocusChange={setSearchFocused}
-                  onCancel={() => {
-                    hideSearchAfterCancel.current = true;
-                  }}
-                  colors={colors}
-                  accessibilityLabel={
-                    activeTab === 'dms'
-                      ? 'Search parents, tutors and direct messages'
-                      : activeTab === 'channels'
-                        ? 'Search classrooms and participants'
-                        : 'Search conversations and participants'
-                  }
-                />
-              </View>
+              <>
+                <View style={s.listSearch}>
+                  <ConversationSearchBar
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
+                    onFocusChange={setSearchFocused}
+                    onCancel={() => {
+                      hideSearchAfterCancel.current = true;
+                    }}
+                    colors={colors}
+                    accessibilityLabel={
+                      activeTab === 'dms'
+                        ? 'Search parents, tutors and direct messages'
+                        : activeTab === 'channels'
+                          ? 'Search classrooms and participants'
+                          : 'Search conversations and participants'
+                    }
+                  />
+                </View>
+                {/* A parent's contact, first in Messages (ADR-029); nothing when there is none. */}
+                {profileKind === 'guardian' && orgId && myProfileId ? (
+                  <View style={s.contactCard}>
+                    <FamilyContactsCard orgId={orgId} profileId={myProfileId} />
+                  </View>
+                ) : null}
+              </>
             }
             ListEmptyComponent={
               <View style={s.emptyWrap}>
@@ -2174,6 +2198,34 @@ export default function MessagesScreen() {
                 onRefresh={onRefresh}
                 tintColor={colors.teal}
               />
+            }
+            ListFooterComponent={
+              activeTab === 'all' ? (
+                <View>
+                  <TouchableOpacity
+                    style={s.browseChannels}
+                    onPress={() => router.push('/channels-browse')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Browse channels"
+                  >
+                    <Compass size={18} color={colors.textMuted} />
+                    <Text style={[s.browseChannelsText, { color: colors.textMuted }]}>
+                      Browse channels
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={s.browseChannels}
+                    onPress={() => router.push('/support')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Support requests"
+                  >
+                    <LifeBuoy size={18} color={colors.textMuted} />
+                    <Text style={[s.browseChannelsText, { color: colors.textMuted }]}>
+                      Support requests
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null
             }
             ItemSeparatorComponent={() => (
               <View style={s.separator}>

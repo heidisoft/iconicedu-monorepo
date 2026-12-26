@@ -36,7 +36,7 @@ export class AssessmentItemsController {
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId);
+    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
     return this.service.listItems(orgId, {
       skillId,
       subjectIds: subjectIds ? subjectIds.split(',').filter(Boolean) : undefined,
@@ -57,7 +57,7 @@ export class AssessmentItemsController {
     @Req() req: AuthenticatedRequest,
     @Param('skillId') skillId: string,
   ) {
-    await requireAssessmentSkillManager(req.user.id, skillId);
+    await requireAssessmentSkillManager(req.user.id, skillId, 'assessments.view');
     return this.service.getSkillCoverage(skillId);
   }
 
@@ -68,7 +68,7 @@ export class AssessmentItemsController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId);
+    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
     return this.service.getItem(id, orgId);
   }
 
@@ -88,7 +88,7 @@ export class AssessmentItemsController {
       estimatedTimeSeconds?: number;
     },
   ) {
-    await requireAssessmentOrgManager(req.user.id, body.orgId);
+    await requireAssessmentOrgManager(req.user.id, body.orgId, 'assessments.author');
     return this.service.createItem(body.orgId, req.user.id, body);
   }
 
@@ -108,7 +108,7 @@ export class AssessmentItemsController {
       estimatedTimeSeconds?: number;
     },
   ) {
-    await requireAssessmentOrgManager(req.user.id, body.orgId);
+    await requireAssessmentOrgManager(req.user.id, body.orgId, 'assessments.author');
     return this.service.updateItem(id, body.orgId, body);
   }
 
@@ -119,7 +119,7 @@ export class AssessmentItemsController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId);
+    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.author');
     return this.service.deleteItem(id, orgId);
   }
 }

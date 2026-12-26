@@ -7,6 +7,9 @@ import Page from '@iconicedu/web/app/(app)/[orgSlug]/c/[channelId]/page';
 const messagesShellMock = vi.fn(() => null);
 const enableThreadReplyFocusRunMock = vi.fn(async () => false);
 const buildChannelByIdMock = vi.fn();
+const getOrgAccessMock = vi.fn(
+  async (): Promise<{ permissions: string[] } | null> => null,
+);
 const enableMessageTypeComposerRunMock = vi.fn(async () => true);
 const enableAiRefineRunMock = vi.fn(async () => true);
 const enableAiSuggestedRepliesRunMock = vi.fn(async () => true);
@@ -23,6 +26,13 @@ vi.mock('@iconicedu/web/app/(app)/[orgSlug]/messages/messages-shell-client', () 
   MessagesShellClient: (props: unknown) => messagesShellMock(props),
 }));
 
+const accessMock = vi.fn(
+  async (): Promise<Record<string, unknown> | null> => ({ mode: 'member' }),
+);
+vi.mock('@iconicedu/web/lib/channels/conversation-access', () => ({
+  getConversationAccess: () => accessMock(),
+}));
+
 vi.mock('@iconicedu/web/app/actions/messages', () => ({
   editTextMessageAction: vi.fn(),
   sendFileMessageAction: vi.fn(),
@@ -32,6 +42,9 @@ vi.mock('@iconicedu/web/app/actions/messages', () => ({
   toggleSavedMessageAction: vi.fn(),
   deleteMessageAction: vi.fn(),
   toggleHiddenMessageAction: vi.fn(),
+  joinChannelAction: vi.fn(),
+  setMessageAcknowledgementAction: vi.fn(),
+  listMessageAcknowledgementsAction: vi.fn(),
 }));
 
 vi.mock('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth', () => ({
@@ -47,6 +60,10 @@ vi.mock('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth', () => ({
 
 vi.mock('@iconicedu/web/lib/channels/builders/channel.builder', () => ({
   buildChannelById: (...args: unknown[]) => buildChannelByIdMock(...args),
+}));
+
+vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
+  getOrgAccess: () => getOrgAccessMock(),
 }));
 
 vi.mock('@iconicedu/web/flags', () => ({
@@ -84,6 +101,7 @@ describe('d/c/[channelId] page', () => {
   it('passes currentUserId to MessagesShell', async () => {
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
+      basics: { kind: 'channel' },
       collections: {
         participants: [{ ids: { accountId: 'account-1' } }],
       },
@@ -106,9 +124,34 @@ describe('d/c/[channelId] page', () => {
     });
   });
 
+  it.each([
+    { permissions: ['channels.view'], hrefs: [] },
+    { permissions: ['channels.update'], hrefs: ['/i/admin/channels/channel-1'] },
+  ])('offers the edit link for $permissions', async ({ permissions, hrefs }) => {
+    messagesShellMock.mockClear();
+    getOrgAccessMock.mockResolvedValueOnce({ permissions });
+    buildChannelByIdMock.mockResolvedValueOnce({
+      ids: { id: 'channel-1', orgId: 'org-1' },
+      basics: { kind: 'channel' },
+      collections: { participants: [] },
+    });
+
+    const element = await Page({
+      params: Promise.resolve({ orgSlug: 'i', channelId: 'channel-1' }),
+    });
+    render(element as React.ReactElement);
+
+    expect(messagesShellMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headerMenuLinks: hrefs.map((href) => expect.objectContaining({ href })),
+      }),
+    );
+  });
+
   it('threads the P1 messaging flags down to MessagesShellClient', async () => {
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
+      basics: { kind: 'channel' },
       collections: {
         participants: [{ ids: { accountId: 'account-1' } }],
       },
@@ -140,6 +183,7 @@ describe('d/c/[channelId] page', () => {
     enableThreadReplyFocusRunMock.mockResolvedValueOnce(true);
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
+      basics: { kind: 'channel' },
       collections: {
         participants: [{ ids: { accountId: 'account-1' } }],
       },
@@ -162,9 +206,34 @@ describe('d/c/[channelId] page', () => {
     });
   });
 
+  it.each([
+    ['a parent in support', 'support', [], true],
+    ['staff who answer support', 'support', ['support.answer'], false],
+    ['another channel', 'general', [], false],
+  ])(
+    'offers asking in confidence for %s: %s',
+    async (_case, purpose, permissions, offerConfidential) => {
+      messagesShellMock.mockClear();
+      getOrgAccessMock.mockResolvedValueOnce({ permissions });
+      buildChannelByIdMock.mockResolvedValueOnce({
+        ids: { id: 'channel-1', orgId: 'org-1' },
+        basics: { kind: 'channel', purpose },
+        collections: { participants: [] },
+      });
+      const element = await Page({
+        params: Promise.resolve({ orgSlug: 'i', channelId: 'channel-1' }),
+      });
+      render(element as React.ReactElement);
+      expect(messagesShellMock).toHaveBeenCalledWith(
+        expect.objectContaining({ offerConfidential }),
+      );
+    },
+  );
+
   it('ignores thread links while thread focus is off', async () => {
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
+      basics: { kind: 'channel' },
       collections: {
         participants: [{ ids: { accountId: 'account-1' } }],
       },
@@ -187,33 +256,22 @@ describe('d/c/[channelId] page', () => {
     });
   });
 
-  it('keeps staff observers writable even when they are not channel participants', async () => {
-    const { getDashboardProfileContext } =
-      await import('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth');
-    vi.mocked(getDashboardProfileContext).mockResolvedValueOnce({
-      profileResponse: { data: { id: 'profile-1' } },
-      currentUserProfile: {
-        kind: 'staff',
-        ids: { id: 'profile-1', orgId: 'org-1', accountId: 'account-1' },
-      } as unknown,
-    });
+  it.each([
+    ['the access apps/api returns', { mode: 'observer', canPost: false }, false],
+    ['read only when it cannot be asked', null, true],
+  ])('passes %s', async (_case, access, readOnly) => {
+    accessMock.mockResolvedValueOnce(access);
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
-      collections: {
-        participants: [{ ids: { accountId: 'account-2' } }],
-      },
+      basics: { kind: 'channel' },
+      collections: { participants: [] },
     });
-
     const element = await Page({
       params: Promise.resolve({ orgSlug: 'iconic-academy', channelId: 'channel-1' }),
     });
     render(element as React.ReactElement);
-    await waitFor(() => {
-      expect(messagesShellMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          readOnly: false,
-        }),
-      );
-    });
+    expect(messagesShellMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ access, readOnly }),
+    );
   });
 });

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { NotificationService } from '@iconicedu/api/modules/events/notification.service';
 import { sendPushNotification } from '@iconicedu/api/lib/notifications/providers/push-provider';
 import { buildNotificationDecision } from '@iconicedu/api/lib/notifications/decision-engine';
@@ -29,12 +30,6 @@ jest.mock('@iconicedu/api/lib/notifications/decision-engine', () => ({
 }));
 jest.mock('@iconicedu/api/lib/notifications/providers/push-provider', () => ({
   sendPushNotification: jest.fn(),
-}));
-jest.mock('@iconicedu/api/lib/notifications/providers/email-provider', () => ({
-  sendEmailNotification: jest.fn(),
-}));
-jest.mock('@iconicedu/api/lib/notifications/providers/sms-provider', () => ({
-  sendSmsNotification: jest.fn(),
 }));
 
 function makeEvent(payload: Record<string, unknown> = {}) {
@@ -309,6 +304,41 @@ describe('NotificationService completion push policy', () => {
     ).resolves.toMatchObject({ suppressed: true, reason: 'no_longer_eligible' });
     expect(sendPushNotification).not.toHaveBeenCalled();
   });
+});
+
+describe('NotificationService channels with no provider (#184)', () => {
+  it.each(['email', 'sms'] as const)(
+    'records %s as not sent and logs it without the message',
+    async (channel) => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      jest.mocked(buildNotificationDecision).mockResolvedValueOnce({
+        deliveryChannels: [channel],
+        reasonCodes: [],
+      } as never);
+      const { supabase } = makeSupabase(makeEvent());
+      await expect(
+        new NotificationService().deliver({
+          supabase: supabase as never,
+          job: {
+            id: 'job-1',
+            org_id: 'org-1',
+            payload: {
+              activityEventId: 'event-1',
+              recipientProfileId: 'profile-1',
+              deliveryChannel: channel,
+              prefKey: 'billing',
+              title: 'Private title',
+              summary: 'Private summary',
+            },
+          } as never,
+        }),
+      ).resolves.toEqual({ suppressed: true, reason: `${channel}_not_connected` });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]![0]).toContain(`No ${channel} provider is connected`);
+      expect(warn.mock.calls[0]![0]).not.toContain('Private');
+      warn.mockRestore();
+    },
+  );
 });
 
 describe('NotificationService silent source events', () => {

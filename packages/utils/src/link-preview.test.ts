@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   extractFirstUrl,
   fetchLinkPreviewMetadata,
+  isPublicAddress,
   isSafeLinkPreviewUrl,
 } from './link-preview';
 
@@ -63,6 +64,90 @@ describe('link-preview helpers', () => {
     await expect(fetchLinkPreviewMetadata('http://127.0.0.1/private')).rejects.toThrow(
       'Unsafe URL for link preview',
     );
+  });
+
+  it('refuses internal names, IPv6 literals, odd ports and credentials', () => {
+    for (const url of [
+      'http://localhost/x',
+      'http://intranet/x',
+      'http://printer.local/x',
+      'http://metadata.google.internal/x',
+      'http://0.0.0.0/x',
+      'http://100.64.0.1/x',
+      'http://172.20.1.1/x',
+      'http://[::1]/x',
+      'http://[fd00::1]/x',
+      'http://example.com:8080/x',
+      'http://user:pw@example.com/x',
+      'http://2130706433/x',
+    ])
+      expect(isSafeLinkPreviewUrl(url)).toBe(false);
+    expect(isSafeLinkPreviewUrl('https://8.8.8.8/x')).toBe(true);
+  });
+
+  it('tells public addresses from private ones', () => {
+    for (const address of ['8.8.8.8', '2606:4700::1111'])
+      expect(isPublicAddress(address)).toBe(true);
+    for (const address of [
+      '10.0.0.1',
+      '127.0.0.1',
+      '::1',
+      'fe80::1',
+      'fd00::1',
+      '::ffff:10.0.0.1',
+      '2001:db8::1',
+    ])
+      expect(isPublicAddress(address)).toBe(false);
+  });
+
+  it('refuses a public name that resolves to a private address', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const metadata = await fetchLinkPreviewMetadata('https://rebind.example/x', {
+      resolveHost: async () => ['10.1.2.3'],
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(metadata.title).toBe('rebind.example');
+  });
+
+  it('connects to the checked address on every hop, never a second DNS answer', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const answers: Record<string, string[]> = {
+      'start.example': ['93.184.216.34'],
+      'next.example': ['93.184.216.35', '93.184.216.36'],
+    };
+    const fetchFrom = vi.fn(async (url: string, _address: string) =>
+      new URL(url).hostname === 'start.example'
+        ? mockResponse({
+            status: 302,
+            headers: { location: 'https://next.example/page' },
+          })
+        : mockResponse({ text: '<title>Pinned</title>' }),
+    );
+    const metadata = await fetchLinkPreviewMetadata('https://start.example/x', {
+      resolveHost: async (host) => answers[host] ?? [],
+      fetchFrom: fetchFrom as never,
+    });
+    expect(metadata.title).toBe('Pinned');
+    expect(fetchFrom.mock.calls.map(([url, address]) => [url, address])).toEqual([
+      ['https://start.example/x', '93.184.216.34'],
+      ['https://next.example/page', '93.184.216.35'],
+    ]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('decodes each entity once, so an escaped entity stays text', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        mockResponse({
+          text: '<title>Tom &amp; Jerry &amp;lt;b&amp;gt; &quot;x&quot;</title>',
+        }),
+      ),
+    );
+    const metadata = await fetchLinkPreviewMetadata('https://example.com/entities');
+    expect(metadata.title).toBe('Tom & Jerry &lt;b&gt; "x"');
   });
 
   it('fetches og metadata and resolves relative asset urls', async () => {

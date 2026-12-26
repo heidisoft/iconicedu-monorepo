@@ -272,4 +272,21 @@ describe('mapRowToMessageVM', () => {
     });
     expect(result.social).toEqual({ reactions: [] });
   });
+
+  it('marks urgent announcements and ones that ask to be confirmed', () => {
+    expect(mapRowToMessageVM(makeRow(), { text: 'Hi' }, []).notice).toBeUndefined();
+    expect(
+      mapRowToMessageVM(makeRow({ is_urgent: true }), { text: 'Closed today' }, [])
+        .notice,
+    ).toEqual({
+      urgent: true,
+      asksAcknowledgement: false,
+      acknowledgedByMe: false,
+      acknowledgedCount: 0,
+    });
+    expect(
+      mapRowToMessageVM(makeRow({ asks_acknowledgement: true }), { text: 'Read me' }, [])
+        .notice?.asksAcknowledgement,
+    ).toBe(true);
+  });
 });

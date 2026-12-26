@@ -1,32 +1,25 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { permanentRedirect } from 'next/navigation';
 
-import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
-import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-import { UsersTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/users-table';
-import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
+import { renderUsersViewPage } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/users-view-page';
+import {
+  resolveUserView,
+  userListHref,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/user-views';
 
 export const metadata: Metadata = {
   title: 'Admin · Users',
-  description: 'Manage enrolled users, families, educators, and staff.',
 };
 
 export default async function AdminUsersPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ orgSlug: string }>;
+  searchParams?: Promise<{ view?: string | string[] }>;
 }) {
   const { orgSlug } = await params;
-  const supabase = await createSupabaseServerClient();
-  const org = await buildOrgBySlug(supabase, orgSlug);
-
-  if (!org) {
-    notFound();
-  }
-
-  return (
-    <AdminPageShell title="Users">
-      <UsersTable orgSlug={orgSlug} />
-    </AdminPageShell>
-  );
+  const view = resolveUserView((await searchParams)?.view);
+  if (view !== 'all') permanentRedirect(userListHref(orgSlug, view));
+  return renderUsersViewPage(orgSlug, 'all');
 }

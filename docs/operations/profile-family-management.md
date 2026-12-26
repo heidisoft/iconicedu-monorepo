@@ -97,16 +97,39 @@ name and class details. Do not manually delete class participation to bypass thi
 check. Assignment writes and removal lock the profile to prevent concurrent
 enrollment from assigning a removed child.
 
-`profile_change_events` records actor account, entity, timestamp and before/after
-snapshots for profile, child detail, grade, family-link and invitation writes,
-including account creation and email assignment. Triggers write
-history in the same transaction as each mutation. This contains personal data:
-only organization administrators may read history; authenticated users cannot
-insert, update or delete events. Service-originated changes attribute the actor
+The `record_profile_change` trigger writes `profile.created`, `profile.updated` and
+`profile.deleted` events to `audit_events` ([audit log](audit-log.md)) for profile,
+child detail, grade, family-link and invitation writes, including account creation
+and email assignment. Each event keeps the actor account, the entity, the time and
+only the fields that changed, in the same transaction as the change. This contains
+personal data: only the API reads it, through the audit log's permission rules, and
+no role may change or delete events. Service-originated changes attribute the actor
 through server-owned audit fields. Profile settings and child-detail edits use a
 single database transaction; child creation uses the existing API's compensating
 cleanup on failure, whose writes are also audited. Never copy audit snapshots
 into application logs or support messages.
+
+Members of an organization read each other's profiles (names and avatars appear across
+chats), and read them whole: `select('*')` on `profiles` works with the user's session.
+What staff note about a person (`notes_internal`, `lead_source`) is in
+`profile_staff_notes`, which only the API's service role can read or write
+(`20261230050000_profile_staff_notes_own_table.sql`). Don't keep something staff-only as a
+column on `profiles` with a column revoke: Postgres then refuses every `select *` on the
+table, including PostgREST's embedded `profiles(*)`. `profile-columns.live.db.spec.ts`
+fails if any `profiles` column is unreadable to signed-in users.
+
+A person's city and postal code are private to them and their guardians. They live in
+`profile_private_details` (`20261230060000_profile_address_private.sql`), whose row-level
+policy lets a signed-in user read a row only when `can_edit_family_profile()` allows it
+(their own profile, or a child they look after); nobody writes it with their session.
+Country and region stay on `profiles` and remain visible to other members. apps/api adds
+`city` and `postal_code` to the profile rows it returns, reading the table with the
+caller's session so the policy decides (`apps/api/src/lib/profile/private-details.ts`);
+other members get `null`. `get_profile_settings` and `save_profile_settings` read and
+write the table, and location saves (`PUT /profiles/:id/location`, which the web sidebar
+now uses) write it with the service role after the profiles update succeeds. Staff see
+the values on the admin person page, which apps/api loads with the service role.
+`profile-private-details.live.db.spec.ts` covers who may read them.
 
 Apply `20261126170000_profile_family_settings.sql`,
 `20261126190000_profile_section_updates.sql` and
@@ -149,31 +172,18 @@ suggestion visible and offers a retry.
 
 The same parent Overview suggestion stack also offers **Request a class** when a
 child profile is available. It uses a flat mint surface with a dark variant, and
-opens the existing first-time Explore Classes sheet. Student and subject selection,
-request validation, the authenticated onboarding class-request endpoint and the
-resulting request conversation are shared with the original homepage CTA. Parents
-can request another class even when they already have active subjects. The slide
+opens Book a class, where families book a class or request one nobody can book
+yet (see
+[Tutoring Booking And Billing](tutoring-booking-billing.md#book-or-request-one-place-in-booking)).
+Parents can request another class even when they already have active subjects. The slide
 is independent of the referral flag; parent-role and child-view restrictions still
 apply to the entire stack. Per-suggestion dismissals remain respected.
 
-Add child and Request a class homepage suggestions first open introductory native
-sheets matching the referral explainer: colored hero, required information, next
-steps and a fixed continue action. Add child also links to Invite by email. Closing
-an intro creates no profile or request. Continuing closes the intro before opening
-the existing form; iOS waits for native dismissal before presenting another sheet.
-Child creation retains its final confirmation. Class requests retain the existing
-Explore Classes form and request-conversation behavior.
-
-The Explore Classes form has no hero banner of its own; the intro sheet carries
-it. The form opens with a one-line note that the team will reach out in Messages.
-A Tutor choice defaults to "Help me find a tutor". Choosing "I have a specific
-tutor in mind" requires the tutor's name and offers an optional "Who referred
-this tutor?" field (each at most 120 characters). The API ignores a referrer
-without a tutor name and adds both to the request message staff receive. Above
-the submit button, a "What happens next" card explains that the request opens a
-private conversation with the team, someone will message the family (naming the
-requested tutor when given), and nothing is booked or charged until they
-confirm.
+The Add child suggestion first opens an introductory native sheet matching the referral explainer: colored hero, required information, next
+steps and a fixed continue action. It also links to Invite by email. Closing
+the intro creates no profile. Continuing closes the intro before opening the
+existing form; iOS waits for native dismissal before presenting another sheet.
+Child creation retains its final confirmation.
 
 The suggestion carousel gives one gentle upward peek and a soft spring return,
 after 2.2 seconds on its first visible,
@@ -185,20 +195,9 @@ repeat or run while the homepage is unfocused or the app is backgrounded. Reduce
 Motion and screen-reader users keep manual controls. The carousel keeps its
 existing height, paging, navigation controls and dismissal preference.
 
-Explore Classes uses a native page sheet with a left-side close action, a mint
-header, larger text and a fixed Submit request button above the safe area and
-keyboard. Students and Subjects open searchable multi-select sheets rather than
-chips. Done applies a local selection draft; Cancel/native Back preserves the
-previous choices. Multiple students/subjects and the custom Other subject remain
-supported. Learning goals and special requirements are optional text areas. No
-request is written until Submit request; duplicate submissions are guarded, failed
-requests retain the draft for retry, and successful submission opens the same
-request conversation. The homepage empty state and suggestion intro share this
-single form component.
-
 A permanent **More for your family** tile sits after the other Overview metrics for
 parents outside child view. It opens an action list linking to the same referral,
-Add child and class-request introductions, including dismissed suggestions.
+Add child introduction and Book a class, including dismissed suggestions.
 Referral actions remain behind `enable-parent-referrals`; class requests require a
 child profile. This tile is independent of suggestion dismissal preferences.
 

@@ -7,7 +7,7 @@ import { resolveAppUrl } from '@iconicedu/web/lib/config/app-url';
 const createAdminChannel = vi.fn();
 const APP_URL = resolveAppUrl();
 
-vi.mock('@iconicedu/web/lib/admin/channel-create', () => ({
+vi.mock('@iconicedu/web/lib/admin/channel-writes', () => ({
   createAdminChannel: (input: unknown) => createAdminChannel(input),
 }));
 

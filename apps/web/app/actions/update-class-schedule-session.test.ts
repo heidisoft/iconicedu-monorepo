@@ -5,7 +5,6 @@ import { toOccurrenceKeyInTimezone } from '@iconicedu/web/lib/admin/learning-spa
 const createSupabaseServerClientMock = vi.fn();
 const buildOrgBySlugMock = vi.fn();
 const getAccountByAuthUserIdInOrgMock = vi.fn();
-const getProfileByAccountIdMock = vi.fn();
 const getLearningSpaceDetailMock = vi.fn();
 const getClassScheduleSessionContextMock = vi.fn();
 const apiPostMock = vi.fn();
@@ -30,10 +29,6 @@ vi.mock('@iconicedu/web/lib/accounts/queries/accounts.query', () => ({
     getAccountByAuthUserIdInOrgMock(...args),
 }));
 
-vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
-  getProfileByAccountId: (...args: unknown[]) => getProfileByAccountIdMock(...args),
-}));
-
 vi.mock('@iconicedu/web/lib/admin/learning-space-detail', async () => {
   const actual = await vi.importActual<
     typeof import('@iconicedu/web/lib/admin/learning-space-detail')
@@ -54,6 +49,13 @@ vi.mock('next/cache', () => ({
 }));
 
 import { updateClassScheduleSessionAction } from './update-class-schedule-session';
+
+const { hasOrgPermissionMock } = vi.hoisted(() => ({
+  hasOrgPermissionMock: vi.fn(async () => true as boolean | null),
+}));
+vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
+  mayUseOnSomeRecord: (...args: unknown[]) => hasOrgPermissionMock(...args),
+}));
 
 function createServerSupabase() {
   return {
@@ -147,7 +149,6 @@ describe('updateClassScheduleSessionAction', () => {
     getClassScheduleSessionContextMock.mockReset();
     buildOrgBySlugMock.mockReset();
     getAccountByAuthUserIdInOrgMock.mockReset();
-    getProfileByAccountIdMock.mockReset();
     getLearningSpaceDetailMock.mockReset();
     apiPostMock.mockReset();
     revalidatePathMock.mockReset();
@@ -157,9 +158,6 @@ describe('updateClassScheduleSessionAction', () => {
     buildOrgBySlugMock.mockResolvedValue({ id: 'org-1', slug: 'iconic-academy' });
     getAccountByAuthUserIdInOrgMock.mockResolvedValue({
       data: { id: 'account-1', org_id: 'org-1', primary_role: 'owner' },
-    });
-    getProfileByAccountIdMock.mockResolvedValue({
-      data: { id: 'profile-1' },
     });
     apiPostMock.mockResolvedValue({ success: true, mode: 'recurring' });
   });
@@ -260,10 +258,8 @@ describe('updateClassScheduleSessionAction', () => {
     });
   });
 
-  it('rejects non-staff non-owner profiles', async () => {
-    getAccountByAuthUserIdInOrgMock.mockResolvedValue({
-      data: { id: 'account-1', org_id: 'org-1', primary_role: 'guardian' },
-    });
+  it('rejects a role without the class-schedule permission', async () => {
+    hasOrgPermissionMock.mockResolvedValueOnce(false);
 
     await expect(
       updateClassScheduleSessionAction({
@@ -275,7 +271,7 @@ describe('updateClassScheduleSessionAction', () => {
         endTime: '12:45',
         timezone: 'America/New_York',
       }),
-    ).rejects.toThrow('Only staff or owner users can edit sessions.');
+    ).rejects.toThrow('Your role can’t edit class sessions.');
   });
 
   it('passes silent reschedule intent to the API', async () => {

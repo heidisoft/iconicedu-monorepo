@@ -1,3 +1,4 @@
+import type { ConversationAccessVM } from '@iconicedu/shared-types';
 import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 
@@ -14,6 +15,11 @@ const mockQueryClient = {
   refetchQueries: jest.fn(),
 };
 const mockUseOnlineProfileIds = jest.fn(() => new Map());
+// Flags come from PostHog only (ADR-034); tests choose them here.
+const mockEnabledFlags = new Set<string>();
+jest.mock('@/hooks/use-mobile-feature-flag', () => ({
+  useMobileFeatureFlag: (key: string) => mockEnabledFlags.has(key),
+}));
 const mockUseProfilePresenceSummary = jest.fn(() => ({
   status: 'offline',
   lastSeenAt: null,
@@ -32,6 +38,19 @@ jest.mock('@react-navigation/native', () => ({
 jest.mock('@tanstack/react-query', () => ({
   useQuery: (...args: unknown[]) => mockUseQuery(...args),
   useQueryClient: () => mockQueryClient,
+}));
+
+let mockAccess: Partial<ConversationAccessVM> | null = null;
+jest.mock('@/hooks/use-conversation-access', () => ({
+  useConversationAccess: () => ({
+    access: mockAccess,
+    isReadOnly: mockAccess ? !mockAccess.isMember : false,
+    canPost: mockAccess?.canPost ?? true,
+    canReply: mockAccess?.canReply ?? true,
+    canReact: mockAccess?.canReact ?? true,
+    canPin: false,
+    canModerate: false,
+  }),
 }));
 
 jest.mock('@/hooks/use-account', () => ({
@@ -231,7 +250,42 @@ describe('DmConversationScreen — supervised read-only mode', () => {
     renderScreen();
 
     expect(screen.getByText('MessageInput')).toBeTruthy();
-    expect(screen.queryByText(/read-only mode/i)).toBeNull();
+    expect(screen.queryByTestId('conversation-closed-note')).toBeNull();
+  });
+
+  it('says that staff can review a direct message with every flag off', () => {
+    mockUseLocalSearchParams.mockReturnValue({ channelId: 'ch-1' });
+    mockDmMeta(makeDmMeta({ kind: 'dm' }));
+
+    renderScreen();
+
+    expect(screen.getByText(/staff can review this conversation/)).toBeTruthy();
+  });
+
+  it('says that staff can review a group message', () => {
+    mockUseLocalSearchParams.mockReturnValue({ channelId: 'ch-1' });
+    mockDmMeta(makeDmMeta({ kind: 'group_dm' }));
+
+    renderScreen();
+
+    expect(screen.getByText(/staff can review this conversation/)).toBeTruthy();
+  });
+
+  it('shows the review notice while the conversation is still loading', () => {
+    mockUseLocalSearchParams.mockReturnValue({ channelId: 'ch-1', topic: 'Alice' });
+
+    renderScreen();
+
+    expect(screen.getByText(/staff can review this conversation/)).toBeTruthy();
+  });
+
+  it('leaves the review notice out of a conversation staff cannot review', () => {
+    mockUseLocalSearchParams.mockReturnValue({ channelId: 'ch-1' });
+    mockDmMeta(makeDmMeta({ kind: 'channel' }));
+
+    renderScreen();
+
+    expect(screen.queryByText(/staff can review this conversation/)).toBeNull();
   });
 
   it('refetches messages when the screen is focused', () => {
@@ -254,7 +308,7 @@ describe('DmConversationScreen — supervised read-only mode', () => {
 
     renderScreen();
 
-    expect(screen.getByText(/read-only mode/i)).toBeTruthy();
+    expect(screen.getByTestId('conversation-closed-note')).toBeTruthy();
     expect(screen.queryByText('MessageInput')).toBeNull();
   });
 
@@ -305,6 +359,19 @@ describe('DmConversationScreen — supervised read-only mode', () => {
     expect(mockUseOnlineProfileIds).toHaveBeenCalledWith('org-1', 'prof-1', [
       'partner-1',
     ]);
+  });
+
+  it('is read only, with the reason, for staff watching the conversation', () => {
+    mockUseLocalSearchParams.mockReturnValue({ channelId: 'ch-1' });
+    mockAccess = { isMember: false, canPost: false, reason: 'observer' };
+    renderScreen();
+    mockAccess = null;
+
+    expect(screen.queryByText('MessageInput')).toBeNull();
+    expect(screen.getByText(/viewing this conversation as staff/)).toBeTruthy();
+    expect(mockConversationHeader).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isReadOnly: true }),
+    );
   });
 
   it('returns null when channelId is missing', () => {

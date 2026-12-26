@@ -12,9 +12,14 @@ import type {
 import { ScheduleDisplayTimeZoneProvider } from '@iconicedu/ui-web/components/shared/schedule-display-timezone-context';
 import type { DisplayClassScheduleVM } from '@iconicedu/ui-web/lib/class-schedule-utils';
 import { toScheduleDisplayDate } from '@iconicedu/ui-web/lib/schedule-display-timezone';
-import { cancelClassScheduleSessionAction } from '@iconicedu/web/app/actions/cancel-class-schedule-session';
-import { updateClassScheduleSessionAction } from '@iconicedu/web/app/actions/update-class-schedule-session';
-import { splitClassScheduleSessionAction } from '@iconicedu/web/app/actions/split-class-schedule-session';
+import { MyLessonActionsProvider } from '@iconicedu/web/components/lessons/my-lesson-actions-provider';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { lessonsApi } from '@iconicedu/web/lib/lessons/lessons.api';
+import {
+  cancelStaffSession,
+  editStaffSession,
+} from '@iconicedu/web/lib/lessons/staff-session-changes';
+import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import {
   applyCancelledSessionToSchedules,
   applyUpdatedSessionToSchedules,
@@ -24,6 +29,7 @@ import {
 
 type ClassScheduleClientProps = {
   events: ClassScheduleVM[];
+  orgId: string;
   orgSlug: string;
   canCancelSessions: boolean;
   canEditSessions: boolean;
@@ -32,6 +38,7 @@ type ClassScheduleClientProps = {
 
 export function ClassScheduleClient({
   events,
+  orgId,
   orgSlug,
   canCancelSessions,
   canEditSessions,
@@ -72,22 +79,28 @@ export function ClassScheduleClient({
     setScheduleEvents(events);
   }, [events]);
 
+  const targetOf = (event: DisplayClassScheduleVM) => ({
+    orgSlug,
+    scheduleId: getBaseScheduleId(event.ids.id),
+    occurrenceKey: getEventOccurrenceKey(event),
+  });
+
   const handleCancelSession = async (
     event: DisplayClassScheduleVM,
     input: CancelSessionActionInput,
   ) => {
     try {
-      const result = await cancelClassScheduleSessionAction({
-        orgSlug,
-        scheduleId: getBaseScheduleId(event.ids.id),
-        occurrenceKey: getEventOccurrenceKey(event),
-        reason: input.reason,
-      });
-
-      setScheduleEvents((currentEvents) =>
-        applyCancelledSessionToSchedules(currentEvents, result),
+      const api = lessonsApi(createApiClient(createSupabaseBrowserClient()), orgId);
+      const { message, result } = await cancelStaffSession(
+        targetOf(event),
+        input,
+        api.staffCancel,
       );
-      toast.success('Session cancelled.');
+      if (result)
+        setScheduleEvents((currentEvents) =>
+          applyCancelledSessionToSchedules(currentEvents, result),
+        );
+      toast.success(message);
       startTransition(() => router.refresh());
     } catch (error) {
       toast.error(
@@ -102,58 +115,14 @@ export function ClassScheduleClient({
     input: EditSessionActionInput,
   ): Promise<EditSessionOutcome | void> => {
     try {
-      if (input.scope === 'thisAndFollowing') {
-        const splitResult = await splitClassScheduleSessionAction({
-          orgSlug,
-          scheduleId: getBaseScheduleId(event.ids.id),
-          occurrenceKey: getEventOccurrenceKey(event),
-          date: input.date,
-          startTime: input.startTime,
-          endTime: input.endTime,
-          timezone: input.timezone,
-          reason: input.reason,
-          confirmDropFutureOverrides: input.confirmDropFutureOverrides,
-        });
-
-        if ('requiresConfirmation' in splitResult) {
-          return splitResult;
-        }
-
-        // The series was split into two schedule ids — refetch rather than
-        // patch scheduleEvents in place.
-        toast.success('Session updated. Future sessions moved to the new day.');
-        startTransition(() => router.refresh());
-        return;
-      }
-
-      const result = await updateClassScheduleSessionAction({
-        orgSlug,
-        scheduleId: getBaseScheduleId(event.ids.id),
-        occurrenceKey: getEventOccurrenceKey(event),
-        date: input.date,
-        startTime: input.startTime,
-        endTime: input.endTime,
-        timezone: input.timezone,
-        reason: input.reason,
-        scope: input.scope === 'all' ? 'all' : 'occurrence',
-        confirmDropFutureOverrides: input.confirmDropFutureOverrides,
-      });
-
-      if ('requiresConfirmation' in result) {
-        return result;
-      }
-
-      if (input.scope === 'all') {
-        // The whole recurrence rule changed — refetch rather than patch.
-        toast.success('Series updated.');
-        startTransition(() => router.refresh());
-        return;
-      }
-
-      setScheduleEvents((currentEvents) =>
-        applyUpdatedSessionToSchedules(currentEvents, result),
-      );
-      toast.success('Session updated.');
+      const { confirm, message, result } = await editStaffSession(targetOf(event), input);
+      if (confirm) return confirm;
+      // A series edit has no single result; the refresh shows it.
+      if (result)
+        setScheduleEvents((currentEvents) =>
+          applyUpdatedSessionToSchedules(currentEvents, result),
+        );
+      toast.success(message);
       startTransition(() => router.refresh());
     } catch (error) {
       toast.error(
@@ -165,21 +134,28 @@ export function ClassScheduleClient({
 
   return (
     <ScheduleDisplayTimeZoneProvider timezone={timezone}>
-      <div className="flex flex-col h-[calc(100vh-3.5rem)]">
-        <DashboardHeader title="Calendar" />
-        <ClassScheduleContainer
-          currentDate={currentDate}
-          view={view}
-          onViewChange={setView}
-          onDateSelect={setCurrentDate}
-          events={scheduleEvents}
-          canCancelSessions={canCancelSessions}
-          canEditSessions={canEditSessions}
-          editFullScheduleHref={canEditSessions ? `/${orgSlug}/admin/classrooms` : null}
-          onCancelSession={handleCancelSession}
-          onEditSession={handleEditSession}
-        />
-      </div>
+      <MyLessonActionsProvider
+        orgId={orgId}
+        orgSlug={orgSlug}
+        canManageSessions={canCancelSessions}
+        timeZone={timezone}
+      >
+        <div className="flex flex-col h-[calc(100vh-3.5rem)]">
+          <DashboardHeader title="Calendar" />
+          <ClassScheduleContainer
+            currentDate={currentDate}
+            view={view}
+            onViewChange={setView}
+            onDateSelect={setCurrentDate}
+            events={scheduleEvents}
+            canCancelSessions={canCancelSessions}
+            canEditSessions={canEditSessions}
+            editFullScheduleHref={canEditSessions ? `/${orgSlug}/admin/classrooms` : null}
+            onCancelSession={handleCancelSession}
+            onEditSession={handleEditSession}
+          />
+        </div>
+      </MyLessonActionsProvider>
     </ScheduleDisplayTimeZoneProvider>
   );
 }

@@ -1,8 +1,27 @@
 export * from '@iconicedu/ui-web/components/sidebar/sidebar-left';
+export {
+  EducatorProfileTab,
+  type EducatorProfileFields,
+} from '@iconicedu/ui-web/components/sidebar/user-settings/educator-profile-tab';
+export { EducatorAvailabilityTab } from '@iconicedu/ui-web/components/sidebar/user-settings/educator-availability-tab';
+export { StaffProfileTab } from '@iconicedu/ui-web/components/sidebar/user-settings/staff-profile-tab';
+export {
+  ProfileSaveBar,
+  useProfileDraft,
+} from '@iconicedu/ui-web/components/sidebar/user-settings/components/profile-save-bar';
+export * from '@iconicedu/ui-web/components/sidebar/user-settings/profile-country-options';
+export {
+  BIRTH_YEAR_OPTIONS,
+  COMMUNICATION_STYLE_OPTIONS,
+  MOTIVATION_STYLE_OPTIONS,
+  INTEREST_OPTIONS,
+  STRENGTH_OPTIONS,
+  LEARNING_PREFERENCES_OPTIONS,
+} from '@iconicedu/ui-web/components/sidebar/user-settings/student-profile-tab';
 export * from '@iconicedu/ui-web/components/login-form';
 export * from '@iconicedu/ui-web/components/sidebar/nav-learning-spaces';
-export * from '@iconicedu/ui-web/components/sidebar/nav-secondary';
 export * from '@iconicedu/ui-web/components/sidebar/nav-user';
+export type { WorkspaceNavigation } from '@iconicedu/ui-web/components/sidebar/workspace-menu';
 export * from '@iconicedu/ui-web/components/otp-form';
 export * from '@iconicedu/ui-web/components/theme-toggle';
 export * from '@iconicedu/ui-web/ui/avatar';
@@ -37,6 +56,7 @@ export * from '@iconicedu/ui-web/ui/field';
 export * from '@iconicedu/ui-web/ui/scroll-area';
 export * from '@iconicedu/ui-web/ui/empty';
 export * from '@iconicedu/ui-web/providers/theme-provider';
+export * from '@iconicedu/ui-web/providers/app-link';
 export * from '@iconicedu/ui-web/ui/badge';
 export * from '@iconicedu/ui-web/ui/alert-dialog';
 export * from '@iconicedu/ui-web/ui/skeleton';
@@ -52,6 +72,9 @@ export { FingerprintIcon } from 'lucide-react';
 export * from '@iconicedu/ui-web/components/branding';
 export * from '@iconicedu/ui-web/components/messages/messages-container';
 export * from '@iconicedu/ui-web/components/messages/messages-shell';
+export * from '@iconicedu/ui-web/components/messages/message-report-provider';
+export * from '@iconicedu/ui-web/components/messages/community-message-provider';
+export * from '@iconicedu/ui-web/components/messages/join-channel-button';
 export * from '@iconicedu/ui-web/components/messages/panels/learning-space-info-panel';
 export * from '@iconicedu/ui-web/components/error-boundary';
 export * from '@iconicedu/ui-web/components/inbox/inbox-container';
@@ -59,6 +82,8 @@ export * from '@iconicedu/ui-web/components/class-schedule/class-schedule-header
 export * from '@iconicedu/ui-web/components/class-schedule/class-schedule-container';
 export * from '@iconicedu/ui-web/components/class-schedule/week-view';
 export * from '@iconicedu/ui-web/components/class-schedule/day-view';
+export * from '@iconicedu/ui-web/components/class-schedule/lesson-actions-slot';
+export * from '@iconicedu/ui-web/components/class-schedule/session-dialogs';
 export * from '@iconicedu/ui-web/components/dashboard/dashboard-home-infographic-section';
 export * from '@iconicedu/ui-web/components/dashboard/session-completed-carousel';
 export * from '@iconicedu/ui-web/components/dashboard/dashboard-home-skeleton';

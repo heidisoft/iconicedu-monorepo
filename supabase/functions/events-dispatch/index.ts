@@ -1,5 +1,7 @@
 /* global Deno, Response, crypto */
 
+import { startRun } from '../_shared/request-log.ts';
+
 const jsonHeaders = { 'Content-Type': 'application/json' };
 
 function requireEnv(name: string): string {
@@ -36,7 +38,7 @@ function parseJsonOrRaw(body: string) {
 }
 
 Deno.serve(async () => {
-  const runId = crypto.randomUUID();
+  const run = startRun('events-dispatch');
   const startedAt = Date.now();
 
   try {
@@ -47,8 +49,7 @@ Deno.serve(async () => {
     const leaseOwner =
       asOptionalString('EVENTS_DISPATCH_LEASE_OWNER') ?? 'supabase-edge-cron';
 
-    console.log('events_dispatch.started', {
-      runId,
+    run.log('info', 'events_dispatch.started', {
       dispatchUrl,
       limit: limit ?? null,
       leaseSeconds: leaseSeconds ?? null,
@@ -60,14 +61,14 @@ Deno.serve(async () => {
       headers: {
         ...jsonHeaders,
         Authorization: `Bearer ${internalToken}`,
+        'x-request-id': run.requestId,
       },
       body: JSON.stringify({ limit, leaseSeconds, leaseOwner }),
     });
 
     const text = await response.text();
     if (!response.ok) {
-      console.warn('events_dispatch.failed_upstream', {
-        runId,
+      run.log('warn', 'events_dispatch.failed_upstream', {
         status: response.status,
         durationMs: Date.now() - startedAt,
       });
@@ -82,8 +83,7 @@ Deno.serve(async () => {
       );
     }
 
-    console.log('events_dispatch.succeeded', {
-      runId,
+    run.log('info', 'events_dispatch.succeeded', {
       status: response.status,
       durationMs: Date.now() - startedAt,
     });
@@ -97,15 +97,15 @@ Deno.serve(async () => {
       { headers: jsonHeaders },
     );
   } catch (error) {
-    console.error('events_dispatch.exception', {
-      runId,
+    run.log('error', 'events_dispatch.exception', {
       durationMs: Date.now() - startedAt,
       error: toErrorMessage(error),
     });
     return new Response(
       JSON.stringify({
         ok: false,
-        error: toErrorMessage(error),
+        error: 'failed',
+        requestId: run.requestId,
       }),
       { status: 500, headers: jsonHeaders },
     );

@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { MoreHorizontal, Trash2 } from 'lucide-react';
+import { AppLink } from '@iconicedu/ui-web/providers/app-link';
+import { MoreHorizontal, SquarePen, Trash2, Users } from 'lucide-react';
 
 import {
   DropdownMenu,
@@ -11,6 +12,7 @@ import {
 } from '@iconicedu/ui-web/ui/dropdown-menu';
 import {
   SidebarGroup,
+  SidebarGroupAction,
   SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuAction,
@@ -26,6 +28,7 @@ import {
 } from '@iconicedu/ui-web/components/shared/avatar-with-status';
 import { RoleNameIndicator } from '@iconicedu/ui-web/components/shared/role-name-indicator';
 import type { ChannelVM } from '@iconicedu/shared-types';
+import { getGroupMessageTitle } from '@iconicedu/ui-web/lib/direct-conversation';
 import { getProfileDisplayName } from '@iconicedu/ui-web/lib/display-name';
 import {
   getDirectMessageItemUnreadCount,
@@ -33,12 +36,25 @@ import {
 } from './sidebar-unread';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 
+/** Stands in for one person's picture, so a group isn't mistaken for a private chat. */
+export function GroupMessageIcon() {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+    >
+      <Users className="size-4" />
+    </span>
+  );
+}
+
 export function NavDirectMessages({
   dms,
   currentUserId,
   activeChannelId,
   dashboardBasePath = '/',
   draftChannelIds,
+  onSearch,
 }: {
   dms: ChannelVM[];
   currentUserId: string;
@@ -46,6 +62,8 @@ export function NavDirectMessages({
   dashboardBasePath?: string;
   /** Channel ids with a saved, non-expired draft — shows a small "Draft" label. */
   draftChannelIds?: Set<string>;
+  /** Opens the search that also starts new conversations; omit to hide it. */
+  onSearch?: () => void;
 }) {
   const { isMobile } = useSidebar();
   const totalUnreadCount = React.useMemo(
@@ -138,9 +156,22 @@ export function NavDirectMessages({
           ) : null}
         </span>
       </SidebarGroupLabel>
-      {/* <SidebarGroupAction title="Add Project">
-        <Plus /> <span className="sr-only">Add Project</span>
-      </SidebarGroupAction> */}
+      {onSearch ? (
+        <SidebarGroupAction title="Search or start a message" onClick={onSearch}>
+          <SquarePen />
+          <span className="sr-only">Search or start a message</span>
+        </SidebarGroupAction>
+      ) : null}
+      {onSearch && dms.length === 0 ? (
+        <SidebarMenu className="group-data-[collapsible=icon]:hidden">
+          <SidebarMenuItem>
+            <SidebarMenuButton className="text-muted-foreground" onClick={onSearch}>
+              <SquarePen />
+              <span>Start a conversation</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      ) : null}
       <SidebarMenu className="max-h-72 overflow-y-auto">
         {sortedDirectMessages.map((item) => {
           const isActive = item.ids.id === activeChannelId;
@@ -152,10 +183,13 @@ export function NavDirectMessages({
           const latestMessage = messageItems[messageItems.length - 1];
           const senderFallbackProfile = latestMessage?.core.sender?.profile;
           const fallback = item.basics.topic ?? 'User';
-          const name = getProfileDisplayName(
-            otherParticipant?.profile ?? senderFallbackProfile,
-            fallback,
-          );
+          const isGroup = item.basics.kind === 'group_dm';
+          const name = isGroup
+            ? getGroupMessageTitle(item, currentUserId)
+            : getProfileDisplayName(
+                otherParticipant?.profile ?? senderFallbackProfile,
+                fallback,
+              );
           const unreadCount = getDirectMessageItemUnreadCount(item, currentUserId);
           return (
             <SidebarMenuItem key={item.ids.id} className="py-0.5">
@@ -164,45 +198,50 @@ export function NavDirectMessages({
                 isActive={isActive}
                 className="px-2.5 group-data-[collapsible=icon]:justify-center"
               >
-                <a href={`${dashboardBasePath}/dm/${item.ids.id}`}>
-                  <AvatarWithStatus
-                    accountId={otherParticipant?.ids.accountId}
-                    profileId={otherParticipant?.ids.id}
-                    name={name}
-                    avatar={otherParticipant?.profile.avatar}
-                    presence={otherParticipant?.presence}
-                    themeKey={otherParticipant?.ui?.themeKey}
-                    roleLabel={getAvatarRoleLabel(otherParticipant?.kind)}
-                    timezone={otherParticipant?.prefs?.timezone ?? null}
-                    locationLabel={getAvatarLocationLabel(otherParticipant?.location)}
-                    about={otherParticipant?.profile.bio ?? null}
-                    sizeClassName="size-7"
-                    statusClassName="bottom-0 right-0 h-2 w-2 border border-background"
-                    fallbackClassName="text-xs font-medium"
-                  />
+                <AppLink href={`${dashboardBasePath}/dm/${item.ids.id}`}>
+                  {isGroup ? (
+                    <GroupMessageIcon />
+                  ) : (
+                    <AvatarWithStatus
+                      accountId={otherParticipant?.ids.accountId}
+                      profileId={otherParticipant?.ids.id}
+                      name={name}
+                      avatar={otherParticipant?.profile.avatar}
+                      presence={otherParticipant?.presence}
+                      themeKey={otherParticipant?.ui?.themeKey}
+                      roleLabel={getAvatarRoleLabel(otherParticipant?.kind)}
+                      timezone={otherParticipant?.prefs?.timezone ?? null}
+                      locationLabel={getAvatarLocationLabel(otherParticipant?.location)}
+                      about={otherParticipant?.profile.bio ?? null}
+                      sizeClassName="size-7"
+                      statusClassName="bottom-0 right-0 h-2 w-2 border border-background"
+                      fallbackClassName="text-xs font-medium"
+                    />
+                  )}
                   <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
                     <div className="truncate text-sm font-medium">
                       <RoleNameIndicator
                         name={name}
-                        role={otherParticipant?.kind}
+                        role={isGroup ? undefined : otherParticipant?.kind}
                         textClassName="truncate"
                       />
                     </div>
-                    {(otherParticipant?.presence?.state?.emoji ||
-                      otherParticipant?.presence?.state?.text) && (
-                      <div className="truncate text-xs text-muted-foreground">
-                        <span className="inline-flex items-center gap-1.5">
-                          {otherParticipant?.presence?.state?.emoji ? (
-                            <span>{otherParticipant.presence.state.emoji}</span>
-                          ) : null}
-                          {otherParticipant?.presence?.state?.text ? (
-                            <span className="truncate">
-                              {otherParticipant.presence.state.text}
-                            </span>
-                          ) : null}
-                        </span>
-                      </div>
-                    )}
+                    {!isGroup &&
+                      (otherParticipant?.presence?.state?.emoji ||
+                        otherParticipant?.presence?.state?.text) && (
+                        <div className="truncate text-xs text-muted-foreground">
+                          <span className="inline-flex items-center gap-1.5">
+                            {otherParticipant?.presence?.state?.emoji ? (
+                              <span>{otherParticipant.presence.state.emoji}</span>
+                            ) : null}
+                            {otherParticipant?.presence?.state?.text ? (
+                              <span className="truncate">
+                                {otherParticipant.presence.state.text}
+                              </span>
+                            ) : null}
+                          </span>
+                        </div>
+                      )}
                   </div>
                   {(unreadCount > 0 || draftChannelIds?.has(item.ids.id)) && (
                     <span className="ml-auto flex items-center gap-1.5">
@@ -218,7 +257,7 @@ export function NavDirectMessages({
                       )}
                     </span>
                   )}
-                </a>
+                </AppLink>
               </SidebarMenuButton>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

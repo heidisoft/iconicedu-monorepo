@@ -1,0 +1,181 @@
+import React, { useMemo } from 'react';
+import { View } from 'react-native';
+import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
+import { useTheme } from '@/providers/theme-provider';
+import { PulseBox } from './pulse-box';
+import { SkeletonRegion } from './skeleton-region';
+
+/*
+ * Placeholders for the screens built on `makeBillingStyles`. They use the same
+ * cards, rows and chips, so they fit phones and tablets the way the screens do.
+ */
+
+const GAP = { gap: 12 };
+
+function useBillingStyles() {
+  const { colors } = useTheme();
+  return useMemo(() => makeBillingStyles(colors), [colors]);
+}
+
+/** A card row: text on the left, an amount or status on the right. */
+function Row({ left, right }: { left: number; right: number }) {
+  const s = useBillingStyles();
+  return (
+    <View style={s.row}>
+      <View style={{ flex: 1 }}>
+        <PulseBox width={left} height={15} />
+      </View>
+      <PulseBox width={right} height={15} />
+    </View>
+  );
+}
+
+function Chips({ widths }: { widths: number[] }) {
+  const s = useBillingStyles();
+  return (
+    <View style={s.chips}>
+      {widths.map((width, index) => (
+        <PulseBox key={index} width={width} height={32} radius={16} />
+      ))}
+    </View>
+  );
+}
+
+/** Billing: what is owed, then the classrooms and their cost. */
+export function BillingSkeleton() {
+  const s = useBillingStyles();
+  return (
+    <SkeletonRegion label="Loading billing" style={GAP}>
+      <View style={s.card}>
+        <PulseBox width={72} height={14} />
+        <PulseBox width={128} height={30} />
+        <PulseBox width={210} height={14} />
+        <PulseBox width="100%" height={44} radius={12} />
+      </View>
+      <PulseBox width={96} height={13} />
+      {[176, 148].map((width) => (
+        <View key={width} style={s.card} testID="billing-skeleton-classroom">
+          <PulseBox width={width} height={16} />
+          <PulseBox width={220} height={14} />
+        </View>
+      ))}
+    </SkeletonRegion>
+  );
+}
+
+/** Booking: the subject and learner choices the form opens with. */
+export function BookingSkeleton() {
+  return (
+    <SkeletonRegion label="Loading booking options" style={GAP}>
+      <PulseBox width={68} height={13} />
+      <Chips widths={[72, 96, 84, 110]} />
+      <PulseBox width={170} height={13} />
+      <PulseBox width={250} height={14} />
+      <Chips widths={[90, 76]} />
+      <PulseBox width={72} height={13} />
+      <Chips widths={[88, 80]} />
+    </SkeletonRegion>
+  );
+}
+
+/** Earnings: the month's five totals, then its lessons. */
+export function EarningsSkeleton() {
+  const s = useBillingStyles();
+  return (
+    <SkeletonRegion label="Loading earnings" style={GAP}>
+      <PulseBox width={110} height={13} />
+      <View style={s.card}>
+        {[60, 66, 78, 62, 170].map((width, index) => (
+          <Row key={index} left={width} right={64} />
+        ))}
+      </View>
+      <View style={s.card}>
+        <PulseBox width={70} height={16} />
+        {[0, 1, 2].map((index) => (
+          <View
+            key={index}
+            style={{ paddingVertical: 6, gap: 6 }}
+            testID="earnings-skeleton-lesson"
+          >
+            <Row left={170} right={56} />
+            <PulseBox width={200} height={13} />
+          </View>
+        ))}
+      </View>
+    </SkeletonRegion>
+  );
+}
+
+/** Weekly availability: the days, then the 24 hours of the open one. */
+export function AvailabilitySkeleton() {
+  const s = useBillingStyles();
+  return (
+    <SkeletonRegion label="Loading availability" style={s.card}>
+      <PulseBox width={150} height={16} />
+      <PulseBox width={250} height={14} />
+      <View style={s.row}>
+        <PulseBox width={120} height={40} radius={12} />
+        <PulseBox width={100} height={40} radius={12} />
+      </View>
+      <Chips widths={Array(7).fill(52)} />
+      <Chips widths={Array(24).fill(64)} />
+      <PulseBox width="100%" height={44} radius={12} />
+    </SkeletonRegion>
+  );
+}
+
+/** Upcoming away times: the dates, a reason, and Edit and Remove. */
+export function AwayTimesSkeleton() {
+  const s = useBillingStyles();
+  return (
+    <SkeletonRegion label="Loading away times" style={GAP}>
+      {[190, 160].map((width) => (
+        <View key={width} style={s.card}>
+          <PulseBox width={width} height={15} />
+          <PulseBox width={110} height={14} />
+          <View style={s.row}>
+            <PulseBox width={70} height={40} radius={12} />
+            <PulseBox width={90} height={40} radius={12} />
+          </View>
+        </View>
+      ))}
+    </SkeletonRegion>
+  );
+}
+
+/** Rates: one card per subject with its rate and a button to change it. */
+export function RatesSkeleton() {
+  const s = useBillingStyles();
+  return (
+    <SkeletonRegion label="Loading rates" style={GAP}>
+      <PulseBox width={260} height={14} />
+      {[120, 96, 140].map((width) => (
+        <View key={width} style={s.card}>
+          <PulseBox width={width} height={16} />
+          <PulseBox width={190} height={14} />
+          <PulseBox width="100%" height={40} radius={12} />
+        </View>
+      ))}
+    </SkeletonRegion>
+  );
+}
+
+/** Cancellation terms: what applies now, the two choices, and Send. */
+export function CancellationTermsSkeleton() {
+  const s = useBillingStyles();
+  return (
+    <SkeletonRegion label="Loading cancellation terms" style={s.card}>
+      <PulseBox width={170} height={16} />
+      <PulseBox width={260} height={14} />
+      <PulseBox width={220} height={15} />
+      <PulseBox width="100%" height={38} radius={10} />
+      <View style={s.row}>
+        <View style={{ flex: 1 }}>
+          <PulseBox width={200} height={15} />
+        </View>
+        <PulseBox width={50} height={30} radius={15} />
+      </View>
+      <PulseBox width="100%" height={44} radius={12} />
+    </SkeletonRegion>
+  );
+}

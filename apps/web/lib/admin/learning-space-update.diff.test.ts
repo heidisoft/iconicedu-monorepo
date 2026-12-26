@@ -217,6 +217,41 @@ describe('buildLearningSpaceScheduleDiffPlan', () => {
     expect(plan.removedScheduleIds).toEqual(['schedule-removed']);
   });
 
+  it('pairs an edited schedule by its id, not by which one is nearest', () => {
+    const saved = (id: string, start: string) => ({
+      id,
+      title: 'Math',
+      start_at: start,
+      end_at: start.replace('T14', 'T15'),
+      timezone: 'UTC',
+    });
+    const edited = (id: string, date: string) => ({
+      id,
+      startDate: `${date}T14:00:00.000Z`,
+      startTime: '14:00',
+      endTime: '15:00',
+      timezone: 'UTC',
+      rule: null,
+      exceptions: [],
+      overrides: [],
+    });
+    const plan = buildLearningSpaceScheduleDiffPlan({
+      previousSchedules: [
+        saved('past', '2026-03-14T14:00:00.000Z'),
+        saved('current', '2026-06-13T14:00:00.000Z'),
+      ],
+      nextSchedules: [edited('current', '2026-03-21'), edited('new', '2026-03-13')],
+    });
+    expect(plan.previousIdByNextIndex).toEqual(['current', 'past']);
+
+    const moved = buildLearningSpaceScheduleDiffPlan({
+      previousSchedules: [saved('current', '2026-03-14T14:00:00.000Z')],
+      nextSchedules: [edited('current', '2026-09-12')],
+    });
+    expect(moved.previousIdByNextIndex).toEqual(['current']);
+    expect(moved.removedScheduleIds).toEqual([]);
+  });
+
   it('flags a recurrence-presence change even when the combined hash is identical', () => {
     // A one-off session's synthesized default recurrence (weekly, its own
     // weekday) can be byte-identical to an explicit weekly rule on the same

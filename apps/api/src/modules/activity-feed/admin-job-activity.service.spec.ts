@@ -58,17 +58,29 @@ function makeErrorQuery(message: string) {
   return query;
 }
 
+/** Tables the permission check reads; none of them grant anything here. */
+const ACCESS_TABLES: Record<string, () => unknown> = {
+  orgs: () => makeSingleQuery({ primary_owner_account_id: null }),
+  org_member_custom_roles: () => makeSingleQuery(null),
+  org_billing_staff: () => makeSingleQuery(null),
+  // No organization-specific Admin or Staff set: the built-in defaults apply.
+  org_builtin_role_permissions: () => makeFilteredQuery([]),
+};
+
 function mockClient(handlers: Record<string, () => unknown>) {
   const from = jest.fn((table: string) => {
-    const handler = handlers[table];
+    const handler = handlers[table] ?? ACCESS_TABLES[table];
     if (!handler) throw new Error(`Unexpected table ${table}`);
     return handler();
   });
-  createSupabaseServiceClientMock.mockReturnValue({ from } as never);
+  createSupabaseServiceClientMock.mockReturnValue({
+    from,
+    rpc: async () => ({ data: [], error: null }),
+  } as never);
   return from;
 }
 
-const ADMIN_ACCOUNT = () => makeSingleQuery({ id: 'account-1' });
+const ADMIN_ACCOUNT = () => makeSingleQuery({ id: 'account-1', status: 'active' });
 const ADMIN_ROLES = () => makeFilteredQuery([{ role_key: 'admin' }]);
 
 const PIPELINE_ROWS = [
@@ -149,7 +161,7 @@ describe('AdminJobActivityService', () => {
 
   it('rejects callers without an admin role', async () => {
     mockClient({
-      accounts: () => makeSingleQuery({ id: 'account-1' }),
+      accounts: () => makeSingleQuery({ id: 'account-1', status: 'active' }),
       user_roles: () => makeFilteredQuery([{ role_key: 'member' }]),
     });
 
@@ -246,6 +258,39 @@ describe('AdminJobActivityService', () => {
     expect(overview.groups[0]?.kind).toBe('notification-deliver');
     expect(overview.groups[0]?.records[0]?.label).toBe('push to Jamie P');
     expect(from).not.toHaveBeenCalledWith('reminder_jobs');
+  });
+
+  it('always includes record totals and estimated storage, or null when they fail', async () => {
+    const from = mockClient({
+      accounts: ADMIN_ACCOUNT,
+      user_roles: ADMIN_ROLES,
+      event_pipeline_jobs: () => makeFilteredQuery(PIPELINE_ROWS),
+      profiles: PROFILES,
+    });
+    let storage: { data: unknown; error: { message: string } | null } = {
+      data: [{ job_key: 'notification.deliver', total_records: 12, row_bytes: 2048 }],
+      error: null,
+    };
+    const rpc = jest.fn(async (name: string) =>
+      name === 'admin_job_storage_totals' ? storage : { data: [], error: null },
+    );
+    createSupabaseServiceClientMock.mockReturnValue({ from, rpc } as never);
+    const service = new AdminJobActivityService();
+
+    const overview = await service.fetchJobActivity('auth-1', 'org-1', {
+      kind: 'notification-deliver',
+    });
+    expect(rpc).toHaveBeenCalledWith('admin_job_storage_totals', { p_org_id: 'org-1' });
+    expect(overview.groups[0]?.storage).toEqual({
+      totalRecords: 12,
+      estimatedRowBytes: 2048,
+    });
+
+    storage = { data: null, error: { message: 'down' } };
+    const failed = await service.fetchJobActivity('auth-1', 'org-1', {
+      kind: 'notification-deliver',
+    });
+    expect(failed.groups[0]?.storage).toBeNull();
   });
 
   it('returns no groups for an unknown kind', async () => {

@@ -3,6 +3,8 @@
 **Date:** 2026-10-03
 **Status:** Accepted
 
+**Changed by:** [ADR-031](031-one-audit-log-for-everyone.md). Live-session audit events are recorded in `audit_events`; `channel_live_session_audit_events` is retired.
+
 ---
 
 ## Context

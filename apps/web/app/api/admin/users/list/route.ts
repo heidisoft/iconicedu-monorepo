@@ -1,19 +1,21 @@
 import { NextResponse } from 'next/server';
 
 import { getAdminUserRowsPaginated } from '@iconicedu/web/lib/admin/users';
+import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
 import {
   AdminOrgContextError,
   requireAdminOrgContext,
 } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-
-const PAGE_SIZE = 10;
+import { USERS_PAGE_SIZE as PAGE_SIZE } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/users-table.utils';
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const orgSlug = url.searchParams.get('orgSlug')?.trim() ?? '';
-  const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
+  const requestedPage = Number(url.searchParams.get('page') ?? 1);
+  const page =
+    Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const search = url.searchParams.get('search')?.trim() ?? '';
   const status = url.searchParams.get('status') ?? 'all';
   const role = url.searchParams.get('role') ?? 'all';
@@ -38,7 +40,11 @@ export async function GET(request: Request) {
       );
     }
 
-    const authContext = await requireAdminOrgContext(org.id);
+    // The API shows a team member the people their teams look after (ADR-037).
+    const authContext = await requireAdminOrgContext(org.id, {
+      permission: 'users.view',
+      teams: true,
+    });
     if (!authContext.ok) {
       return NextResponse.json(
         { success: false, message: authContext.message },
@@ -46,7 +52,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const { rows, total, pageCount } = await getAdminUserRowsPaginated(org.id, {
+    const { rows, total, pageCount } = await getAdminUserRowsPaginated(authContext, {
       page,
       pageSize: PAGE_SIZE,
       search,
@@ -57,6 +63,12 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ success: true, rows, total, pageCount });
   } catch (error) {
+    if (error instanceof ApiHttpError) {
+      return NextResponse.json(
+        { success: false, message: error.message },
+        { status: error.status },
+      );
+    }
     if (error instanceof AdminOrgContextError) {
       return NextResponse.json(
         { success: false, message: error.message },

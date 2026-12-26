@@ -1,42 +1,8 @@
 import { NextResponse } from 'next/server';
-import type { MessageRow } from '@iconicedu/shared-types';
 
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-import { buildChannelFiles } from '@iconicedu/web/lib/messages/builders/channel-messages.builder';
+import { buildChannelAttachments } from '@iconicedu/web/lib/messages/builders/channel-messages.builder';
 import { requireEffectiveActorContext } from '@iconicedu/web/lib/family-view/actor-context';
-import { enableChannelCommunications } from '@iconicedu/web/flags';
-
-type MessageVisibilityRow = Pick<
-  MessageRow,
-  | 'id'
-  | 'sender_profile_id'
-  | 'visibility_type'
-  | 'visibility_user_id'
-  | 'visibility_user_ids'
->;
-
-function isMessageVisibleToProfile(
-  message: MessageVisibilityRow,
-  profileId: string,
-): boolean {
-  switch (message.visibility_type) {
-    case 'sender-only':
-      return message.sender_profile_id === profileId;
-    case 'recipient-only':
-      return (
-        message.visibility_user_id === profileId ||
-        message.sender_profile_id === profileId
-      );
-    case 'specific-users':
-      return (
-        (message.visibility_user_ids ?? []).includes(profileId) ||
-        message.sender_profile_id === profileId
-      );
-    case 'all':
-    default:
-      return true;
-  }
-}
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -70,63 +36,12 @@ export async function GET(request: Request) {
     );
   }
 
-  const files = await buildChannelFiles(supabase, actor.account.org_id, channelId);
-  const profileId = actor.profile.id;
-
-  if (!profileId) {
-    return NextResponse.json({
-      success: true,
-      files,
-    });
-  }
-
-  const messageIds = Array.from(
-    new Set(
-      files
-        .map((file) => file.messageId)
-        .filter((messageId): messageId is string => Boolean(messageId)),
-    ),
+  // apps/api leaves out files of messages the person may not read (ADR-038 phase 5a).
+  const { files } = await buildChannelAttachments(
+    supabase,
+    actor.account.org_id,
+    channelId,
+    actor.profile.id,
   );
-
-  if (!messageIds.length) {
-    return NextResponse.json({
-      success: true,
-      files,
-    });
-  }
-
-  const messageVisibilityResponse = await supabase
-    .from('messages')
-    .select(
-      'id, sender_profile_id, visibility_type, visibility_user_id, visibility_user_ids',
-    )
-    .eq('org_id', actor.account.org_id)
-    .in('id', messageIds)
-    .is('deleted_at', null)
-    .returns<MessageVisibilityRow[]>();
-
-  const messageVisibilityById = new Map(
-    (messageVisibilityResponse.data ?? []).map((message) => [message.id, message]),
-  );
-  // Staff review ships with channel audiences: the database already returns
-  // private messages only to people allowed to read them, so while the flag is
-  // on every message it returned keeps its files.
-  const staffReviewEnabled = await enableChannelCommunications.run({
-    identify: { profileId },
-  });
-  const visibleFiles = files.filter((file) => {
-    if (!file.messageId) {
-      return true;
-    }
-    const message = messageVisibilityById.get(file.messageId);
-    if (!message) {
-      return false;
-    }
-    return staffReviewEnabled || isMessageVisibleToProfile(message, profileId);
-  });
-
-  return NextResponse.json({
-    success: true,
-    files: visibleFiles,
-  });
+  return NextResponse.json({ success: true, files });
 }

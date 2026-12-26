@@ -43,6 +43,7 @@ test('audience E2E runs for messaging and visibility/runtime dependencies', () =
     'packages/ui-web/src/components/message-input.tsx',
     'supabase/migrations/20261129000000_message_policy.sql',
     'supabase/seed.sql',
+    'supabase/seeds/basic-scenarios.sql',
     'supabase/config.toml',
     'pnpm-lock.yaml',
     'apps/api/package.json',

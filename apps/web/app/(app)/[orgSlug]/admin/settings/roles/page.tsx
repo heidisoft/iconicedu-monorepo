@@ -8,11 +8,11 @@ import {
 } from '@iconicedu/web/components/admin/admin-page-layout';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = {
-  title: 'Admin · Roles & Policies',
-  description:
-    'Assign and remove user role records to control persona availability and access.',
+  title: 'Admin · Roles & Permissions',
+  description: 'Manage roles and permissions for organization members.',
 };
 
 export default async function AdminRolesSettingsPage({
@@ -29,12 +29,12 @@ export default async function AdminRolesSettingsPage({
   }
 
   return (
-    <AdminPageShell title="Roles & policies">
+    <AdminPageShell title="Roles & permissions" menu={<AdminAreaMenu area="settings" />}>
       <AdminPageHeading
-        title="Roles & Policies"
-        description="Assign roles and configure access policies for organisation members."
+        title="Roles & Permissions"
+        description="Who runs the organization, what each role can do, and custom roles for staff."
       />
-      <RolesManagementDashboard orgId={org.id} />
+      <RolesManagementDashboard orgId={org.id} orgSlug={orgSlug} />
     </AdminPageShell>
   );
 }

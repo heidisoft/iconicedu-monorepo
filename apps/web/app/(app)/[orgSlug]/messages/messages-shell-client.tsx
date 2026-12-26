@@ -10,8 +10,11 @@ import {
   useState,
   type ComponentType,
 } from 'react';
+import { useRouter } from 'next/navigation';
 import type {
   ChannelVM,
+  ConversationAccessVM,
+  MessageAcknowledgementsVM,
   MessageEditTextInput,
   MessageSendFileInput,
   MessageSendFilesInput,
@@ -22,11 +25,19 @@ import type {
   ProfilePresenceRow,
   UserProfileVM,
 } from '@iconicedu/shared-types';
-import { MessagesShell } from '@iconicedu/ui-web';
+import type { JoinChannelHandler } from '@iconicedu/ui-web/components/messages/join-channel-button';
+import {
+  MessagesShell,
+  type MessagesAnnouncementControls,
+  type MessagesGroupControls,
+  type MessagesHeaderMenuLink,
+} from '@iconicedu/ui-web';
 import { ExternalLiveSessionJoinDialog } from '@iconicedu/ui-web/components/messages/external-live-session-join-dialog';
 import { useLiveSessionNavigation } from '@iconicedu/web/components/live-sessions/use-live-session-navigation';
 
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { createGroupMessagesClient } from '@iconicedu/web/lib/channels/group-messages';
+import { joinOrExplainPayment } from '@iconicedu/web/lib/live-sessions/join-payment-needed';
 import {
   unwrapMessageSendResult,
   type MessageSendRejection,
@@ -148,12 +159,15 @@ type MessagesShellClientProps = {
   currentUserId?: string;
   currentUserProfile?: UserProfileVM | null;
   readOnly?: boolean;
+  access?: ConversationAccessVM | null;
   showCreateMessageTypeButton?: boolean;
   showAiRefine?: boolean;
   showAiSuggestedReplies?: boolean;
   enableMessagePinning?: boolean;
   enableMessageSearch?: boolean;
   enableScheduledSend?: boolean;
+  /** Links shown first in the conversation's ⋯ menu, such as editing the classroom. */
+  headerMenuLinks?: MessagesHeaderMenuLink[];
   enableMessageMarkUnread?: boolean;
   enableMessageReplyReference?: boolean;
   enableNotificationConversationControls?: boolean;
@@ -193,19 +207,42 @@ type MessagesShellClientProps = {
     messageId: string;
     isHidden: boolean;
   }) => Promise<void>;
+  joinChannel?: (input: {
+    orgId: string;
+    channelId: string;
+    agreedToRules?: boolean;
+  }) => ReturnType<JoinChannelHandler>;
+  /** Says that staff can review this conversation, for direct and group messages. */
+  showReviewNotice?: boolean;
+  /** Who else was in the conversation this group was started from. */
+  groupStartedFrom?: string[] | null;
+  /** Lets the person asking support mark a new question confidential. */
+  offerConfidential?: boolean;
+  setMessageAcknowledgement?: (input: {
+    orgId: string;
+    messageId: string;
+    acknowledged: boolean;
+  }) => Promise<void>;
+  listMessageAcknowledgements?: (input: {
+    orgId: string;
+    messageId: string;
+  }) => Promise<MessageAcknowledgementsVM>;
 };
 
 export function MessagesShellClient({
+  orgSlug,
   channel,
   currentUserId,
   currentUserProfile,
   readOnly = false,
+  access,
   showCreateMessageTypeButton = true,
   showAiRefine = false,
   showAiSuggestedReplies = false,
   enableMessagePinning = false,
   enableMessageSearch = false,
   enableScheduledSend = false,
+  headerMenuLinks,
   enableMessageMarkUnread = false,
   enableMessageReplyReference = false,
   enableNotificationConversationControls = false,
@@ -224,7 +261,26 @@ export function MessagesShellClient({
   toggleSavedMessage,
   deleteMessage,
   toggleHiddenMessage,
+  joinChannel: joinChannelAction,
+  showReviewNotice = false,
+  groupStartedFrom = null,
+  offerConfidential = false,
+  setMessageAcknowledgement,
+  listMessageAcknowledgements,
 }: MessagesShellClientProps) {
+  const router = useRouter();
+  const joinChannel = useCallback<JoinChannelHandler>(
+    async (options) => {
+      const refusal = await joinChannelAction?.({
+        orgId: channel.ids.orgId,
+        channelId: channel.ids.id,
+        ...options,
+      });
+      if (!refusal) router.refresh();
+      return refusal;
+    },
+    [channel.ids.id, channel.ids.orgId, joinChannelAction, router],
+  );
   // Server actions return safeguarding/permission refusals instead of throwing
   // (Next.js hides thrown messages in production); surface them as a
   // MessageSendRejectedError so the composer can show the reason.
@@ -247,6 +303,73 @@ export function MessagesShellClient({
   const onlineProfileIdsRef = useRef(new Set<string>());
   const presenceClient = useMemo(() => createSupabaseBrowserClient(), []);
   const realtimeClient = useMemo(() => createSupabaseMessagesRealtimeClient(), []);
+  const { orgId, id: channelId } = channel.ids;
+  const isGroup = channel.basics.kind === 'group_dm';
+  const canAddPeople = access?.canAddPeople === true;
+  const canLeave = isGroup && access?.isMember === true;
+  const group = useMemo<MessagesGroupControls | null>(() => {
+    if (!currentUserId || !(isGroup || canAddPeople)) return null;
+    const client = createGroupMessagesClient(presenceClient, {
+      orgId,
+      channelId,
+      profileId: currentUserId,
+    });
+    return {
+      startedFrom: groupStartedFrom,
+      loadOptions: client.loadOptions,
+      addPeople: canAddPeople
+        ? async (profileIds) => {
+            const started = await client.addPeople(profileIds);
+            router.push(`/${orgSlug}/dm/${started.channelId}`);
+            // The sidebar's list comes from the layout, which a push does not reload.
+            router.refresh();
+          }
+        : undefined,
+      leave: canLeave
+        ? async () => {
+            await client.leave();
+            router.push(`/${orgSlug}`);
+            router.refresh();
+          }
+        : undefined,
+    };
+  }, [
+    canAddPeople,
+    canLeave,
+    channelId,
+    currentUserId,
+    groupStartedFrom,
+    isGroup,
+    orgId,
+    orgSlug,
+    presenceClient,
+    router,
+  ]);
+  const announcements = useMemo<MessagesAnnouncementControls | null>(() => {
+    const orgId = channel.ids.orgId;
+    if (
+      channel.basics.purpose !== 'announcements' ||
+      !setMessageAcknowledgement ||
+      !listMessageAcknowledgements
+    ) {
+      return null;
+    }
+    return {
+      canMarkNotices: access?.canPost === true,
+      supportHref: `/${orgSlug}/support`,
+      acknowledge: (messageId, acknowledged) =>
+        setMessageAcknowledgement({ orgId, messageId, acknowledged }),
+      listAcknowledgements: (messageId) =>
+        listMessageAcknowledgements({ orgId, messageId }),
+    };
+  }, [
+    access?.canPost,
+    channel.basics.purpose,
+    channel.ids.orgId,
+    listMessageAcknowledgements,
+    orgSlug,
+    setMessageAcknowledgement,
+  ]);
   const { externalJoinTarget, closeExternalJoinDialog, handleResolvedJoinHref } =
     useLiveSessionNavigation();
   const messageWriteClient = useMemo(
@@ -275,6 +398,7 @@ export function MessagesShellClient({
         threadId?: string | null;
         threadParentId?: string | null;
         audienceProfileIds?: string[];
+        confidential?: boolean;
       }) => {
         if (!currentUserId) {
           throw new Error('Current user is required');
@@ -375,6 +499,7 @@ export function MessagesShellClient({
               audience: input.audienceProfileIds?.length
                 ? { profileIds: input.audienceProfileIds }
                 : undefined,
+              confidential: input.confidential,
             }),
           );
         } else if (imageUploads.length > 1) {
@@ -396,6 +521,7 @@ export function MessagesShellClient({
               audience: input.audienceProfileIds?.length
                 ? { profileIds: input.audienceProfileIds }
                 : undefined,
+              confidential: input.confidential,
             }),
           );
         }
@@ -416,6 +542,7 @@ export function MessagesShellClient({
               audience: input.audienceProfileIds?.length
                 ? { profileIds: input.audienceProfileIds }
                 : undefined,
+              confidential: input.confidential,
             }),
           );
         } else if (fileUploads.length > 1) {
@@ -436,6 +563,7 @@ export function MessagesShellClient({
               audience: input.audienceProfileIds?.length
                 ? { profileIds: input.audienceProfileIds }
                 : undefined,
+              confidential: input.confidential,
             }),
           );
         }
@@ -460,6 +588,7 @@ export function MessagesShellClient({
               audience: input.audienceProfileIds?.length
                 ? { profileIds: input.audienceProfileIds }
                 : undefined,
+              confidential: input.confidential,
             }),
           );
         }
@@ -481,13 +610,16 @@ export function MessagesShellClient({
       throw new Error('Current user is required');
     }
 
-    const payload = await createApiClient(presenceClient).post<LiveSessionJoinLinkVM>(
-      `/channels/${channelState.ids.id}/live-sessions/join`,
-      {
-        orgId: channelState.ids.orgId,
-        profileId: currentUserId,
-      },
+    const payload = await joinOrExplainPayment(() =>
+      createApiClient(presenceClient).post<LiveSessionJoinLinkVM>(
+        `/channels/${channelState.ids.id}/live-sessions/join`,
+        {
+          orgId: channelState.ids.orgId,
+          profileId: currentUserId,
+        },
+      ),
     );
+    if (!payload) return;
 
     handleResolvedJoinHref(payload.joinPath, payload.provider, payload.passcode);
   }, [
@@ -588,12 +720,19 @@ export function MessagesShellClient({
         currentUserId={currentUserId}
         currentUserProfile={currentUserProfile}
         readOnly={readOnly}
+        access={access}
+        joinChannel={joinChannelAction ? joinChannel : undefined}
+        showReviewNotice={showReviewNotice}
+        group={group}
+        announcements={announcements}
+        offerConfidential={offerConfidential}
         showCreateMessageTypeButton={showCreateMessageTypeButton}
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}
         enableMessagePinning={enableMessagePinning}
         enableMessageSearch={enableMessageSearch}
         enableScheduledSend={enableScheduledSend}
+        headerMenuLinks={headerMenuLinks}
         enableMessageMarkUnread={enableMessageMarkUnread}
         enableMessageReplyReference={enableMessageReplyReference}
         enableNotificationConversationControls={enableNotificationConversationControls}

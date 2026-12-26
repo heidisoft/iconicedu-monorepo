@@ -145,7 +145,11 @@ function mockCreateQuery(table: string) {
   return query;
 }
 
-const mockServiceClient = { from: (table: string) => mockCreateQuery(table) };
+const mockServiceClient = {
+  from: (table: string) => mockCreateQuery(table),
+  // No staff teams here.
+  rpc: async () => ({ data: [], error: null }),
+};
 
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: () => mockServiceClient,
@@ -207,6 +211,7 @@ function seed() {
         id: 'acct-staff',
         auth_user_id: 'user-staff',
         org_id: ORG,
+        status: 'active',
         active_profile_id: 'profile-staff',
         deleted_at: null,
       },
@@ -214,6 +219,7 @@ function seed() {
         id: 'acct-guardian',
         auth_user_id: 'user-guardian',
         org_id: ORG,
+        status: 'active',
         active_profile_id: 'profile-guardian',
         deleted_at: null,
       },
@@ -435,6 +441,7 @@ describe('Session edit flow (HTTP e2e)', () => {
         id: 'acct-other',
         auth_user_id: 'user-staff',
         org_id: 'org-2',
+        status: 'active',
         active_profile_id: 'p',
         deleted_at: null,
       });

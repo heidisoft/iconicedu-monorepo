@@ -14,6 +14,16 @@ import {
   resolveVisibilityAudienceFromMessageRow,
 } from '@iconicedu/api/lib/messages/message-activity';
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
+import {
+  CLASSROOM_READY_EVENT_KIND,
+  parseClassroomReadyEvent,
+  publishClassroomReadyActivity,
+} from '@iconicedu/api/modules/booking/classroom-ready-event';
+import {
+  BILLING_NOTICE_EVENT_KIND,
+  parseBillingNoticeEvent,
+  publishBillingNoticeActivity,
+} from '@iconicedu/api/modules/billing/billing-notice-event';
 import { type SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { resolveUnviewedMessageAlertThresholdHours } from '@iconicedu/api/lib/messages/unviewed-message-alert-config';
 
@@ -28,6 +38,7 @@ type MessageRow = {
   visibility_user_ids: string[] | null;
   thread_id: string | null;
   thread_parent_id: string | null;
+  is_urgent?: boolean | null;
 };
 
 type MessagePayloadResolution = {
@@ -64,6 +75,26 @@ export class ActivityWorkerService {
         : typeof payload.eventKind === 'string'
           ? payload.eventKind
           : job.source_kind;
+    // A booked classroom is ready (TASK-039): announce it to its members.
+    if (rawSourceKind === CLASSROOM_READY_EVENT_KIND) {
+      await publishClassroomReadyActivity(
+        supabase,
+        job.org_id,
+        parseClassroomReadyEvent(payload.payload),
+      );
+      return;
+    }
+    // A family billing notice (TASK-025): one activity per guardian who pays.
+    if (rawSourceKind === BILLING_NOTICE_EVENT_KIND) {
+      await publishBillingNoticeActivity(
+        supabase,
+        job.org_id,
+        job.dedupe_key,
+        parseBillingNoticeEvent(payload.payload),
+      );
+      return;
+    }
+
     if (
       rawSourceKind !== 'message' &&
       rawSourceKind !== 'message_unviewed_check' &&
@@ -160,19 +191,25 @@ export class ActivityWorkerService {
       deleted_by: job.deleted_by,
     } satisfies ActivitySourceJobRow;
 
-    await this.processSourceJobPayload(sourceJob, supabase);
+    const source = payload.payload as { startAt?: unknown } | null | undefined;
+    await this.processSourceJobPayload(
+      sourceJob,
+      supabase,
+      typeof source?.startAt === 'string' ? source.startAt : null,
+    );
   }
 
   private async processSourceJobPayload(
     job: ActivitySourceJobRow,
     supabase: SupabaseServiceClient,
+    movedStartAt: string | null,
   ) {
     if (job.job_kind === 'message') {
       await this.processMessageJob(job, supabase);
     } else if (job.job_kind === 'reaction') {
       await this.processReactionJob(job, supabase);
     } else if (job.job_kind === 'session_cancel') {
-      await this.processSessionCancelJob(job, supabase);
+      await this.processSessionCancelJob(job, supabase, movedStartAt);
     } else if (job.job_kind === 'session_reschedule') {
       await this.processSessionRescheduleJob(job, supabase);
     } else {
@@ -191,7 +228,7 @@ export class ActivityWorkerService {
     const messageResponse = await supabase
       .from('messages')
       .select(
-        'id, org_id, channel_id, sender_profile_id, type, visibility_type, visibility_user_id, visibility_user_ids, thread_id, thread_parent_id',
+        'id, org_id, channel_id, sender_profile_id, type, visibility_type, visibility_user_id, visibility_user_ids, thread_id, thread_parent_id, is_urgent',
       )
       .eq('org_id', job.org_id)
       .eq('id', job.message_id)
@@ -237,6 +274,7 @@ export class ActivityWorkerService {
       now: new Date().toISOString(),
       activityContext,
       visibilityAudience,
+      urgent: message.is_urgent === true,
     });
   }
 
@@ -355,6 +393,8 @@ export class ActivityWorkerService {
   private async processSessionCancelJob(
     job: ActivitySourceJobRow,
     supabase: SupabaseServiceClient,
+    /** When the lesson was due, if it had been moved from its original time. */
+    movedStartAt: string | null,
   ) {
     if (!job.exception_id) {
       throw new Error('Missing exception_id for session cancel job');
@@ -385,6 +425,7 @@ export class ActivityWorkerService {
     if (!exception) {
       throw new Error(`Schedule exception not found for activity job ${job.id}`);
     }
+    const startAt = movedStartAt ?? exception.occurrence_key;
 
     const context = await this.resolveLearningSpaceContextFromRecurrence({
       supabase,
@@ -419,9 +460,9 @@ export class ActivityWorkerService {
         title: context.title,
         learningSpaceTitle: context.title,
         channelRouteKind: 'space',
-        startAt: exception.occurrence_key,
+        startAt,
         occurrenceStart: exception.occurrence_key,
-        canceledStartAt: exception.occurrence_key,
+        canceledStartAt: startAt,
         canceledReason: exception.reason ?? null,
         reason: exception.reason ?? null,
         timezone: context.timezone,

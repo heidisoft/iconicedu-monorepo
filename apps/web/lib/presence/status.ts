@@ -1,11 +1,14 @@
 import type { LiveStatusVM, PresenceDisplayStatusVM } from '@iconicedu/shared-types';
+import { PRESENCE_AWAY_AFTER_MS } from '@iconicedu/utils';
 
 export type PresenceConnectionStatus = 'online' | 'away' | 'offline';
 
-// Slack-like defaults: auto-away after ~10m inactivity.
-export const PRESENCE_AWAY_AFTER_MS = 10 * 60 * 1000;
-// Consider connection stale/offline after a longer inactivity window.
-export const PRESENCE_OFFLINE_AFTER_MS = 30 * 60 * 1000;
+// Shared with apps/api, which builds presence for activity actors (ADR-038).
+export {
+  PRESENCE_AWAY_AFTER_MS,
+  PRESENCE_OFFLINE_AFTER_MS,
+  deriveDisplayStatusFromPresenceRow,
+} from '@iconicedu/utils';
 
 export function mapConnectionStatusToLiveStatus(
   status: PresenceConnectionStatus,
@@ -47,33 +50,4 @@ export function deriveConnectionStatusFromActivity(input: {
     return 'online';
   }
   return 'online';
-}
-
-export function deriveDisplayStatusFromPresenceRow(input: {
-  now?: number;
-  reportedStatus?: PresenceDisplayStatusVM | null;
-  lastSeenAt?: string | null;
-}): PresenceDisplayStatusVM {
-  const now = input.now ?? Date.now();
-  const reported = input.reportedStatus ?? null;
-  const lastSeenMs = input.lastSeenAt ? new Date(input.lastSeenAt).getTime() : NaN;
-
-  if (Number.isNaN(lastSeenMs)) {
-    return reported ?? 'offline';
-  }
-
-  const ageMs = Math.max(0, now - lastSeenMs);
-  if (ageMs >= PRESENCE_OFFLINE_AFTER_MS) {
-    return 'offline';
-  }
-
-  if (reported === 'busy' || reported === 'idle') {
-    return reported;
-  }
-
-  if (ageMs >= PRESENCE_AWAY_AFTER_MS) {
-    return 'away';
-  }
-
-  return reported ?? 'online';
 }

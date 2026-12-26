@@ -122,7 +122,7 @@ pnpm env:sync:local
 pnpm build:packages
 ```
 
-`supabase db reset` destroys only the local Supabase database, reapplies every migration, and reloads [`supabase/seed.sql`](../../supabase/seed.sql). Do not point a reset command at a shared or production project.
+`supabase db reset` destroys only the local Supabase database, reapplies every migration, and reloads [`supabase/seed.sql`](../../supabase/seed.sql) followed by every file in [`supabase/seeds/`](../../supabase/seeds/). Do not point a reset command at a shared or production project.
 
 ## 3. Understand The Environment Files
 
@@ -152,6 +152,8 @@ The normal local values are:
 For an Android emulator or physical phone, `localhost` refers to that device. Set `EXPO_PUBLIC_API_URL` to a reachable host address, commonly `http://10.0.2.2:3001` for the standard Android emulator or `http://<your-lan-ip>:3001` for a physical device. The mobile Supabase client rewrites its local Supabase host automatically; the API URL is not rewritten.
 
 Optional integrations such as Daily, PostHog, Expo Push, and OAuth providers are not required for the basic local stack. Obtain approved development credentials from a maintainer when a feature specifically needs them.
+
+Feature flags come from PostHog only, locally too ([ADR-034](../decisions/034-one-feature-flag-mechanism-posthog-only.md)). Set `POSTHOG_KEY` (and `NEXT_PUBLIC_POSTHOG_KEY`/`EXPO_PUBLIC_POSTHOG_KEY`) to the PostHog **Development** project's key. Never use the Production key locally. Without a key every flag is off. With one, a flag turned on in the Development project is on for you. Your requests also carry `app_env=local` for flags narrowed to local only. No environment variable turns a flag on. See [Feature Flags](../codebase/FEATURE_FLAGS.md).
 
 ## 4. Build And Start The Apps
 
@@ -217,6 +219,24 @@ Every `supabase db reset` loads the following local accounts with password `Seed
 | `iconicedudev+educator2@gmail.com` | Educator |
 | `iconicedudev+staff1@gmail.com`    | Staff    |
 | `iconicedudev+guardian2@gmail.com` | Guardian |
+| `iconicedudev+student1@gmail.com`  | Student  |
+
+The student is Noah H, a Grade 5 child in guardian1's (Lura H's) family, with onboarding already complete, so signing in opens the student dashboard.
+
+[`supabase/seeds/basic-scenarios.sql`](../../supabase/seeds/basic-scenarios.sql) adds data for the common flows. Its times are relative to the reset, so upcoming lessons stay upcoming:
+
+| Scenario                       | Sign in as                     | What to look for                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------ | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Student dashboard              | student1                       | One classroom, its weekly lessons and an unread homework note                                                                                                                                                                                                                                                                    |
+| Booked classroom               | student1, guardian1, educator2 | **English with Ms Barbara**: weekly Tuesday 4pm (Los Angeles) lessons, paid after each lesson. Last week's lesson is cancelled; next week's moves to Wednesday                                                                                                                                                                   |
+| Classroom messages             | student1, educator2            | A pinned welcome, a question with a threaded reply, a reaction and a saved message                                                                                                                                                                                                                                               |
+| Direct message                 | guardian1, educator1           | A two-message conversation between Lura H and Denise R                                                                                                                                                                                                                                                                           |
+| Support request                | guardian2, staff1              | An open, high-priority technical request from Jessica K, assigned to Harold B                                                                                                                                                                                                                                                    |
+| Pending child invite           | guardian2                      | An invitation to `iconicedudev+child2@gmail.com` under Family, expiring in seven days                                                                                                                                                                                                                                            |
+| Completed assessment           | student1                       | Noah's submitted Grade 4 check-in, scored 7 of 9                                                                                                                                                                                                                                                                                 |
+| Card fee and family currencies | owner, staff1, guardian2       | A 2.9% + $0.30 card fee on USD card payments. AUD and LKR enabled for families (GBP switched off) under Settings → Payments → Currencies. Jessica K's family is billed in AUD, so her booking quotes are in AUD. Rules in AUD and LKR on Family pricing, Math and Barbara Y's rates, and this month's AUD rate locked at US$0.65 |
+
+Add new scenario data to `supabase/seeds/` rather than to the `seed.sql` dump. Use fixed ids and `ON CONFLICT DO NOTHING`, so a file can run twice without errors.
 
 For OTP, magic-link, invite, and password-reset testing:
 

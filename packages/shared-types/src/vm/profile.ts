@@ -56,6 +56,8 @@ export interface UserProfileBlockVM {
 export interface UserPrefsVM {
   timezone?: string | null;
   locale?: string | null;
+  /** A parent's preferred currency (ISO 4217): it starts their family's billing currency (ADR-035). Null means the academy's. */
+  preferredCurrency?: string | null;
   languagesSpoken?: string[] | null;
   notificationDefaults?: NotificationDefaultsVM | null;
   notificationScopedDefaults?: NotificationScopedPreferenceVM[] | null;
@@ -310,6 +312,8 @@ export type EducatorProfileSaveInput = {
   badges?: string[] | null;
   ageGroups?: string[] | null;
   curriculumTags?: string[] | null;
+  /** Asked at sign-up (ADR-026 step 2c): the pay the tutor expects, for staff to approve. */
+  payRequest?: { currency: string; hourlyRateMinor: number } | null;
 };
 
 export type StaffProfileSaveInput = {

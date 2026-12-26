@@ -4,6 +4,8 @@ import {
   BookOpen,
   Briefcase,
   CalendarDays,
+  Coins,
+  History,
   Lightbulb,
   MapPin,
   SlidersHorizontal,
@@ -19,11 +21,13 @@ export type UserSettingsTab =
   | 'staff-profile'
   | 'educator-profile'
   | 'educator-availability'
+  | 'educator-rates'
   | 'student-profile'
   | 'preferences'
   | 'location'
   | 'family'
-  | 'notifications';
+  | 'notifications'
+  | 'activity';
 
 export type OnboardingStep = SharedOnboardingStep;
 
@@ -37,11 +41,13 @@ export const SETTINGS_TABS: Array<{
   { value: 'staff-profile', label: 'Staff profile', icon: Briefcase },
   { value: 'educator-profile', label: 'Educator profile', icon: Lightbulb },
   { value: 'educator-availability', label: 'Availability', icon: CalendarDays },
+  { value: 'educator-rates', label: 'Rates', icon: Coins },
   { value: 'student-profile', label: 'Student profile', icon: BookOpen },
   { value: 'preferences', label: 'Preferences', icon: SlidersHorizontal },
   { value: 'location', label: 'Location', icon: MapPin },
   { value: 'family', label: 'Family', icon: Users },
   { value: 'notifications', label: 'Notifications', icon: Bell },
+  { value: 'activity', label: 'Activity', icon: History },
 ];
 
 export const PROFILE_THEME_OPTIONS = [

@@ -235,6 +235,46 @@ async function resolveChannelRecipients(
   return unique([...memberIds, ...guardianIds]);
 }
 
+/** Someone who blocked the sender can't see their community posts, so hears of none. */
+async function withoutBlockers(
+  supabase: SupabaseServiceClient,
+  event: ActivityEventRow,
+  channelId: string,
+  recipients: string[],
+): Promise<string[]> {
+  if (!event.actor_profile_id || !recipients.length) return recipients;
+  const channel = await supabase
+    .from('channels')
+    .select('purpose')
+    .eq('id', channelId)
+    .maybeSingle<{ purpose: string }>();
+  if (channel.error) throw new Error(channel.error.message);
+  if (channel.data?.purpose !== 'community') return recipients;
+  const sender = await supabase
+    .from('profiles')
+    .select('account_id')
+    .eq('id', event.actor_profile_id)
+    .maybeSingle<{ account_id: string | null }>();
+  if (sender.error) throw new Error(sender.error.message);
+  if (!sender.data?.account_id) return recipients;
+  const blocks = await supabase
+    .from('member_blocks')
+    .select('blocker_account_id')
+    .eq('org_id', event.org_id)
+    .eq('blocked_account_id', sender.data.account_id)
+    .returns<Array<{ blocker_account_id: string }>>();
+  if (blocks.error) throw new Error(blocks.error.message);
+  if (!blocks.data?.length) return recipients;
+  const blockers = await getProfilesByAccountIds(
+    supabase,
+    event.org_id,
+    blocks.data.map((row) => row.blocker_account_id),
+  );
+  if ('error' in blockers && blockers.error) throw new Error(blockers.error.message);
+  const ids = new Set((blockers.data ?? []).map((profile: ProfileRow) => profile.id));
+  return recipients.filter((id) => !ids.has(id));
+}
+
 export async function resolveRecipientsForActivityEvent(
   supabase: SupabaseServiceClient,
   event: ActivityEventRow,
@@ -286,5 +326,10 @@ export async function resolveRecipientsForActivityEvent(
   }
 
   const usersOnlyScoped = applyUsersOnlyRule(scopedRecipients, audienceRules);
-  return applyRecipientExclusions(usersOnlyScoped, event, audienceRules);
+  const recipients = applyRecipientExclusions(usersOnlyScoped, event, audienceRules);
+  const messageChannelId =
+    payloadChannelId ?? (typeof scope.channelId === 'string' ? scope.channelId : null);
+  return event.event_type.startsWith('message.') && messageChannelId
+    ? withoutBlockers(supabase, event, messageChannelId, recipients)
+    : recipients;
 }

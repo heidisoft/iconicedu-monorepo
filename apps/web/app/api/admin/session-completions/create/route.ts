@@ -25,7 +25,12 @@ export async function POST(request: Request) {
     );
   }
 
-  const authContext = await requireAdminOrgContext(orgId, { allowStaff: true });
+  const authContext = await requireAdminOrgContext(orgId, {
+    allowStaff: true,
+    permission: 'classrooms.attendance',
+    // apps/api checks the session's classroom, so a team's permission counts (ADR-037).
+    teams: true,
+  });
   if (!authContext.ok) {
     return NextResponse.json(
       { success: false, message: authContext.message },

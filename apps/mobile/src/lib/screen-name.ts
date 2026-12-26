@@ -38,6 +38,8 @@ const ROUTE_NAMES: Record<string, string> = {
   '/(app)/settings/preferences': 'Preferences',
   '/(app)/settings/location': 'Location Settings',
   '/(app)/settings/privacy-data': 'Privacy & Data',
+  '/(app)/settings/activity': 'Your Activity',
+  '/(app)/history': 'Record History',
 };
 
 // ─── Dynamic-route prefixes → readable labels ─────────────────────────────────

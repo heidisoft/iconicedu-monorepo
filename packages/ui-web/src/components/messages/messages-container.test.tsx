@@ -5,7 +5,11 @@ import { render, waitFor, screen, act, fireEvent } from '@testing-library/react'
 import { beforeEach, vi } from 'vitest';
 
 import { MessagesContainer } from './messages-container';
-import type { ChannelVM, UserProfileVM } from '@iconicedu/shared-types';
+import {
+  NO_CONVERSATION_ACCESS,
+  type ChannelVM,
+  type UserProfileVM,
+} from '@iconicedu/shared-types';
 
 const setCurrentUserId = vi.fn();
 const setCreateTextMessage = vi.fn();
@@ -894,7 +898,47 @@ describe('MessagesContainer', () => {
 
   it('renders read-only notice for supervised conversations', () => {
     render(<MessagesContainer channel={channel} currentUserId="profile-2" readOnly />);
-    expect(screen.getByText('Read-only supervised conversation')).toBeInTheDocument();
+    expect(screen.getByText('This conversation is read only')).toBeInTheDocument();
+  });
+
+  it('says why a member cannot post, and offers to join only when they may', () => {
+    const access = {
+      ...NO_CONVERSATION_ACCESS,
+      mode: 'member' as const,
+      isMember: true,
+      canRead: true,
+      reason: 'staff_only' as const,
+    };
+    const joinChannel = vi.fn(async () => {});
+    const { rerender } = render(
+      <MessagesContainer
+        channel={channel}
+        currentUserId="profile-2"
+        access={access}
+        joinChannel={joinChannel}
+      />,
+    );
+    expect(
+      screen.getByText('Only staff and channel managers can post here.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Join channel' })).toBeNull();
+
+    rerender(
+      <MessagesContainer
+        channel={channel}
+        currentUserId="profile-2"
+        access={{
+          ...access,
+          mode: 'visitor',
+          isMember: false,
+          reason: 'join_first',
+          canJoin: true,
+        }}
+        joinChannel={joinChannel}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Join channel' }));
+    expect(joinChannel).toHaveBeenCalledOnce();
   });
 
   it('loads files asynchronously when files tab is opened', async () => {
@@ -1082,6 +1126,202 @@ describe('MessagesContainer', () => {
         expect(latestMessageInputProps.current).not.toBeNull();
       });
       expect(latestMessageInputProps.current?.draftScope).toBeNull();
+    });
+  });
+
+  it('says that staff can review the conversation only when asked to', () => {
+    const view = render(
+      <MessagesContainer channel={channel} currentUserId="profile-1" showReviewNotice />,
+    );
+    expect(screen.getByText(/staff can review this conversation/)).toBeInTheDocument();
+    view.rerender(<MessagesContainer channel={channel} currentUserId="profile-1" />);
+    expect(screen.queryByText(/staff can review/)).not.toBeInTheDocument();
+  });
+
+  describe('announcements', () => {
+    const news: ChannelVM = {
+      ...channel,
+      basics: { ...channel.basics, topic: 'Announcements', purpose: 'announcements' },
+    };
+    const controls = {
+      canMarkNotices: true,
+      supportHref: '/academy/support',
+      acknowledge: vi.fn(async () => {}),
+      listAcknowledgements: vi.fn(),
+    };
+    const poster = {
+      ...NO_CONVERSATION_ACCESS,
+      mode: 'member' as const,
+      reason: null,
+      isMember: true,
+      canRead: true,
+      canPost: true,
+    };
+
+    it('sends an urgent post that asks to be confirmed, then clears the choice', async () => {
+      const sendTextMessage = vi.fn().mockResolvedValue({
+        ids: { id: 'server-1', orgId: 'org-1' },
+        core: {
+          type: 'text',
+          sender: channel.collections.participants[1],
+          createdAt: new Date().toISOString(),
+          visibility: { type: 'all' },
+        },
+        social: { reactions: [] },
+        content: { text: 'Closed today' },
+      });
+      render(
+        <MessagesContainer
+          channel={news}
+          currentUserId="profile-2"
+          currentUserProfile={channel.collections.participants[1]}
+          access={poster}
+          announcements={controls}
+          messageWriteClient={{ sendTextMessage } as any}
+        />,
+      );
+      fireEvent.click(screen.getByLabelText(/Urgent/));
+      fireEvent.click(screen.getByLabelText(/Ask people to confirm/));
+      await act(async () => {
+        await latestMessageInputProps.current.onSend('Closed today');
+      });
+      expect(sendTextMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ urgent: true, askAcknowledgement: true }),
+      );
+      expect(screen.getByLabelText(/Urgent/)).not.toBeChecked();
+    });
+
+    it('offers the options only in announcements, and only to people who post', () => {
+      const { rerender } = render(
+        <MessagesContainer
+          channel={channel}
+          currentUserId="profile-2"
+          access={poster}
+          announcements={controls}
+        />,
+      );
+      expect(screen.queryByRole('group', { name: 'Announcement options' })).toBeNull();
+      rerender(
+        <MessagesContainer
+          channel={news}
+          currentUserId="profile-2"
+          access={poster}
+          announcements={{ ...controls, canMarkNotices: false }}
+        />,
+      );
+      expect(screen.queryByRole('group', { name: 'Announcement options' })).toBeNull();
+    });
+
+    it('sends people who cannot post to support', () => {
+      render(
+        <MessagesContainer
+          channel={news}
+          currentUserId="profile-1"
+          access={{ ...poster, canPost: false, reason: 'staff_only' }}
+          announcements={controls}
+        />,
+      );
+      expect(screen.getByRole('link', { name: 'Contact support' })).toHaveAttribute(
+        'href',
+        '/academy/support',
+      );
+    });
+  });
+
+  describe('asking support in confidence', () => {
+    const support: ChannelVM = {
+      ...channel,
+      basics: { ...channel.basics, topic: 'Support', purpose: 'support' },
+    };
+    const created = {
+      ids: { id: 'server-1', orgId: 'org-1' },
+      core: {
+        type: 'text',
+        sender: channel.collections.participants[0],
+        createdAt: new Date().toISOString(),
+        visibility: { type: 'all' },
+      },
+      social: { reactions: [] },
+      content: { text: 'A worry' },
+    };
+    const renderSupport = (props: Record<string, unknown> = {}) =>
+      render(
+        <MessagesContainer
+          channel={support}
+          currentUserId="profile-1"
+          currentUserProfile={channel.collections.participants[0]}
+          offerConfidential
+          {...props}
+        />,
+      );
+    const box = () => screen.getByLabelText(/Ask in confidence/);
+
+    it('marks the question, then clears the choice', async () => {
+      const sendTextMessage = vi.fn().mockResolvedValue(created);
+      renderSupport({ messageWriteClient: { sendTextMessage } });
+      fireEvent.click(box());
+      await act(async () => {
+        await latestMessageInputProps.current.onSend('A worry');
+      });
+      expect(sendTextMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ confidential: true }),
+      );
+      expect(box()).not.toBeChecked();
+      await act(async () => {
+        await latestMessageInputProps.current.onSend('Something else');
+      });
+      expect(sendTextMessage.mock.lastCall?.[0]).not.toHaveProperty('confidential');
+    });
+
+    it('marks files too', async () => {
+      const uploadFileMessage = vi.fn().mockResolvedValue([]);
+      renderSupport({ uploadFileMessage });
+      fireEvent.click(box());
+      await act(async () => {
+        await latestMessageInputProps.current.onAttachFiles([], 'A worry');
+      });
+      expect(uploadFileMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ confidential: true }),
+      );
+      expect(box()).not.toBeChecked();
+    });
+
+    it('keeps the choice when a failed question is sent again or edited', async () => {
+      const sendTextMessage = vi.fn().mockRejectedValue(new Error('network down'));
+      renderSupport({
+        messageWriteClient: { sendTextMessage },
+        enableMessageSendReliability: true,
+      });
+      fireEvent.click(box());
+      await act(async () => {
+        await latestMessageInputProps.current
+          .onSend('A worry', undefined, null, 'client-1')
+          .catch(() => {});
+      });
+      // Even if they have since cleared it for the next question.
+      fireEvent.click(box());
+      expect(box()).not.toBeChecked();
+      const failedId = addMessage.mock.lastCall?.[0]?.ids?.id;
+      act(() => latestMessageListProps.current.onRetrySend?.(failedId));
+      await waitFor(() => expect(sendTextMessage).toHaveBeenCalledTimes(2));
+      expect(sendTextMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ confidential: true, clientMessageId: 'client-1' }),
+      );
+      act(() => latestMessageListProps.current.onEditFailedSend?.(failedId));
+      expect(box()).toBeChecked();
+    });
+
+    it('is offered only in support, to the people who ask', () => {
+      const { rerender } = renderSupport({ offerConfidential: false });
+      expect(screen.queryByLabelText(/Ask in confidence/)).toBeNull();
+      rerender(
+        <MessagesContainer
+          channel={channel}
+          currentUserId="profile-1"
+          offerConfidential
+        />,
+      );
+      expect(screen.queryByLabelText(/Ask in confidence/)).toBeNull();
     });
   });
 

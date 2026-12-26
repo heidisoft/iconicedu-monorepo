@@ -54,6 +54,8 @@ describe('AccountsService', () => {
       });
       const pushTokenDelete = createChain({ data: null, error: null }, 'in');
       const profileUpdate = createChain({ data: null, error: null }, 'in');
+      const staffNotesDelete = createChain({ data: null, error: null }, 'in');
+      const privateDetailsDelete = createChain({ data: null, error: null }, 'in');
       const accountUpdate = createChain({ data: null, error: null }, 'in');
       const from = jest
         .fn()
@@ -61,6 +63,8 @@ describe('AccountsService', () => {
         .mockReturnValueOnce(profileSelect)
         .mockReturnValueOnce(pushTokenDelete)
         .mockReturnValueOnce(profileUpdate)
+        .mockReturnValueOnce(staffNotesDelete)
+        .mockReturnValueOnce(privateDetailsDelete)
         .mockReturnValueOnce(accountUpdate);
       const deleteUser = jest.fn().mockResolvedValue({ data: {}, error: null });
 
@@ -101,6 +105,13 @@ describe('AccountsService', () => {
           deleted_at: result.deletedAt,
         }),
       );
+      expect(from).toHaveBeenCalledWith('profile_staff_notes');
+      expect(from).toHaveBeenCalledWith('profile_private_details');
+      expect(privateDetailsDelete.delete).toHaveBeenCalled();
+      expect(privateDetailsDelete.in).toHaveBeenCalledWith('profile_id', [
+        'profile-1',
+        'profile-2',
+      ]);
       expect(accountUpdate.update).toHaveBeenCalledWith(
         expect.objectContaining({
           auth_user_id: null,
@@ -111,6 +122,12 @@ describe('AccountsService', () => {
           deleted_at: result.deletedAt,
         }),
       );
+      expect(from).toHaveBeenCalledWith('profile_staff_notes');
+      expect(staffNotesDelete.delete).toHaveBeenCalled();
+      expect(staffNotesDelete.in).toHaveBeenCalledWith('profile_id', [
+        'profile-1',
+        'profile-2',
+      ]);
       expect(deleteUser).toHaveBeenCalledWith('auth-user-1');
     });
 

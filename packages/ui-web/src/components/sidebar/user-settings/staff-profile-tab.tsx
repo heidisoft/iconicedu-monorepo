@@ -14,6 +14,10 @@ import { UserSettingsTabSection } from '@iconicedu/ui-web/components/sidebar/use
 import { AvailabilityScheduler } from '@iconicedu/ui-web/components/shared/availability-scheduler';
 import { BorderBeam } from '@iconicedu/ui-web/ui/border-beam';
 import { useSequentialHighlight } from '@iconicedu/ui-web/components/sidebar/user-settings/hooks/use-sequential-highlight';
+import {
+  ProfileSaveBar,
+  useProfileDraft,
+} from '@iconicedu/ui-web/components/sidebar/user-settings/components/profile-save-bar';
 
 const SPECIALTY_OPTIONS = [
   'Scheduling',
@@ -44,12 +48,15 @@ type StaffProfileTabProps = {
   staffProfile: StaffProfileVM;
   isStaffOnboarding?: boolean;
   onSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
+  /** Admin edit: fixed sections, no inner heading and one save button at the end. */
+  embedded?: boolean;
 };
 
 export function StaffProfileTab({
   staffProfile,
   isStaffOnboarding = false,
   onSave,
+  embedded = false,
 }: StaffProfileTabProps) {
   const [department, setDepartment] = React.useState(staffProfile.department ?? '');
   const [jobTitle, setJobTitle] = React.useState(staffProfile.jobTitle ?? '');
@@ -61,28 +68,22 @@ export function StaffProfileTab({
   );
   const [isSaving, setIsSaving] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
-  const initialDepartmentRef = React.useRef(staffProfile.department ?? '');
-  const initialJobTitleRef = React.useRef(staffProfile.jobTitle ?? '');
-  const initialSpecialtiesRef = React.useRef<string>(
-    JSON.stringify(normalizeSpecialties(staffProfile.specialties)),
+  const initialDraft = React.useMemo(
+    () => ({
+      department: staffProfile.department ?? '',
+      jobTitle: staffProfile.jobTitle ?? '',
+      specialties: normalizeSpecialties(staffProfile.specialties),
+      availability: staffProfile.weeklyAvailability ?? createDefaultAvailability(),
+    }),
+    [staffProfile],
   );
-  const initialAvailabilityRef = React.useRef<string>(
-    JSON.stringify(staffProfile.weeklyAvailability ?? createDefaultAvailability()),
-  );
-
-  React.useEffect(() => {
-    setDepartment(staffProfile.department ?? '');
-    setJobTitle(staffProfile.jobTitle ?? '');
-    initialDepartmentRef.current = staffProfile.department ?? '';
-    initialJobTitleRef.current = staffProfile.jobTitle ?? '';
-    const normalizedSpecialties = normalizeSpecialties(staffProfile.specialties);
-    setSpecialties(normalizedSpecialties);
-    initialSpecialtiesRef.current = JSON.stringify(normalizedSpecialties);
-    const normalizedAvailability =
-      staffProfile.weeklyAvailability ?? createDefaultAvailability();
-    setAvailability(normalizedAvailability);
-    initialAvailabilityRef.current = JSON.stringify(normalizedAvailability);
-  }, [staffProfile]);
+  const draft = { department, jobTitle, specialties, availability };
+  const { dirty, markSaved, discard } = useProfileDraft(initialDraft, draft, (next) => {
+    setDepartment(next.department);
+    setJobTitle(next.jobTitle);
+    setSpecialties(next.specialties);
+    setAvailability(next.availability);
+  });
 
   const departmentRoleDescription = React.useMemo(() => {
     if (!department && !jobTitle) {
@@ -154,6 +155,7 @@ export function StaffProfileTab({
         weeklyAvailability: availability,
         specialties: specialties.length ? specialties : null,
       });
+      markSaved({ department, jobTitle, specialties, availability });
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : 'Unable to save staff profile.',
@@ -170,24 +172,30 @@ export function StaffProfileTab({
     specialties,
     staffProfile.ids.id,
     staffProfile.ids.orgId,
+    markSaved,
   ]);
 
   return (
     <div className="space-y-3">
-      <div className="space-y-1">
-        <h3 className="text-base font-semibold">Staff profile</h3>
-        <p className="text-sm text-muted-foreground">Department and role details.</p>
-      </div>
+      {!embedded && (
+        <div className="space-y-1">
+          <h3 className="text-base font-semibold">Staff profile</h3>
+          <p className="text-sm text-muted-foreground">Department and role details.</p>
+        </div>
+      )}
       <UserSettingsTabSection
+        staticSection={embedded}
         title="Department & role"
         subtitle={departmentRoleDescription}
         icon={<Briefcase className="h-5 w-5" />}
         footer={
-          <div className="flex justify-end">
-            <Button onClick={handleSave} disabled={isSaving} className="rounded-full">
-              Save
-            </Button>
-          </div>
+          embedded ? undefined : (
+            <div className="flex justify-end">
+              <Button onClick={handleSave} disabled={isSaving} className="rounded-full">
+                Save
+              </Button>
+            </div>
+          )
         }
       >
         <div className="flex flex-col gap-4">
@@ -240,34 +248,37 @@ export function StaffProfileTab({
         </div>
       </UserSettingsTabSection>
       <UserSettingsTabSection
-        title="Weekly availability"
+        staticSection={embedded}
+        title={embedded ? 'Weekly working hours' : 'Weekly availability'}
         subtitle={availabilitySubtitle}
         icon={<Briefcase className="h-5 w-5" />}
         defaultOpen={isStaffOnboarding}
         footer={
-          <div className="flex flex-col gap-2">
-            <div className="flex justify-end">
-              <div className="relative inline-flex rounded-full">
-                {showAvailabilityBeam ? (
-                  <BorderBeam
-                    size={26}
-                    initialOffset={8}
-                    borderWidth={2}
-                    className="from-transparent via-amber-700 to-transparent"
-                    transition={{ type: 'spring', stiffness: 60, damping: 20 }}
-                  />
-                ) : null}
-                <Button
-                  size="sm"
-                  onClick={handleSave}
-                  disabled={isSaving}
-                  className="relative z-10 rounded-full"
-                >
-                  Save
-                </Button>
+          embedded ? undefined : (
+            <div className="flex flex-col gap-2">
+              <div className="flex justify-end">
+                <div className="relative inline-flex rounded-full">
+                  {showAvailabilityBeam ? (
+                    <BorderBeam
+                      size={26}
+                      initialOffset={8}
+                      borderWidth={2}
+                      className="from-transparent via-amber-700 to-transparent"
+                      transition={{ type: 'spring', stiffness: 60, damping: 20 }}
+                    />
+                  ) : null}
+                  <Button
+                    size="sm"
+                    onClick={handleSave}
+                    disabled={isSaving}
+                    className="relative z-10 rounded-full"
+                  >
+                    Save
+                  </Button>
+                </div>
               </div>
             </div>
-          </div>
+          )
         }
         showSeparator={false}
       >
@@ -276,6 +287,15 @@ export function StaffProfileTab({
           <p className="mt-2 text-xs text-destructive">{errorMessage}</p>
         ) : null}
       </UserSettingsTabSection>
+      {embedded && (
+        <ProfileSaveBar
+          dirty={dirty}
+          onSave={handleSave}
+          onDiscard={discard}
+          saving={isSaving}
+          saveDisabled={!onSave}
+        />
+      )}
     </div>
   );
 }

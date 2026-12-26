@@ -1,3 +1,4 @@
+import { recallMessageActivities } from '@iconicedu/api/lib/activity/recall-message-activities';
 import {
   BadRequestException,
   ForbiddenException,
@@ -20,7 +21,10 @@ import type {
   ReactionVM,
   ThreadVM,
 } from '@iconicedu/shared-types';
-import { MESSAGE_EDIT_WINDOW_MINUTES } from '@iconicedu/shared-types';
+import {
+  CONVERSATION_REFUSAL_MESSAGES,
+  MESSAGE_EDIT_WINDOW_MINUTES,
+} from '@iconicedu/shared-types';
 import {
   buildSenderProfile,
   mapRowToMessageVM,
@@ -29,35 +33,65 @@ import {
   isSafeLinkPreviewUrl,
 } from '@iconicedu/utils';
 import {
+  fetchLinkPreviewFrom,
+  resolveLinkPreviewHost,
+} from '@iconicedu/api/lib/messages/link-preview-dns';
+import {
   resolveActivityChannelContext,
   resolveVisibilityAudienceFromMessageRow,
 } from '@iconicedu/api/lib/messages/message-activity';
-import { filterVisibleMessageRows } from '@iconicedu/api/lib/messages/message-visibility';
+import {
+  channelsOfHiddenRows,
+  filterVisibleMessageRows,
+} from '@iconicedu/api/lib/messages/message-visibility';
 import {
   enforceMessageAudiencePolicy,
   isMessageAudienceReviewer,
 } from '@iconicedu/api/lib/messages/message-audience-policy';
+import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
+import { mayAnswerSupportRequest } from '@iconicedu/api/lib/auth/team-access';
+import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
+import {
+  assertCommunityEditAllowed,
+  assertFilesAllowed,
+  holdOrAllowCommunityPost,
+} from '@iconicedu/api/lib/community/community-posts';
+import {
+  assertConfidentialAllowed,
+  joinsConfidentialRequest,
+} from '@iconicedu/api/lib/support/confidential-questions';
+import { listSupportHandlerProfileIds } from '@iconicedu/api/lib/support/support-notifications';
+import { enforceRateLimit } from '@iconicedu/api/lib/org/rate-limit';
+import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
-import { assertChannelWritable } from '@iconicedu/api/lib/messages/assert-channel-writable';
+import {
+  resolveActingProfile,
+  type ActingProfile,
+} from '@iconicedu/api/lib/actor/resolve-acting-profile';
+import { assertConversationAccess } from '@iconicedu/api/lib/conversations/conversation-access';
+import {
+  assertNoticeAllowed,
+  withAcknowledgements,
+} from '@iconicedu/api/modules/messages/message-acknowledgements';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import {
   apiFeatureFlagKeys,
   evaluateApiBooleanFlag,
-} from '@iconicedu/api/lib/flags/posthog-openfeature';
+} from '@iconicedu/api/lib/flags/feature-flags';
 
 const BASE_MESSAGE_SELECT = `
-  id, org_id, channel_id, sender_profile_id, visibility_type, visibility_user_ids, type, created_at, updated_at, thread_parent_id, is_edited, edited_at,
+  id, org_id, channel_id, sender_profile_id, visibility_type, visibility_user_ids, type, created_at, updated_at, thread_parent_id, is_edited, edited_at, is_urgent, asks_acknowledgement,
   sender:profiles!sender_profile_id(id, display_name, first_name, last_name, avatar_url, avatar_seed, kind, timezone, ui_theme_key)
 `;
 
 // Preview replies also need thread_id: older replies name their parent only
 // through their thread.
 const THREAD_PREVIEW_SELECT = `
-  id, org_id, channel_id, sender_profile_id, visibility_type, visibility_user_ids, type, created_at, updated_at, thread_parent_id, thread_id, is_edited, edited_at,
+  id, org_id, channel_id, sender_profile_id, visibility_type, visibility_user_ids, type, created_at, updated_at, thread_parent_id, thread_id, is_edited, edited_at, is_urgent, asks_acknowledgement,
   sender:profiles!sender_profile_id(id, display_name, first_name, last_name, avatar_url, avatar_seed, kind, timezone, ui_theme_key)
 `;
 
-const TYPE_TABLE: Record<string, string> = {
+export const TYPE_TABLE: Record<string, string> = {
   text: 'message_text',
   image: 'message_image',
   file: 'message_file',
@@ -100,18 +134,6 @@ type RawReadStateByThreadRow = {
   unread_count: number | null;
 };
 
-type WritableProfileRow = {
-  id: string;
-  org_id: string;
-  account_id: string;
-  display_name: string | null;
-  first_name: string | null;
-  last_name: string | null;
-  avatar_url: string | null;
-  avatar_seed: string | null;
-  kind: string | null;
-};
-
 type ActivityChannelContext = Awaited<ReturnType<typeof resolveActivityChannelContext>>;
 
 type HomeworkMessageIntent = {
@@ -123,7 +145,7 @@ type HomeworkMessageIntent = {
   subject: string;
 };
 
-function buildWritableProfileDisplayName(profile: WritableProfileRow) {
+function buildWritableProfileDisplayName(profile: ActingProfile) {
   const displayName = profile.display_name?.trim();
   if (displayName) {
     return displayName;
@@ -244,31 +266,72 @@ function isValidMessageAssetPath(input: {
   );
 }
 
-async function isStaffActorInOrg(input: {
+/**
+ * Whether the sender answers support questions (`support.answer`): their replies go in
+ * the asker's thread, and they may reply in anyone's. In a request's thread, the request
+ * decides: the role, a team it is routed to or that looks after the requester, and only
+ * its team when it is kept to the team (ADR-037).
+ */
+export async function canAnswerSupport(input: {
   supabase: ReturnType<typeof createSupabaseServiceClient>;
   orgId: string;
   accountId: string;
-  profileKind?: string | null;
+  threadParentId?: string | null;
 }): Promise<boolean> {
-  if (input.profileKind === 'staff') {
-    return true;
+  if (input.threadParentId) {
+    const [request, account] = await Promise.all([
+      input.supabase
+        .from('support_requests')
+        .select('id')
+        .eq('org_id', input.orgId)
+        .eq('root_message_id', input.threadParentId)
+        .maybeSingle<{ id: string }>(),
+      input.supabase
+        .from('accounts')
+        .select('auth_user_id')
+        .eq('org_id', input.orgId)
+        .eq('id', input.accountId)
+        .is('deleted_at', null)
+        .maybeSingle<{ auth_user_id: string | null }>(),
+    ]);
+    if (request.error || account.error)
+      throw new Error((request.error ?? account.error)!.message);
+    if (request.data) {
+      return account.data?.auth_user_id
+        ? mayAnswerSupportRequest(account.data.auth_user_id, input.orgId, request.data.id)
+        : false;
+    }
   }
+  const access = await resolveAccountAccess(input.supabase, input.orgId, {
+    id: input.accountId,
+  });
+  return access.permissions.includes('support.answer');
+}
 
-  const roleResponse = await input.supabase
-    .from('user_roles')
-    .select('id')
-    .eq('org_id', input.orgId)
-    .eq('account_id', input.accountId)
-    .eq('role_key', 'staff')
-    .is('deleted_at', null)
-    .limit(1)
-    .maybeSingle<{ id: string }>();
-
-  if (roleResponse.error) {
-    throw new Error(roleResponse.error.message);
-  }
-
-  return Boolean(roleResponse.data?.id);
+/**
+ * The staff a support message is addressed to, which its unread counts and mentions follow.
+ * For a confidential question, only the people trusted with those, so nobody else gets a
+ * badge or a mention for something they can't open.
+ */
+async function listSupportReaderProfileIds(
+  supabase: ReturnType<typeof createSupabaseServiceClient>,
+  input: {
+    orgId: string;
+    channelId: string;
+    senderProfileId: string;
+    confidential?: boolean;
+    threadParentId?: string | null;
+  },
+): Promise<string[]> {
+  return (await joinsConfidentialRequest({
+    supabase,
+    channelId: input.channelId,
+    senderProfileId: input.senderProfileId,
+    confidential: input.confidential,
+    threadParentId: input.threadParentId,
+  }))
+    ? listSupportHandlerProfileIds(supabase, input.orgId, { confidential: true })
+    : listSupportStaffProfileIds(supabase, input.orgId, { includeAdmins: true });
 }
 
 async function listSupportStaffProfileIds(
@@ -676,7 +739,33 @@ export function groupThreadPreviewRows(input: {
   return result;
 }
 
-async function canReviewRestrictedMessages(input: {
+/**
+ * The audience filter, except in support channels: there the database already let through
+ * only the requester and those who answer support now (ADR-028 §9), so the staff list
+ * saved when a message was sent mustn't hide it from staff who joined since.
+ */
+/** The rows the person may read; also used for a channel's files. */
+export async function visibleMessageRows<T extends RawMessageRow>(
+  rows: T[],
+  profileId: string,
+  options: { includeRestricted?: boolean } = {},
+): Promise<T[]> {
+  const candidates = channelsOfHiddenRows(rows, profileId, options);
+  if (!candidates.length) return filterVisibleMessageRows(rows, profileId, options);
+  const { data, error } = await createSupabaseServiceClient()
+    .from('channels')
+    .select('id')
+    .in('id', candidates)
+    .eq('purpose', 'support')
+    .returns<Array<{ id: string }>>();
+  if (error) throw new InternalServerErrorException(error.message);
+  return filterVisibleMessageRows(rows, profileId, {
+    ...options,
+    trustedChannelIds: new Set((data ?? []).map((row) => row.id)),
+  });
+}
+
+export async function canReviewRestrictedMessages(input: {
   orgId: string;
   profileId: string;
 }): Promise<boolean> {
@@ -726,181 +815,46 @@ async function ensureChannelMembershipForMessageWrite(input: {
   }
 }
 
-async function hasOperationalMessageWriteRole(input: {
-  supabase: ReturnType<typeof createSupabaseServiceClient>;
-  orgId: string;
-  accountId: string;
-  profileKind?: string | null;
-}): Promise<boolean> {
-  if (input.profileKind === 'staff') {
-    return true;
-  }
-
-  const [roleResponse, accountResponse] = await Promise.all([
-    input.supabase
-      .from('user_roles')
-      .select('id')
-      .eq('org_id', input.orgId)
-      .eq('account_id', input.accountId)
-      .in('role_key', ['owner', 'admin', 'staff'])
-      .is('deleted_at', null)
-      .limit(1)
-      .maybeSingle<{ id: string }>(),
-    input.supabase
-      .from('accounts')
-      .select('id')
-      .eq('id', input.accountId)
-      .eq('org_id', input.orgId)
-      .in('primary_role', ['owner', 'admin', 'staff'])
-      .is('deleted_at', null)
-      .limit(1)
-      .maybeSingle<{ id: string }>(),
-  ]);
-
-  if (roleResponse.error) {
-    throw new Error(roleResponse.error.message);
-  }
-  if (accountResponse.error) {
-    throw new Error(accountResponse.error.message);
-  }
-
-  return Boolean(roleResponse.data?.id || accountResponse.data?.id);
-}
-
+/**
+ * Whether the sender may post here, and whether posting adds them to the channel. Staff
+ * post in a class without joining it.
+ */
 export async function resolveChannelWriteAccessForMessage(input: {
   serviceSupabase: ReturnType<typeof createSupabaseServiceClient>;
   activityContext: ActivityChannelContext;
   orgId: string;
   channelId: string;
-  accountId: string;
+  authUserId: string;
   profileId: string;
-  profileKind?: string | null;
+  isReply: boolean;
 }): Promise<{ shouldEnsureMembership: boolean }> {
-  const membershipResponse = await input.serviceSupabase
-    .from('channel_members')
-    .select('id')
-    .eq('org_id', input.orgId)
-    .eq('channel_id', input.channelId)
-    .eq('profile_id', input.profileId)
-    .is('deleted_at', null)
-    .limit(1)
-    .maybeSingle<{ id: string }>();
-
-  if (membershipResponse.error) {
-    throw new Error(membershipResponse.error.message);
-  }
-
-  const isChannelMember = Boolean(membershipResponse.data?.id);
-  const isSupportChannel = input.activityContext.channelPurpose === 'support';
-  const isPublicChannel = input.activityContext.channelVisibility === 'public';
-
-  if (isChannelMember) {
-    return {
-      shouldEnsureMembership: isSupportChannel || isPublicChannel,
-    };
-  }
-
-  if (isSupportChannel) {
-    return { shouldEnsureMembership: true };
-  }
-
-  const hasOperationalRole = await hasOperationalMessageWriteRole({
-    supabase: input.serviceSupabase,
-    orgId: input.orgId,
-    accountId: input.accountId,
-    profileKind: input.profileKind,
-  });
-  const isClassroomChannel =
+  const access = await assertConversationAccess(
+    {
+      supabase: input.serviceSupabase,
+      orgId: input.orgId,
+      channelId: input.channelId,
+      authUserId: input.authUserId,
+      profileId: input.profileId,
+    },
+    input.isReply ? 'reply' : 'post',
+  );
+  const isClassroom =
     input.activityContext.channelRouteKind === 'space' ||
     input.activityContext.channelPurpose === 'learning-space';
-
-  if (hasOperationalRole && isClassroomChannel) {
-    return { shouldEnsureMembership: false };
-  }
-
-  if (isPublicChannel) {
-    return { shouldEnsureMembership: true };
-  }
-
-  throw new ForbiddenException('You do not have permission to post in this channel');
+  return { shouldEnsureMembership: !access.isMember && !isClassroom };
 }
 
-async function upsertSupportThreadAssignments(input: {
-  supabase: ReturnType<typeof createSupabaseServiceClient>;
-  orgId: string;
-  threadId: string;
-  staffProfileIds: string[];
-  assignmentKind: 'required' | 'optional';
-  assignedByProfileId: string;
-  now: string;
-}) {
-  if (!input.staffProfileIds.length) {
-    return;
+/** Students may send files only when the organization allows it (Settings → Messaging). */
+export async function assertMayAttachFiles(
+  supabase: ReturnType<typeof createSupabaseServiceClient>,
+  orgId: string,
+  senderKind: string | null | undefined,
+) {
+  if (senderKind !== 'child') return;
+  const { messaging } = await loadOrgMemberPolicies(supabase, orgId);
+  if (!messaging.studentAttachments) {
+    throw new ForbiddenException('Students can’t send files in this organization.');
   }
-
-  const rows = input.staffProfileIds.map((staffProfileId) => ({
-    org_id: input.orgId,
-    thread_id: input.threadId,
-    staff_profile_id: staffProfileId,
-    assignment_kind: input.assignmentKind,
-    assigned_by_profile_id: input.assignedByProfileId,
-    created_at: input.now,
-    created_by: input.assignedByProfileId,
-    updated_at: input.now,
-    updated_by: input.assignedByProfileId,
-    deleted_at: null,
-    deleted_by: null,
-  }));
-
-  const upsertResponse = await input.supabase
-    .from('support_thread_assignments')
-    .upsert(rows, {
-      onConflict: 'org_id,thread_id,staff_profile_id',
-      ignoreDuplicates: true,
-    });
-
-  if (upsertResponse.error) {
-    throw new Error(upsertResponse.error.message);
-  }
-}
-
-async function seedRequiredSupportThreadAssignments(input: {
-  supabase: ReturnType<typeof createSupabaseServiceClient>;
-  orgId: string;
-  threadId: string;
-  assignedByProfileId: string;
-  now: string;
-}) {
-  const staffProfileIds = await listSupportStaffProfileIds(input.supabase, input.orgId);
-
-  await upsertSupportThreadAssignments({
-    supabase: input.supabase,
-    orgId: input.orgId,
-    threadId: input.threadId,
-    staffProfileIds,
-    assignmentKind: 'required',
-    assignedByProfileId: input.assignedByProfileId,
-    now: input.now,
-  });
-}
-
-async function markSupportStaffVolunteerAssignment(input: {
-  supabase: ReturnType<typeof createSupabaseServiceClient>;
-  orgId: string;
-  threadId: string;
-  staffProfileId: string;
-  assignedByProfileId: string;
-  now: string;
-}) {
-  await upsertSupportThreadAssignments({
-    supabase: input.supabase,
-    orgId: input.orgId,
-    threadId: input.threadId,
-    staffProfileIds: [input.staffProfileId],
-    assignmentKind: 'optional',
-    assignedByProfileId: input.assignedByProfileId,
-    now: input.now,
-  });
 }
 
 @Injectable()
@@ -1091,48 +1045,12 @@ export class MessagesService {
     orgId: string;
     senderProfileId: string;
   }) {
-    const supabase = createSupabaseServiceClient();
-
-    const { data: account, error: accountError } = await supabase
-      .from('accounts')
-      .select('id, org_id')
-      .eq('auth_user_id', input.authUserId)
-      .eq('org_id', input.orgId)
-      .is('deleted_at', null)
-      .maybeSingle<{ id: string; org_id: string }>();
-    if (accountError) throw new InternalServerErrorException(accountError.message);
-    if (!account) throw new ForbiddenException('Account not found');
-
-    const { data: senderProfile, error: profileError } = await supabase
-      .from('profiles')
-      .select(
-        'id, org_id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, kind',
-      )
-      .eq('id', input.senderProfileId)
-      .eq('org_id', input.orgId)
-      .is('deleted_at', null)
-      .maybeSingle<WritableProfileRow>();
-    if (profileError) throw new InternalServerErrorException(profileError.message);
-    if (!senderProfile) throw new NotFoundException('Profile not found');
-
-    if (senderProfile.account_id === account.id) {
-      return { accountId: account.id, profile: senderProfile };
-    }
-
-    const { data: familyLink, error: familyLinkError } = await supabase
-      .from('family_links')
-      .select('id')
-      .eq('org_id', input.orgId)
-      .eq('guardian_account_id', account.id)
-      .eq('child_account_id', senderProfile.account_id)
-      .is('deleted_at', null)
-      .maybeSingle<{ id: string }>();
-    if (familyLinkError) throw new InternalServerErrorException(familyLinkError.message);
-    if (!familyLink) {
-      throw new ForbiddenException('Sender profile is not available to this account');
-    }
-
-    return { accountId: account.id, profile: senderProfile };
+    return resolveActingProfile({
+      supabase: createSupabaseServiceClient(),
+      authUserId: input.authUserId,
+      orgId: input.orgId,
+      profileId: input.senderProfileId,
+    });
   }
 
   private async resolveReplyReference(input: {
@@ -1246,7 +1164,7 @@ export class MessagesService {
     accessToken: string;
     orgId: string;
     channelId: string;
-    currentProfile: WritableProfileRow;
+    currentProfile: ActingProfile;
     requestedThreadId?: string | null;
     threadParentId?: string | null;
     now: string;
@@ -1478,7 +1396,7 @@ export class MessagesService {
       canReviewRestrictedMessages(input),
     ]);
     if (error) throw new InternalServerErrorException(error.message);
-    const typedRows = filterVisibleMessageRows(
+    const typedRows = await visibleMessageRows(
       (data ?? []) as unknown as RawMessageRow[],
       input.profileId,
       { includeRestricted },
@@ -1533,7 +1451,7 @@ export class MessagesService {
     ]);
     if (error) throw new InternalServerErrorException(error.message);
 
-    const typedRows = filterVisibleMessageRows(
+    const typedRows = await visibleMessageRows(
       (data ?? []) as unknown as RawMessageRow[],
       input.profileId,
       { includeRestricted },
@@ -1615,7 +1533,7 @@ export class MessagesService {
         thread,
       );
 
-    return input.rows.map((row) => {
+    const messages = input.rows.map((row) => {
       const thread = threadsMap.get(row.id);
       if (!thread || !previewSize) return toVM(row, thread);
       const previewReplies = (previewsByParent.get(row.id) ?? []).map((reply) =>
@@ -1623,6 +1541,7 @@ export class MessagesService {
       );
       return toVM(row, { ...thread, previewReplies });
     });
+    return withAcknowledgements(createSupabaseServiceClient(), messages, input.profileId);
   }
 
   /** Newest replies for each parent, visibility-filtered, in one RPC round trip. */
@@ -1651,7 +1570,7 @@ export class MessagesService {
       })
       .select(THREAD_PREVIEW_SELECT);
     if (error) throw new InternalServerErrorException(error.message);
-    return filterVisibleMessageRows(
+    return visibleMessageRows(
       (data ?? []) as unknown as ThreadPreviewRow[],
       input.profileId,
       { includeRestricted: input.includeRestricted },
@@ -1713,7 +1632,7 @@ export class MessagesService {
     }
 
     if (error) throw new InternalServerErrorException(error.message);
-    const typedRows = filterVisibleMessageRows(
+    const typedRows = await visibleMessageRows(
       (rows ?? []) as unknown as RawMessageRow[],
       input.profileId,
       { includeRestricted: await canReviewRestrictedMessages(input) },
@@ -1802,13 +1721,53 @@ export class MessagesService {
         orgId: input.orgId,
         channelId: input.channelId,
       });
+      await assertNoticeAllowed({
+        urgent: input.urgent,
+        askAcknowledgement: input.askAcknowledgement,
+        channelPurpose: activityContext.channelPurpose,
+        isReply: Boolean(input.threadParentId || input.threadId),
+        profileId: actor.profile.id,
+      });
       const homeworkIntent = deriveHomeworkMessageIntent(
         content,
         activityContext,
         input.homework ?? null,
       );
       const firstUrl = homeworkIntent ? null : extractFirstUrl(content);
-      const previewMetadata = firstUrl ? await fetchLinkPreviewMetadata(firstUrl) : null;
+      const previewMetadata = firstUrl
+        ? await fetchLinkPreviewMetadata(firstUrl, {
+            resolveHost: resolveLinkPreviewHost,
+            fetchFrom: fetchLinkPreviewFrom,
+          })
+        : null;
+      assertConfidentialAllowed({
+        confidential: input.confidential,
+        channelPurpose: activityContext.channelPurpose,
+        isReply: Boolean(input.threadParentId || input.threadId),
+      });
+      const writeAccess = await resolveChannelWriteAccessForMessage({
+        serviceSupabase,
+        activityContext,
+        orgId: input.orgId,
+        channelId: input.channelId,
+        authUserId,
+        profileId: actor.profile.id,
+        isReply: Boolean(input.threadParentId || input.threadId),
+      });
+      await enforceRateLimit(serviceSupabase, actor.accountId, 'message.send');
+      if (activityContext.channelPurpose === 'community') {
+        await holdOrAllowCommunityPost({
+          supabase: serviceSupabase,
+          orgId: input.orgId,
+          channelId: input.channelId,
+          accountId: actor.accountId,
+          profile: actor.profile,
+          content,
+          mentions: sanitizedMentions,
+          threadParentId: input.threadParentId,
+          clientMessageId: input.clientMessageId,
+        });
+      }
       const { threadId, threadCreated } = await this.resolveThreadContext({
         accessToken,
         orgId: input.orgId,
@@ -1821,12 +1780,14 @@ export class MessagesService {
 
       const isSupportChannel = activityContext.channelPurpose === 'support';
       const isSupportThreadReply = Boolean(input.threadParentId);
-      const staffSender = await isStaffActorInOrg({
-        supabase: serviceSupabase,
-        orgId: input.orgId,
-        accountId: actor.accountId,
-        profileKind: actor.profile.kind,
-      });
+      const staffSender =
+        isSupportChannel &&
+        (await canAnswerSupport({
+          supabase: serviceSupabase,
+          orgId: input.orgId,
+          accountId: actor.accountId,
+          threadParentId: input.threadParentId,
+        }));
       const supportQuestionOwnerProfileId =
         isSupportChannel && isSupportThreadReply
           ? await resolveSupportQuestionOwnerProfileId({
@@ -1838,8 +1799,9 @@ export class MessagesService {
             })
           : null;
       const supportPrivilegedProfileIds = isSupportChannel
-        ? await listSupportStaffProfileIds(serviceSupabase, input.orgId, {
-            includeAdmins: true,
+        ? await listSupportReaderProfileIds(serviceSupabase, {
+            ...input,
+            senderProfileId: actor.profile.id,
           })
         : [];
       const supportVisibility = buildSupportVisibilityFields({
@@ -1865,15 +1827,6 @@ export class MessagesService {
         sanitizedMentions,
         messageVisibility,
       );
-      const writeAccess = await resolveChannelWriteAccessForMessage({
-        serviceSupabase,
-        activityContext,
-        orgId: input.orgId,
-        channelId: input.channelId,
-        accountId: actor.accountId,
-        profileId: actor.profile.id,
-        profileKind: actor.profile.kind,
-      });
       await ensureChannelMembershipForMessageWrite({
         serviceSupabase,
         shouldEnsureMembership: writeAccess.shouldEnsureMembership,
@@ -1899,7 +1852,10 @@ export class MessagesService {
           visibility_user_ids: messageVisibility.visibility_user_ids ?? null,
           thread_id: threadId,
           thread_parent_id: input.threadParentId ?? null,
+          is_confidential: input.confidential === true,
           reply_to_message_id: replyReference?.messageId ?? null,
+          is_urgent: input.urgent === true,
+          asks_acknowledgement: input.askAcknowledgement === true,
           created_at: now,
           created_by: actor.profile.id,
           updated_at: now,
@@ -1976,27 +1932,6 @@ export class MessagesService {
         currentProfileId: actor.profile.id,
       });
 
-      if (isSupportChannel && threadCreated && threadId) {
-        await seedRequiredSupportThreadAssignments({
-          supabase: serviceSupabase,
-          orgId: input.orgId,
-          threadId,
-          assignedByProfileId: actor.profile.id,
-          now,
-        });
-      }
-
-      if (isSupportChannel && isSupportThreadReply && staffSender && threadId) {
-        await markSupportStaffVolunteerAssignment({
-          supabase: serviceSupabase,
-          orgId: input.orgId,
-          threadId,
-          staffProfileId: actor.profile.id,
-          assignedByProfileId: actor.profile.id,
-          now,
-        });
-      }
-
       return { id: messageInsert.data.id };
     } catch (error) {
       this.logger.error('sendTextMessage failed', {
@@ -2047,13 +1982,33 @@ export class MessagesService {
     if (message.type !== 'text') {
       throw new BadRequestException('Only text messages can be edited');
     }
-    await assertChannelWritable(serviceSupabase, input.orgId, message.channel_id);
 
     const actor = await this.resolveWritableProfile({
       authUserId,
       accessToken,
       orgId: input.orgId,
       senderProfileId: message.sender_profile_id,
+    });
+    const access = await assertConversationAccess(
+      {
+        supabase: serviceSupabase,
+        orgId: input.orgId,
+        channelId: message.channel_id,
+        authUserId,
+        profileId: actor.profile.id,
+      },
+      'change-own',
+    );
+    // Deleting stays possible during a pause; rewriting would be a way around it.
+    if (access.reason === 'restricted') {
+      throw new ForbiddenException(CONVERSATION_REFUSAL_MESSAGES.restricted);
+    }
+    await assertCommunityEditAllowed({
+      supabase: serviceSupabase,
+      orgId: input.orgId,
+      channelId: message.channel_id,
+      accountId: actor.accountId,
+      content,
     });
 
     const editWindowMs = MESSAGE_EDIT_WINDOW_MINUTES * 60 * 1000;
@@ -2142,6 +2097,7 @@ export class MessagesService {
         senderProfileId: input.senderProfileId,
       });
       const serviceSupabase = createSupabaseServiceClient();
+      await assertMayAttachFiles(serviceSupabase, input.orgId, actor.profile.kind);
       if (
         !isValidMessageAssetPath({
           storagePath: input.storagePath,
@@ -2171,6 +2127,22 @@ export class MessagesService {
         orgId: input.orgId,
         channelId: input.channelId,
       });
+      assertConfidentialAllowed({
+        confidential: input.confidential,
+        channelPurpose: activityContext.channelPurpose,
+        isReply: Boolean(input.threadParentId || input.threadId),
+      });
+      const writeAccess = await resolveChannelWriteAccessForMessage({
+        serviceSupabase,
+        activityContext,
+        orgId: input.orgId,
+        channelId: input.channelId,
+        authUserId,
+        profileId: actor.profile.id,
+        isReply: Boolean(input.threadParentId || input.threadId),
+      });
+      assertFilesAllowed(activityContext.channelPurpose);
+      await enforceRateLimit(serviceSupabase, actor.accountId, 'message.send');
       const { threadId, threadCreated } = await this.resolveThreadContext({
         accessToken,
         orgId: input.orgId,
@@ -2182,12 +2154,14 @@ export class MessagesService {
       });
       const isSupportChannel = activityContext.channelPurpose === 'support';
       const isSupportThreadReply = Boolean(input.threadParentId);
-      const staffSender = await isStaffActorInOrg({
-        supabase: serviceSupabase,
-        orgId: input.orgId,
-        accountId: actor.accountId,
-        profileKind: actor.profile.kind,
-      });
+      const staffSender =
+        isSupportChannel &&
+        (await canAnswerSupport({
+          supabase: serviceSupabase,
+          orgId: input.orgId,
+          accountId: actor.accountId,
+          threadParentId: input.threadParentId,
+        }));
       const supportQuestionOwnerProfileId =
         isSupportChannel && isSupportThreadReply
           ? await resolveSupportQuestionOwnerProfileId({
@@ -2199,8 +2173,9 @@ export class MessagesService {
             })
           : null;
       const supportPrivilegedProfileIds = isSupportChannel
-        ? await listSupportStaffProfileIds(serviceSupabase, input.orgId, {
-            includeAdmins: true,
+        ? await listSupportReaderProfileIds(serviceSupabase, {
+            ...input,
+            senderProfileId: actor.profile.id,
           })
         : [];
       const supportVisibility = buildSupportVisibilityFields({
@@ -2220,15 +2195,6 @@ export class MessagesService {
         threadParentId: input.threadParentId,
         requestedProfileIds: input.audience?.profileIds,
         supportVisibility,
-      });
-      const writeAccess = await resolveChannelWriteAccessForMessage({
-        serviceSupabase,
-        activityContext,
-        orgId: input.orgId,
-        channelId: input.channelId,
-        accountId: actor.accountId,
-        profileId: actor.profile.id,
-        profileKind: actor.profile.kind,
       });
       await ensureChannelMembershipForMessageWrite({
         serviceSupabase,
@@ -2259,6 +2225,7 @@ export class MessagesService {
           visibility_user_ids: messageVisibility.visibility_user_ids ?? null,
           thread_id: threadId,
           thread_parent_id: input.threadParentId ?? null,
+          is_confidential: input.confidential === true,
           created_at: now,
           created_by: actor.profile.id,
           updated_at: now,
@@ -2355,27 +2322,6 @@ export class MessagesService {
         currentProfileId: actor.profile.id,
       });
 
-      if (isSupportChannel && threadCreated && threadId) {
-        await seedRequiredSupportThreadAssignments({
-          supabase: serviceSupabase,
-          orgId: input.orgId,
-          threadId,
-          assignedByProfileId: actor.profile.id,
-          now,
-        });
-      }
-
-      if (isSupportChannel && isSupportThreadReply && staffSender && threadId) {
-        await markSupportStaffVolunteerAssignment({
-          supabase: serviceSupabase,
-          orgId: input.orgId,
-          threadId,
-          staffProfileId: actor.profile.id,
-          assignedByProfileId: actor.profile.id,
-          now,
-        });
-      }
-
       return { id: messageInsert.data.id };
     } catch (error) {
       this.logger.error('sendFileMessage failed', {
@@ -2405,6 +2351,7 @@ export class MessagesService {
         senderProfileId: input.senderProfileId,
       });
       const serviceSupabase = createSupabaseServiceClient();
+      await assertMayAttachFiles(serviceSupabase, input.orgId, actor.profile.kind);
       for (const asset of input.assets) {
         if (!asset.name?.trim()) {
           throw new BadRequestException('File name is required');
@@ -2442,6 +2389,22 @@ export class MessagesService {
         orgId: input.orgId,
         channelId: input.channelId,
       });
+      assertConfidentialAllowed({
+        confidential: input.confidential,
+        channelPurpose: activityContext.channelPurpose,
+        isReply: Boolean(input.threadParentId || input.threadId),
+      });
+      const writeAccess = await resolveChannelWriteAccessForMessage({
+        serviceSupabase,
+        activityContext,
+        orgId: input.orgId,
+        channelId: input.channelId,
+        authUserId,
+        profileId: actor.profile.id,
+        isReply: Boolean(input.threadParentId || input.threadId),
+      });
+      assertFilesAllowed(activityContext.channelPurpose);
+      await enforceRateLimit(serviceSupabase, actor.accountId, 'message.send');
       const { threadId, threadCreated } = await this.resolveThreadContext({
         accessToken,
         orgId: input.orgId,
@@ -2453,12 +2416,14 @@ export class MessagesService {
       });
       const isSupportChannel = activityContext.channelPurpose === 'support';
       const isSupportThreadReply = Boolean(input.threadParentId);
-      const staffSender = await isStaffActorInOrg({
-        supabase: serviceSupabase,
-        orgId: input.orgId,
-        accountId: actor.accountId,
-        profileKind: actor.profile.kind,
-      });
+      const staffSender =
+        isSupportChannel &&
+        (await canAnswerSupport({
+          supabase: serviceSupabase,
+          orgId: input.orgId,
+          accountId: actor.accountId,
+          threadParentId: input.threadParentId,
+        }));
       const supportQuestionOwnerProfileId =
         isSupportChannel && isSupportThreadReply
           ? await resolveSupportQuestionOwnerProfileId({
@@ -2470,8 +2435,9 @@ export class MessagesService {
             })
           : null;
       const supportPrivilegedProfileIds = isSupportChannel
-        ? await listSupportStaffProfileIds(serviceSupabase, input.orgId, {
-            includeAdmins: true,
+        ? await listSupportReaderProfileIds(serviceSupabase, {
+            ...input,
+            senderProfileId: actor.profile.id,
           })
         : [];
       const supportVisibility = buildSupportVisibilityFields({
@@ -2491,15 +2457,6 @@ export class MessagesService {
         threadParentId: input.threadParentId,
         requestedProfileIds: input.audience?.profileIds,
         supportVisibility,
-      });
-      const writeAccess = await resolveChannelWriteAccessForMessage({
-        serviceSupabase,
-        activityContext,
-        orgId: input.orgId,
-        channelId: input.channelId,
-        accountId: actor.accountId,
-        profileId: actor.profile.id,
-        profileKind: actor.profile.kind,
       });
       await ensureChannelMembershipForMessageWrite({
         serviceSupabase,
@@ -2538,6 +2495,7 @@ export class MessagesService {
           visibility_user_ids: messageVisibility.visibility_user_ids ?? null,
           thread_id: threadId,
           thread_parent_id: input.threadParentId ?? null,
+          is_confidential: input.confidential === true,
           created_at: now,
           created_by: actor.profile.id,
           updated_at: now,
@@ -2631,27 +2589,6 @@ export class MessagesService {
         currentProfileId: actor.profile.id,
       });
 
-      if (isSupportChannel && threadCreated && threadId) {
-        await seedRequiredSupportThreadAssignments({
-          supabase: serviceSupabase,
-          orgId: input.orgId,
-          threadId,
-          assignedByProfileId: actor.profile.id,
-          now,
-        });
-      }
-
-      if (isSupportChannel && isSupportThreadReply && staffSender && threadId) {
-        await markSupportStaffVolunteerAssignment({
-          supabase: serviceSupabase,
-          orgId: input.orgId,
-          threadId,
-          staffProfileId: actor.profile.id,
-          assignedByProfileId: actor.profile.id,
-          now,
-        });
-      }
-
       return { id: messageInsert.data.id };
     } catch (error) {
       this.logger.error('sendFilesMessage failed', {
@@ -2664,7 +2601,13 @@ export class MessagesService {
     }
   }
 
+  /**
+   * Deletes a message. Its sender (or a parent acting for a child sender) may delete
+   * it; anyone else needs `messages.moderate`, and their deletion is recorded in the
+   * organization audit log.
+   */
   async deleteMessage(
+    authUserId: string,
     accessToken: string,
     messageId: string,
     body: { orgId: string; profileId: string },
@@ -2674,6 +2617,40 @@ export class MessagesService {
     }
 
     const serviceSupabase = createSupabaseServiceClient();
+    const { data: message, error: messageError } = await serviceSupabase
+      .from('messages')
+      .select('id, org_id, channel_id, sender_profile_id, deleted_at')
+      .eq('id', messageId)
+      .eq('org_id', body.orgId)
+      .maybeSingle<{
+        id: string;
+        org_id: string;
+        channel_id: string;
+        sender_profile_id: string;
+        deleted_at: string | null;
+      }>();
+    if (messageError) throw new InternalServerErrorException(messageError.message);
+    if (!message || message.deleted_at) throw new NotFoundException('Message not found');
+
+    // The deleting profile must be one the caller may act as.
+    const actor = await this.resolveWritableProfile({
+      authUserId,
+      accessToken,
+      orgId: body.orgId,
+      senderProfileId: body.profileId,
+    });
+    const moderated = message.sender_profile_id !== actor.profile.id;
+    await assertConversationAccess(
+      {
+        supabase: serviceSupabase,
+        orgId: body.orgId,
+        channelId: message.channel_id,
+        authUserId,
+        profileId: actor.profile.id,
+      },
+      moderated ? 'moderate' : 'change-own',
+    );
+
     const now = new Date().toISOString();
     const { error } = await serviceSupabase
       .from('messages')
@@ -2687,6 +2664,74 @@ export class MessagesService {
       .eq('id', messageId);
 
     if (error) throw new InternalServerErrorException(error.message);
+    // The activity the message made goes with it.
+    await recallMessageActivities(serviceSupabase, {
+      orgId: body.orgId,
+      messageId,
+      actorProfileId: body.profileId,
+      now,
+    });
+    if (moderated) {
+      await recordOrgAuditEvent(serviceSupabase, {
+        orgId: body.orgId,
+        actorAccountId: actor.accountId,
+        action: 'message.moderated',
+        targetType: 'message',
+        targetId: messageId,
+        details: {
+          channelId: message.channel_id,
+          senderProfileId: message.sender_profile_id,
+        },
+      });
+    }
+    return { success: true };
+  }
+
+  /** Collapses or shows a person's own message for everyone reading it. */
+  async setMessageHidden(
+    authUserId: string,
+    messageId: string,
+    body: { orgId: string; profileId: string; isHidden: boolean },
+  ) {
+    if (typeof body.isHidden !== 'boolean') {
+      throw new BadRequestException('isHidden is required');
+    }
+    const supabase = createSupabaseServiceClient();
+    const actor = await resolveActingProfile({
+      supabase,
+      authUserId,
+      orgId: body.orgId,
+      profileId: body.profileId,
+    });
+    const { data: message, error } = await supabase
+      .from('messages')
+      .select('id, channel_id, sender_profile_id')
+      .eq('id', messageId)
+      .eq('org_id', body.orgId)
+      .is('deleted_at', null)
+      .maybeSingle<{ id: string; channel_id: string; sender_profile_id: string }>();
+    if (error) throw new InternalServerErrorException(error.message);
+    if (!message) throw new NotFoundException('Message not found');
+    if (message.sender_profile_id !== actor.profile.id) {
+      throw new ForbiddenException('You can only hide your own messages');
+    }
+    await assertConversationAccess(
+      {
+        supabase,
+        orgId: body.orgId,
+        channelId: message.channel_id,
+        authUserId,
+        profileId: actor.profile.id,
+      },
+      'change-own',
+    );
+
+    const { error: updateError } = await supabase
+      .from('messages')
+      .update({ is_hidden: body.isHidden, updated_by: actor.profile.id })
+      .eq('id', messageId)
+      .eq('org_id', body.orgId);
+    if (updateError) throw new InternalServerErrorException(updateError.message);
     return { success: true };
   }
 
@@ -2697,6 +2742,9 @@ export class MessagesService {
     if (!isSafeLinkPreviewUrl(url)) {
       throw new BadRequestException('url is not allowed');
     }
-    return fetchLinkPreviewMetadata(url);
+    return fetchLinkPreviewMetadata(url, {
+      resolveHost: resolveLinkPreviewHost,
+      fetchFrom: fetchLinkPreviewFrom,
+    });
   }
 }

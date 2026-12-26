@@ -42,13 +42,9 @@ New features follow contract → API → frontend ordering. Existing frontend ta
 
 Reviews and repository guards should reject new `supabase.from(...)` use in `apps/web` and `apps/mobile`. Exceptions require a new architectural decision; a PR comment or local convenience is not sufficient.
 
-`scripts/check-frontend-table-access.mjs` (`pnpm guard:frontend-table-access`, run in CI) enforces this as a ratchet:
+`scripts/check-frontend-table-access.mjs` (`pnpm guard:frontend-table-access`, run in CI) fails on every direct table call (`<client>.from('<table>')`) in `apps/web` and `apps/mobile`. Auth, Realtime channels and Storage calls are not table calls and stay allowed.
 
-- every existing direct table read is listed per file in `scripts/frontend-table-access-baseline.json`; a new file, or a new table in a listed file, fails;
-- a baseline entry whose read has been removed also fails, so migrations must delete their entry (`pnpm guard:frontend-table-access:update`) and the list only shrinks;
-- paths whose reads have fully moved behind `apps/api` (for example `apps/web/lib/schedules/`) are API-only and can never be baselined.
-
-Never add entries to the baseline by hand to get a new read past CI.
+There is no baseline and no exception list. [ADR-038](038-finish-moving-frontend-table-access-to-the-api.md) moved the last legacy reads behind `apps/api` and deleted the baseline on 2026-12-26, so the migration debt this decision described is paid. A new frontend read needs an `apps/api` endpoint and a typed client.
 
 ## References
 

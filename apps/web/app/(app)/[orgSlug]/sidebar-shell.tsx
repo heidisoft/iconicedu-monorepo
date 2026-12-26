@@ -1,5 +1,7 @@
 'use client';
+import { YourActivity } from '@iconicedu/web/components/audit/your-activity';
 import { LiveSessionJoinProvider } from '@iconicedu/web/components/live-sessions/live-session-join-provider';
+import { ClassRequestBookingBoundary } from '@iconicedu/web/components/booking/class-request-booking-boundary';
 
 import * as React from 'react';
 import type { ReactNode } from 'react';
@@ -21,16 +23,19 @@ import type {
   UserOnboardingStatusVM,
   AdminMenuSectionVM,
 } from '@iconicedu/shared-types';
+import { FamilyContactChip } from '@iconicedu/web/components/family/family-contact-chip';
 import { SidebarLeft, SidebarInset } from '@iconicedu/ui-web';
 import { toast } from '@iconicedu/ui-web';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { tutorPayRequestsApi } from '@iconicedu/web/lib/booking/tutor-booking.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import { tutorBookingApi } from '@iconicedu/web/lib/booking/tutor-booking.api';
+import { RatesPanel } from '@iconicedu/web/app/(app)/[orgSlug]/teaching/teaching-screen';
 import { initPostHog, posthog } from '@iconicedu/web/lib/analytics/posthog-browser';
 import {
   revokeFamilyInviteAction,
   sendFamilyInviteAction,
 } from '@iconicedu/web/app/actions/family-invite';
-import { removeFamilyMemberAction } from '@iconicedu/web/app/actions/remove-family-member';
 import { createChildProfileAction } from '@iconicedu/web/app/actions/create-child-profile';
 import { saveEducatorAvailabilityAction } from '@iconicedu/web/app/actions/educator-availability';
 import { upsertUserOnboardingStatusAction } from '@iconicedu/web/app/actions/onboarding-status';
@@ -38,6 +43,10 @@ import { addPersonaAction } from '@iconicedu/web/app/actions/add-persona';
 import { switchActivePersonaAction } from '@iconicedu/web/app/actions/switch-active-persona';
 import { switchFamilyViewAction } from '@iconicedu/web/app/actions/switch-family-view';
 import { determineOnboardingStep } from '@iconicedu/web/lib/onboarding/determineOnboardingStep';
+import { BookingDialog } from '@iconicedu/web/components/booking/booking-dialog';
+import { openBookingDialog } from '@iconicedu/web/lib/booking/booking-dialog-url';
+import { takeTutorLinkCode } from '@iconicedu/web/lib/booking/tutor-link-cookie';
+import { onboardingCompletionNext } from '@iconicedu/web/lib/onboarding/completion-destination';
 import {
   markDirectMessageChannelRead,
   touchDirectMessageChannelOrder,
@@ -53,6 +62,9 @@ import {
   markClassRequestChannelRead,
   syncClassRequestUnreadCount,
 } from '@iconicedu/web/lib/sidebar/class-request-unread';
+import { markSidebarChannelRead } from '@iconicedu/web/lib/sidebar/sidebar-channels';
+import { useWorkspaceNavigation } from '@iconicedu/web/lib/sidebar/use-workspace-navigation';
+import type { AdminMenuOptions } from '@iconicedu/web/components/admin/admin-area-menu';
 import { shouldRetryDirectMessageBootstrap } from '@iconicedu/web/lib/sidebar/direct-message-bootstrap';
 import {
   bindDirectMessageRecoveryTriggers,
@@ -64,7 +76,7 @@ import {
   applyPresenceToSidebarData,
   applyRealtimeOnlineProfilesToSidebarData,
 } from '@iconicedu/web/lib/presence/apply-presence';
-import type { ProfilePresenceRow } from '@iconicedu/shared-types';
+import type { FamilyContactVM, ProfilePresenceRow } from '@iconicedu/shared-types';
 import { buildChannelById } from '@iconicedu/web/lib/channels/builders/channel.builder';
 import { extractOnlineProfileIdsFromPresenceState } from '@iconicedu/web/lib/presence/realtime-presence';
 import {
@@ -162,18 +174,41 @@ export function SidebarShell({
   children,
   data,
   initialOnboardingStatus,
+  bookingEnabledForGuardian = false,
+  classRequestsInBooking = false,
   isPersonaSwitchEnabled,
   isPersonaAddEnabled,
   adminSections,
+  adminMenu,
+  canCreateWorkspace = false,
   subjectOptions,
+  teachingEnabled = false,
+  preferredCurrencyEnabled = false,
+  familyContacts = [],
 }: {
   children: ReactNode;
   data: SidebarLeftDataVM;
   initialOnboardingStatus?: UserOnboardingStatusVM | null;
+  bookingEnabledForGuardian?: boolean;
+  /** Booking is on for the org, so classes are requested from booking, not Explore Classes. */
+  classRequestsInBooking?: boolean;
   isPersonaSwitchEnabled?: boolean;
   isPersonaAddEnabled?: boolean;
   adminSections?: AdminMenuSectionVM[] | null;
+  /** The org's path, admin flags and permissions, for the menu under the logo. */
+  adminMenu: AdminMenuOptions;
+  /** An owner with workspace creation on. */
+  canCreateWorkspace?: boolean;
   subjectOptions?: string[];
+  /** A tutor with booking on: their settings get a Rates tab (TASK-029). */
+  teachingEnabled?: boolean;
+  /**
+   * A parent is signed in: show the preferred currency picker, which starts
+   * their family's billing currency (ADR-035). Nobody sees a converted amount.
+   */
+  preferredCurrencyEnabled?: boolean;
+  /** A parent's contacts, shown above the account menu (ADR-029). */
+  familyContacts?: FamilyContactVM[];
 }) {
   const pathname = usePathname();
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
@@ -345,8 +380,25 @@ export function SidebarShell({
   }, [dashboardBasePath, onboardingStatus?.completed, supabase]);
 
   const handleOnboardingComplete = React.useCallback(() => {
-    void router.push(dashboardBasePath);
-  }, [dashboardBasePath, router]);
+    const toBooking =
+      onboardingCompletionNext(
+        sidebarData.user.profile.kind,
+        bookingEnabledForGuardian,
+      ) === 'booking';
+    // Sign-up continues in the same place: the booking dialog replaces this one.
+    // A tutor's invitation link (ADR-032) carries its code through sign-up.
+    const tutorCode = takeTutorLinkCode();
+    if (toBooking) openBookingDialog({ fromSignup: true, tutorCode });
+    else router.push(dashboardBasePath);
+    // The page underneath was loaded before there was a name or a child.
+    router.refresh();
+    return toBooking;
+  }, [
+    bookingEnabledForGuardian,
+    dashboardBasePath,
+    router,
+    sidebarData.user.profile.kind,
+  ]);
 
   const handlePersonaSwitch = React.useCallback(
     async (input: { profileId: string }) => {
@@ -515,7 +567,12 @@ export function SidebarShell({
           lastReadMessageId,
           lastReadAt,
         });
-        return markClassRequestChannelRead(nextWithLearningSpaces, channelId, {
+        const nextWithChannels = markSidebarChannelRead(
+          nextWithLearningSpaces,
+          channelId,
+          { lastReadMessageId, lastReadAt },
+        );
+        return markClassRequestChannelRead(nextWithChannels, channelId, {
           lastReadMessageId,
           lastReadAt,
         });
@@ -625,6 +682,7 @@ export function SidebarShell({
         const nextClassRequestChannels = (
           prev.collections.classRequestChannels ?? []
         ).map(applyDeltaToChannel);
+        const nextChannels = prev.collections.channels?.map(applyDeltaToChannel);
 
         if (!changed) {
           return prev;
@@ -637,6 +695,7 @@ export function SidebarShell({
             directMessages: nextDirectMessages,
             learningSpaces: nextLearningSpaces,
             classRequestChannels: nextClassRequestChannels,
+            channels: nextChannels,
           },
         });
       });
@@ -761,6 +820,15 @@ export function SidebarShell({
           };
         });
 
+        const nextChannels = prev.collections.channels?.map((channel) => {
+          if (channel.ids.id !== channelId) {
+            return channel;
+          }
+          const nextChannel = applyPatchToChannel(channel);
+          changed = changed || nextChannel !== channel;
+          return nextChannel;
+        });
+
         if (!changed) {
           return prev;
         }
@@ -771,6 +839,7 @@ export function SidebarShell({
             ...prev.collections,
             directMessages: nextDirectMessages,
             learningSpaces: nextLearningSpaces,
+            channels: nextChannels,
             classRequestChannels: (prev.collections.classRequestChannels ?? []).map(
               (channel) =>
                 channel.ids.id === channelId ? applyPatchToChannel(channel) : channel,
@@ -1033,22 +1102,21 @@ export function SidebarShell({
     };
 
     const syncDirectMessageMemberships = async () => {
-      const { data, error } = await supabase
-        .from('channel_members')
-        .select('channel_id')
-        .eq('org_id', orgId)
-        .eq('profile_id', profileId);
-
-      if (error || !data?.length) {
+      let dmChannels: Array<{ id: string }>;
+      try {
+        dmChannels = await createApiClient(supabase).get<Array<{ id: string }>>(
+          '/channels/dms',
+          { orgId, profileId, accountId },
+        );
+      } catch {
+        return;
+      }
+      if (!dmChannels.length) {
         return;
       }
 
       const candidateChannelIds = Array.from(
-        new Set(
-          data
-            .map((row: { channel_id?: string | null }) => row.channel_id ?? null)
-            .filter((value): value is string => Boolean(value)),
-        ),
+        new Set(dmChannels.map((row) => row.id).filter(Boolean)),
       );
 
       await Promise.all(
@@ -1395,20 +1463,13 @@ export function SidebarShell({
       bio?: string | null;
     }) => {
       try {
-        const { error } = await supabase
-          .from('profiles')
-          .update({
-            display_name: input.displayName,
-            first_name: input.firstName,
-            last_name: input.lastName,
-            bio: input.bio ?? null,
-          })
-          .eq('id', input.profileId)
-          .eq('org_id', input.orgId);
-
-        if (error) {
-          throw error;
-        }
+        await createApiClient(supabase).put(`/profiles/${input.profileId}/basics`, {
+          orgId: input.orgId,
+          displayName: input.displayName,
+          firstName: input.firstName,
+          lastName: input.lastName,
+          bio: input.bio ?? null,
+        });
 
         setSidebarData((prev) => {
           const profile = prev.user.profile;
@@ -1477,17 +1538,10 @@ export function SidebarShell({
 
   const handleChildThemeSave = React.useCallback(
     async (input: { profileId: string; orgId: string; themeKey: ThemeKey }) => {
-      const { error } = await supabase
-        .from('profiles')
-        .update({
-          ui_theme_key: input.themeKey,
-        })
-        .eq('id', input.profileId)
-        .eq('org_id', input.orgId);
-
-      if (error) {
-        throw error;
-      }
+      await createApiClient(supabase).put(`/profiles/${input.profileId}/preferences`, {
+        orgId: input.orgId,
+        themeKey: input.themeKey,
+      });
 
       setSidebarData((prev) => {
         const profile = prev.user.profile;
@@ -1534,43 +1588,10 @@ export function SidebarShell({
         const specialties = normalizeList(input.specialties);
         const normalizedAvailability = input.weeklyAvailability ?? null;
 
-        const { error } = await supabase.from('staff_profiles').upsert(
-          {
-            profile_id: input.profileId,
-            org_id: input.orgId,
-            department: input.department ?? null,
-            job_title: input.jobTitle ?? null,
-            weekly_availability: normalizedAvailability,
-          },
-          { onConflict: 'profile_id' },
+        await createApiClient(supabase).put(
+          `/profiles/${input.profileId}/staff-details`,
+          input,
         );
-        if (error) {
-          throw error;
-        }
-
-        const { error: deleteSpecialtiesError } = await supabase
-          .from('staff_profile_specialties')
-          .delete()
-          .eq('profile_id', input.profileId)
-          .eq('org_id', input.orgId);
-        if (deleteSpecialtiesError) {
-          throw deleteSpecialtiesError;
-        }
-
-        if (specialties.length > 0) {
-          const { error: insertSpecialtiesError } = await supabase
-            .from('staff_profile_specialties')
-            .insert(
-              specialties.map((specialty) => ({
-                org_id: input.orgId,
-                profile_id: input.profileId,
-                specialty,
-              })),
-            );
-          if (insertSpecialtiesError) {
-            throw insertSpecialtiesError;
-          }
-        }
 
         setSidebarData((prev) => {
           const profile = prev.user.profile;
@@ -1604,47 +1625,11 @@ export function SidebarShell({
   const handleChildProfileSave = React.useCallback(
     async (input: ChildProfileSaveInput) => {
       try {
-        const childPayload = {
-          profile_id: input.profileId,
-          org_id: input.orgId,
-          birth_year: input.birthYear ?? null,
-          school_name: input.schoolName ?? null,
-          school_year: input.schoolYear ?? null,
-          confidence_level: input.confidenceLevel ?? null,
-          interests: input.interests ?? [],
-          strengths: input.strengths ?? [],
-          learning_preferences: input.learningPreferences ?? [],
-          motivation_styles: input.motivationStyles ?? [],
-          communication_styles: input.communicationStyles ?? [],
-        };
-
-        const { error: childError } = await supabase
-          .from('child_profiles')
-          .upsert(childPayload, { onConflict: 'profile_id' });
-
-        if (childError) {
-          throw childError;
-        }
-
         const gradeId = input.gradeId ?? input.gradeLabel;
-        if (!gradeId) {
-          throw new Error('Grade level is required.');
-        }
-
-        const gradePayload = {
-          profile_id: input.profileId,
-          org_id: input.orgId,
-          grade_id: gradeId,
-          grade_label: input.gradeLabel ?? gradeId,
-        };
-
-        const { error: gradeError } = await supabase
-          .from('child_profile_grade_level')
-          .upsert(gradePayload, { onConflict: 'org_id,profile_id' });
-
-        if (gradeError) {
-          throw gradeError;
-        }
+        await createApiClient(supabase).put(
+          `/profiles/${input.profileId}/child-details`,
+          input,
+        );
 
         setSidebarData((prev) => {
           const profile = prev.user.profile;
@@ -1724,108 +1709,16 @@ export function SidebarShell({
           featured_video_intro_url: input.featuredVideoIntroUrl ?? null,
         };
 
-        const { error: educatorError } = await supabase
-          .from('educator_profiles')
-          .upsert(educatorPayload, { onConflict: 'profile_id' });
-        if (educatorError) {
-          throw educatorError;
-        }
+        await createApiClient(supabase).put(
+          `/profiles/${input.profileId}/educator-details`,
+          { ...input, payRequest: undefined },
+        );
 
-        const deleteSubjects = await supabase
-          .from('educator_profile_subjects')
-          .delete()
-          .eq('org_id', input.orgId)
-          .eq('profile_id', input.profileId);
-        if (deleteSubjects.error) {
-          throw deleteSubjects.error;
-        }
-
-        if (subjects.length) {
-          const { error: insertSubjectsError } = await supabase
-            .from('educator_profile_subjects')
-            .insert(
-              subjects.map((subject) => ({
-                org_id: input.orgId,
-                profile_id: input.profileId,
-                subject,
-              })),
-            );
-          if (insertSubjectsError) {
-            throw insertSubjectsError;
-          }
-        }
-
-        const deleteGrades = await supabase
-          .from('educator_profile_grade_levels')
-          .delete()
-          .eq('org_id', input.orgId)
-          .eq('profile_id', input.profileId);
-        if (deleteGrades.error) {
-          throw deleteGrades.error;
-        }
-
-        if (uniqueGrades.length) {
-          const { error: gradeError } = await supabase
-            .from('educator_profile_grade_levels')
-            .insert(
-              uniqueGrades.map((grade) => ({
-                org_id: input.orgId,
-                profile_id: input.profileId,
-                grade_id: grade.gradeId,
-                grade_label: grade.gradeLabel,
-              })),
-            );
-          if (gradeError) {
-            throw gradeError;
-          }
-        }
-
-        const deleteCurriculum = await supabase
-          .from('educator_profile_curriculum_tags')
-          .delete()
-          .eq('org_id', input.orgId)
-          .eq('profile_id', input.profileId);
-        if (deleteCurriculum.error) {
-          throw deleteCurriculum.error;
-        }
-
-        if (curriculumTags.length) {
-          const { error: curriculumError } = await supabase
-            .from('educator_profile_curriculum_tags')
-            .insert(
-              curriculumTags.map((tag) => ({
-                org_id: input.orgId,
-                profile_id: input.profileId,
-                tag,
-              })),
-            );
-          if (curriculumError) {
-            throw curriculumError;
-          }
-        }
-
-        const deleteBadges = await supabase
-          .from('educator_profile_badges')
-          .delete()
-          .eq('org_id', input.orgId)
-          .eq('profile_id', input.profileId);
-        if (deleteBadges.error) {
-          throw deleteBadges.error;
-        }
-
-        if (badges.length) {
-          const { error: badgesError } = await supabase
-            .from('educator_profile_badges')
-            .insert(
-              badges.map((badge) => ({
-                org_id: input.orgId,
-                profile_id: input.profileId,
-                badge,
-              })),
-            );
-          if (badgesError) {
-            throw badgesError;
-          }
+        // ADR-026 step 2c: the pay asked for at sign-up goes to staff for approval.
+        if (input.payRequest) {
+          await tutorPayRequestsApi(createApiClient(supabase), input.orgId).submit(
+            input.payRequest,
+          );
         }
 
         const gradeOptions = uniqueGrades.length
@@ -1924,7 +1817,21 @@ export function SidebarShell({
   const handleFamilyMemberRemove = React.useCallback(
     async (input: { childAccountId: string }) => {
       try {
-        await removeFamilyMemberAction(input);
+        const currentProfile = sidebarData.user.profile;
+        const child =
+          currentProfile.kind === 'guardian'
+            ? currentProfile.children?.items?.find(
+                (item) => item.ids.accountId === input.childAccountId,
+              )
+            : undefined;
+        if (!child) {
+          throw new Error('Family member not found.');
+        }
+        // apps/api checks the guardian link and its scope, and refuses a child who
+        // has classes or another guardian (they ask support instead).
+        await createApiClient(supabase).delete(
+          `/profiles/${encodeURIComponent(child.ids.id)}/family-child`,
+        );
         setSidebarData((prev) => {
           const profile = prev.user.profile;
           if (profile.kind !== 'guardian' || !profile.children?.items) {
@@ -1956,7 +1863,7 @@ export function SidebarShell({
         throw error;
       }
     },
-    [setSidebarData],
+    [sidebarData.user.profile, setSidebarData, supabase],
   );
 
   const handleEducatorAvailabilitySave = React.useCallback(
@@ -2015,39 +1922,13 @@ export function SidebarShell({
       preferredContactChannels?: string[] | null;
     }) => {
       try {
-        const updates: Record<string, string | boolean | string[] | null | undefined> =
-          {};
-        const now = new Date().toISOString();
-
-        if (input.phoneE164 !== undefined) {
-          updates.phone_e164 = input.phoneE164;
-        }
-        if (input.whatsappE164 !== undefined) {
-          updates.whatsapp_e164 = input.whatsappE164;
-        }
-        if (input.phoneVerified !== undefined) {
-          updates.phone_verified = input.phoneVerified;
-          updates.phone_verified_at = input.phoneVerified ? now : null;
-        }
-        if (input.whatsappVerified !== undefined) {
-          updates.whatsapp_verified = input.whatsappVerified;
-          updates.whatsapp_verified_at = input.whatsappVerified ? now : null;
-        }
-        if (input.preferredContactChannels !== undefined) {
-          updates.preferred_contact_channels = normalizeContactChannels(
-            input.preferredContactChannels,
-          );
-        }
-
-        const { error } = await supabase
-          .from('accounts')
-          .update(updates)
-          .eq('id', input.accountId)
-          .eq('org_id', input.orgId);
-
-        if (error) {
-          throw error;
-        }
+        // The API never sets the verified flags: only verification does.
+        await createApiClient(supabase).put(`/accounts/${input.accountId}/contacts`, {
+          orgId: input.orgId,
+          phoneE164: input.phoneE164,
+          whatsappE164: input.whatsappE164,
+          preferredContactChannels: input.preferredContactChannels,
+        });
 
         setSidebarData((prev) => ({
           ...prev,
@@ -2066,26 +1947,6 @@ export function SidebarShell({
                       input.whatsappE164 !== undefined
                         ? input.whatsappE164
                         : prev.user.account.contacts.whatsappE164,
-                    phoneVerified:
-                      input.phoneVerified !== undefined
-                        ? input.phoneVerified
-                        : prev.user.account.contacts.phoneVerified,
-                    phoneVerifiedAt:
-                      input.phoneVerified !== undefined
-                        ? input.phoneVerified
-                          ? now
-                          : null
-                        : prev.user.account.contacts.phoneVerifiedAt,
-                    whatsappVerified:
-                      input.whatsappVerified !== undefined
-                        ? input.whatsappVerified
-                        : prev.user.account.contacts.whatsappVerified,
-                    whatsappVerifiedAt:
-                      input.whatsappVerified !== undefined
-                        ? input.whatsappVerified
-                          ? now
-                          : null
-                        : prev.user.account.contacts.whatsappVerifiedAt,
                     preferredContactChannels:
                       input.preferredContactChannels !== undefined
                         ? normalizeContactChannels(input.preferredContactChannels)
@@ -2129,30 +1990,13 @@ export function SidebarShell({
       themeKey?: string | null;
     }) => {
       try {
-        const updates: Record<string, string | string[] | null | undefined> = {};
-
-        if (input.timezone !== undefined) {
-          updates.timezone = input.timezone;
-        }
-        if (input.locale !== undefined) {
-          updates.locale = input.locale;
-        }
-        if (input.languagesSpoken !== undefined) {
-          updates.languages_spoken = input.languagesSpoken;
-        }
-        if (input.themeKey !== undefined) {
-          updates.ui_theme_key = input.themeKey;
-        }
-
-        const { error } = await supabase
-          .from('profiles')
-          .update(updates)
-          .eq('id', input.profileId)
-          .eq('org_id', input.orgId);
-
-        if (error) {
-          throw error;
-        }
+        await createApiClient(supabase).put(`/profiles/${input.profileId}/preferences`, {
+          orgId: input.orgId,
+          timezone: input.timezone,
+          locale: input.locale,
+          languagesSpoken: input.languagesSpoken,
+          themeKey: input.themeKey,
+        });
 
         setSidebarData((prev) => ({
           ...prev,
@@ -2367,21 +2211,20 @@ export function SidebarShell({
       countryName?: string | null;
     }) => {
       try {
-        const { error } = await supabase
-          .from('profiles')
-          .update({
+        if (!input.countryCode) {
+          throw new Error('Please select a country.');
+        }
+        // apps/api checks the address for the country and keeps city and postal code
+        // in the private details only the person and their guardians can read.
+        await createApiClient(supabase).put<{ id: string }>(
+          `/profiles/${input.profileId}/location`,
+          {
+            countryCode: input.countryCode,
             city: input.city,
             region: input.region,
-            postal_code: input.postalCode,
-            country_code: input.countryCode ?? null,
-            country_name: input.countryName ?? null,
-          })
-          .eq('id', input.profileId)
-          .eq('org_id', input.orgId);
-
-        if (error) {
-          throw error;
-        }
+            postalCode: input.postalCode,
+          },
+        );
 
         setSidebarData((prev) => ({
           ...prev,
@@ -2506,20 +2349,10 @@ export function SidebarShell({
           throw new Error('Unable to create a profile photo URL.');
         }
 
-        const updatedAt = new Date().toISOString();
-        const { error: updateError } = await supabase
-          .from('profiles')
-          .update({
-            avatar_source: 'upload',
-            avatar_url: path,
-            avatar_updated_at: updatedAt,
-          })
-          .eq('id', profileId)
-          .eq('org_id', orgId);
-
-        if (updateError) {
-          throw updateError;
-        }
+        const { updatedAt } = await createApiClient(supabase).put<{ updatedAt: string }>(
+          `/profiles/${profileId}/avatar`,
+          { orgId, path },
+        );
 
         setSidebarData((prev) => ({
           ...prev,
@@ -2552,20 +2385,9 @@ export function SidebarShell({
   const handleAvatarRemove = React.useCallback(
     async (input: { profileId: string; orgId: string }) => {
       try {
-        const now = new Date().toISOString();
-        const { error } = await supabase
-          .from('profiles')
-          .update({
-            avatar_source: 'seed',
-            avatar_url: null,
-            avatar_updated_at: now,
-          })
-          .eq('id', input.profileId)
-          .eq('org_id', input.orgId);
-
-        if (error) {
-          throw error;
-        }
+        const { updatedAt: now } = await createApiClient(supabase).put<{
+          updatedAt: string;
+        }>(`/profiles/${input.profileId}/avatar`, { orgId: input.orgId, path: null });
 
         setSidebarData((prev) => ({
           ...prev,
@@ -2595,8 +2417,77 @@ export function SidebarShell({
     [supabase],
   );
 
+  const handlePreferredCurrencySave = React.useCallback(
+    async (input: { profileId: string; orgId: string; currency: string | null }) => {
+      try {
+        const saved = await createApiClient(supabase).put<{
+          id: string;
+          preferredCurrency: string | null;
+        }>(`/profiles/${input.profileId}/preferred-currency`, {
+          currency: input.currency,
+        });
+        const preferredCurrency = saved?.preferredCurrency ?? input.currency;
+
+        setSidebarData((prev) => ({
+          ...prev,
+          user: {
+            ...prev.user,
+            profile: {
+              ...prev.user.profile,
+              prefs: { ...prev.user.profile.prefs, preferredCurrency },
+            },
+          },
+        }));
+
+        showSuccessToast(
+          preferredCurrency
+            ? `Preferred currency set to ${preferredCurrency}`
+            : 'Preferred currency set to the academy’s',
+        );
+      } catch (error) {
+        showErrorToast('Unable to save your currency', error);
+        throw error;
+      }
+    },
+    [supabase],
+  );
+
+  const sidebarOrgId = sidebarData.user.profile.ids.orgId;
+  const educatorRatesContent = React.useMemo(
+    () =>
+      teachingEnabled && sidebarOrgId ? (
+        <RatesPanel api={tutorBookingApi(createApiClient(supabase), sidebarOrgId)} />
+      ) : undefined,
+    [supabase, sidebarOrgId, teachingEnabled],
+  );
+
+  const activityContent = React.useMemo(
+    () => (sidebarOrgId ? <YourActivity orgId={sidebarOrgId} /> : undefined),
+    [sidebarOrgId],
+  );
+
+  // Children are listed in the order the family added them.
+  const firstChild =
+    sidebarData.user.profile.kind === 'guardian'
+      ? sidebarData.user.profile.children?.items?.[0]
+      : undefined;
+  const firstLearner = firstChild
+    ? { id: firstChild.ids.id, firstName: firstChild.profile.firstName ?? null }
+    : null;
+
+  const workspace = useWorkspaceNavigation({
+    menu: adminMenu,
+    sections: adminSections ?? null,
+    supabase,
+    profile: sidebarData.user.profile,
+    canCreateWorkspace,
+  });
+
   return (
-    <>
+    <ClassRequestBookingBoundary
+      enabled={classRequestsInBooking}
+      bookPath={`${dashboardBasePath.replace(/\/$/, '')}/book`}
+    >
       <SidebarLeft
         data={sidebarData}
         subjectOptions={subjectOptions}
@@ -2620,6 +2511,11 @@ export function SidebarShell({
         onFamilyMemberRemove={handleFamilyMemberRemove}
         onEducatorProfileSave={handleEducatorProfileSave}
         onEducatorAvailabilitySave={handleEducatorAvailabilitySave}
+        educatorRatesContent={educatorRatesContent}
+        activityContent={activityContent}
+        onPreferredCurrencySave={
+          preferredCurrencyEnabled ? handlePreferredCurrencySave : undefined
+        }
         onStaffProfileSave={handleStaffProfileSave}
         onStatusOverrideSave={handleStatusOverrideSave}
         onPersonaSwitch={handlePersonaSwitch}
@@ -2627,7 +2523,24 @@ export function SidebarShell({
         onPersonaAdd={handlePersonaAdd}
         isPersonaSwitchEnabled={Boolean(isPersonaSwitchEnabled)}
         isPersonaAddEnabled={Boolean(isPersonaAddEnabled)}
-        adminSections={adminSections ?? undefined}
+        workspace={workspace}
+        channelDirectoryHref={`${dashboardBasePath.replace(/\/$/, '')}/channels`}
+        footerContent={
+          familyContacts.length ? (
+            <FamilyContactChip
+              contacts={familyContacts}
+              orgId={sidebarData.user.profile.ids.orgId}
+              orgSlug={dashboardBasePath.replace(/^\/|\/$/g, '')}
+              profileId={sidebarData.user.profile.ids.id}
+            />
+          ) : null
+        }
+      />
+      <BookingDialog
+        orgId={sidebarOrgId}
+        orgSlug={dashboardBasePath.replace(/^\/|\/$/g, '')}
+        enabled={bookingEnabledForGuardian && !computedOnboardingStep}
+        learner={firstLearner}
       />
       <SidebarInset>
         <LiveSessionJoinProvider
@@ -2637,6 +2550,6 @@ export function SidebarShell({
           {children}
         </LiveSessionJoinProvider>
       </SidebarInset>
-    </>
+    </ClassRequestBookingBoundary>
   );
 }

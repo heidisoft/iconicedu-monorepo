@@ -13,6 +13,8 @@ export type MessageSendRejection = {
   rejected: true;
   status: number;
   message: string;
+  /** `held` when a moderator has the post, `slow_mode` when it is too soon. */
+  reason?: string | null;
 };
 
 export function isMessageSendRejectionResult(
@@ -29,7 +31,13 @@ export function isMessageSendRejectionResult(
 /** Maps an API 403 to a rejection; any other error is rethrown unchanged. */
 export function toMessageSendRejection(error: unknown): MessageSendRejection {
   if (error instanceof ApiHttpError && error.status === 403) {
-    return { rejected: true, status: error.status, message: error.message };
+    const { reason } = (error.body ?? {}) as { reason?: unknown };
+    return {
+      rejected: true,
+      status: error.status,
+      message: error.message,
+      reason: typeof reason === 'string' ? reason : null,
+    };
   }
   throw error;
 }
@@ -39,7 +47,7 @@ export function unwrapMessageSendResult(
   result: MessageVM | MessageSendRejection,
 ): MessageVM {
   if (isMessageSendRejectionResult(result)) {
-    throw new MessageSendRejectedError(result.message);
+    throw new MessageSendRejectedError(result.message, result.reason ?? null);
   }
   return result;
 }

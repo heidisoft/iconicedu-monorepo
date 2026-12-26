@@ -214,6 +214,8 @@ Installing dependencies configures Husky:
 | `commit-msg` | Conventional Commit validation                            | Keep history and squash titles consistent              |
 | `pre-push`   | affected guards, lint, typecheck, and tests               | Catch branch-level failures before CI                  |
 
+The `pre-push` hook runs the test suites one at a time (`turbo run test --concurrency=1`), as CI does. Each suite already starts a worker per CPU core, so running several at once exhausts memory and makes unrelated tests time out.
+
 Hooks support the workflow but do not replace the full CI run. If a hook reports unrelated baseline failures, document the evidence and coordinate with a maintainer; do not silently skip it.
 
 ## 9. Open And Maintain The Pull Request
@@ -251,10 +253,13 @@ Review its proposed scope and wording before allowing it to commit or publish an
 Branch protection requires:
 
 - `Quality (format · lint · typecheck)`;
-- `Test`; and
+- `Test`;
+- `Database Tests`; and
 - `Build`.
 
 It also requires one approving review and resolved conversations; pushing new changes dismisses a stale approval. The quality job validates the PR title and formats only changed files. `Bundle Size` provides additional change visibility.
+
+`Database Tests` runs the API's `*.db.spec.ts` specs and every SQL test in `supabase/tests` (`pnpm test:db`) against a disposable local Supabase when the API, a shared package or `supabase/` changes; it is skipped, and counts as passed, otherwise. The `Test` job skips those specs because it has no database.
 
 CI classifies changed paths before starting expensive work. Documentation-only PRs keep the required `Build` check green as a fast no-op and skip bundle analysis and preview provisioning. For code changes, application builds and preview provisioning start in parallel after quality and tests pass. A small summary job joins their results and updates the single preview comment. Mobile binaries are created separately through the `Create EAS Build` workflow when needed.
 
@@ -293,7 +298,7 @@ Production configuration and deployment behavior are documented in the [deployme
 
 ## Seed And Preview Accounts
 
-Local accounts come from [`supabase/seed.sql`](../../supabase/seed.sql) and use password `Seed123!`. The owner login is `iconicedudev@gmail.com`; role aliases are listed in the [setup guide](setup.md#6-sign-in-with-seed-data).
+Local accounts come from [`supabase/seed.sql`](../../supabase/seed.sql) and [`supabase/seeds/`](../../supabase/seeds/) and use password `Seed123!`. The owner login is `iconicedudev@gmail.com`; role aliases are listed in the [setup guide](setup.md#6-sign-in-with-seed-data).
 
 Hosted preview credentials may differ. Read the generated PR preview comment and do not copy shared credentials into public issues, logs, screenshots, or documentation.
 

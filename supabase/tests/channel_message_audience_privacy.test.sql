@@ -5,25 +5,16 @@ select plan(12);
 select has_function('public', 'can_access_thread', array['uuid'], 'Thread access follows its parent message');
 select has_function('public', 'can_access_channel_file_object', array['text'], 'Storage access follows message audience');
 select policies_are('public', 'threads', array[
-  'threads delete by parent audience',
-  'threads insert by parent audience',
   'threads select by parent audience',
-  'threads select staff review',
-  'threads update by parent audience'
+  'threads select staff review'
 ], 'Thread metadata has only audience-aware and read-only staff review policies');
 select policies_are('public', 'channel_media', array[
-  'channel media delete by message audience',
-  'channel media insert by message audience',
   'channel media select by message audience',
-  'channel_media select staff review',
-  'channel media update by message audience'
+  'channel_media select staff review'
 ], 'Media metadata has only audience-aware and read-only staff review policies');
 select policies_are('public', 'channel_files', array[
-  'channel files delete by message audience',
-  'channel files insert by message audience',
   'channel files select by message audience',
-  'channel_files select staff review',
-  'channel files update by message audience'
+  'channel_files select staff review'
 ], 'File metadata has only audience-aware and read-only staff review policies');
 
 insert into public.orgs(id, name, slug)

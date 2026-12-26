@@ -87,8 +87,17 @@ function routeInventory() {
  */
 const PUBLIC_ROUTES: Record<string, string> = {
   'GET /healthz': 'liveness probe',
+  'POST /:orgRef/webhooks/stripe/accounts':
+    "Stripe signature over the raw body, verified with the org's own webhook secret",
+  'POST /live-session-webhooks/:provider':
+    'Zoom or Daily signature over the raw body, relayed by the web webhook URL',
+  'GET /org-directory/default': "a workspace's id, name and address (ADR-038 4d)",
+  'GET /org-directory/slug/:slug': "a workspace's id, name and address (ADR-038 4d)",
+  'GET /org-directory/id/:id': "a workspace's id, name and address (ADR-038 4d)",
+  'POST /accounts/login-eligibility': 'whether an email may sign in (ADR-038 4e)',
   'GET /referrals/offer': 'public referral offer copy',
   'GET /referrals/links/:code': 'resolve a referral code',
+  'GET /booking/public/tutor-links/:code': 'a tutor invitation link page (ADR-032)',
   'GET /assessment-deliveries/by-token/:token': 'assessment share link (token)',
   'POST /assessment-sessions': 'start: delivery token or verified, eligible profile',
   'GET /assessment-sessions/:id': 'requireAssessmentSessionAccess',
@@ -106,6 +115,9 @@ const PUBLIC_ROUTES: Record<string, string> = {
   'POST /live-sessions/:sessionId/feedback': 'guest feedback (token)',
   'POST /live-sessions/:sessionId/quality-events': 'guest telemetry (token)',
   'POST /live-sessions/:sessionId/audit-events': 'guest telemetry (token)',
+  'GET /community-pages':
+    'published community pages; checked and agreed to by each author',
+  'GET /community-pages/:slug': 'as above, one organization',
   'GET /whiteboards/current': 'whiteboard access token',
   'POST /whiteboards/current/operations': 'whiteboard access token',
   'GET /whiteboards/current/laser': 'whiteboard access token',

@@ -1,5 +1,5 @@
 import { ApiError } from '@/lib/api/http-client';
-import { getMessageSendRefusal } from './message-send-refusal';
+import { getMessageSendRefusal, isHeldPost } from './message-send-refusal';
 
 describe('getMessageSendRefusal', () => {
   it('returns the API reason for a 403', () => {
@@ -18,4 +18,14 @@ describe('getMessageSendRefusal', () => {
   ])('treats %p as retryable', (error) => {
     expect(getMessageSendRefusal(error)).toBeNull();
   });
+});
+
+it('knows a post that is with a moderator from one that was refused', () => {
+  expect(isHeldPost(new ApiError('A moderator will look', 403, { reason: 'held' }))).toBe(
+    true,
+  );
+  expect(isHeldPost(new ApiError('Wait 30 seconds', 403, { reason: 'slow_mode' }))).toBe(
+    false,
+  );
+  expect(isHeldPost(new Error('offline'))).toBe(false);
 });

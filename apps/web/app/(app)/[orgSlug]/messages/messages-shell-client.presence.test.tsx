@@ -47,6 +47,7 @@ const profile = (id: string) =>
   }) as unknown as UserProfileVM;
 const initial = {
   ids: { id: 'channel-1', orgId: 'org-1' },
+  basics: { kind: 'channel', topic: 'Channel', purpose: 'general' },
   collections: { participants: [profile('sender'), profile('reader')] },
 } as unknown as ChannelVM;
 const props = {
@@ -146,5 +147,64 @@ describe('channel presence subscription lifecycle', () => {
     view.unmount();
     expect(mocks.channel).toHaveBeenCalledTimes(count);
     expect(mocks.unsubscribe).toHaveBeenCalledTimes(count);
+  });
+});
+
+describe('announcement tools', () => {
+  const news = {
+    ...initial,
+    basics: { ...initial.basics, topic: 'Announcements', purpose: 'announcements' },
+  } as unknown as ChannelVM;
+  const actions = {
+    setMessageAcknowledgement: vi.fn(async () => {}),
+    listMessageAcknowledgements: vi.fn(),
+  };
+  const lastAnnouncements = () =>
+    (mocks.shell.mock.calls.at(-1)?.[0] as { announcements?: unknown }).announcements as {
+      canMarkNotices: boolean;
+      supportHref: string;
+      acknowledge: (id: string, value: boolean) => Promise<void>;
+    } | null;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    const channel = {
+      on: mocks.on,
+      subscribe: mocks.subscribe,
+      track: mocks.track,
+      untrack: mocks.untrack,
+      unsubscribe: mocks.unsubscribe,
+      presenceState: mocks.presenceState,
+    };
+    mocks.channel.mockReturnValue(channel);
+    mocks.on.mockReturnValue(channel);
+    mocks.presenceState.mockReturnValue({});
+  });
+
+  it('offers them in announcements', async () => {
+    render(
+      <MessagesShellClient
+        {...props}
+        {...actions}
+        channel={news}
+        access={{ canPost: true } as never}
+      />,
+    );
+    const controls = lastAnnouncements();
+    expect(controls).toMatchObject({
+      canMarkNotices: true,
+      supportHref: '/test/support',
+    });
+    await controls?.acknowledge('m1', true);
+    expect(actions.setMessageAcknowledgement).toHaveBeenCalledWith({
+      orgId: 'org-1',
+      messageId: 'm1',
+      acknowledged: true,
+    });
+  });
+
+  it('leaves them out in other channels', () => {
+    render(<MessagesShellClient {...props} {...actions} channel={initial} />);
+    expect(lastAnnouncements()).toBeNull();
   });
 });

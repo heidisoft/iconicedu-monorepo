@@ -7,12 +7,28 @@ import type { MessageListRef } from '@iconicedu/ui-web/components/messages/messa
 import { resolveWebMessageUiTheme } from '@iconicedu/ui-web/components/messages/themes/registry';
 import { MessageInput } from '@iconicedu/ui-web/components/messages/message-input';
 import { isHiddenStaffReviewMessage } from '@iconicedu/ui-web/components/messages/staff-review.utils';
-import { isMessageSendRejectedError } from '@iconicedu/ui-web/components/messages/message-send-rejected-error';
+import {
+  isMessageSendRejectedError,
+  type MessageSendRejectedError,
+} from '@iconicedu/ui-web/components/messages/message-send-rejected-error';
 import { TypingIndicator } from '@iconicedu/ui-web/components/messages/typing-indicator';
 import { useMessages } from '@iconicedu/ui-web/hooks/use-messages';
 import { getProfileDisplayName } from '@iconicedu/ui-web/lib/display-name';
+import { canTakePart, CONVERSATION_REVIEW_NOTICE } from '@iconicedu/shared-types';
+import { ConversationClosedNote } from './conversation-closed-note';
+import type { JoinChannelHandler } from './join-channel-button';
+import {
+  AnnouncementOptions,
+  NO_ANNOUNCEMENT_NOTICE,
+  type AnnouncementNoticeChoice,
+} from './announcement-options';
+import { SupportConfidentialOption } from './support-confidential-option';
+import { MessageNoticeContext, type MessageNoticeActions } from './shared/message-notice';
 import { useMessagesState } from '@iconicedu/ui-web/components/messages/context/messages-state-provider';
-import type { MessageActionState } from '@iconicedu/ui-web/components/messages/context/messages-state-provider';
+import type {
+  MessageActionState,
+  MessagesHeaderMenuLink,
+} from '@iconicedu/ui-web/components/messages/context/messages-state-provider';
 import { resolveThreadAfterReply } from '@iconicedu/ui-web/components/messages/thread-reply.utils';
 import { buildFileDownloadHref } from '@iconicedu/ui-web/components/messages/file-download.utils';
 import { MessagesScheduleTab } from '@iconicedu/ui-web/components/messages/tabs/messages-schedule-tab';
@@ -44,6 +60,7 @@ import type {
   ChannelSessionCompletionVM,
   ClassScheduleVM,
   ChannelVM,
+  ConversationAccessVM,
   EducatorProfileVM,
   FileMessageVM,
   GuardianProfileVM,
@@ -72,6 +89,8 @@ import {
   Loader2,
   Presentation,
 } from 'lucide-react';
+import type { MessagesGroupControls } from '@iconicedu/ui-web/components/messages/group-message-dialogs';
+import { getGroupMessageTitle } from '@iconicedu/ui-web/lib/direct-conversation';
 import { ScheduleDisplayTimeZoneProvider } from '@iconicedu/ui-web/components/shared/schedule-display-timezone-context';
 
 function getMessageInputPlaceholder(
@@ -91,19 +110,47 @@ function getMessageInputPlaceholder(
   }
 
   if (kind === 'group_dm') {
-    // For group DMs, show "this conversation"
-    return 'Message this conversation';
+    return `Message ${getGroupMessageTitle(channel, currentUserId)}`;
   }
 
   // For channels, show the channel topic/name
   return `Message #${topic || 'channel'}`;
 }
 
+export type { MessagesGroupControls, MessagesHeaderMenuLink };
+
+/** Urgent posts, read confirmations and a way to ask questions, in announcements. */
+export type MessagesAnnouncementControls = {
+  /** Shows the Urgent and "ask to confirm" options to people who may post. */
+  canMarkNotices: boolean;
+  /** Where people who can't post here go with a question. */
+  supportHref?: string | null;
+  acknowledge: MessageNoticeActions['acknowledge'];
+  listAcknowledgements: MessageNoticeActions['listAcknowledgements'];
+};
+
 export interface MessagesContainerProps {
   channel: ChannelVM;
+  /** Links shown first in the header's ⋯ menu, such as editing the classroom. */
+  headerMenuLinks?: MessagesHeaderMenuLink[];
+  /** Adding people and leaving, for direct and group messages. */
+  group?: MessagesGroupControls | null;
+  /** For announcement channels: urgent posts and "I've read this". */
+  announcements?: MessagesAnnouncementControls | null;
+  /** In the support channel, lets the person asking mark a new question confidential. */
+  offerConfidential?: boolean;
   currentUserId?: string;
   currentUserProfile?: UserProfileVM | null;
   readOnly?: boolean;
+  /**
+   * What the viewer may do here, from the API. It decides every control: whether they
+   * can post, reply, react, pin and moderate, and what is said when they can't.
+   */
+  access?: ConversationAccessVM | null;
+  /** Adds the viewer to a channel they may join. */
+  joinChannel?: JoinChannelHandler;
+  /** Says that staff can review this conversation, for direct and group messages. */
+  showReviewNotice?: boolean;
   showCreateMessageTypeButton?: boolean;
   showAiRefine?: boolean;
   showAiSuggestedReplies?: boolean;
@@ -130,6 +177,7 @@ export interface MessagesContainerProps {
     threadId?: string | null;
     threadParentId?: string | null;
     audienceProfileIds?: string[];
+    confidential?: boolean;
   }) => Promise<MessageVM[]>;
   joinLiveSession?: () => Promise<void>;
   /** Gates draft autosave/restore for the main channel composer. Default off. */
@@ -191,6 +239,14 @@ function buildChannelEmptyStateCopy(input: {
         label: '👋 Say hello',
         prefillText: `Hi ${otherParticipantName}, I wanted to reach out here.`,
       },
+    };
+  }
+
+  if (channel.basics.kind === 'group_dm') {
+    return {
+      title: 'Start the conversation',
+      description: `Only the people in this group can read it: you, ${getGroupMessageTitle(channel, currentUserProfile?.ids.id)}.`,
+      starterAction: { label: '👋 Say hello', prefillText: 'Hi everyone, ' },
     };
   }
 
@@ -412,11 +468,22 @@ function getFilesTabIcon(item: ChannelFileItemVM) {
   }
 }
 
+/** Why a message wasn't posted; a held one is news, not an error. */
+function tellRefusal(error: MessageSendRejectedError) {
+  if (error.reason === 'held') toast.info(error.message);
+  else toast.error(error.message);
+}
+
 export function MessagesContainer({
   channel,
   currentUserId: currentUserIdProp,
   currentUserProfile,
-  readOnly = false,
+  readOnly: isSupervised = false,
+  access,
+  joinChannel,
+  showReviewNotice = false,
+  announcements = null,
+  offerConfidential = false,
   showCreateMessageTypeButton = true,
   showAiRefine = false,
   showAiSuggestedReplies = false,
@@ -434,6 +501,35 @@ export function MessagesContainer({
   enableMessageAudience = false,
   enableStaffMessageReview = false,
 }: MessagesContainerProps) {
+  // Watching without taking part: no read state, typing, or changes of their own.
+  const readOnly = isSupervised || (access ? !canTakePart(access) : false);
+  const canPost = access?.canPost ?? !readOnly;
+  const isAnnouncementChannel =
+    channel.basics.kind === 'channel' && channel.basics.purpose === 'announcements';
+  const showAnnouncementOptions =
+    isAnnouncementChannel && canPost && Boolean(announcements?.canMarkNotices);
+  const [noticeChoice, setNoticeChoice] =
+    useState<AnnouncementNoticeChoice>(NO_ANNOUNCEMENT_NOTICE);
+  const chosenNotice = showAnnouncementOptions ? noticeChoice : NO_ANNOUNCEMENT_NOTICE;
+  const showConfidentialOption =
+    offerConfidential && canPost && channel.basics.purpose === 'support';
+  const [confidentialChoice, setConfidentialChoice] = useState(false);
+  const isConfidential = showConfidentialOption && confidentialChoice;
+  const noticeActions = useMemo<MessageNoticeActions | null>(
+    () =>
+      announcements
+        ? {
+            currentProfileId: currentUserIdProp ?? null,
+            canAcknowledge: access?.isMember ?? false,
+            canSeeWho: (message) =>
+              message.core.sender.ids.id === currentUserIdProp ||
+              Boolean(access?.canModerate),
+            acknowledge: announcements.acknowledge,
+            listAcknowledgements: announcements.listAcknowledgements,
+          }
+        : null,
+    [access?.canModerate, access?.isMember, announcements, currentUserIdProp],
+  );
   const messageListRef = useRef<MessageListRef>(null);
   const messagesRef = useRef<MessageVM[]>([]);
   const [failedSends, setFailedSends] = useState<
@@ -445,6 +541,7 @@ export function MessagesContainer({
         homework?: AssignmentSendInput;
         clientMessageId: string;
         audienceProfileIds?: string[];
+        confidential?: boolean;
       }
     >
   >({});
@@ -980,9 +1077,14 @@ export function MessagesContainer({
                 audience: audienceProfileIds?.length
                   ? { profileIds: audienceProfileIds }
                   : undefined,
+                ...(chosenNotice.urgent ? { urgent: true } : {}),
+                ...(chosenNotice.askAcknowledgement ? { askAcknowledgement: true } : {}),
+                ...(isConfidential ? { confidential: true } : {}),
               }),
             );
             clearFailedSend(optimisticMessage.ids.id);
+            setNoticeChoice(NO_ANNOUNCEMENT_NOTICE);
+            setConfidentialChoice(false);
             const exists = messagesRef.current.some(
               (message) => message.ids.id === created.ids.id,
             );
@@ -999,9 +1101,12 @@ export function MessagesContainer({
               // A refused send (e.g. an audience the safeguarding rules do not
               // allow) cannot succeed on retry: show why and drop the bubble.
               // The composer keeps the text and audience so it can be changed.
-              toast.error(error.message);
               deleteMessage(optimisticMessage.ids.id);
-              throw error;
+              tellRefusal(error);
+              if (error.reason !== 'held') throw error;
+              // A moderator has it: nothing failed, so the composer is cleared.
+              if (replyToMessageId) clearReplyTo();
+              return;
             }
             reportObservedError({
               error,
@@ -1020,6 +1125,7 @@ export function MessagesContainer({
                   homework,
                   clientMessageId,
                   audienceProfileIds,
+                  confidential: isConfidential,
                 },
               }));
             } else {
@@ -1052,6 +1158,8 @@ export function MessagesContainer({
       enableMessageReplyReference,
       replyTarget,
       clearReplyTo,
+      chosenNotice,
+      isConfidential,
     ],
   );
 
@@ -1073,6 +1181,7 @@ export function MessagesContainer({
               audience: failed.audienceProfileIds?.length
                 ? { profileIds: failed.audienceProfileIds }
                 : undefined,
+              ...(failed.confidential ? { confidential: true } : {}),
             }),
           );
           clearFailedSend(messageId);
@@ -1086,6 +1195,17 @@ export function MessagesContainer({
             updateMessage(messageId, created);
           }
         } catch (error) {
+          if (isMessageSendRejectedError(error)) {
+            // Trying again can't help, or a moderator has it now.
+            tellRefusal(error);
+            clearFailedSend(messageId);
+            deleteMessage(messageId);
+            if (error.reason !== 'held') {
+              setComposerPrefillRequest({ value: failed.content, nonce: Date.now() });
+              if (failed.confidential) setConfidentialChoice(true);
+            }
+            return;
+          }
           reportObservedError({
             error,
             source: 'web.messages.retry_send_message',
@@ -1123,6 +1243,7 @@ export function MessagesContainer({
       const failed = failedSends[messageId];
       if (!failed) return;
       setComposerPrefillRequest({ value: failed.content, nonce: Date.now() });
+      if (failed.confidential) setConfidentialChoice(true);
       clearFailedSend(messageId);
       deleteMessage(messageId);
     },
@@ -1140,7 +1261,7 @@ export function MessagesContainer({
       const trimmed = content.trim();
       if (!trimmed) return;
 
-      const createdMessage =
+      const send = async () =>
         messageWriteClient && currentUserId
           ? await runWithNetworkActivity(() =>
               messageWriteClient.sendTextMessage({
@@ -1169,6 +1290,15 @@ export function MessagesContainer({
               },
               content: { text: trimmed, mentions },
             } as TextMessageVM);
+      let createdMessage: MessageVM;
+      try {
+        createdMessage = await send();
+      } catch (error) {
+        if (!isMessageSendRejectedError(error)) throw error;
+        tellRefusal(error);
+        // The reply box keeps the text unless a moderator has it now.
+        return error.reason === 'held' ? undefined : false;
+      }
 
       const exists = messagesRef.current.some(
         (message) => message.ids.id === createdMessage.ids.id,
@@ -1416,7 +1546,7 @@ export function MessagesContainer({
 
   const handleTogglePinned = useCallback(
     (messageId: string) => {
-      if (readOnly) return;
+      if (readOnly && !access?.canPin) return;
       const wasPinned = pinnedMessageIds.has(messageId);
       setPendingMessageAction(setPinningMessageIds, messageId, true);
       setPinnedMessageIds((current) => {
@@ -1476,12 +1606,15 @@ export function MessagesContainer({
       readOnly,
       runWithNetworkActivity,
       setPendingMessageAction,
+      access?.canPin,
     ],
   );
 
+  const mayModerate = access?.canModerate ?? currentUserProfile?.kind === 'staff';
+
   const handleDeleteMessage = useCallback(
     async (messageId: string) => {
-      if (readOnly && currentUserProfile?.kind !== 'staff') return;
+      if (readOnly && !mayModerate) return;
       if (messageWriteClient) {
         setPendingMessageAction(setDeletingMessageIds, messageId, true);
         try {
@@ -1522,7 +1655,7 @@ export function MessagesContainer({
       realtimeClient,
       deleteMessage,
       readOnly,
-      currentUserProfile?.kind,
+      mayModerate,
       runWithNetworkActivity,
       setPendingMessageAction,
     ],
@@ -2037,7 +2170,7 @@ export function MessagesContainer({
     setThreadHandlers({
       onAddMessage: addMessage,
       onUpdateMessage: updateMessage,
-      onDeleteMessage: readOnly ? undefined : handleDeleteMessage,
+      onDeleteMessage: readOnly && !mayModerate ? undefined : handleDeleteMessage,
       onToggleReaction: readOnly ? undefined : handleToggleReaction,
       onToggleSaved: readOnly ? undefined : handleToggleSaved,
       onToggleHidden: readOnly ? undefined : handleToggleHidden,
@@ -2051,6 +2184,7 @@ export function MessagesContainer({
     handleToggleHidden,
     setThreadHandlers,
     readOnly,
+    mayModerate,
   ]);
 
   useEffect(() => {
@@ -2230,10 +2364,11 @@ export function MessagesContainer({
       getMessageActionState,
       currentUserId,
       currentUserProfile: resolvedCurrentUserProfile,
-      currentUserCanDeleteAnyMessages: currentUserProfile?.kind === 'staff',
+      currentUserCanDeleteAnyMessages: mayModerate,
       currentUserCanPinMessages:
         enableMessagePinning &&
-        (currentUserProfile?.kind === 'staff' || currentUserProfile?.kind === 'educator'),
+        (access?.canPin ??
+          (!readOnly && (mayModerate || currentUserProfile?.kind === 'educator'))),
       pinnedMessageIds,
       pinningMessageIds: new Set(Object.keys(pinningMessageIds)),
       onTogglePinned: handleTogglePinned,
@@ -2270,6 +2405,8 @@ export function MessagesContainer({
     getMessageActionState,
     currentUserId,
     currentUserProfile?.kind,
+    mayModerate,
+    access?.canPin,
     resolvedCurrentUserProfile,
     readOnly,
     handleSendThreadReply,
@@ -2292,139 +2429,167 @@ export function MessagesContainer({
       const ThemedMessageList = messageTheme.MessageList;
       return (
         <>
-          <ThemedMessageList ref={messageListRef} {...messageListProps} />
+          <MessageNoticeContext.Provider value={noticeActions}>
+            <ThemedMessageList ref={messageListRef} {...messageListProps} />
+          </MessageNoticeContext.Provider>
           {typingParticipants.length ? (
             <TypingIndicator
               profiles={typingParticipants}
               className="border-t border-border"
             />
           ) : null}
-          {readOnly ? (
-            <div className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
-              Read-only supervised conversation
-            </div>
-          ) : (
-            <MessageInput
-              onSend={handleSendMessage}
-              onAttachFiles={(
-                attachments,
-                content,
-                _clientMessageId,
-                audienceProfileIds,
-              ) => {
-                if (readOnly || !uploadFileMessage) {
-                  return;
-                }
-                const sendFile = async () => {
-                  const createdMessages = await runWithNetworkActivity(() =>
-                    uploadFileMessage({
-                      attachments,
-                      content,
-                      audienceProfileIds,
-                    }),
-                  );
-                  createdMessages.forEach((created) => {
-                    const exists = messagesRef.current.some(
-                      (message) => message.ids.id === created.ids.id,
-                    );
-                    if (!exists) {
-                      addMessage(created);
-                    }
-                    if (
-                      created.core.type === 'file' ||
-                      created.core.type === 'image' ||
-                      created.core.type === 'audio-recording'
-                    ) {
-                      const nextFiles = createChannelFileItems(
-                        channel.ids.id,
-                        created as
-                          | FileMessageVM
-                          | ImageMessageVM
-                          | AudioRecordingMessageVM,
-                      );
-                      setLoadedFiles((prev) => {
-                        if (!prev) {
-                          return prev;
-                        }
-                        const existingKeys = new Set(
-                          prev.map(
-                            (item) =>
-                              `${item.messageId}:${item.name}:${item.storagePath}`,
-                          ),
-                        );
-                        const merged = [
-                          ...nextFiles.filter(
-                            (item) =>
-                              !existingKeys.has(
-                                `${item.messageId}:${item.name}:${item.storagePath}`,
-                              ),
-                          ),
-                          ...prev,
-                        ];
-
-                        return merged.sort(
-                          (a, b) =>
-                            new Date(b.createdAt).getTime() -
-                            new Date(a.createdAt).getTime(),
-                        );
-                      });
-                    }
-                  });
-                };
-                return sendFile();
-              }}
-              placeholder={getMessageInputPlaceholder(channel, resolvedCurrentUserId)}
-              participants={participants}
-              audienceParticipants={
-                enableMessageAudience &&
-                channel.basics.kind === 'channel' &&
-                channel.basics.purpose !== 'support'
-                  ? participants
-                  : undefined
-              }
-              currentUserKind={currentUserProfile?.kind ?? null}
-              currentUserId={resolvedCurrentUserId}
-              channelId={channel.ids.id}
-              showCreateMessageTypeButton={showCreateMessageTypeButton}
-              showAiRefine={showAiRefine}
-              showAiSuggestedReplies={showAiSuggestedReplies}
-              prefillRequest={composerPrefillRequest}
-              onTypingStart={handleTypingStart}
-              onTypingStop={handleTypingStop}
-              enableScheduledSend={enableScheduledSend}
-              onScheduleSend={
-                enableScheduledSend
-                  ? async ({ content, mentions, sendAt, timezone }) => {
-                      const response = await runWithNetworkActivity(() =>
-                        window.fetch('/api/messages/scheduled', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                            channelId: channel.ids.id,
-                            content,
-                            mentions,
-                            sendAt,
-                            timezone,
-                          }),
-                        }),
-                      );
-                      const payload = (await response.json().catch(() => null)) as {
-                        success?: boolean;
-                        message?: string;
-                      } | null;
-                      if (!response.ok || !payload?.success) {
-                        throw new Error(payload?.message ?? 'Unable to schedule message');
-                      }
-                    }
-                  : undefined
-              }
-              enableMessageReplyReference={enableMessageReplyReference}
-              replyTarget={enableMessageReplyReference ? replyTarget : null}
-              onClearReply={clearReplyTo}
-              enableMessageDrafts
-              draftScope={draftScope}
-              enableMessageSendReliability={enableMessageSendReliability}
+          {showReviewNotice ? (
+            <p className="px-4 pb-1 text-center text-xs text-muted-foreground">
+              {CONVERSATION_REVIEW_NOTICE}
+            </p>
+          ) : null}
+          {readOnly || !canPost ? (
+            <ConversationClosedNote
+              access={access}
+              onJoin={joinChannel}
+              supportHref={isAnnouncementChannel ? announcements?.supportHref : null}
             />
+          ) : (
+            <>
+              {showAnnouncementOptions ? (
+                <AnnouncementOptions value={noticeChoice} onChange={setNoticeChoice} />
+              ) : null}
+              {showConfidentialOption ? (
+                <SupportConfidentialOption
+                  value={confidentialChoice}
+                  onChange={setConfidentialChoice}
+                />
+              ) : null}
+              <MessageInput
+                onSend={handleSendMessage}
+                onAttachFiles={
+                  access?.canUpload === false
+                    ? undefined
+                    : (attachments, content, _clientMessageId, audienceProfileIds) => {
+                        if (readOnly || !uploadFileMessage) {
+                          return;
+                        }
+                        const sendFile = async () => {
+                          const createdMessages = await runWithNetworkActivity(() =>
+                            uploadFileMessage({
+                              attachments,
+                              content,
+                              audienceProfileIds,
+                              ...(isConfidential ? { confidential: true } : {}),
+                            }),
+                          );
+                          setConfidentialChoice(false);
+                          createdMessages.forEach((created) => {
+                            const exists = messagesRef.current.some(
+                              (message) => message.ids.id === created.ids.id,
+                            );
+                            if (!exists) {
+                              addMessage(created);
+                            }
+                            if (
+                              created.core.type === 'file' ||
+                              created.core.type === 'image' ||
+                              created.core.type === 'audio-recording'
+                            ) {
+                              const nextFiles = createChannelFileItems(
+                                channel.ids.id,
+                                created as
+                                  | FileMessageVM
+                                  | ImageMessageVM
+                                  | AudioRecordingMessageVM,
+                              );
+                              setLoadedFiles((prev) => {
+                                if (!prev) {
+                                  return prev;
+                                }
+                                const existingKeys = new Set(
+                                  prev.map(
+                                    (item) =>
+                                      `${item.messageId}:${item.name}:${item.storagePath}`,
+                                  ),
+                                );
+                                const merged = [
+                                  ...nextFiles.filter(
+                                    (item) =>
+                                      !existingKeys.has(
+                                        `${item.messageId}:${item.name}:${item.storagePath}`,
+                                      ),
+                                  ),
+                                  ...prev,
+                                ];
+
+                                return merged.sort(
+                                  (a, b) =>
+                                    new Date(b.createdAt).getTime() -
+                                    new Date(a.createdAt).getTime(),
+                                );
+                              });
+                            }
+                          });
+                        };
+                        return sendFile();
+                      }
+                }
+                placeholder={getMessageInputPlaceholder(channel, resolvedCurrentUserId)}
+                participants={participants}
+                audienceParticipants={
+                  enableMessageAudience &&
+                  channel.basics.kind === 'channel' &&
+                  channel.basics.purpose !== 'support'
+                    ? participants
+                    : undefined
+                }
+                currentUserKind={currentUserProfile?.kind ?? null}
+                currentUserId={resolvedCurrentUserId}
+                channelId={channel.ids.id}
+                showCreateMessageTypeButton={showCreateMessageTypeButton}
+                showAiRefine={showAiRefine}
+                showAiSuggestedReplies={showAiSuggestedReplies}
+                prefillRequest={composerPrefillRequest}
+                onTypingStart={handleTypingStart}
+                onTypingStop={handleTypingStop}
+                enableScheduledSend={enableScheduledSend}
+                onScheduleSend={
+                  enableScheduledSend
+                    ? async ({ content, mentions, sendAt, timezone }) => {
+                        const response = await runWithNetworkActivity(() =>
+                          window.fetch('/api/messages/scheduled', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              channelId: channel.ids.id,
+                              content,
+                              mentions,
+                              sendAt,
+                              timezone,
+                              ...(chosenNotice.urgent ? { urgent: true } : {}),
+                              ...(chosenNotice.askAcknowledgement
+                                ? { askAcknowledgement: true }
+                                : {}),
+                            }),
+                          }),
+                        );
+                        const payload = (await response.json().catch(() => null)) as {
+                          success?: boolean;
+                          message?: string;
+                        } | null;
+                        if (!response.ok || !payload?.success) {
+                          throw new Error(
+                            payload?.message ?? 'Unable to schedule message',
+                          );
+                        }
+                        setNoticeChoice(NO_ANNOUNCEMENT_NOTICE);
+                      }
+                    : undefined
+                }
+                enableMessageReplyReference={enableMessageReplyReference}
+                replyTarget={enableMessageReplyReference ? replyTarget : null}
+                onClearReply={clearReplyTo}
+                enableMessageDrafts
+                draftScope={draftScope}
+                enableMessageSendReliability={enableMessageSendReliability}
+              />
+            </>
           )}
         </>
       );

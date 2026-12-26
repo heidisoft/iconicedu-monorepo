@@ -47,15 +47,20 @@ import { useAuth } from '@/providers/auth-provider';
 import { useTheme } from '@/providers/theme-provider';
 import { useAnalytics } from '@/providers/analytics-provider';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
+import { loadSignupBookingOptions } from '@/lib/billing/signup-booking';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { queryKeys } from '@/lib/api/query-keys';
 import { forgetOnboardingStatus } from '@/lib/onboarding/onboarding-status-cache';
 import {
   AnalyticsEvent,
+  currencyForCountry,
   getTimezoneLocationHint,
+  isCurrencyCode,
+  majorToMinor,
   normalizeTimezone,
   timezoneForCountry,
 } from '@iconicedu/utils';
+import { submitOwnPayRequest } from '@/lib/api/tutor-booking';
 import {
   getCountryAddressFields,
   normalizeCountryCode,
@@ -1269,11 +1274,15 @@ function StudentProfileStep({
   );
 }
 
-function EducatorProfileStep({
+export function EducatorProfileStep({
   subjects,
   setSubjects,
   gradeLevels,
   setGradeLevels,
+  payCurrency,
+  setPayCurrency,
+  payRate,
+  setPayRate,
   s,
   colors,
 }: {
@@ -1281,6 +1290,10 @@ function EducatorProfileStep({
   setSubjects: (v: string[]) => void;
   gradeLevels: string[];
   setGradeLevels: (v: string[]) => void;
+  payCurrency: string;
+  setPayCurrency: (v: string) => void;
+  payRate: string;
+  setPayRate: (v: string) => void;
   s: S;
   colors: AppColors;
 }) {
@@ -1355,8 +1368,40 @@ function EducatorProfileStep({
           </TouchableOpacity>
         );
       })}
+      <Text style={[s.sectionLabel, { marginTop: 8 }]}>Your pay</Text>
+      <Text style={s.sectionHint}>
+        What you expect to earn for an hour of teaching. The academy confirms your rate
+        with you before your first lesson.
+      </Text>
+      <Text style={s.label}>Paid in (currency code)</Text>
+      <View style={[s.inputWrap, { marginBottom: 12 }]}>
+        <TextInput
+          style={s.input}
+          testID="onboarding-pay-currency"
+          accessibilityLabel="Paid in"
+          value={payCurrency}
+          onChangeText={(value) => setPayCurrency(value.toUpperCase())}
+          placeholder="e.g. LKR"
+          placeholderTextColor={s.placeholderColor}
+          autoCapitalize="characters"
+          maxLength={3}
+        />
+      </View>
+      <Text style={s.label}>Expected hourly rate</Text>
+      <View style={s.inputWrap}>
+        <TextInput
+          style={s.input}
+          testID="onboarding-pay-rate"
+          accessibilityLabel="Expected hourly rate"
+          value={payRate}
+          onChangeText={setPayRate}
+          placeholder={payCurrency ? `e.g. 2000 ${payCurrency}` : 'Amount per hour'}
+          placeholderTextColor={s.placeholderColor}
+          keyboardType="decimal-pad"
+        />
+      </View>
       <Text style={s.inputHint}>
-        At least one subject and one grade level are required.
+        At least one subject and one grade level, and your pay, are required.
       </Text>
     </>
   );
@@ -1569,6 +1614,13 @@ export default function ProfileSetupScreen() {
   // Educator-specific
   const [subjects, setSubjects] = useState<string[]>([]);
   const [gradeLevels, setGradeLevels] = useState<string[]>([]);
+  // ADR-026 step 2c: the pay the tutor expects, in their own currency.
+  const [payCurrency, setPayCurrency] = useState('');
+  const [payRate, setPayRate] = useState('');
+  const payCurrencyCode = payCurrency.trim().toUpperCase();
+  const payRateMinor = isCurrencyCode(payCurrencyCode)
+    ? majorToMinor(payRate, payCurrencyCode)
+    : null;
   const [classTypes, setClassTypes] = useState<string[]>([]);
   const [weeklyHours, setWeeklyHours] = useState('');
   const [daySlots, setDaySlots] = useState<
@@ -1742,6 +1794,11 @@ export default function ProfileSetupScreen() {
     [prefillLocation],
   );
   const currentStep = steps[stepIdx] as WizardStepId | undefined;
+
+  useEffect(() => {
+    if (currentStep === 'educator-profile' && !payCurrency)
+      setPayCurrency(currencyForCountry(countryCode) ?? '');
+  }, [currentStep, countryCode, payCurrency]);
   useEffect(() => {
     if (currentStep !== 'location' || city.trim()) return;
     handleTimezoneLocation(timezone);
@@ -1836,7 +1893,8 @@ export default function ProfileSetupScreen() {
           await saveNameStep(onboarding.profileId, firstName, lastName, displayName);
         } else if (currentStep === 'phone') {
           const rawPhone = phone.replace(/[\s()-]/g, '');
-          if (rawPhone.trim()) await savePhoneStep(onboarding.accountId, rawPhone);
+          if (rawPhone.trim())
+            await savePhoneStep(onboarding.accountId, onboarding.orgId ?? '', rawPhone);
         } else if (currentStep === 'location') {
           await saveTimezoneStep(onboarding.profileId, timezone);
           await saveLocationStep(
@@ -1860,6 +1918,11 @@ export default function ProfileSetupScreen() {
             subjects,
             gradeLevels,
           );
+          if (onboarding.orgId && payRateMinor)
+            await submitOwnPayRequest(onboarding.orgId, {
+              currency: payCurrencyCode,
+              hourlyRateMinor: payRateMinor,
+            });
         } else if (currentStep === 'educator-availability') {
           const availability: Record<string, Array<{ start: string; end: string }>> = {};
           Object.entries(daySlots).forEach(([day, slot]) => {
@@ -1921,14 +1984,20 @@ export default function ProfileSetupScreen() {
         analytics.capture(AnalyticsEvent.ONBOARDING_COMPLETED, { role: kind });
       }
     },
-    onSuccess: (_, { isLast }) => {
+    onSuccess: async (_, { isLast }) => {
       setError(null);
       if (isLast) {
         if (onboardingStatusQueryKey) {
           queryClient.invalidateQueries({ queryKey: onboardingStatusQueryKey });
         }
         queryClient.invalidateQueries({ queryKey: ['account-base', sessionUserId] });
-        router.replace('/(app)/(tabs)');
+        const orgId = onboarding?.orgId ?? null;
+        const bookingOptions = await loadSignupBookingOptions(kind, orgId);
+        if (bookingOptions && orgId) {
+          router.replace({ pathname: '/(app)/billing/book', params: { from: 'signup' } });
+        } else {
+          router.replace('/(app)/(tabs)');
+        }
       } else {
         // The saved step changed the server's progress; a remount must not
         // resume from the status cached before it.
@@ -1976,7 +2045,7 @@ export default function ProfileSetupScreen() {
       case 'student-profile':
         return !!grade;
       case 'educator-profile':
-        return subjects.length > 0 && gradeLevels.length > 0;
+        return subjects.length > 0 && gradeLevels.length > 0 && Boolean(payRateMinor);
       case 'educator-availability':
         return classTypes.length > 0 && Object.keys(daySlots).length > 0;
       case 'first-child':
@@ -1995,6 +2064,7 @@ export default function ProfileSetupScreen() {
     }
   }, [
     saving,
+    payRateMinor,
     currentStep,
     firstName,
     lastName,
@@ -2077,6 +2147,12 @@ export default function ProfileSetupScreen() {
           setError('Please select at least one grade level.');
           return;
         }
+        if (!payRateMinor) {
+          setError(
+            'Please enter the currency you are paid in and your expected hourly rate.',
+          );
+          return;
+        }
         break;
       case 'educator-availability':
         if (classTypes.length === 0) {
@@ -2107,6 +2183,7 @@ export default function ProfileSetupScreen() {
     }
     advance({ isSkip: false, isLast: isLastStep });
   }, [
+    payRateMinor,
     currentStep,
     firstName,
     lastName,
@@ -2354,6 +2431,10 @@ export default function ProfileSetupScreen() {
                 setSubjects={setSubjects}
                 gradeLevels={gradeLevels}
                 setGradeLevels={setGradeLevels}
+                payCurrency={payCurrency}
+                setPayCurrency={setPayCurrency}
+                payRate={payRate}
+                setPayRate={setPayRate}
                 s={s}
                 colors={colors}
               />

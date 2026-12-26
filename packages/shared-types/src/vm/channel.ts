@@ -8,6 +8,12 @@ import type {
   IdsBaseVM,
 } from '@iconicedu/shared-types/shared/shared';
 import type { KnownChannelTopicIconKey } from '@iconicedu/shared-types/shared/channel-icons';
+import type {
+  ChannelCapabilityRow,
+  ChannelMemberRow,
+  ChannelReadStateRow,
+  ChannelRow,
+} from '@iconicedu/shared-types/rows/channel';
 import type { UserProfileVM } from '@iconicedu/shared-types/vm/profile';
 import type { ChannelReadStateVM, MessageVM } from '@iconicedu/shared-types/vm/message';
 import type { MessagesRightPanelIntentKey } from '@iconicedu/shared-types/vm/message';
@@ -18,7 +24,8 @@ export type ChannelPurpose =
   | 'general'
   | 'support'
   | 'announcements'
-  | 'chass-requests';
+  | 'chass-requests'
+  | 'community';
 export type ChannelVisibility = 'private' | 'public';
 export type ChannelStatus = 'active' | 'archived';
 
@@ -108,6 +115,16 @@ export interface ChannelMediaItemVM {
 }
 
 export type ChannelFileKind = 'file' | 'design-file';
+
+/**
+ * `GET /channels/:channelId/files` (ADR-038 phase 5a): the files the person may see,
+ * pictures included, newest first with signed links; and the pictures alone, with their
+ * storage paths, for the media panel.
+ */
+export interface ChannelAttachmentsVM {
+  files: ChannelFileItemVM[];
+  media: ChannelMediaItemVM[];
+}
 
 export interface ChannelFileItemVM {
   ids: Omit<IdsBaseVM, 'channelId'> & {
@@ -229,4 +246,24 @@ export interface ChannelMiniVM {
   context?: ChannelContextVM | null;
 
   participants: UserProfileVM[];
+}
+
+/**
+ * Channels as the person's session sees them, with their members, capabilities and the
+ * given account's read states (`GET /channels/rows`), for web's channel builders.
+ */
+export interface ChannelRowsVM {
+  channels: ChannelRow[];
+  members: ChannelMemberRow[];
+  capabilities: ChannelCapabilityRow[];
+  /** The account's read state of each channel (no thread). */
+  readStates: ChannelReadStateRow[];
+  /** The account's read state of each thread. */
+  threadReadStates: ChannelReadStateRow[];
+}
+
+/** Some accounts' channel and thread read states (`GET /channels/read-states`). */
+export interface ChannelReadStatesVM {
+  channels: ChannelReadStateRow[];
+  threads: ChannelReadStateRow[];
 }

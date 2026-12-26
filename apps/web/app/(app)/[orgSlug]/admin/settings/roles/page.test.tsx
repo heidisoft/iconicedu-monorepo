@@ -32,7 +32,9 @@ describe('admin settings roles page', () => {
     const children = (element as { props?: { children?: unknown[] } }).props
       ?.children as unknown[];
     const dashboardElement = children?.[1] as { props?: { orgId?: string } } | undefined;
-    expect(dashboardElement?.props?.orgId).toBe('org-1');
+    expect(dashboardElement?.props).toMatchObject({ orgId: 'org-1' });
+    // Billing comes only from roles: the per-person billing grant is gone.
+    expect(dashboardElement?.props).not.toHaveProperty('showOrganizationGrants');
   });
 
   it('calls notFound when org cannot be resolved', async () => {

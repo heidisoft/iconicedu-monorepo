@@ -1,121 +1,59 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const { post } = vi.hoisted(() => ({ post: vi.fn() }));
+vi.mock('@iconicedu/web/lib/api/http-client', async (importOriginal) => ({
+  ApiHttpError: (
+    await importOriginal<typeof import('@iconicedu/web/lib/api/http-client')>()
+  ).ApiHttpError,
+  createPublicApiClient: () => ({ post }),
+}));
+
+import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
 import { POST } from './route';
 
-const APP_URL = 'http://localhost:3000';
-const { mockGetOrgBySlug, mockGetAccountByEmail } = vi.hoisted(() => ({
-  mockGetOrgBySlug: vi.fn(),
-  mockGetAccountByEmail: vi.fn(),
-}));
-
-vi.mock('@iconicedu/web/lib/supabase/service', () => ({
-  createSupabaseServiceClient: vi.fn(() => ({})),
-}));
-
-vi.mock('@iconicedu/web/lib/org/queries/org.query', () => ({
-  getOrgBySlug: mockGetOrgBySlug,
-}));
-
-vi.mock('@iconicedu/web/lib/accounts/queries/accounts.query', () => ({
-  getAccountByEmail: mockGetAccountByEmail,
-}));
+const request = (body: unknown) =>
+  new Request('http://localhost/api/accounts/login-eligibility', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
 
 describe('POST /api/accounts/login-eligibility', () => {
   beforeEach(() => {
-    mockGetOrgBySlug.mockReset();
-    mockGetAccountByEmail.mockReset();
+    post.mockReset();
   });
 
-  it('returns 400 for invalid email', async () => {
-    const response = await POST(
-      new Request(`${APP_URL}/api/accounts/login-eligibility`, {
-        method: 'POST',
-        body: JSON.stringify({ orgSlug: 'iconic-academy', email: 'bad-email' }),
-      }),
-    );
-
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({
+  it('passes the question to apps/api and its answer back', async () => {
+    post.mockResolvedValue({
       eligible: false,
-      message: 'Valid email is required.',
+      reason: 'signup_required',
+      message: 'Use Get started.',
     });
-  });
-
-  it('returns not eligible when account is missing', async () => {
-    mockGetOrgBySlug.mockResolvedValueOnce({
-      data: { id: 'org-1', slug: 'iconic-academy' },
-      error: null,
+    const response = await POST(request({ orgSlug: 'alpha', email: 'a@b.co' }));
+    expect(post).toHaveBeenCalledWith('/accounts/login-eligibility', {
+      orgSlug: 'alpha',
+      email: 'a@b.co',
     });
-    mockGetAccountByEmail.mockResolvedValueOnce({ data: null, error: null });
-
-    const response = await POST(
-      new Request(`${APP_URL}/api/accounts/login-eligibility`, {
-        method: 'POST',
-        body: JSON.stringify({
-          orgSlug: 'iconic-academy',
-          email: 'iconicedudev+parent@gmail.com',
-        }),
-      }),
-    );
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      eligible: false,
-      reason: 'missing_account',
-      message:
-        'No existing account found for this organization. Use Get started instead.',
-    });
-  });
-
-  it('returns eligible when account exists', async () => {
-    mockGetOrgBySlug.mockResolvedValueOnce({
-      data: { id: 'org-1', slug: 'iconic-academy' },
-      error: null,
-    });
-    mockGetAccountByEmail.mockResolvedValueOnce({
-      data: { id: 'account-1', status: 'active' },
-      error: null,
-    });
-
-    const response = await POST(
-      new Request(`${APP_URL}/api/accounts/login-eligibility`, {
-        method: 'POST',
-        body: JSON.stringify({
-          orgSlug: 'iconic-academy',
-          email: 'iconicedudev+parent@gmail.com',
-        }),
-      }),
-    );
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ eligible: true });
-  });
-
-  it('returns not eligible when account is invited but not registered', async () => {
-    mockGetOrgBySlug.mockResolvedValueOnce({
-      data: { id: 'org-1', slug: 'iconic-academy' },
-      error: null,
-    });
-    mockGetAccountByEmail.mockResolvedValueOnce({
-      data: { id: 'account-1', status: 'invited' },
-      error: null,
-    });
-
-    const response = await POST(
-      new Request(`${APP_URL}/api/accounts/login-eligibility`, {
-        method: 'POST',
-        body: JSON.stringify({
-          orgSlug: 'iconic-academy',
-          email: 'iconicedudev+parent@gmail.com',
-        }),
-      }),
-    );
-
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       eligible: false,
       reason: 'signup_required',
-      message: 'This account has not completed sign-up yet. Use Get started instead.',
+      message: 'Use Get started.',
     });
+  });
+
+  it('keeps the API’s status for a bad request or unknown workspace', async () => {
+    post.mockRejectedValue(new ApiHttpError(404, 'Organization not found.'));
+    const response = await POST(request({ orgSlug: 'nope', email: 'a@b.co' }));
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({
+      eligible: false,
+      message: 'Organization not found.',
+    });
+  });
+
+  it('answers 500 when the API cannot be reached', async () => {
+    post.mockRejectedValue(new Error('offline'));
+    const response = await POST(request({ orgSlug: 'alpha', email: 'a@b.co' }));
+    expect(response.status).toBe(500);
   });
 });

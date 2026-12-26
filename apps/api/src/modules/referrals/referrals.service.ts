@@ -14,7 +14,7 @@ import type {
 import { platformFeatureFlagKeys } from '@iconicedu/shared-types';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 
 const CODE = /^[a-f0-9]{48}$/;
 export function normalizeReferralInput(input: ParentReferralInput) {
@@ -55,7 +55,6 @@ export class ReferralsService {
       !(await evaluateApiBooleanFlag({
         flagKey: platformFeatureFlagKeys.enableParentReferrals,
         distinctId: 'anonymous',
-        allowLocalOverride: false,
       }))
     )
       throw new NotFoundException('Parent referrals are not available yet.');

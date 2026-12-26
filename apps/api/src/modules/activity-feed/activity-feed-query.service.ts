@@ -22,6 +22,7 @@ import type {
   ActivityFeedItemRow,
   ActivityFeedLeafItemVM,
   UserProfileVM,
+  ProfilePresenceRow,
   ChannelRow,
   EventPipelineJobRow,
   ProfileRow,
@@ -29,9 +30,11 @@ import type {
   ReminderJobRow,
   ClassSessionCompletionRow,
 } from '@iconicedu/shared-types';
-import { buildSenderProfile } from '@iconicedu/utils';
+import { buildSenderProfile, mapProfilePresenceRowToVM } from '@iconicedu/utils';
+import { resolveAvatarUrls } from '@iconicedu/api/lib/profile/avatar-urls';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 
 const ACTIVITY_FEED_ITEM_SELECT = [
   'id',
@@ -69,28 +72,24 @@ const FEED_TABS: Array<{ key: InboxTabKeyVM; label: string }> = [
 
 type RawActivityActorProfile = {
   id: string;
+  account_id: string | null;
   display_name: string | null;
   first_name: string | null;
   last_name: string | null;
   avatar_url: string | null;
+  avatar_source: string | null;
   avatar_seed: string | null;
   kind?: string | null;
-};
-
-type AdminAccountRoleContext = {
-  accountId: string;
-};
-
-type RawAdminAccountRow = {
-  id: string;
+  timezone: string | null;
+  ui_theme_key: string | null;
+  bio: string | null;
+  country_code: string | null;
+  country_name: string | null;
+  region: string | null;
 };
 
 type RawUnreadBadgeAccountRow = {
   id: string;
-};
-
-type RawRoleRow = {
-  role_key: string | null;
 };
 
 const ADMIN_ACTIVITY_FEED_LIMIT = 500;
@@ -242,6 +241,33 @@ function mapSessionCompletion(row: ClassSessionCompletionRow) {
   };
 }
 
+/**
+ * Shows who did it: an item with no leading, or only an icon, leads with its
+ * actor's avatar once the actor is known. An explicit avatar list is kept.
+ */
+export function applyActorAvatarLeading(
+  leading: ActivityItemContentVM['leading'],
+  actor: UserProfileVM | null | undefined,
+): ActivityItemContentVM['leading'] {
+  const name = actor?.profile?.displayName;
+  const avatar = actor?.profile?.avatar;
+  if (!actor || !name || !avatar) return leading;
+  if (leading && leading.kind !== 'icon') return leading;
+  return {
+    kind: 'avatars',
+    avatars: [
+      {
+        accountId: actor.ids.accountId ?? null,
+        name,
+        avatar,
+        profileId: actor.ids.id ?? null,
+        themeKey: actor.ui?.themeKey ?? null,
+      },
+    ],
+    overflowCount: 0,
+  };
+}
+
 function mapFeedRow(row: ActivityFeedItemRow): ActivityFeedItemVM {
   const contentBase = (row.content ?? {}) as Partial<ActivityItemContentVM>;
   const content: ActivityItemContentVM = {
@@ -293,43 +319,6 @@ function mapFeedRow(row: ActivityFeedItemRow): ActivityFeedItemVM {
 
 @Injectable()
 export class ActivityFeedQueryService {
-  private async requireAdminRole(
-    authUserId: string,
-    orgId: string,
-  ): Promise<AdminAccountRoleContext> {
-    const supabase = createSupabaseServiceClient();
-    const { data: account, error: accountError } = await supabase
-      .from('accounts')
-      .select('id')
-      .eq('auth_user_id', authUserId)
-      .eq('org_id', orgId)
-      .is('deleted_at', null)
-      .maybeSingle<RawAdminAccountRow>();
-
-    if (accountError) throw new InternalServerErrorException(accountError.message);
-    if (!account) throw new ForbiddenException('Not a member of this organization');
-
-    const { data: roles, error: rolesError } = await supabase
-      .from('user_roles')
-      .select('role_key')
-      .eq('account_id', account.id)
-      .eq('org_id', orgId)
-      .is('deleted_at', null)
-      .returns<RawRoleRow[]>();
-
-    if (rolesError) throw new InternalServerErrorException(rolesError.message);
-
-    const isAdmin = (roles ?? []).some(
-      (role) =>
-        role.role_key === 'owner' ||
-        role.role_key === 'admin' ||
-        role.role_key === 'staff',
-    );
-    if (!isAdmin) throw new ForbiddenException('Forbidden');
-
-    return { accountId: account.id };
-  }
-
   private async loadAdminProfiles(orgId: string, profileIds: string[]) {
     const ids = Array.from(new Set(profileIds.filter(Boolean)));
     if (!ids.length) return new Map<string, ProfileRow>();
@@ -531,7 +520,7 @@ export class ActivityFeedQueryService {
     orgId: string,
     options: { limit?: number } = {},
   ): Promise<AdminActivityFeedAuditVM> {
-    await this.requireAdminRole(authUserId, orgId);
+    await requireOrgPermission(authUserId, orgId, 'activity.view');
 
     const limit = Math.min(Math.max(options.limit ?? ADMIN_ACTIVITY_FEED_LIMIT, 1), 1000);
     const { data, error } = await createSupabaseServiceClient()
@@ -719,20 +708,64 @@ export class ActivityFeedQueryService {
     );
     if (!actorIds.length) return new Map();
 
+    // The reader's session, so row-level security decides which actors they see.
     const supabase = createSupabaseSessionClient(accessToken);
-    const { data, error } = await supabase
-      .from('profiles')
-      .select(
-        'id, display_name, first_name, last_name, avatar_url, avatar_seed, kind, timezone, ui_theme_key',
-      )
-      .eq('org_id', orgId)
-      .in('id', actorIds)
-      .is('deleted_at', null)
-      .returns<RawActivityActorProfile[]>();
-    if (error) throw new InternalServerErrorException(error.message);
+    const [profiles, presence] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select(
+          'id, account_id, display_name, first_name, last_name, avatar_url, avatar_source, avatar_seed, kind, timezone, ui_theme_key, bio, country_code, country_name, region',
+        )
+        .eq('org_id', orgId)
+        .in('id', actorIds)
+        .is('deleted_at', null)
+        .returns<RawActivityActorProfile[]>(),
+      supabase
+        .from('profile_presence')
+        .select('*')
+        .eq('org_id', orgId)
+        .in('profile_id', actorIds)
+        .is('deleted_at', null)
+        .returns<ProfilePresenceRow[]>(),
+    ]);
+    if (profiles.error) throw new InternalServerErrorException(profiles.error.message);
+    if (presence.error) throw new InternalServerErrorException(presence.error.message);
+
+    const actors = profiles.data ?? [];
+    // Uploaded avatars live in a private bucket, so they are signed, as the web did.
+    const avatars = await resolveAvatarUrls(createSupabaseServiceClient(), actors);
+    const presenceById = new Map(
+      (presence.data ?? []).map((row) => [row.profile_id, row]),
+    );
 
     return new Map(
-      (data ?? []).map((profile) => [profile.id, buildSenderProfile(profile, orgId)]),
+      actors.map((profile) => {
+        const base = buildSenderProfile(profile, orgId);
+        const avatarUrl = avatars.get(profile.id) ?? null;
+        return [
+          profile.id,
+          {
+            ...base,
+            ids: { ...base.ids, accountId: profile.account_id ?? '' },
+            profile: {
+              ...base.profile,
+              avatar: avatarUrl
+                ? { source: 'url' as const, url: avatarUrl }
+                : { source: 'seed' as const, seed: profile.avatar_seed ?? profile.id },
+              bio: profile.bio ?? null,
+            },
+            presence: mapProfilePresenceRowToVM(presenceById.get(profile.id) ?? null),
+            location: {
+              countryCode: profile.country_code,
+              countryName: profile.country_name,
+              region: profile.region,
+              // City and postal code are private to the person and their family.
+              city: null,
+              postalCode: null,
+            },
+          } as UserProfileVM,
+        ];
+      }),
     );
   }
 
@@ -815,6 +848,10 @@ export class ActivityFeedQueryService {
       if (!hydratedActor) return item;
       return {
         ...item,
+        content: {
+          ...item.content,
+          leading: applyActorAvatarLeading(item.content.leading, hydratedActor),
+        },
         refs: { ...item.refs, actor: hydratedActor },
       } as ActivityFeedItemVM;
     });

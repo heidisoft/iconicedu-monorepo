@@ -1,25 +1,20 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildLearningSpacesSidebarProjection } from '@iconicedu/web/lib/spaces/builders/learning-space.builder';
+import {
+  buildLearningSpaceByChannelId,
+  buildLearningSpacesSidebarProjection,
+} from '@iconicedu/web/lib/spaces/builders/learning-space.builder';
 
-const getLearningSpacesByOrg = vi.fn();
-const getLearningSpaceChannelsByLearningSpaceIds = vi.fn();
-const getLearningSpaceParticipantsByLearningSpaceIds = vi.fn();
+const getLearningSpaceRelations = vi.fn();
+const getLearningSpaceByChannel = vi.fn();
 const buildUserProfilesByIds = vi.fn();
 const buildChannelById = vi.fn();
+const buildClassScheduleById = vi.fn();
 
-vi.mock('@iconicedu/web/lib/spaces/queries/learning-spaces.query', () => ({
-  getLearningSpacesByOrg: (...args: unknown[]) => getLearningSpacesByOrg(...args),
-  getLearningSpaceById: vi.fn(),
-}));
-
-vi.mock('@iconicedu/web/lib/spaces/queries/learning-space-relations.query', () => ({
-  getLearningSpaceChannelsByLearningSpaceIds: (...args: unknown[]) =>
-    getLearningSpaceChannelsByLearningSpaceIds(...args),
-  getLearningSpaceParticipantsByLearningSpaceIds: (...args: unknown[]) =>
-    getLearningSpaceParticipantsByLearningSpaceIds(...args),
-  getLearningSpaceChannelByChannelId: vi.fn(),
+vi.mock('@iconicedu/web/lib/api/learning-spaces', () => ({
+  getLearningSpaceRelations: (...args: unknown[]) => getLearningSpaceRelations(...args),
+  getLearningSpaceByChannel: (...args: unknown[]) => getLearningSpaceByChannel(...args),
 }));
 
 vi.mock('@iconicedu/web/lib/profile/builders/user-profile.builder', () => ({
@@ -31,7 +26,7 @@ vi.mock('@iconicedu/web/lib/channels/builders/channel.builder', () => ({
 }));
 
 vi.mock('@iconicedu/web/lib/schedules/builders/class-schedule.builder', () => ({
-  buildClassScheduleById: vi.fn(),
+  buildClassScheduleById: (...args: unknown[]) => buildClassScheduleById(...args),
 }));
 
 const makeChannelVM = (id: string) =>
@@ -46,8 +41,8 @@ describe('buildLearningSpacesSidebarProjection', () => {
   });
 
   it('resolves channels from the shared map instead of calling buildChannelById, and batches profile hydration once', async () => {
-    getLearningSpacesByOrg.mockResolvedValue({
-      data: [
+    getLearningSpaceRelations.mockResolvedValue({
+      spaces: [
         {
           id: 'space-1',
           org_id: 'org-1',
@@ -63,16 +58,12 @@ describe('buildLearningSpacesSidebarProjection', () => {
           title: 'Science',
         },
       ],
-    });
-    getLearningSpaceChannelsByLearningSpaceIds.mockResolvedValue({
-      data: [
+      channels: [
         { learning_space_id: 'space-1', channel_id: 'channel-1', is_primary: true },
         { learning_space_id: 'space-1', channel_id: 'channel-2', is_primary: false },
         { learning_space_id: 'space-2', channel_id: 'channel-3', is_primary: true },
       ],
-    });
-    getLearningSpaceParticipantsByLearningSpaceIds.mockResolvedValue({
-      data: [
+      participants: [
         { learning_space_id: 'space-1', profile_id: 'profile-1' },
         { learning_space_id: 'space-2', profile_id: 'profile-2' },
       ],
@@ -96,6 +87,7 @@ describe('buildLearningSpacesSidebarProjection', () => {
       channelsById,
     );
 
+    expect(getLearningSpaceRelations).toHaveBeenCalledWith({}, 'org-1');
     // Channels come from the shared map, not from a per-channel fetch.
     expect(buildChannelById).not.toHaveBeenCalled();
     // Profile hydration batches across every space in one call.
@@ -115,15 +107,13 @@ describe('buildLearningSpacesSidebarProjection', () => {
   });
 
   it('drops a learning space whose primary channel is missing from the shared map', async () => {
-    getLearningSpacesByOrg.mockResolvedValue({
-      data: [{ id: 'space-1', org_id: 'org-1', kind: 'class', status: 'active' }],
-    });
-    getLearningSpaceChannelsByLearningSpaceIds.mockResolvedValue({
-      data: [
+    getLearningSpaceRelations.mockResolvedValue({
+      spaces: [{ id: 'space-1', org_id: 'org-1', kind: 'class', status: 'active' }],
+      channels: [
         { learning_space_id: 'space-1', channel_id: 'missing-channel', is_primary: true },
       ],
+      participants: [],
     });
-    getLearningSpaceParticipantsByLearningSpaceIds.mockResolvedValue({ data: [] });
     buildUserProfilesByIds.mockResolvedValue(new Map());
 
     const results = await buildLearningSpacesSidebarProjection(
@@ -133,5 +123,48 @@ describe('buildLearningSpacesSidebarProjection', () => {
     );
 
     expect(results).toEqual([]);
+  });
+});
+
+describe('buildLearningSpaceByChannelId', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('builds the classroom apps/api finds for the channel, with its next class', async () => {
+    getLearningSpaceByChannel.mockResolvedValue({
+      space: { id: 'space-1', org_id: 'org-1', kind: 'class', status: 'active' },
+      channels: [
+        { learning_space_id: 'space-1', channel_id: 'channel-1', is_primary: true },
+        { learning_space_id: 'space-1', channel_id: 'channel-2', is_primary: false },
+      ],
+      participants: [{ learning_space_id: 'space-1', profile_id: 'profile-1' }],
+      nextScheduleId: 'schedule-1',
+    });
+    buildChannelById.mockImplementation(async (_s: unknown, _o: string, id: string) =>
+      makeChannelVM(id),
+    );
+    buildUserProfilesByIds.mockResolvedValue(
+      new Map([['profile-1', { ids: { id: 'profile-1' } }]]),
+    );
+    buildClassScheduleById.mockResolvedValue({ ids: { id: 'schedule-1' } });
+
+    const space = await buildLearningSpaceByChannelId({} as any, 'org-1', 'channel-1');
+
+    expect(getLearningSpaceByChannel).toHaveBeenCalledWith({}, 'org-1', 'channel-1');
+    expect(space?.channels.primaryChannel.ids.id).toBe('channel-1');
+    expect(space?.channels.relatedChannels?.map((channel) => channel.ids.id)).toEqual([
+      'channel-2',
+    ]);
+    expect(space?.participants).toEqual([{ ids: { id: 'profile-1' } }]);
+    expect(buildClassScheduleById).toHaveBeenCalledWith({}, 'org-1', 'schedule-1');
+  });
+
+  it('is null when the channel belongs to no classroom the person can see', async () => {
+    getLearningSpaceByChannel.mockResolvedValue(null);
+    await expect(
+      buildLearningSpaceByChannelId({} as any, 'org-1', 'channel-1'),
+    ).resolves.toBeNull();
+    expect(buildChannelById).not.toHaveBeenCalled();
   });
 });

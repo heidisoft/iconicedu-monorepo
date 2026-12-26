@@ -9,11 +9,13 @@ import type {
   EducatorProfileVM,
   GradeLevel,
 } from '@iconicedu/shared-types';
+import { currencyForCountry, currencyOptions, majorToMinor } from '@iconicedu/utils';
 import { Button } from '@iconicedu/ui-web/ui/button';
 import { Input } from '@iconicedu/ui-web/ui/input';
 import { Textarea } from '@iconicedu/ui-web/ui/textarea';
 import { Label } from '@iconicedu/ui-web/ui/label';
 import { UserSettingsTabSection } from '@iconicedu/ui-web/components/sidebar/user-settings/components/user-settings-tab-section';
+import { ProfileSaveBar, useProfileDraft } from './components/profile-save-bar';
 import { BorderBeam } from '@iconicedu/ui-web/ui/border-beam';
 import { useSequentialHighlight } from '@iconicedu/ui-web/components/sidebar/user-settings/hooks/use-sequential-highlight';
 import {
@@ -60,12 +62,28 @@ const isValidGradeLevel = (value?: GradeLevel | null): value is GradeLevel =>
 const sanitizeGrades = (grades?: GradeLevel[] | null): GradeLevel[] =>
   (grades ?? []).filter(isValidGradeLevel);
 
+export type EducatorProfileFields = Pick<
+  EducatorProfileVM,
+  | 'ids'
+  | 'location'
+  | 'headline'
+  | 'subjects'
+  | 'gradesSupported'
+  | 'featuredVideoIntroUrl'
+  | 'education'
+  | 'experienceYears'
+  | 'certifications'
+  | 'ageGroupsComfortableWith'
+  | 'curriculumTags'
+>;
+
 type EducatorProfileTabProps = {
-  educatorProfile: EducatorProfileVM;
+  educatorProfile: EducatorProfileFields;
   subjectOptions?: string[];
   fallbackCountryCode?: string | null;
   onSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
   isEducatorOnboarding?: boolean;
+  embedded?: boolean;
 };
 
 export function EducatorProfileTab({
@@ -74,6 +92,7 @@ export function EducatorProfileTab({
   fallbackCountryCode,
   onSave,
   isEducatorOnboarding = false,
+  embedded = false,
 }: EducatorProfileTabProps) {
   const educatorCountryCode = React.useMemo<CountryCode>(
     () =>
@@ -97,6 +116,11 @@ export function EducatorProfileTab({
   const [videoValue, setVideoValue] = React.useState(
     educatorProfile.featuredVideoIntroUrl ?? '',
   );
+  // ADR-026 step 2c: sign-up asks what the tutor expects to be paid, in their own currency.
+  const [payCurrency, setPayCurrency] = React.useState(
+    () => currencyForCountry(educatorCountryCode) ?? '',
+  );
+  const [payRate, setPayRate] = React.useState('');
   const toggleSelection = React.useCallback(
     <T,>(value: T, setter: React.Dispatch<React.SetStateAction<T[]>>) => {
       setter((prev) =>
@@ -160,19 +184,45 @@ export function EducatorProfileTab({
     [isBasicInfoComplete, isEducatorOnboarding],
   );
 
-  React.useEffect(() => {
-    setHeadlineValue(educatorProfile.headline ?? '');
-    setSelectedSubjects(educatorProfile.subjects ?? []);
-    setSelectedGrades(sanitizeGrades(educatorProfile.gradesSupported));
-    setVideoValue(educatorProfile.featuredVideoIntroUrl ?? '');
-    setExperienceValue(educatorProfile.experienceYears?.toString() ?? '');
-    setEducationValue(educatorProfile.education ?? '');
-    setCertificationsValue(
-      listToString(educatorProfile.certifications?.map((cert) => cert.name)),
-    );
-    setSelectedAgeGroups(educatorProfile.ageGroupsComfortableWith ?? []);
-    setSelectedCurriculumTags(educatorProfile.curriculumTags ?? []);
-  }, [educatorProfile]);
+  const initialDraft = React.useMemo(
+    () => ({
+      headline: educatorProfile.headline ?? '',
+      subjects: educatorProfile.subjects ?? [],
+      grades: sanitizeGrades(educatorProfile.gradesSupported),
+      video: educatorProfile.featuredVideoIntroUrl ?? '',
+      experience: educatorProfile.experienceYears?.toString() ?? '',
+      education: educatorProfile.education ?? '',
+      certifications: listToString(
+        educatorProfile.certifications?.map((cert) => cert.name),
+      ),
+      ageGroups: educatorProfile.ageGroupsComfortableWith ?? [],
+      curriculumTags: educatorProfile.curriculumTags ?? [],
+    }),
+    [educatorProfile],
+  );
+  const draft = {
+    headline: headlineValue,
+    subjects: selectedSubjects,
+    grades: selectedGrades,
+    video: videoValue,
+    experience: experienceValue,
+    education: educationValue,
+    certifications: certificationsValue,
+    ageGroups: selectedAgeGroups,
+    curriculumTags: selectedCurriculumTags,
+  };
+  const { dirty, markSaved, discard } = useProfileDraft(initialDraft, draft, (next) => {
+    setHeadlineValue(next.headline);
+    setSelectedSubjects(next.subjects);
+    setSelectedGrades(next.grades);
+    setVideoValue(next.video);
+    setExperienceValue(next.experience);
+    setEducationValue(next.education);
+    setCertificationsValue(next.certifications);
+    setSelectedAgeGroups(next.ageGroups);
+    setSelectedCurriculumTags(next.curriculumTags);
+    setErrorMessage(null);
+  });
 
   const selectedGradeLabels = React.useMemo(
     () => selectedGrades.map((grade) => gradeLabel(grade, educatorCountryCode)),
@@ -202,6 +252,15 @@ export function EducatorProfileTab({
 
     if (!selectedSubjects.length || !selectedGrades.length) {
       setErrorMessage('Subjects and grades are required.');
+      return;
+    }
+
+    const payRateMinor =
+      isEducatorOnboarding && payCurrency ? majorToMinor(payRate, payCurrency) : null;
+    if (isEducatorOnboarding && (!payCurrency || !payRateMinor)) {
+      setErrorMessage(
+        'Choose the currency you are paid in and your expected hourly rate.',
+      );
       return;
     }
 
@@ -235,6 +294,20 @@ export function EducatorProfileTab({
         certifications: stringToList(certificationsValue),
         ageGroups: selectedAgeGroups,
         curriculumTags: selectedCurriculumTags,
+        ...(isEducatorOnboarding && payRateMinor
+          ? { payRequest: { currency: payCurrency, hourlyRateMinor: payRateMinor } }
+          : {}),
+      });
+      markSaved({
+        headline: headlineValue,
+        subjects: selectedSubjects,
+        grades: selectedGrades,
+        video: videoValue,
+        experience: experienceValue,
+        education: educationValue,
+        certifications: certificationsValue,
+        ageGroups: selectedAgeGroups,
+        curriculumTags: selectedCurriculumTags,
       });
     } catch (error) {
       setErrorMessage(
@@ -258,20 +331,25 @@ export function EducatorProfileTab({
     onSave,
     selectedSubjects,
     selectedGrades,
+    markSaved,
+    isEducatorOnboarding,
+    payCurrency,
+    payRate,
   ]);
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {!embedded && (
         <div className="space-y-1">
           <h3 className="text-base font-semibold">Educator profile</h3>
           <p className="text-sm text-muted-foreground">
             Teaching focus, credentials, and specialties.
           </p>
         </div>
-      </div>
+      )}
       <UserSettingsTabSection
-        title="Basic info"
+        staticSection={embedded}
+        title={embedded ? 'Teaching overview' : 'Basic info'}
         subtitle={
           selectedSubjects.length || selectedGradeLabels.length
             ? [
@@ -457,9 +535,55 @@ export function EducatorProfileTab({
               placeholder="Video intro URL"
             />
           </div>
+          {isEducatorOnboarding ? (
+            <fieldset
+              className="space-y-3 sm:col-span-2"
+              aria-describedby="settings-educator-pay-hint"
+            >
+              <legend className="text-sm font-medium">Your pay</legend>
+              <p
+                id="settings-educator-pay-hint"
+                className="text-xs text-muted-foreground"
+              >
+                What you expect to earn for an hour of teaching. The academy confirms your
+                rate with you before your first lesson.
+              </p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="settings-educator-pay-currency">Paid in</Label>
+                  <select
+                    id="settings-educator-pay-currency"
+                    value={payCurrency}
+                    onChange={(event) => setPayCurrency(event.target.value)}
+                    className="bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full min-w-0 rounded-4xl border px-3 text-base outline-none focus-visible:ring-[3px] md:text-sm"
+                  >
+                    <option value="">Choose a currency</option>
+                    {currencyOptions().map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-educator-pay-rate">Expected hourly rate</Label>
+                  <Input
+                    id="settings-educator-pay-rate"
+                    inputMode="decimal"
+                    value={payRate}
+                    onChange={(event) => setPayRate(event.target.value)}
+                    placeholder={
+                      payCurrency ? `e.g. 2000 ${payCurrency}` : 'Amount per hour'
+                    }
+                  />
+                </div>
+              </div>
+            </fieldset>
+          ) : null}
         </div>
       </UserSettingsTabSection>
       <UserSettingsTabSection
+        staticSection={embedded}
         title="Expertise & background"
         subtitle={
           experienceValue
@@ -518,6 +642,7 @@ export function EducatorProfileTab({
         </div>
       </UserSettingsTabSection>
       <UserSettingsTabSection
+        staticSection={embedded}
         title="Teaching preferences"
         subtitle={
           [
@@ -646,6 +771,15 @@ export function EducatorProfileTab({
           <p className="text-xs text-destructive">{errorMessage}</p>
         </div>
       ) : null}
+      {embedded && (
+        <ProfileSaveBar
+          dirty={dirty}
+          onSave={handleSave}
+          onDiscard={discard}
+          saving={isSaving}
+          saveDisabled={!onSave || !selectedSubjects.length || !selectedGrades.length}
+        />
+      )}
     </div>
   );
 }

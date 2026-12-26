@@ -9,7 +9,49 @@ import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session
 
 const PRESENCE_DISPLAY_STATUSES = new Set(['online', 'away', 'busy', 'idle', 'offline']);
 
-export type PresenceUpdateInput = { orgId: string; profileId: string; status: string };
+export type PresenceUpdateInput = {
+  orgId: string;
+  profileId: string;
+  status: string;
+  /** A custom status the person sets. Absent keys leave the saved value alone. */
+  stateText?: string | null;
+  stateEmoji?: string | null;
+  stateExpiresAt?: string | null;
+  /** Clears the custom status, whatever the keys above say. */
+  clearState?: boolean;
+};
+
+const STATE_TEXT_MAX = 100;
+const STATE_EMOJI_MAX = 16;
+
+/** The custom-status columns to write: only those the body names. */
+export function customStateColumns(body: PresenceUpdateInput): Record<string, unknown> {
+  if (body.clearState === true) {
+    return { state_text: null, state_emoji: null, state_expires_at: null };
+  }
+  const columns: Record<string, unknown> = {};
+  const text = (value: unknown, max: number) => {
+    if (value != null && typeof value !== 'string') {
+      throw new BadRequestException('Invalid presence update.');
+    }
+    const trimmed = value?.trim() ?? '';
+    if (trimmed.length > max) throw new BadRequestException('Status text is too long.');
+    return trimmed || null;
+  };
+  if (Object.prototype.hasOwnProperty.call(body, 'stateText')) {
+    columns.state_text = text(body.stateText, STATE_TEXT_MAX);
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'stateEmoji')) {
+    columns.state_emoji = text(body.stateEmoji, STATE_EMOJI_MAX);
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'stateExpiresAt')) {
+    const raw = typeof body.stateExpiresAt === 'string' ? body.stateExpiresAt.trim() : '';
+    const parsed = raw ? new Date(raw) : null;
+    columns.state_expires_at =
+      parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : null;
+  }
+  return columns;
+}
 
 @Injectable()
 export class PresenceService {
@@ -39,6 +81,7 @@ export class PresenceService {
     if (!orgId || !profileId || !PRESENCE_DISPLAY_STATUSES.has(status)) {
       throw new BadRequestException('Invalid presence update.');
     }
+    const customState = customStateColumns(body);
 
     const {
       data: { user },
@@ -65,6 +108,7 @@ export class PresenceService {
         last_seen_at: now,
         presence_loaded: true,
         deleted_at: null,
+        ...customState,
       },
       { onConflict: 'org_id,profile_id' },
     );

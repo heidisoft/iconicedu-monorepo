@@ -22,16 +22,16 @@ Web/Mobile UI (Server Component or screen)
 
 ### 3) Layer/Module Responsibilities
 
-| Layer or module                                         | Owns                                                                                             | Must not own                                                                            | Evidence                                                           |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `apps/web`, `apps/mobile`                               | Routing, rendering, calling `apps/api`, Supabase Auth/Realtime/Storage SDK use                   | Table queries/mutations, validation, business rules, service-role credentials           | `docs/decisions/004-api-first-frontend-boundary.md`                |
-| `apps/api/src/modules/*`                                | Controllers, services, business rules, authorization, per-module DTOs                            | UI concerns                                                                             | `apps/api/src/modules/channels/`, `apps/api/src/modules/messages/` |
-| `apps/api/src/lib/supabase/`                            | Supabase service-role and session-scoped client factories                                        | —                                                                                       | `apps/api/src/lib/supabase/service.ts`, `session.ts`               |
-| `apps/api/src/observability/`                           | Global exception filter, request logging interceptor, request-context propagation                | Business logic                                                                          | `apps/api/src/observability/global-exception.filter.ts`            |
-| `apps/api/src/modules/events/event-pipeline.service.ts` | Leases and dispatches `event_pipeline_jobs` rows (activity generation, notifications, reminders) | —                                                                                       | `apps/api/src/modules/events/event-pipeline.service.ts`            |
-| `supabase/functions/*`                                  | pg_cron-triggered thin bridges that call `apps/api` internal endpoints (token-authed)            | Direct table writes bypassing `apps/api` (explicitly forbidden in `reminders-dispatch`) | `supabase/functions/reminders-dispatch/index.ts:4-7`               |
-| `packages/shared-types`                                 | Rows (snake_case, DB-facing), VMs (camelCase, UI-facing), payloads, and cross-app contracts      | Executable helpers, app-specific logic, authorization, or I/O                           | `packages/shared-types/src/{rows,vm,payloads}`                     |
-| `packages/utils`                                        | Pure, framework-neutral executable helpers, including shared contract conversions                | App-specific policy, authorization, or I/O                                              | `packages/utils/src/message-mappers.ts`                            |
+| Layer or module                                         | Owns                                                                                              | Must not own                                                                            | Evidence                                                           |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `apps/web`, `apps/mobile`                               | Routing, rendering, calling `apps/api`, Supabase Auth/Realtime/Storage SDK use                    | Table queries/mutations, validation, business rules, service-role credentials           | `docs/decisions/004-api-first-frontend-boundary.md`                |
+| `apps/api/src/modules/*`                                | Controllers, services, business rules, authorization, per-module DTOs                             | UI concerns                                                                             | `apps/api/src/modules/channels/`, `apps/api/src/modules/messages/` |
+| `apps/api/src/lib/supabase/`                            | Supabase service-role and session-scoped client factories                                         | —                                                                                       | `apps/api/src/lib/supabase/service.ts`, `session.ts`               |
+| `apps/api/src/observability/`                           | pino logger config (JSON, redaction), global exception filter, request analytics, request context | Business logic                                                                          | `apps/api/src/observability/logger.ts`                             |
+| `apps/api/src/modules/events/event-pipeline.service.ts` | Leases and dispatches `event_pipeline_jobs` rows (activity generation, notifications, reminders)  | —                                                                                       | `apps/api/src/modules/events/event-pipeline.service.ts`            |
+| `supabase/functions/*`                                  | pg_cron-triggered thin bridges that call `apps/api` internal endpoints (token-authed)             | Direct table writes bypassing `apps/api` (explicitly forbidden in `reminders-dispatch`) | `supabase/functions/reminders-dispatch/index.ts:4-7`               |
+| `packages/shared-types`                                 | Rows (snake_case, DB-facing), VMs (camelCase, UI-facing), payloads, and cross-app contracts       | Executable helpers, app-specific logic, authorization, or I/O                           | `packages/shared-types/src/{rows,vm,payloads}`                     |
+| `packages/utils`                                        | Pure, framework-neutral executable helpers, including shared contract conversions                 | App-specific policy, authorization, or I/O                                              | `packages/utils/src/message-mappers.ts`                            |
 
 ### 4) Reused Patterns
 
@@ -43,6 +43,7 @@ Web/Mobile UI (Server Component or screen)
 | Typed HTTP client adapter (thin fetch wrapper) | `apps/web/lib/api/http-client.ts`, `apps/mobile/src/lib/api/http-client.ts`                                                                                  | Single place to attach bearer auth and normalize error handling instead of scattered raw `fetch` calls                                                                                                                  |
 | Row → VM mapper layer                          | `packages/utils/src/message-mappers.ts`, `packages/shared-types/src/{rows,vm,payloads}`                                                                      | Keeps DB shape (snake_case, nullable) separate from UI-ready shape (camelCase, non-null) without duplicating pure mapping logic across apps                                                                             |
 | API-owned message visibility policy            | `apps/api/src/lib/messages/message-visibility.ts`, enforced by `apps/api/src/modules/messages/messages.service.ts`                                           | Ensures targeted messages are authorized before response mapping or delivery to a frontend                                                                                                                              |
+| Append-only audit log with a catalog           | `audit_events`, `audit_actions`; `apps/api/src/modules/audit/` (ADR-031)                                                                                     | One record of every change; the catalog decides who sees each action, and writes commit with the change                                                                                                                 |
 | Feature flag gate (server-evaluated)           | `apps/web/flags.ts` (`flag<boolean>({..., decide: evaluateWebBooleanFlag})`), enforced by `scripts/check-feature-flag-gating.mjs`                            | New web UI ships dark by default, evaluated against PostHog per-profile                                                                                                                                                 |
 | Discriminated unions for polymorphic content   | `messages`/`message_text`/`message_file`/`message_audio` tables and their VMs                                                                                | Messages have heterogeneous payload types (text/file/audio) sharing a common envelope                                                                                                                                   |
 
@@ -50,7 +51,6 @@ Web/Mobile UI (Server Component or screen)
 
 - **Inconsistent data-access layer inside apps/api**: runtime queries go through the Supabase client (`createSupabaseServiceClient`/`createSupabaseSessionClient`); `PrismaService` is still wired but no longer queried. Prisma connects as a database owner and bypasses RLS, so any new Prisma query needs the same explicit authorization as a service-role query.
 - **DTO validation gap**: a global `ValidationPipe` is registered and `class-validator`/`class-transformer` are dependencies, but no `class-validator` decorators exist anywhere in `apps/api/src` — validation is instead hand-rolled per-DTO (e.g. `apps/api/src/modules/schedules/dto/replace-schedules.dto.ts`), so the global pipe is effectively inert and validation coverage depends on each module remembering to hand-roll checks. See [CONCERNS.md](CONCERNS.md).
-- **Dual data-fetching pattern in `apps/web`**: some Server Components go through `createApiClient` (the documented/enforced path), others (e.g. `apps/web/lib/org/builders/org.builder.ts`) query Supabase directly — both patterns coexist in production code, which is exactly the "migration debt" ADR-004 acknowledges but does not fully track.
 
 ### 6) Evidence
 
@@ -215,9 +215,26 @@ Classroom whiteboards under 600 pixels wide hide the Saved/participants bar to p
 
 Meeting quality-event reads go through the authenticated API, which requires an owner, admin, or staff account in the session organization. Audit writes require verified meeting-host authorization and attribute the action to that caller. Guest passcode and link throttles count failed verification attempts; successful classroom joins do not consume the shared-IP allowance.
 
-### Mobile direct-message directory
+### Who can do what in a conversation
 
-The mobile Direct Messages tab reads eligible contacts from the authenticated
+`public.resolve_conversation_access` decides it, for every type of conversation
+([ADR-028](../decisions/028-conversation-types-and-one-access-rule.md)).
+
+- `apps/api` asks through `lib/conversations/conversation-access.ts` before every conversation
+  write, because it writes with the service role. A refusal is a 403 with a readable `message`
+  and a `reason`.
+- Web and mobile ask `GET /channels/:id/access` when a conversation opens, and show or hide the
+  composer, reactions, pins and replies from the answer. When they can't get one, they show the
+  conversation read only.
+- `POST /channels/:id/join` adds someone to a public channel.
+- Browsers and phones can't write `channels`, `channel_members`, `messages`, `threads` or
+  `message_reactions`. Staff manage channels through `/admin/channels/:orgId`.
+- The types and what each one allows are in `CONVERSATION_PRESETS` in `packages/shared-types`. The
+  admin form offers only those settings, and the API refuses others.
+
+### Direct-message directory
+
+The mobile Direct Messages tab and the web sidebar's message search read eligible contacts from the authenticated
 `GET /channels/dm-contacts` API. The API verifies profile ownership (including the
 existing family-view authorization), tenant scope, and staff permissions before
 reading the directory. The directory only lists people who finished onboarding
@@ -226,9 +243,17 @@ out of the list until onboarding completes. Staff can discover those parent and
 tutor profiles; tutors and parents discover each other only while the existing
 `tutor_contact_has_active_class` policy connects them. This policy includes all
 linked children and keeps a contact eligible while any shared class remains active.
+Web adds `includeAll=true`, which gives staff their colleagues too, and gives tutors,
+parents and students everyone they may start a conversation with: the tutors and staff
+of their active classes, a tutor's students and their parents, and their own family
+(`direct_message_connected_profile_ids`), less whoever the organization's messaging
+rules exclude. Other families in a group class are never listed. As for everyone else,
+a student appears only once they have their own login. Mobile does not send it, because released builds label every contact who
+is not a parent as a tutor.
 
-Staff can open every classroom, so `GET /spaces/channels` marks each classroom with
-`viewer_engaged` for staff: true when one of their profiles is a participant or has
+Staff with `classrooms.view` can open every classroom, and staff on a team with it the team's
+classrooms (ADR-037), so `GET /spaces/channels` marks each classroom with `viewer_engaged` for
+them: true when one of their profiles is a participant or has
 posted a message or thread reply there. The mobile All tab shows staff only engaged
 classrooms and DMs that have at least one message; the Classrooms and Direct
 Messages tabs keep the full lists. Other roles' lists are unchanged.

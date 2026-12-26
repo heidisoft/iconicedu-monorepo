@@ -3,15 +3,19 @@ import {
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { getLocalDate, getLocalTime, toUtcFromLocal } from '@iconicedu/utils';
 import {
   buildClassSchedulesByIds,
   buildClassSchedulesByOrg,
 } from '@iconicedu/live-sessions-core';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
+import {
+  requireOrgPermissionOn,
+  type PermissionTarget,
+} from '@iconicedu/api/lib/auth/team-access';
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
 import {
   createSupabaseServiceClient,
@@ -19,10 +23,32 @@ import {
 } from '@iconicedu/api/lib/supabase/service';
 import { ReminderReconcileService } from '@iconicedu/api/modules/reminders/reminder-reconcile.service';
 import {
-  addDays,
-  parseDateKey,
-  toDateKey,
-} from '@iconicedu/api/modules/reminders/schedule-expansion.util';
+  BookingConflictGuard,
+  proposedSchedule,
+  type GuardedScheduleWrite,
+} from '@iconicedu/api/modules/booking/booking-conflict-guard';
+import {
+  cutSeries,
+  firstMovedSession,
+  isCancelled,
+  moveSeries,
+  nextSessionDate,
+  sessionDate,
+  startsAt,
+  type SeriesException,
+  type SeriesMove,
+  type SeriesOverride,
+  type WeeklySeries,
+} from './series-edit';
+import {
+  keepsEverySession,
+  planScheduleRemoval,
+  planScheduleUpdate,
+  sameMove,
+  type SavedSchedule,
+  type ScheduleUpdatePlan,
+  type SeriesEnd,
+} from './schedule-editor-plan';
 import type {
   CancelSessionDto,
   DeleteSchedulesDto,
@@ -37,6 +63,7 @@ import type {
   ClassScheduleSessionContextVM,
   ClassScheduleVM,
   LearningSpaceEditContextVM,
+  OrgPermissionKey,
 } from '@iconicedu/shared-types';
 
 const CLASS_SCHEDULE_SELECT = `
@@ -85,34 +112,79 @@ type ScheduleOverrideLookupRow = {
   created_at: string | null;
 };
 
-type RecurrenceExceptionRow = {
-  occurrence_key: string;
-  reason: string | null;
-  suppress_notifications: boolean | null;
-};
-type RecurrenceOverrideRow = {
-  occurrence_key: string;
-  patch: Record<string, unknown> | null;
-  suppress_notifications: boolean | null;
-};
-
 /** Detail shape needed for both the "whole series" reschedule and the
  * "this and following" split — enough to validate the recurrence is a simple
  * weekly/single-weekday rule and to partition its exceptions/overrides. */
 type RecurrenceSplitLookupRow = {
   id: string;
   frequency: string;
+  interval?: number | null;
   timezone: string | null;
   until: string | null;
   count: number | null;
   byday: string[] | null;
-  exceptions: RecurrenceExceptionRow[] | null;
-  overrides: RecurrenceOverrideRow[] | null;
+  exceptions: SeriesException[] | null;
+  overrides: SeriesOverride[] | null;
 };
+
+type SeriesEditConfirmation = {
+  requiresConfirmation: true;
+  futureOverrideCount: number;
+  futureExceptionCount: number;
+};
+
+const toRpcExceptions = (rows: SeriesException[]) =>
+  rows.map((row) => ({
+    occurrenceKey: row.occurrence_key,
+    reason: row.reason,
+    suppressNotifications: row.suppress_notifications ?? false,
+  }));
+const toRpcOverrides = (rows: SeriesOverride[]) =>
+  rows.map((row) => ({
+    occurrenceKey: row.occurrence_key,
+    patch: row.patch,
+    suppressNotifications: row.suppress_notifications ?? false,
+  }));
 
 @Injectable()
 export class SchedulesService {
-  constructor(private readonly reminderReconcileService?: ReminderReconcileService) {}
+  /** Test seam. */
+  now: () => Date = () => new Date();
+
+  constructor(
+    private readonly reminderReconcileService?: ReminderReconcileService,
+    private readonly bookingConflictGuard?: BookingConflictGuard,
+  ) {}
+
+  /**
+   * Runs a schedule write under the booking conflict rule shared with booking
+   * holds: the same tutor and learner locks, and a refusal (409
+   * `booking_conflict`) when the new time overlaps an active booking claim.
+   */
+  private guardScheduleWrite<T>(
+    input: Omit<GuardedScheduleWrite<T>, 'write'> & { write: () => Promise<T> },
+  ): Promise<T> {
+    if (!this.bookingConflictGuard) return input.write();
+    return this.bookingConflictGuard.runScheduleWrite({
+      ...input,
+      write: () => input.write(),
+    });
+  }
+
+  private static bookedProfileIds(
+    members: ReadonlyArray<{
+      profileId: string;
+      role?: string | null;
+      kind?: string | null;
+    }>,
+  ) {
+    return members
+      .filter((member) => {
+        const role = member.role ?? member.kind;
+        return role === 'educator' || role === 'child';
+      })
+      .map((member) => member.profileId);
+  }
 
   // ─── Read endpoints ──────────────────────────────────────────────────────────
 
@@ -163,7 +235,9 @@ export class SchedulesService {
     accessToken: string,
     input: { orgId: string; scheduleId: string },
   ): Promise<ClassScheduleSessionContextVM> {
-    await this.requireOrgActor(accessToken, input.orgId);
+    await this.requireOrgActor(accessToken, input.orgId, {
+      scheduleId: input.scheduleId,
+    });
     const supabase = createSupabaseServiceClient();
     const activityContext = await this.loadRescheduleActivityContext(
       supabase,
@@ -197,9 +271,16 @@ export class SchedulesService {
    * this learning space's own schedules, not the whole org. */
   async getLearningSpaceEditContext(
     accessToken: string,
-    input: { orgId: string; learningSpaceId: string; channelId: string },
+    input: { orgId: string; learningSpaceId: string; channelId: string | null },
   ): Promise<LearningSpaceEditContextVM> {
-    await this.requireOrgActor(accessToken, input.orgId);
+    // A read for the classroom edit form, which roles that cannot change
+    // schedules also open (ADR-012).
+    await this.requireOrgActor(
+      accessToken,
+      input.orgId,
+      { classroomId: input.learningSpaceId },
+      'classrooms.view',
+    );
     const supabase = createSupabaseServiceClient();
 
     const [participantsResult, schedulesResult, channelResult] = await Promise.all([
@@ -225,22 +306,27 @@ export class SchedulesService {
             timezone: string | null;
           }>
         >(),
-      supabase
-        .from('channels')
-        .select(
-          'topic, description, icon_key, ui_theme_key, ui_defaults, live_session_config',
-        )
-        .eq('org_id', input.orgId)
-        .eq('id', input.channelId)
-        .is('deleted_at', null)
-        .maybeSingle<{
-          topic: string | null;
-          description: string | null;
-          icon_key: string | null;
-          ui_theme_key: string | null;
-          ui_defaults: unknown;
-          live_session_config: unknown;
-        }>(),
+      // Only the classroom's own channel: access to one classroom opens no other channel.
+      input.channelId
+        ? supabase
+            .from('channels')
+            .select(
+              'topic, description, icon_key, ui_theme_key, ui_defaults, live_session_config, learning_space_channels!inner(learning_space_id)',
+            )
+            .eq('org_id', input.orgId)
+            .eq('id', input.channelId)
+            .eq('learning_space_channels.learning_space_id', input.learningSpaceId)
+            .is('learning_space_channels.deleted_at', null)
+            .is('deleted_at', null)
+            .maybeSingle<{
+              topic: string | null;
+              description: string | null;
+              icon_key: string | null;
+              ui_theme_key: string | null;
+              ui_defaults: unknown;
+              live_session_config: unknown;
+            }>()
+        : Promise.resolve({ data: null, error: null }),
     ]);
 
     if (participantsResult.error) {
@@ -379,7 +465,28 @@ export class SchedulesService {
     accessToken: string,
     body: { orgId: string; scheduleId: string; date: string; reason?: string | null },
   ) {
-    const supabase = createSupabaseSessionClient(accessToken);
+    // `scheduleId` here is the recurrence's id, as it always has been.
+    const supabase = createSupabaseServiceClient();
+    const recurrence = await supabase
+      .from('class_schedule_recurrence')
+      .select('schedule_id')
+      .eq('org_id', body.orgId)
+      .eq('id', body.scheduleId)
+      .is('deleted_at', null)
+      .maybeSingle<{ schedule_id: string }>();
+    if (recurrence.error)
+      throw new InternalServerErrorException(recurrence.error.message);
+    if (!recurrence.data) throw new NotFoundException('Schedule not found');
+    // Clients no longer write schedules directly (ADR-037): the role, or a team that looks
+    // after the schedule's classroom.
+    await this.requireOrgActor(accessToken, body.orgId, {
+      scheduleId: recurrence.data.schedule_id,
+    });
+    await this.assertScheduleEditable(supabase, body.orgId, recurrence.data.schedule_id);
+    await this.bookingConflictGuard?.refuseBookedSession(
+      body.orgId,
+      recurrence.data.schedule_id,
+    );
     const { data, error } = await supabase
       .from('class_schedule_recurrence_exceptions')
       .insert({
@@ -400,151 +507,121 @@ export class SchedulesService {
     accessToken: string,
     dto: ReplaceSchedulesDto,
   ): Promise<{ scheduleIds: string[] }> {
-    const actor = await this.requireOrgActor(accessToken, dto.orgId);
+    const actor = await this.requireOrgActor(accessToken, dto.orgId, {
+      classroomId: dto.learningSpaceId,
+    });
+    return this.replaceSchedulesForLearningSpaceAs(dto, actor.profileId ?? dto.createdBy);
+  }
+
+  /**
+   * Internal entry for trusted API callers (classroom provisioning from a
+   * confirmed booking). The caller has already authorized the change.
+   * `ignoreHoldIds` lists booking holds whose claimed time this write turns
+   * into the classroom's own schedule. `publishActivity: false` leaves the
+   * schedule announcement to the caller, which publishes it durably once the
+   * whole classroom is ready.
+   */
+  async replaceSchedulesForLearningSpaceAs(
+    dto: ReplaceSchedulesDto,
+    actorProfileId: string,
+    options: { ignoreHoldIds?: readonly string[]; publishActivity?: boolean } = {},
+  ): Promise<{ scheduleIds: string[] }> {
+    const { ignoreHoldIds, publishActivity = true } = options;
     const supabase = createSupabaseServiceClient();
     const now = new Date().toISOString();
-    const actorProfileId = actor.profileId ?? dto.createdBy;
-
-    const existing = await this.loadExistingSchedulesForSync(
+    const { updates, inserts, removals } = await this.planSchedulesForLearningSpace(
       supabase,
-      dto.orgId,
-      dto.learningSpaceId,
+      dto,
     );
-    const existingIds = new Set(existing.scheduleIds);
-
-    // Partition the incoming list: a schedule carrying an `id` that matches a
-    // currently-existing row is updated in place; everything else is a fresh
-    // insert. A client-supplied id is never trusted on its own — it only ever
-    // takes effect if it matches a row we just loaded for this exact org +
-    // learning space, so a stale/foreign/cross-tenant id degrades safely into
-    // "treat as insert" rather than updating the wrong row.
-    const seenExistingIds = new Set<string>();
-    const toUpdate: Array<{ existingScheduleId: string; schedule: ScheduleRowInput }> =
-      [];
-    const toInsert: ScheduleRowInput[] = [];
-    for (const schedule of dto.schedules) {
-      if (
-        schedule.id &&
-        existingIds.has(schedule.id) &&
-        !seenExistingIds.has(schedule.id)
-      ) {
-        seenExistingIds.add(schedule.id);
-        toUpdate.push({ existingScheduleId: schedule.id, schedule });
-      } else {
-        toInsert.push(schedule);
-      }
-    }
-
-    // Anything existing that wasn't matched by an incoming `id` is being removed.
-    // `dto.removedScheduleIds` is unioned in as defense-in-depth (it's normally
-    // already implied by "not referenced above") — an id `toUpdate` claimed always
-    // wins over a stale removal instruction for the same id.
-    const toRemoveIds = existing.scheduleIds
-      .filter((id) => !seenExistingIds.has(id))
-      .concat(dto.removedScheduleIds.filter((id) => existingIds.has(id)));
-    const uniqueToRemoveIds = [...new Set(toRemoveIds)].filter(
-      (id) => !seenExistingIds.has(id),
-    );
-
-    // Remove first: cancel-before-hard-delete ordering for the FK on reminder_jobs
-    // (see cascadeDeleteSchedules) needs the removed set settled before we touch
-    // anything else, and keeps this step self-contained/easy to reason about.
-    if (uniqueToRemoveIds.length) {
-      await this.cascadeDeleteSchedules(
-        supabase,
-        dto.orgId,
-        uniqueToRemoveIds,
-        actorProfileId,
-      );
-    }
 
     const scheduleIds: string[] = [];
     const insertedForActivity: InsertedScheduleActivityInput[] = [];
-    const updatedForActivity: Array<{
-      scheduleId: string;
-      schedule: ScheduleRowInput;
-      previousUntil: string | null;
-    }> = [];
+    const endedForActivity: Array<InsertedScheduleActivityInput & { until: string }> = [];
+    const written = [
+      ...updates.flatMap(({ saved, plan }) =>
+        plan.schedule ? [{ id: saved.id, schedule: plan.schedule }] : [],
+      ),
+      ...inserts.map((schedule, index) => ({ id: `proposed-${index}`, schedule })),
+    ];
 
-    for (const { existingScheduleId, schedule } of toUpdate) {
-      scheduleIds.push(existingScheduleId);
-      const previousUntil =
-        existing.recurrenceUntilByScheduleId.get(existingScheduleId) ?? null;
-      await this.updateScheduleInPlace(
-        supabase,
-        dto,
-        existingScheduleId,
-        existing.recurrenceIdByScheduleId.get(existingScheduleId) ?? null,
-        schedule,
-        actorProfileId,
-        now,
-      );
-      updatedForActivity.push({
-        scheduleId: existingScheduleId,
-        schedule,
-        previousUntil,
-      });
-    }
+    await this.guardScheduleWrite({
+      orgId: dto.orgId,
+      profileIds: SchedulesService.bookedProfileIds(dto.participants),
+      proposed: written.map(({ id, schedule }) =>
+        proposedSchedule({ ...schedule, id, orgId: dto.orgId }),
+      ),
+      ignoreHoldIds: ignoreHoldIds ?? [],
+      write: async () => {
+        // Remove first: cancel-before-hard-delete ordering for the FK on reminder_jobs
+        // (see cascadeDeleteSchedules) needs the removed set settled before we touch
+        // anything else, and keeps this step self-contained/easy to reason about.
+        const deletedIds = removals
+          .filter(({ end }) => !end)
+          .map(({ saved }) => saved.id);
+        if (deletedIds.length) {
+          await this.cascadeDeleteSchedules(
+            supabase,
+            dto.orgId,
+            deletedIds,
+            actorProfileId,
+          );
+        }
+        for (const { saved, end } of removals) {
+          if (!end) continue;
+          await this.endSeries(supabase, dto.orgId, saved.id, end, actorProfileId);
+          endedForActivity.push(SchedulesService.endedActivity(saved, end.until));
+        }
 
-    for (const schedule of toInsert) {
-      const scheduleId = randomUUID();
-      scheduleIds.push(scheduleId);
+        for (const { saved, plan } of updates) {
+          if (plan.kind === 'inPlace') {
+            scheduleIds.push(saved.id);
+            await this.updateScheduleInPlace(
+              supabase,
+              dto,
+              saved,
+              plan,
+              actorProfileId,
+              now,
+            );
+            const until = plan.schedule.recurrence?.until ?? null;
+            if (until && until !== (saved.recurrence?.until ?? null))
+              endedForActivity.push({
+                scheduleId: saved.id,
+                schedule: plan.schedule,
+                until,
+              });
+            continue;
+          }
+          const newId = await this.cutSchedule(
+            supabase,
+            dto,
+            saved,
+            plan,
+            actorProfileId,
+            now,
+          );
+          if (newId && plan.schedule) {
+            scheduleIds.push(newId);
+            insertedForActivity.push({ scheduleId: newId, schedule: plan.schedule });
+          }
+          if (plan.end)
+            endedForActivity.push(SchedulesService.endedActivity(saved, plan.end.until));
+        }
 
-      const { error: scheduleError } = await supabase.from('class_schedules').insert({
-        id: scheduleId,
-        org_id: dto.orgId,
-        title: dto.title,
-        description: dto.description,
-        location: null,
-        meeting_link: null,
-        start_at: schedule.startAt,
-        end_at: schedule.endAt,
-        timezone: schedule.timezone,
-        status: 'scheduled',
-        visibility: 'class-members',
-        theme_key: dto.themeKey ?? null,
-        source_kind: 'class_session',
-        source_learning_space_id: dto.learningSpaceId,
-        source_channel_id: dto.channelId,
-        created_at: now,
-        created_by: dto.createdBy,
-        updated_at: now,
-        updated_by: dto.createdBy,
-      });
-
-      if (scheduleError) {
-        throw new InternalServerErrorException(scheduleError.message);
-      }
-
-      await this.insertScheduleParticipants(
-        supabase,
-        dto.orgId,
-        scheduleId,
-        dto.participants,
-        dto.createdBy,
-        now,
-      );
-
-      if (schedule.recurrence) {
-        await this.insertScheduleRecurrence(
-          supabase,
-          dto.orgId,
-          scheduleId,
-          schedule,
-          dto.createdBy,
-          now,
-        );
-      }
-
-      insertedForActivity.push({ scheduleId, schedule });
-    }
-
-    await this.publishScheduleSyncActivities({
-      supabase,
-      dto,
-      inserted: insertedForActivity,
-      updated: updatedForActivity,
+        for (const schedule of inserts) {
+          const scheduleId = await this.insertSchedule(supabase, dto, schedule, now);
+          scheduleIds.push(scheduleId);
+          insertedForActivity.push({ scheduleId, schedule });
+        }
+      },
     });
+
+    if (publishActivity) {
+      for (const inserted of insertedForActivity)
+        await this.publishScheduleActivity(supabase, dto, inserted, 'created');
+      for (const ended of endedForActivity)
+        await this.publishScheduleActivity(supabase, dto, ended, 'ended');
+    }
 
     // Reconcile reminders once, after all writes commit — reads the current
     // schedule set from the DB, cancels orphaned jobs for removed schedules, and
@@ -560,11 +637,90 @@ export class SchedulesService {
     return { scheduleIds };
   }
 
+  /**
+   * Refuses, as saving would, a schedule change that can't be made. For callers that
+   * save other things first, so a refusal doesn't leave half of the edit behind.
+   */
+  async assertSchedulesCanChange(dto: ReplaceSchedulesDto): Promise<void> {
+    await this.planSchedulesForLearningSpace(createSupabaseServiceClient(), dto);
+  }
+
+  /**
+   * Decides what happens to each schedule: a schedule carrying an `id` that matches
+   * an existing row updates it; everything else is a fresh insert. A client-supplied
+   * id is never trusted on its own — it only ever takes effect if it matches a row we
+   * just loaded for this exact org + learning space, so a stale/foreign/cross-tenant
+   * id degrades safely into "treat as insert" rather than updating the wrong row.
+   * Any existing schedule without a match is removed, which covers
+   * `dto.removedScheduleIds`.
+   */
+  private async planSchedulesForLearningSpace(
+    supabase: SupabaseServiceClient,
+    dto: ReplaceSchedulesDto,
+  ) {
+    const existing = await this.loadExistingSchedulesForSync(
+      supabase,
+      dto.orgId,
+      dto.learningSpaceId,
+    );
+    const unmatched = new Map(existing.map((saved) => [saved.id, saved]));
+    const matched: Array<{ saved: SavedSchedule; next: ScheduleRowInput }> = [];
+    const inserts: ScheduleRowInput[] = [];
+    for (const next of dto.schedules) {
+      const saved = next.id ? unmatched.get(next.id) : undefined;
+      if (saved) {
+        unmatched.delete(saved.id);
+        matched.push({ saved, next });
+      } else {
+        inserts.push(next);
+      }
+    }
+    const removed = [...unmatched.values()];
+
+    const now = this.now();
+    if (
+      removed.length ||
+      matched.some(({ saved, next }) => !keepsEverySession(saved, next, now))
+    )
+      await this.bookingConflictGuard?.refuseBookedClassroom(
+        dto.orgId,
+        dto.learningSpaceId,
+      );
+
+    const attended = await this.schedulesWithAttendance(
+      supabase,
+      dto.orgId,
+      matched.filter(({ saved }) => !saved.recurrence).map(({ saved }) => saved.id),
+    );
+    return {
+      inserts,
+      removals: removed.map((saved) => ({ saved, end: planScheduleRemoval(saved, now) })),
+      updates: matched.map(({ saved, next }) => ({
+        saved,
+        plan: planScheduleUpdate(saved, next, {
+          now,
+          hasAttendance: attended.has(saved.id),
+        }),
+      })),
+    };
+  }
+
+  private static endedActivity(saved: SavedSchedule, until: string) {
+    const { id: scheduleId, startAt, endAt, timezone } = saved;
+    return {
+      scheduleId,
+      schedule: { id: scheduleId, startAt, endAt, timezone, recurrence: null },
+      until,
+    };
+  }
+
   async deleteSchedulesForLearningSpace(
     accessToken: string,
     dto: DeleteSchedulesDto,
   ): Promise<{ success: true }> {
-    const actor = await this.requireOrgActor(accessToken, dto.orgId);
+    const actor = await this.requireOrgActor(accessToken, dto.orgId, {
+      classroomId: dto.learningSpaceId,
+    });
     const supabase = createSupabaseServiceClient();
 
     await this.cascadeDeleteSchedulesForLearningSpace(
@@ -577,11 +733,114 @@ export class SchedulesService {
     return { success: true };
   }
 
+  /** Staff cancelling a session from the calendar; booked lessons go through booking instead. */
+  async cancelUnbookedSession(accessToken: string, dto: CancelSessionDto) {
+    await this.requireOrgActor(accessToken, dto.orgId, {
+      scheduleId: dto.scheduleId,
+    });
+    await this.bookingConflictGuard?.refuseBookedSession(dto.orgId, dto.scheduleId);
+    return dto.scope === 'occurrence' || !dto.scope
+      ? this.cancelScheduleSession(accessToken, dto)
+      : this.cancelSeries(accessToken, dto);
+  }
+
+  /** Staff moving one session, or every coming one, from the calendar. */
+  async rescheduleFromCalendar(accessToken: string, dto: RescheduleSessionDto) {
+    if (dto.scope === 'all') {
+      await this.requireOrgActor(accessToken, dto.orgId, {
+        scheduleId: dto.scheduleId,
+      });
+      await this.bookingConflictGuard?.refuseBookedSeries(dto.orgId, dto.scheduleId);
+    }
+    return this.rescheduleScheduleSession(accessToken, dto);
+  }
+
+  /** Staff moving a session and the ones after it from the calendar. */
+  async splitFromCalendar(accessToken: string, dto: SplitRecurringSessionDto) {
+    await this.requireOrgActor(accessToken, dto.orgId, {
+      scheduleId: dto.scheduleId,
+    });
+    await this.bookingConflictGuard?.refuseBookedSeries(dto.orgId, dto.scheduleId);
+    return this.splitRecurringSeries(accessToken, dto);
+  }
+
+  /**
+   * "This and following" ends the series the day before the session; "All events"
+   * does so at the next session, because the ones already held are history. A
+   * series with nothing before that is taken off the classroom, as the classroom
+   * editor does.
+   */
+  private async cancelSeries(
+    accessToken: string,
+    dto: CancelSessionDto,
+  ): Promise<{ success: true; mode: 'recurring' }> {
+    const actor = await this.requireOrgActor(accessToken, dto.orgId, {
+      scheduleId: dto.scheduleId,
+    });
+    const supabase = createSupabaseServiceClient();
+    const { context, series } = await this.loadSeries(supabase, dto);
+    const cut = cutSeries(series, this.seriesEditDate(series, dto));
+
+    if (cut.wholeSeries) {
+      await this.cascadeDeleteSchedules(
+        supabase,
+        dto.orgId,
+        [dto.scheduleId],
+        actor.profileId,
+      );
+    } else {
+      await this.endSeries(supabase, dto.orgId, dto.scheduleId, cut, actor.profileId);
+    }
+
+    // Already cancelled: telling people must not turn it into a failure.
+    try {
+      await this.publishSeriesEnded({
+        supabase,
+        orgId: dto.orgId,
+        actorProfileId: actor.profileId,
+        context,
+        until: cut.until,
+        reason: dto.reason,
+        suppressNotifications: dto.suppressNotifications,
+      });
+      if (!cut.wholeSeries)
+        await this.reconcileRemindersForSchedule(dto.orgId, dto.scheduleId);
+    } catch (postCommitError) {
+      // eslint-disable-next-line no-console
+      console.error(
+        'cancelSeries: post-commit activity/reconcile failed',
+        { scheduleId: dto.scheduleId },
+        postCommitError,
+      );
+    }
+    return { success: true, mode: 'recurring' };
+  }
+
+  private async endSeries(
+    supabase: SupabaseServiceClient,
+    orgId: string,
+    scheduleId: string,
+    end: Pick<SeriesEnd, 'until' | 'from'>,
+    actorProfileId: string | null,
+  ) {
+    const { error } = await supabase.rpc('end_class_schedule_series', {
+      p_org_id: orgId,
+      p_schedule_id: scheduleId,
+      p_until: end.until,
+      p_from: end.from,
+      p_actor_profile_id: actorProfileId,
+      p_now: new Date().toISOString(),
+    });
+    if (error) throw new InternalServerErrorException(error.message);
+  }
+
   async cancelScheduleSession(
     accessToken: string,
     dto: CancelSessionDto,
   ): Promise<{ success: true; mode: 'single' | 'recurring' }> {
-    const actor = await this.requireOrgActor(accessToken, dto.orgId);
+    const actor = await this.requireOrgActor(accessToken, dto.orgId, {
+      scheduleId: dto.scheduleId,
+    });
     const supabase = createSupabaseServiceClient();
     const now = new Date().toISOString();
     await this.assertScheduleEditable(supabase, dto.orgId, dto.scheduleId);
@@ -691,7 +950,9 @@ export class SchedulesService {
         futureExceptionCount: number;
       }
   > {
-    const actor = await this.requireOrgActor(accessToken, dto.orgId);
+    const actor = await this.requireOrgActor(accessToken, dto.orgId, {
+      scheduleId: dto.scheduleId,
+    });
     const supabase = createSupabaseServiceClient();
     const now = new Date().toISOString();
     const activityContext = await this.loadRescheduleActivityContext(
@@ -724,22 +985,37 @@ export class SchedulesService {
       const oldStartAt = activityContext?.startAt ?? null;
       const oldEndAt = activityContext?.endAt ?? null;
 
-      const { error: updateError } = await supabase
-        .from('class_schedules')
-        .update({
-          start_at: dto.startAt,
-          end_at: dto.endAt,
-          timezone: dto.timezone,
-          updated_at: now,
-          updated_by: actor.profileId,
-        })
-        .eq('id', dto.scheduleId)
-        .eq('org_id', dto.orgId)
-        .is('deleted_at', null);
+      await this.guardScheduleWrite({
+        orgId: dto.orgId,
+        profileIds: SchedulesService.bookedProfileIds(activityContext.members),
+        proposed: [
+          proposedSchedule({
+            id: dto.scheduleId,
+            orgId: dto.orgId,
+            startAt: dto.startAt,
+            endAt: dto.endAt,
+            timezone: dto.timezone ?? activityContext.timezone,
+          }),
+        ],
+        write: async () => {
+          const { error: updateError } = await supabase
+            .from('class_schedules')
+            .update({
+              start_at: dto.startAt,
+              end_at: dto.endAt,
+              timezone: dto.timezone,
+              updated_at: now,
+              updated_by: actor.profileId,
+            })
+            .eq('id', dto.scheduleId)
+            .eq('org_id', dto.orgId)
+            .is('deleted_at', null);
 
-      if (updateError) {
-        throw new InternalServerErrorException(updateError.message);
-      }
+          if (updateError) {
+            throw new InternalServerErrorException(updateError.message);
+          }
+        },
+      });
 
       await this.publishSessionRescheduledActivity({
         supabase,
@@ -760,27 +1036,13 @@ export class SchedulesService {
     }
 
     if (dto.scope === 'all') {
-      return this.rescheduleEntireRecurringSeries(
-        supabase,
-        dto,
-        recurrenceRow.id,
-        actor.profileId,
-        now,
-        activityContext,
-      );
+      return this.rescheduleEntireRecurringSeries(supabase, dto, actor.profileId);
     }
 
     const occurrenceKey = dto.occurrenceKey;
     if (!occurrenceKey) {
       throw new BadRequestException('occurrenceKey is required for recurring sessions');
     }
-
-    await supabase
-      .from('class_schedule_recurrence_exceptions')
-      .delete()
-      .eq('org_id', dto.orgId)
-      .eq('recurrence_id', recurrenceRow.id)
-      .eq('occurrence_key', occurrenceKey);
 
     const patch = {
       startAt: dto.startAt,
@@ -800,50 +1062,87 @@ export class SchedulesService {
       .map((override) => override.id);
 
     const overrideId = existingOverride?.id ?? randomUUID();
+    // Back at its own time, it is an ordinary session again rather than a moved one.
+    const restored =
+      Date.parse(dto.startAt) === Date.parse(occurrenceKey) &&
+      Date.parse(dto.endAt) ===
+        Date.parse(this.shiftOccurrenceEnd(occurrenceKey, activityContext) ?? '');
 
-    if (existingOverride) {
-      const { error: updateError } = await supabase
-        .from('class_schedule_recurrence_overrides')
-        .update({
-          patch,
-          suppress_notifications: dto.suppressNotifications,
-          updated_at: now,
-          updated_by: actor.profileId,
-        })
-        .eq('id', existingOverride.id)
-        .eq('org_id', dto.orgId);
+    await this.guardScheduleWrite({
+      orgId: dto.orgId,
+      profileIds: SchedulesService.bookedProfileIds(activityContext.members),
+      proposed: [
+        proposedSchedule({
+          id: `${dto.scheduleId}:${occurrenceKey}`,
+          orgId: dto.orgId,
+          startAt: dto.startAt,
+          endAt: dto.endAt,
+          timezone: dto.timezone ?? activityContext.timezone,
+        }),
+      ],
+      write: async () => {
+        await supabase
+          .from('class_schedule_recurrence_exceptions')
+          .delete()
+          .eq('org_id', dto.orgId)
+          .eq('recurrence_id', recurrenceRow.id)
+          .eq('occurrence_key', occurrenceKey);
 
-      if (updateError) {
-        throw new InternalServerErrorException(updateError.message);
-      }
-    } else {
-      const { error: insertError } = await supabase
-        .from('class_schedule_recurrence_overrides')
-        .insert({
-          id: overrideId,
-          org_id: dto.orgId,
-          recurrence_id: recurrenceRow.id,
-          occurrence_key: occurrenceKey,
-          patch,
-          suppress_notifications: dto.suppressNotifications,
-          created_at: now,
-          created_by: actor.profileId,
-          updated_at: now,
-          updated_by: actor.profileId,
-        });
+        if (restored) {
+          if (existingOverrides.length)
+            await this.deleteDuplicateOverrides({
+              supabase,
+              orgId: dto.orgId,
+              duplicateOverrideIds: existingOverrides.map((override) => override.id),
+            });
+          return;
+        }
 
-      if (insertError) {
-        throw new InternalServerErrorException(insertError.message);
-      }
-    }
+        if (existingOverride) {
+          const { error: updateError } = await supabase
+            .from('class_schedule_recurrence_overrides')
+            .update({
+              patch,
+              suppress_notifications: dto.suppressNotifications,
+              updated_at: now,
+              updated_by: actor.profileId,
+            })
+            .eq('id', existingOverride.id)
+            .eq('org_id', dto.orgId);
 
-    if (duplicateOverrideIds.length) {
-      await this.deleteDuplicateOverrides({
-        supabase,
-        orgId: dto.orgId,
-        duplicateOverrideIds,
-      });
-    }
+          if (updateError) {
+            throw new InternalServerErrorException(updateError.message);
+          }
+        } else {
+          const { error: insertError } = await supabase
+            .from('class_schedule_recurrence_overrides')
+            .insert({
+              id: overrideId,
+              org_id: dto.orgId,
+              recurrence_id: recurrenceRow.id,
+              occurrence_key: occurrenceKey,
+              patch,
+              suppress_notifications: dto.suppressNotifications,
+              created_at: now,
+              created_by: actor.profileId,
+              updated_at: now,
+              updated_by: actor.profileId,
+            });
+
+          if (insertError) {
+            throw new InternalServerErrorException(insertError.message);
+          }
+        }
+
+        if (duplicateOverrideIds.length) {
+          await this.deleteDuplicateOverrides({
+            supabase,
+            orgId: dto.orgId,
+            duplicateOverrideIds,
+          });
+        }
+      },
+    });
 
     const oldStartAt =
       typeof existingOverride?.patch?.startAt === 'string'
@@ -873,222 +1172,117 @@ export class SchedulesService {
   }
 
   /**
-   * "This and following events": truncates the existing recurring series as of
-   * the edited occurrence's local calendar day and creates a brand-new series
-   * carrying the new day/time/weekday forward. The old `class_schedules.id` is
-   * never touched — `class_session_completions` rows already attached to it
-   * stay correctly attributed to history. v1 only supports splitting into a
-   * single new weekday (the existing rule must already be weekly/single-weekday
-   * too); anything more complex should go through the full classroom editor.
+   * "This and following events": the series ends the day before the edited session,
+   * and a new series carries the new day and time on from there. The old
+   * `class_schedules.id` keeps its past sessions, so attendance and charges stay
+   * with them. When nothing comes before the session, the series moves in place.
+   * Only a weekly series on one day can be edited this way; anything else goes
+   * through the full classroom editor.
+   *
+   * `forEnrollmentChange`: a dated change to a booked classroom, which has checked
+   * its own date and accounts for every later lesson itself, so one-off changes
+   * are not carried over.
    */
   async splitRecurringSeries(
     accessToken: string,
     dto: SplitRecurringSessionDto,
+    { forEnrollmentChange = false }: { forEnrollmentChange?: boolean } = {},
   ): Promise<
     | { success: true; oldScheduleId: string; newScheduleId: string }
-    | {
-        requiresConfirmation: true;
-        futureOverrideCount: number;
-        futureExceptionCount: number;
-      }
+    | SeriesEditConfirmation
   > {
-    const actor = await this.requireOrgActor(accessToken, dto.orgId);
+    const actor = await this.requireOrgActor(accessToken, dto.orgId, {
+      scheduleId: dto.scheduleId,
+    });
     const supabase = createSupabaseServiceClient();
-    const now = new Date().toISOString();
-
     if (!dto.byWeekday || dto.byWeekday.length !== 1) {
       throw new BadRequestException('byWeekday must contain exactly one weekday');
     }
+    const loaded = await this.loadSeries(supabase, dto);
+    const { context, series } = loaded;
 
-    const activityContext = await this.loadRescheduleActivityContext(
-      supabase,
-      dto.orgId,
-      dto.scheduleId,
-    );
-    if (!activityContext) {
-      throw new BadRequestException('Schedule not found');
-    }
-    await this.assertLearningSpaceEditable(
-      supabase,
-      dto.orgId,
-      activityContext.learningSpaceId,
-    );
-
-    const recurrenceDetail = await this.loadRecurrenceSplitDetail(
-      supabase,
-      dto.orgId,
-      dto.scheduleId,
-    );
-    if (!recurrenceDetail) {
-      throw new BadRequestException('This schedule is not recurring');
-    }
-    this.assertSimpleWeeklyRecurrence(recurrenceDetail);
-    if (recurrenceDetail.count != null) {
-      // The split copies the old recurrence's `count` verbatim onto the new
-      // series (it has no way to know how many occurrences the old series
-      // already consumed before the split point), which would let a
-      // count-limited series run for longer than originally intended. Until
-      // that's computed correctly, route count-limited recurrences to the
-      // full classroom editor instead of silently over-running.
-      throw new BadRequestException(
-        'This quick edit does not support recurrences limited by an occurrence count — use the full classroom editor for this schedule.',
-      );
-    }
-
-    const scheduleTimezone =
-      activityContext.timezone ?? recurrenceDetail.timezone ?? 'UTC';
-
-    const exceptions = recurrenceDetail.exceptions ?? [];
-    if (exceptions.some((e) => e.occurrence_key === dto.occurrenceKey)) {
+    const date = sessionDate(series, dto.occurrenceKey);
+    if (isCancelled(series, date)) {
       throw new BadRequestException('Cannot split a series on a cancelled occurrence');
     }
-
-    // Always the OLD schedule's timezone — occurrenceKey was generated against
-    // it, and reinterpreting it in a new target timezone (if one is being set as
-    // part of this same edit) could shift the split boundary by a day.
-    const splitLocalDate =
-      getLocalDate(dto.occurrenceKey, scheduleTimezone) ?? dto.occurrenceKey.slice(0, 10);
-    const nowLocalDate = getLocalDate(now, scheduleTimezone) ?? now.slice(0, 10);
-    if (splitLocalDate < nowLocalDate) {
-      // The UI is expected to prevent splitting on a past occurrence entirely;
-      // this is a warn-only backstop since server/client clock and timezone
-      // resolution can legitimately disagree by a day at the boundary.
-      // eslint-disable-next-line no-console
-      console.warn(
-        `splitRecurringSeries: split date ${splitLocalDate} is in the past for schedule ${dto.scheduleId}`,
-      );
-    }
-
-    if (recurrenceDetail.until) {
-      const untilLocalDate =
-        getLocalDate(recurrenceDetail.until, scheduleTimezone) ??
-        recurrenceDetail.until.slice(0, 10);
-      if (splitLocalDate > untilLocalDate) {
-        throw new BadRequestException(
-          'This occurrence is past the series end date and can no longer be split — the series may have just been ended by another edit.',
-        );
-      }
-    }
-
-    const cutoffLocalDate = toDateKey(addDays(parseDateKey(splitLocalDate), -1));
-    const oldUntil =
-      toUtcFromLocal(cutoffLocalDate, '23:59', scheduleTimezone) ??
-      new Date(`${cutoffLocalDate}T23:59:00Z`).toISOString();
-
-    // The new series' anchor is free-form user input (whatever date the admin
-    // picked in the dialog) — if it lands before the split point, the new
-    // series would start generating occurrences while the old series is
-    // still active through the day before the split, overlapping and
-    // duplicating sessions/reminders in that window.
-    const newSeriesTimezone = dto.timezone ?? scheduleTimezone;
-    const newAnchorLocalDate =
-      getLocalDate(dto.newStartAt, newSeriesTimezone) ?? dto.newStartAt.slice(0, 10);
-    if (newAnchorLocalDate < splitLocalDate) {
+    if (series.until && date > sessionDate(series, series.until)) {
       throw new BadRequestException(
-        'The new day/time must fall on or after the occurrence being split — pick a date that is not earlier than the selected occurrence.',
+        'This occurrence is past the series end date and can no longer be split — the series may have just been ended by another edit.',
       );
     }
-
-    const isBeforeSplit = (occurrenceKey: string) => {
-      const localDate =
-        getLocalDate(occurrenceKey, scheduleTimezone) ?? occurrenceKey.slice(0, 10);
-      return localDate < splitLocalDate;
-    };
-    const overrides = recurrenceDetail.overrides ?? [];
-    const keptExceptions = exceptions.filter((e) => isBeforeSplit(e.occurrence_key));
-    const keptOverrides = overrides.filter((o) => isBeforeSplit(o.occurrence_key));
-    const droppedExceptionCount = exceptions.length - keptExceptions.length;
-    const droppedOverrideCount = overrides.length - keptOverrides.length;
-
-    // Splitting always drops the exceptions/overrides on/after the split
-    // point (they belonged to occurrences the old pattern produced, which
-    // stop existing once the series forks) — that's destructive in the same
-    // way a weekday change under 'all' scope is, so it gets the same
-    // confirm-before-dropping treatment.
-    if (
-      (droppedExceptionCount > 0 || droppedOverrideCount > 0) &&
-      !dto.confirmDropFutureOverrides
-    ) {
-      return {
-        requiresConfirmation: true,
-        futureOverrideCount: droppedOverrideCount,
-        futureExceptionCount: droppedExceptionCount,
-      };
+    if (!forEnrollmentChange) {
+      this.seriesEditDate(series, { ...dto, scope: 'thisAndFollowing' });
+      if (Date.parse(dto.newStartAt) <= this.now().getTime())
+        throw new BadRequestException(
+          'The new time has already passed. Pick a later date or time.',
+        );
     }
 
-    const { data: newScheduleId, error: rpcError } = await supabase.rpc(
-      'split_class_schedule_recurrence',
-      {
-        p_org_id: dto.orgId,
-        p_schedule_id: dto.scheduleId,
-        p_old_until: oldUntil,
-        p_kept_exceptions: keptExceptions.map((e) => ({
-          occurrenceKey: e.occurrence_key,
-          reason: e.reason,
-          suppressNotifications: e.suppress_notifications ?? false,
-        })),
-        p_kept_overrides: keptOverrides.map((o) => ({
-          occurrenceKey: o.occurrence_key,
-          patch: o.patch,
-          suppressNotifications: o.suppress_notifications ?? false,
-        })),
-        p_new_start_at: dto.newStartAt,
-        p_new_end_at: dto.newEndAt,
-        p_new_timezone: newSeriesTimezone,
-        p_new_byday: dto.byWeekday,
-        p_actor_profile_id: actor.profileId,
-        p_now: now,
-      },
-    );
+    const newTimezone = dto.timezone ?? series.timezone;
+    const move = moveSeries(series, {
+      date,
+      newStartAt: dto.newStartAt,
+      newTimezone,
+      carryOneOffs: !forEnrollmentChange,
+      editedDate: date,
+    });
+    const confirmation = this.confirmationFor(move, dto.confirmDropFutureOverrides);
+    if (confirmation) return confirmation;
 
-    if (rpcError) {
-      throw new InternalServerErrorException(rpcError.message);
-    }
+    const newScheduleId = await this.writeSeriesMove(supabase, loaded, move, {
+      orgId: dto.orgId,
+      scheduleId: dto.scheduleId,
+      startAt: dto.newStartAt,
+      endAt: dto.newEndAt,
+      timezone: newTimezone,
+      byWeekday: dto.byWeekday,
+      actorProfileId: actor.profileId,
+    });
 
-    const resolvedNewScheduleId = newScheduleId as string;
-
-    // The split already committed above — a failure past this point must not
-    // turn an already-applied split into an error response (a naive retry
-    // would then hit the "past the series end date" rejection since the old
-    // series is already truncated). The DB-trigger-driven async reconcile
-    // queue is the fallback if the reconcile calls below are skipped.
+    // The move already committed: a failure past this point must not turn it into an
+    // error response. The DB-trigger-driven reconcile queue is the fallback.
     try {
-      await this.publishScheduleSplitActivities({
-        supabase,
-        orgId: dto.orgId,
-        actorProfileId: actor.profileId,
-        context: activityContext,
-        oldUntil,
-        newScheduleId: resolvedNewScheduleId,
-        newStartAt: dto.newStartAt,
-        newEndAt: dto.newEndAt,
-        reason: dto.reason,
-        suppressNotifications: dto.suppressNotifications,
-      });
-
-      // Reconcile is per-scheduleId (see reconcileRemindersForSchedule's own
-      // doc), so both the truncated old series and the new one need their own
-      // call — reconciling one does nothing for the other.
-      await this.reconcileRemindersForSchedule(dto.orgId, dto.scheduleId);
-      await this.reconcileRemindersForSchedule(dto.orgId, resolvedNewScheduleId);
+      if (move.wholeSeries)
+        await this.publishSeriesMoved(supabase, loaded, dto, actor.profileId, {
+          date,
+          startAt: dto.newStartAt,
+          endAt: dto.newEndAt,
+        });
+      else
+        await this.publishScheduleSplitActivities({
+          supabase,
+          orgId: dto.orgId,
+          actorProfileId: actor.profileId,
+          context,
+          oldUntil: move.until,
+          newScheduleId,
+          newStartAt: dto.newStartAt,
+          newEndAt: dto.newEndAt,
+          reason: dto.reason,
+          suppressNotifications: dto.suppressNotifications,
+        });
+      await this.reconcileMovedSeries(dto.orgId, dto.scheduleId, newScheduleId);
     } catch (postCommitError) {
       // eslint-disable-next-line no-console
       console.error(
-        `splitRecurringSeries: post-commit activity/reconcile failed for ${dto.scheduleId} -> ${resolvedNewScheduleId}`,
+        'splitRecurringSeries: post-commit activity/reconcile failed',
+        { scheduleId: dto.scheduleId, newScheduleId },
         postCommitError,
       );
     }
 
-    return {
-      success: true,
-      oldScheduleId: dto.scheduleId,
-      newScheduleId: resolvedNewScheduleId,
-    };
+    return { success: true, oldScheduleId: dto.scheduleId, newScheduleId };
   }
 
   // ─── Private helpers ─────────────────────────────────────────────────────────
 
-  private async requireOrgActor(accessToken: string, orgId: string) {
+  private async requireOrgActor(
+    accessToken: string,
+    orgId: string,
+    // ADR-037: the role, or a team that looks after the schedule's classroom.
+    target: PermissionTarget,
+    permission: OrgPermissionKey = 'classrooms.schedule',
+  ) {
     const sessionSupabase = createSupabaseSessionClient(accessToken);
     const {
       data: { user },
@@ -1114,27 +1308,8 @@ export class SchedulesService {
       throw new ForbiddenException('Not a member of this organization');
     }
 
-    const { data: roles, error: rolesError } = await createSupabaseServiceClient()
-      .from('user_roles')
-      .select('role_key')
-      .eq('account_id', account.id)
-      .eq('org_id', orgId)
-      .is('deleted_at', null)
-      .returns<Array<{ role_key: string | null }>>();
-
-    if (rolesError) {
-      throw new InternalServerErrorException(rolesError.message);
-    }
-
-    const canManageSchedules = (roles ?? []).some(
-      (role) =>
-        role.role_key === 'owner' ||
-        role.role_key === 'admin' ||
-        role.role_key === 'staff',
-    );
-    if (!canManageSchedules) {
-      throw new ForbiddenException('Forbidden');
-    }
+    // Owners, admins or staff whose role includes it (ADR-012), or a team (ADR-037).
+    await requireOrgPermissionOn(user.id, orgId, permission, target);
 
     const profileId =
       account.active_profile_id ??
@@ -1336,7 +1511,7 @@ export class SchedulesService {
       .from('class_schedule_recurrence')
       .select(
         `
-          id, frequency, timezone, until, count, byday,
+          id, frequency, interval, timezone, until, count, byday,
           exceptions:class_schedule_recurrence_exceptions(occurrence_key, reason, suppress_notifications),
           overrides:class_schedule_recurrence_overrides(occurrence_key, patch, suppress_notifications)
         `,
@@ -1365,165 +1540,309 @@ export class SchedulesService {
     }
   }
 
-  /**
-   * "All events": rewrites the recurrence rule in place on the existing
-   * schedule/recurrence row (no new schedule id). If the weekday is changing,
-   * any future exceptions/overrides no longer match the new pattern's day and
-   * must be dropped — since that's destructive, the caller has to explicitly
-   * confirm via `dto.confirmDropFutureOverrides` once told how many would be
-   * affected.
-   */
-  private async rescheduleEntireRecurringSeries(
+  /** The schedule and its weekly rule, checked to be editable as a series. */
+  private async loadSeries(
     supabase: SupabaseServiceClient,
-    dto: RescheduleSessionDto,
-    recurrenceId: string,
-    actorProfileId: string,
-    now: string,
-    activityContext: RescheduleActivityContext | null,
-  ): Promise<
-    | { success: true; mode: 'recurring' }
-    | {
-        requiresConfirmation: true;
-        futureOverrideCount: number;
-        futureExceptionCount: number;
-      }
-  > {
-    const recurrenceDetail = await this.loadRecurrenceSplitDetail(
+    dto: { orgId: string; scheduleId: string },
+  ) {
+    const context = await this.loadRescheduleActivityContext(
       supabase,
       dto.orgId,
       dto.scheduleId,
     );
-    if (!recurrenceDetail) {
+    if (!context) {
+      throw new BadRequestException('Schedule not found');
+    }
+    await this.assertLearningSpaceEditable(supabase, dto.orgId, context.learningSpaceId);
+    const recurrence = await this.loadRecurrenceSplitDetail(
+      supabase,
+      dto.orgId,
+      dto.scheduleId,
+    );
+    if (!recurrence) {
       throw new BadRequestException('This schedule is not recurring');
     }
-    this.assertSimpleWeeklyRecurrence(recurrenceDetail);
-    // Defensive: `parseRescheduleSessionDto` already enforces this shape for
-    // HTTP callers, but this method is also called directly (e.g. from
-    // tests, or any future in-process caller), so don't rely solely on the
-    // controller-layer parser having run.
+    this.assertSimpleWeeklyRecurrence(recurrence);
+    const series: WeeklySeries = {
+      startAt: context.startAt,
+      // As the calendar reads it. A new timezone never applies to existing dates.
+      timezone: context.timezone ?? recurrence.timezone ?? 'UTC',
+      weekday: recurrence.byday![0]!,
+      interval: recurrence.interval ?? 1,
+      until: recurrence.until,
+      count: recurrence.count,
+      exceptions: recurrence.exceptions ?? [],
+      overrides: recurrence.overrides ?? [],
+    };
+    return { context, series, recurrenceId: recurrence.id };
+  }
+
+  /** The date a series-wide edit applies from: never a session that has started. */
+  private seriesEditDate(
+    series: WeeklySeries,
+    dto: {
+      scope?: 'occurrence' | 'thisAndFollowing' | 'all';
+      occurrenceKey: string | null;
+    },
+  ) {
+    if (dto.scope === 'all') {
+      const next = nextSessionDate(series, this.now());
+      if (!next) throw new BadRequestException('This series has no sessions to come.');
+      return next;
+    }
+    if (!dto.occurrenceKey) {
+      throw new BadRequestException('occurrenceKey is required for recurring sessions');
+    }
+    const date = sessionDate(series, dto.occurrenceKey);
+    if (Date.parse(startsAt(series, date)) <= this.now().getTime())
+      throw new BadRequestException(
+        'This session has already started. Change the series from a later session.',
+      );
+    return date;
+  }
+
+  private confirmationFor(
+    move: SeriesMove,
+    confirmed: boolean,
+  ): SeriesEditConfirmation | null {
+    if (confirmed || !(move.droppedExceptionCount || move.droppedOverrideCount))
+      return null;
+    return {
+      requiresConfirmation: true,
+      futureOverrideCount: move.droppedOverrideCount,
+      futureExceptionCount: move.droppedExceptionCount,
+    };
+  }
+
+  /** Stores a planned move in one transaction; returns the id its sessions now have. */
+  private async writeSeriesMove(
+    supabase: SupabaseServiceClient,
+    { context, series, recurrenceId }: Awaited<ReturnType<typeof this.loadSeries>>,
+    move: SeriesMove,
+    to: {
+      orgId: string;
+      scheduleId: string;
+      startAt: string;
+      endAt: string;
+      timezone: string;
+      byWeekday: string[];
+      actorProfileId: string;
+    },
+  ): Promise<string> {
+    const shared = {
+      p_org_id: to.orgId,
+      p_schedule_id: to.scheduleId,
+      p_new_start_at: to.startAt,
+      p_new_end_at: to.endAt,
+      p_new_timezone: to.timezone,
+      p_new_byday: to.byWeekday,
+      p_actor_profile_id: to.actorProfileId,
+      p_now: new Date().toISOString(),
+    };
+    const { data, error } = await this.guardScheduleWrite({
+      orgId: to.orgId,
+      profileIds: SchedulesService.bookedProfileIds(context.members),
+      proposed: [
+        proposedSchedule({
+          id: to.scheduleId,
+          orgId: to.orgId,
+          startAt: to.startAt,
+          endAt: to.endAt,
+          timezone: to.timezone,
+          recurrence: {
+            frequency: 'weekly',
+            interval: series.interval,
+            count: move.count,
+            until: series.until,
+            timezone: to.timezone,
+            byday: to.byWeekday,
+            exceptions: move.carriedExceptions.map((row) => ({
+              occurrenceKey: row.occurrence_key,
+            })),
+            overrides: move.carriedOverrides.map((row) => ({
+              occurrenceKey: row.occurrence_key,
+              patch: row.patch,
+            })),
+          },
+        }),
+      ],
+      write: async () =>
+        move.wholeSeries
+          ? supabase.rpc('update_class_schedule_series', {
+              ...shared,
+              p_recurrence_id: recurrenceId,
+              p_kept_exceptions: toRpcExceptions(move.carriedExceptions),
+              p_kept_overrides: toRpcOverrides(move.carriedOverrides),
+            })
+          : supabase.rpc('split_class_schedule_series', {
+              ...shared,
+              p_old_until: move.until,
+              p_kept_exceptions: toRpcExceptions(move.keptExceptions),
+              p_kept_overrides: toRpcOverrides(move.keptOverrides),
+              p_new_count: move.count,
+              p_new_exceptions: toRpcExceptions(move.carriedExceptions),
+              p_new_overrides: toRpcOverrides(move.carriedOverrides),
+            }),
+    });
+    if (error) {
+      throw new InternalServerErrorException(error.message);
+    }
+    return move.wholeSeries ? to.scheduleId : (data as string);
+  }
+
+  /** Reminders are kept per schedule, so each schedule needs its own call. */
+  private async reconcileMovedSeries(
+    orgId: string,
+    oldScheduleId: string,
+    newScheduleId: string,
+  ) {
+    for (const scheduleId of new Set([oldScheduleId, newScheduleId]))
+      await this.reconcileRemindersForSchedule(orgId, scheduleId);
+  }
+
+  /** Tells the classroom, naming the first session that moved. */
+  private publishSeriesMoved(
+    supabase: SupabaseServiceClient,
+    { context, series }: Awaited<ReturnType<typeof this.loadSeries>>,
+    dto: {
+      orgId: string;
+      scheduleId: string;
+      reason: string | null;
+      suppressNotifications: boolean;
+    },
+    actorProfileId: string,
+    to: { date: string; startAt: string; endAt: string },
+  ) {
+    const oldStartAt = startsAt(series, to.date);
+    return this.publishSessionRescheduledActivity({
+      supabase,
+      orgId: dto.orgId,
+      actorProfileId,
+      context,
+      oldStartAt,
+      oldEndAt: this.shiftOccurrenceEnd(oldStartAt, context),
+      newStartAt: to.startAt,
+      newEndAt: to.endAt,
+      reason: dto.reason,
+      suppressNotifications: dto.suppressNotifications,
+      dedupeKey: `class.session.rescheduled:${dto.orgId}:${dto.scheduleId}:all:${new Date().toISOString()}`,
+    });
+  }
+
+  /**
+   * "All events": every session still to come moves by as much as the edited one.
+   * Sessions that have started keep their time, because attendance and charges are
+   * stored under it; the series is split at the next session when there are any.
+   */
+  private async rescheduleEntireRecurringSeries(
+    supabase: SupabaseServiceClient,
+    dto: RescheduleSessionDto,
+    actorProfileId: string,
+  ): Promise<{ success: true; mode: 'recurring' } | SeriesEditConfirmation> {
+    // Defensive: `parseRescheduleSessionDto` already enforces this for HTTP callers.
     if (!dto.byWeekday || dto.byWeekday.length !== 1) {
       throw new BadRequestException("scope 'all' requires exactly one byWeekday entry");
     }
+    const loaded = await this.loadSeries(supabase, dto);
+    const { series } = loaded;
+    const timezone = dto.timezone ?? series.timezone;
+    const editedDate = dto.occurrenceKey ? sessionDate(series, dto.occurrenceKey) : null;
+    const date = this.seriesEditDate(series, dto);
+    const first = firstMovedSession(series, {
+      nextDate: date,
+      editedDate,
+      newStartAt: dto.startAt,
+      newEndAt: dto.endAt,
+      newTimezone: timezone,
+      now: this.now(),
+    });
+    const move = moveSeries(series, {
+      date,
+      newStartAt: first.startAt,
+      newTimezone: timezone,
+      carryOneOffs: true,
+      editedDate,
+    });
+    const confirmation = this.confirmationFor(move, dto.confirmDropFutureOverrides);
+    if (confirmation) return confirmation;
 
-    const newByWeekday = dto.byWeekday[0]!;
-    const weekdayChanged = (recurrenceDetail.byday ?? [])[0] !== newByWeekday;
-    // Always the OLD schedule's timezone for interpreting EXISTING timestamps
-    // (occurrence keys, start_at) — same rule as splitRecurringSeries. If this
-    // edit also changes timezone, reinterpreting old timestamps in the new
-    // zone could shift date-boundary comparisons by a day near midnight.
-    const oldTimezone = recurrenceDetail.timezone ?? activityContext?.timezone ?? 'UTC';
-    // The timezone the series operates under going forward — used only for
-    // the NEW start/end time-of-day and for what gets written to the DB.
-    const newTimezone = dto.timezone ?? oldTimezone;
-    const todayLocalDate = getLocalDate(now, oldTimezone) ?? now.slice(0, 10);
+    const newScheduleId = await this.writeSeriesMove(supabase, loaded, move, {
+      orgId: dto.orgId,
+      scheduleId: dto.scheduleId,
+      ...first,
+      timezone,
+      byWeekday: dto.byWeekday,
+      actorProfileId,
+    });
 
-    const isFuture = (occurrenceKey: string) => {
-      const localDate =
-        getLocalDate(occurrenceKey, oldTimezone) ?? occurrenceKey.slice(0, 10);
-      return localDate >= todayLocalDate;
-    };
-
-    const exceptions = recurrenceDetail.exceptions ?? [];
-    const overrides = recurrenceDetail.overrides ?? [];
-    const futureExceptions = exceptions.filter((e) => isFuture(e.occurrence_key));
-    const futureOverrides = overrides.filter((o) => isFuture(o.occurrence_key));
-
-    if (
-      weekdayChanged &&
-      (futureExceptions.length > 0 || futureOverrides.length > 0) &&
-      !dto.confirmDropFutureOverrides
-    ) {
-      return {
-        requiresConfirmation: true,
-        futureOverrideCount: futureOverrides.length,
-        futureExceptionCount: futureExceptions.length,
-      };
-    }
-
-    const keptExceptions = weekdayChanged
-      ? exceptions.filter((e) => !isFuture(e.occurrence_key))
-      : exceptions;
-    const keptOverrides = weekdayChanged
-      ? overrides.filter((o) => !isFuture(o.occurrence_key))
-      : overrides;
-
-    // Preserve the schedule's own calendar DATE — only its time-of-day
-    // changes here. `expandRecurringEvents` treats `start_at`'s local date as
-    // a hard floor (no occurrence before it is ever generated), so writing
-    // dto.startAt's date verbatim would silently erase every occurrence
-    // (including already-happened ones the kept exceptions/overrides above
-    // still need to render correctly) between the old date and the new one.
-    // The weekday itself comes entirely from `byday`, not from this date.
-    const preservedLocalDate =
-      getLocalDate(activityContext?.startAt ?? now, oldTimezone) ?? now.slice(0, 10);
-    const newStartLocalTime = getLocalTime(dto.startAt, newTimezone) ?? '00:00';
-    const newEndLocalTime = getLocalTime(dto.endAt, newTimezone) ?? '00:00';
-    const newStartAt =
-      toUtcFromLocal(preservedLocalDate, newStartLocalTime, newTimezone) ?? dto.startAt;
-    const newEndAt =
-      toUtcFromLocal(preservedLocalDate, newEndLocalTime, newTimezone) ?? dto.endAt;
-
-    // Wrapped in a transaction: this touches four tables (schedule,
-    // recurrence, exceptions, overrides) — an unwrapped sequence here would
-    // risk both a lost-update race (another edit's exception/override landing
-    // between this read and the wholesale replace) and a partial-failure
-    // window where the schedule's time and the recurrence's weekday disagree.
-    const { error: rpcError } = await supabase.rpc(
-      'update_class_schedule_recurrence_rule',
-      {
-        p_org_id: dto.orgId,
-        p_schedule_id: dto.scheduleId,
-        p_recurrence_id: recurrenceId,
-        p_new_start_at: newStartAt,
-        p_new_end_at: newEndAt,
-        p_new_timezone: newTimezone,
-        p_new_byday: dto.byWeekday,
-        p_kept_exceptions: keptExceptions.map((e) => ({
-          occurrenceKey: e.occurrence_key,
-          reason: e.reason,
-          suppressNotifications: e.suppress_notifications ?? false,
-        })),
-        p_kept_overrides: keptOverrides.map((o) => ({
-          occurrenceKey: o.occurrence_key,
-          patch: o.patch,
-          suppressNotifications: o.suppress_notifications ?? false,
-        })),
-        p_actor_profile_id: actorProfileId,
-        p_now: now,
-      },
-    );
-    if (rpcError) {
-      throw new InternalServerErrorException(rpcError.message);
-    }
-
-    // The rule change already committed above — a failure past this point
-    // (activity publish, reminder reconcile) must not turn an already-applied
-    // edit into an error response. The DB-trigger-driven async reconcile
-    // queue is the belt-and-suspenders fallback if either of these is skipped.
+    // Committed above, so a failure from here on must not become an error response.
     try {
-      await this.publishSessionRescheduledActivity({
-        supabase,
-        orgId: dto.orgId,
-        actorProfileId,
-        context: activityContext,
-        oldStartAt: activityContext?.startAt ?? null,
-        oldEndAt: activityContext?.endAt ?? null,
-        newStartAt,
-        newEndAt,
-        reason: dto.reason,
-        suppressNotifications: dto.suppressNotifications,
-        dedupeKey: `class.session.rescheduled:${dto.orgId}:${dto.scheduleId}:all:${now}`,
+      await this.publishSeriesMoved(supabase, loaded, dto, actorProfileId, {
+        date,
+        ...first,
       });
-      await this.reconcileRemindersForSchedule(dto.orgId, dto.scheduleId);
+      await this.reconcileMovedSeries(dto.orgId, dto.scheduleId, newScheduleId);
     } catch (postCommitError) {
       // eslint-disable-next-line no-console
       console.error(
-        `rescheduleEntireRecurringSeries: post-commit activity/reconcile failed for schedule ${dto.scheduleId}`,
+        'rescheduleEntireRecurringSeries: post-commit activity/reconcile failed',
+        { scheduleId: dto.scheduleId },
         postCommitError,
       );
     }
 
     return { success: true, mode: 'recurring' };
+  }
+
+  private static seriesPayload(input: {
+    context: RescheduleActivityContext;
+    reason: string | null;
+    suppressNotifications: boolean;
+  }) {
+    return {
+      learningSpaceId: input.context.learningSpaceId,
+      channelId: input.context.channelId,
+      suppressNotifications: input.suppressNotifications,
+      title: input.context.title,
+      learningSpaceTitle: input.context.title,
+      channelRouteKind: 'space',
+      members: input.context.members,
+      reason: input.reason,
+    };
+  }
+
+  private async publishSeriesEnded(input: {
+    supabase: SupabaseServiceClient;
+    orgId: string;
+    actorProfileId: string | null;
+    context: RescheduleActivityContext;
+    until: string;
+    reason: string | null;
+    suppressNotifications: boolean;
+  }) {
+    if (!input.context.learningSpaceId || !input.context.channelId) {
+      return;
+    }
+    await publishActivityEvent({
+      supabase: input.supabase,
+      orgId: input.orgId,
+      eventType: 'class.schedule.ended',
+      sourceKind: input.actorProfileId ? 'profile' : 'system',
+      actorProfileId: input.actorProfileId,
+      scope: { kind: 'learning_space', learningSpaceId: input.context.learningSpaceId },
+      objectRef: { kind: 'schedule', id: input.context.scheduleId },
+      targetRef: { kind: 'learning_space', id: input.context.learningSpaceId },
+      audienceRules: [{ kind: 'all_in_scope' }],
+      payload: {
+        ...SchedulesService.seriesPayload(input),
+        scheduleId: input.context.scheduleId,
+        until: input.until,
+        recurrenceUntil: input.until,
+        timezone: input.context.timezone,
+      },
+      dedupeKey: `class.schedule.ended:${input.orgId}:${input.context.scheduleId}:${input.until}`,
+      createdBy: input.actorProfileId,
+    });
   }
 
   private async publishScheduleSplitActivities(input: {
@@ -1542,36 +1861,7 @@ export class SchedulesService {
       return;
     }
 
-    const basePayload = {
-      learningSpaceId: input.context.learningSpaceId,
-      channelId: input.context.channelId,
-      suppressNotifications: input.suppressNotifications,
-      title: input.context.title,
-      learningSpaceTitle: input.context.title,
-      channelRouteKind: 'space',
-      members: input.context.members,
-      reason: input.reason,
-    };
-
-    await publishActivityEvent({
-      supabase: input.supabase,
-      orgId: input.orgId,
-      eventType: 'class.schedule.ended',
-      sourceKind: input.actorProfileId ? 'profile' : 'system',
-      actorProfileId: input.actorProfileId,
-      scope: { kind: 'learning_space', learningSpaceId: input.context.learningSpaceId },
-      objectRef: { kind: 'schedule', id: input.context.scheduleId },
-      targetRef: { kind: 'learning_space', id: input.context.learningSpaceId },
-      audienceRules: [{ kind: 'all_in_scope' }],
-      payload: {
-        ...basePayload,
-        scheduleId: input.context.scheduleId,
-        until: input.oldUntil,
-        recurrenceUntil: input.oldUntil,
-      },
-      dedupeKey: `class.schedule.ended:${input.orgId}:${input.context.scheduleId}:${input.oldUntil}`,
-      createdBy: input.actorProfileId,
-    });
+    await this.publishSeriesEnded({ ...input, until: input.oldUntil });
 
     await publishActivityEvent({
       supabase: input.supabase,
@@ -1584,7 +1874,7 @@ export class SchedulesService {
       targetRef: { kind: 'learning_space', id: input.context.learningSpaceId },
       audienceRules: [{ kind: 'all_in_scope' }],
       payload: {
-        ...basePayload,
+        ...SchedulesService.seriesPayload(input),
         scheduleId: input.newScheduleId,
         startAt: input.newStartAt,
         endAt: input.newEndAt,
@@ -1677,20 +1967,10 @@ export class SchedulesService {
       throw new InternalServerErrorException(cancelJobsError.message);
     }
 
-    const { data: completionRows, error: completionsError } = await supabase
-      .from('class_session_completions')
-      .select('schedule_id')
-      .eq('org_id', orgId)
-      .in('schedule_id', scheduleIds)
-      .is('deleted_at', null)
-      .returns<Array<{ schedule_id: string }>>();
-
-    if (completionsError) {
-      throw new InternalServerErrorException(completionsError.message);
-    }
-
-    const referencedScheduleIds = new Set(
-      (completionRows ?? []).map((row) => row.schedule_id),
+    const referencedScheduleIds = await this.schedulesWithAttendance(
+      supabase,
+      orgId,
+      scheduleIds,
     );
     const softDeleteScheduleIds = scheduleIds.filter((id) =>
       referencedScheduleIds.has(id),
@@ -1767,99 +2047,140 @@ export class SchedulesService {
     }
   }
 
-  /**
-   * The ground truth the in-place sync needs to partition an incoming schedule
-   * list into update/insert/remove: which schedule ids currently exist for this
-   * learning space, and — for ones that carry an active recurrence — its row id
-   * (to update in place) and current `until` (to detect a newly-added end date
-   * for activity publishing, same as the old signature-matching heuristic did).
-   */
+  private async schedulesWithAttendance(
+    supabase: SupabaseServiceClient,
+    orgId: string,
+    scheduleIds: string[],
+  ): Promise<Set<string>> {
+    if (!scheduleIds.length) return new Set();
+    const { data, error } = await supabase
+      .from('class_session_completions')
+      .select('schedule_id')
+      .eq('org_id', orgId)
+      .in('schedule_id', scheduleIds)
+      .is('deleted_at', null)
+      .returns<Array<{ schedule_id: string }>>();
+    if (error) throw new InternalServerErrorException(error.message);
+    return new Set((data ?? []).map((row) => row.schedule_id));
+  }
+
+  /** The classroom's schedules as they are saved, to compare the edited ones with. */
   private async loadExistingSchedulesForSync(
     supabase: SupabaseServiceClient,
     orgId: string,
     learningSpaceId: string,
-  ) {
+  ): Promise<SavedSchedule[]> {
     const { data: scheduleRows, error: scheduleError } = await supabase
       .from('class_schedules')
-      .select('id')
+      .select('id, start_at, end_at, timezone')
       .eq('org_id', orgId)
       .eq('source_learning_space_id', learningSpaceId)
       .eq('source_kind', 'class_session')
       .is('deleted_at', null)
-      .returns<Array<{ id: string }>>();
+      .returns<
+        Array<{ id: string; start_at: string; end_at: string; timezone: string | null }>
+      >();
+    if (scheduleError) throw new InternalServerErrorException(scheduleError.message);
+    if (!scheduleRows?.length) return [];
 
-    if (scheduleError) {
-      throw new InternalServerErrorException(scheduleError.message);
-    }
+    const { data: recurrenceRows, error: recurrenceError } = await supabase
+      .from('class_schedule_recurrence')
+      .select('id, schedule_id, frequency, interval, count, until, timezone, byday')
+      .eq('org_id', orgId)
+      .in(
+        'schedule_id',
+        scheduleRows.map((row) => row.id),
+      )
+      .is('deleted_at', null)
+      .returns<
+        Array<{
+          id: string;
+          schedule_id: string;
+          frequency: string;
+          interval: number | null;
+          count: number | null;
+          until: string | null;
+          timezone: string | null;
+          byday: string[] | null;
+        }>
+      >();
+    if (recurrenceError) throw new InternalServerErrorException(recurrenceError.message);
 
-    const scheduleIds = (scheduleRows ?? []).map((row) => row.id);
-    const recurrenceIdByScheduleId = new Map<string, string>();
-    const recurrenceUntilByScheduleId = new Map<string, string | null>();
-
-    if (scheduleIds.length) {
-      const { data: recurrenceRows, error: recurrenceError } = await supabase
-        .from('class_schedule_recurrence')
-        .select('id, schedule_id, until')
-        .eq('org_id', orgId)
-        .in('schedule_id', scheduleIds)
-        .is('deleted_at', null)
-        .returns<Array<{ id: string; schedule_id: string; until: string | null }>>();
-
-      if (recurrenceError) {
-        throw new InternalServerErrorException(recurrenceError.message);
-      }
-
-      for (const row of recurrenceRows ?? []) {
-        recurrenceIdByScheduleId.set(row.schedule_id, row.id);
-        recurrenceUntilByScheduleId.set(row.schedule_id, row.until ?? null);
-      }
-    }
-
-    return { scheduleIds, recurrenceIdByScheduleId, recurrenceUntilByScheduleId };
+    const oneOffs = await this.loadOneOffChanges(
+      supabase,
+      orgId,
+      (recurrenceRows ?? []).map((row) => row.id),
+    );
+    const recurrences = new Map(
+      (recurrenceRows ?? []).map((row) => [row.schedule_id, row]),
+    );
+    return scheduleRows.map((row) => {
+      const recurrence = recurrences.get(row.id);
+      return {
+        id: row.id,
+        startAt: row.start_at,
+        endAt: row.end_at,
+        // As the calendar reads it.
+        timezone: row.timezone ?? recurrence?.timezone ?? 'UTC',
+        recurrenceId: recurrence?.id ?? null,
+        recurrence: recurrence
+          ? {
+              frequency: recurrence.frequency,
+              interval: recurrence.interval,
+              count: recurrence.count,
+              until: recurrence.until,
+              byday: recurrence.byday,
+              exceptions: oneOffs.exceptions.filter(
+                ({ recurrence_id }) => recurrence_id === recurrence.id,
+              ),
+              overrides: oneOffs.overrides.filter(
+                ({ recurrence_id }) => recurrence_id === recurrence.id,
+              ),
+            }
+          : null,
+      };
+    });
   }
 
-  private async publishScheduleSyncActivities(input: {
-    supabase: SupabaseServiceClient;
-    dto: ReplaceSchedulesDto;
-    inserted: InsertedScheduleActivityInput[];
-    updated: Array<{
-      scheduleId: string;
-      schedule: ScheduleRowInput;
-      previousUntil: string | null;
-    }>;
-  }) {
-    for (const insertedSchedule of input.inserted) {
-      await this.publishScheduleActivity(
-        input.supabase,
-        input.dto,
-        insertedSchedule,
-        'created',
-      );
-    }
-
-    for (const updatedSchedule of input.updated) {
-      const nextUntil = updatedSchedule.schedule.recurrence?.until ?? null;
-      if (
-        nextUntil &&
-        (!updatedSchedule.previousUntil || nextUntil !== updatedSchedule.previousUntil)
-      ) {
-        await this.publishScheduleActivity(
-          input.supabase,
-          input.dto,
-          { scheduleId: updatedSchedule.scheduleId, schedule: updatedSchedule.schedule },
-          'ended',
-        );
-      }
-    }
+  private async loadOneOffChanges(
+    supabase: SupabaseServiceClient,
+    orgId: string,
+    recurrenceIds: string[],
+  ) {
+    type Row = { id: string; recurrence_id: string };
+    if (!recurrenceIds.length)
+      return {
+        exceptions: [] as Array<Row & SeriesException>,
+        overrides: [] as Array<Row & SeriesOverride>,
+      };
+    const [exceptions, overrides] = await Promise.all([
+      supabase
+        .from('class_schedule_recurrence_exceptions')
+        .select('id, recurrence_id, occurrence_key, reason, suppress_notifications')
+        .eq('org_id', orgId)
+        .in('recurrence_id', recurrenceIds)
+        .is('deleted_at', null)
+        .returns<Array<Row & SeriesException>>(),
+      supabase
+        .from('class_schedule_recurrence_overrides')
+        .select('id, recurrence_id, occurrence_key, patch, suppress_notifications')
+        .eq('org_id', orgId)
+        .in('recurrence_id', recurrenceIds)
+        .is('deleted_at', null)
+        .returns<Array<Row & SeriesOverride>>(),
+    ]);
+    const error = exceptions.error ?? overrides.error;
+    if (error) throw new InternalServerErrorException(error.message);
+    return { exceptions: exceptions.data ?? [], overrides: overrides.data ?? [] };
   }
 
   private async publishScheduleActivity(
     supabase: SupabaseServiceClient,
     dto: ReplaceSchedulesDto,
-    inserted: InsertedScheduleActivityInput,
+    inserted: InsertedScheduleActivityInput & { until?: string },
     kind: 'created' | 'ended',
   ) {
-    const recurrenceUntil = inserted.schedule.recurrence?.until ?? null;
+    const recurrenceUntil = inserted.until ?? inserted.schedule.recurrence?.until ?? null;
 
     await publishActivityEvent({
       supabase,
@@ -1892,9 +2213,118 @@ export class SchedulesService {
           kind: participant.kind,
         })),
       },
-      dedupeKey: `class.schedule.${kind}:${dto.orgId}:${inserted.scheduleId}`,
+      // A series can be given another end later, which is news again.
+      dedupeKey:
+        `class.schedule.${kind}:${dto.orgId}:${inserted.scheduleId}` +
+        (inserted.until ? `:${inserted.until}` : ''),
       createdBy: dto.createdBy,
     });
+  }
+
+  private async insertSchedule(
+    supabase: SupabaseServiceClient,
+    dto: ReplaceSchedulesDto,
+    schedule: ScheduleRowInput,
+    now: string,
+  ): Promise<string> {
+    const scheduleId = randomUUID();
+    const { error } = await supabase.from('class_schedules').insert({
+      id: scheduleId,
+      org_id: dto.orgId,
+      title: dto.title,
+      description: dto.description,
+      location: null,
+      meeting_link: null,
+      start_at: schedule.startAt,
+      end_at: schedule.endAt,
+      timezone: schedule.timezone,
+      status: 'scheduled',
+      visibility: 'class-members',
+      theme_key: dto.themeKey ?? null,
+      source_kind: 'class_session',
+      source_learning_space_id: dto.learningSpaceId,
+      source_channel_id: dto.channelId,
+      created_at: now,
+      created_by: dto.createdBy,
+      updated_at: now,
+      updated_by: dto.createdBy,
+    });
+    if (error) throw new InternalServerErrorException(error.message);
+
+    await this.insertScheduleParticipants(
+      supabase,
+      dto.orgId,
+      scheduleId,
+      dto.participants,
+      dto.createdBy,
+      now,
+    );
+    if (schedule.recurrence)
+      await this.insertScheduleRecurrence(
+        supabase,
+        dto.orgId,
+        scheduleId,
+        schedule,
+        dto.createdBy,
+        now,
+      );
+    return scheduleId;
+  }
+
+  /**
+   * Ends the saved schedule before its next session and writes the edited one from
+   * there. Returns the new schedule's id, or null when it has no coming session.
+   */
+  private async cutSchedule(
+    supabase: SupabaseServiceClient,
+    dto: ReplaceSchedulesDto,
+    saved: SavedSchedule,
+    plan: Extract<ScheduleUpdatePlan, { kind: 'cut' }>,
+    actorProfileId: string,
+    now: string,
+  ): Promise<string | null> {
+    const { end, schedule } = plan;
+    if (!end || !schedule?.recurrence) {
+      if (end) await this.endSeries(supabase, dto.orgId, saved.id, end, actorProfileId);
+      return schedule ? this.insertSchedule(supabase, dto, schedule, now) : null;
+    }
+
+    // One transaction, and it doesn't announce the carried changes again.
+    const { data: newId, error } = await supabase.rpc('split_class_schedule_series', {
+      p_org_id: dto.orgId,
+      p_schedule_id: saved.id,
+      p_old_until: end.until,
+      p_kept_exceptions: toRpcExceptions(end.keptExceptions),
+      p_kept_overrides: toRpcOverrides(end.keptOverrides),
+      p_new_start_at: schedule.startAt,
+      p_new_end_at: schedule.endAt,
+      p_new_timezone: schedule.timezone,
+      p_new_byday: schedule.recurrence.byday,
+      p_new_count: schedule.recurrence.count,
+      p_new_exceptions: toRpcExceptions(plan.carriedExceptions),
+      p_new_overrides: toRpcOverrides(plan.carriedOverrides),
+      p_actor_profile_id: actorProfileId,
+      p_now: now,
+    });
+    if (error) throw new InternalServerErrorException(error.message);
+
+    // The split copies the old rule and people; the editor may have changed both.
+    const { data: recurrence, error: recurrenceError } = await supabase
+      .from('class_schedule_recurrence')
+      .select('id')
+      .eq('org_id', dto.orgId)
+      .eq('schedule_id', newId as string)
+      .single<{ id: string }>();
+    if (recurrenceError) throw new InternalServerErrorException(recurrenceError.message);
+    await this.updateScheduleInPlace(
+      supabase,
+      dto,
+      { id: newId as string, recurrenceId: recurrence.id },
+      { ...plan, schedule, rekey: false },
+      actorProfileId,
+      now,
+    );
+    return newId as string;
   }
 
   private async insertScheduleParticipants(
@@ -1971,7 +2401,7 @@ export class SchedulesService {
       throw new InternalServerErrorException(recurrenceError.message);
     }
 
-    await this.replaceRecurrenceExceptionsAndOverrides(
+    await this.insertOneOffChanges(
       supabase,
       orgId,
       recurrenceId,
@@ -2027,7 +2457,7 @@ export class SchedulesService {
       throw new InternalServerErrorException(recurrenceError.message);
     }
 
-    await this.replaceRecurrenceExceptionsAndOverrides(
+    await this.syncOneOffChanges(
       supabase,
       orgId,
       recurrenceId,
@@ -2038,10 +2468,12 @@ export class SchedulesService {
     );
   }
 
-  /** Shared by insert and update: replaces every exception/override row for a
-   * recurrence id with the incoming set. Safe to delete-then-reinsert since
-   * nothing outside these two tables references exception/override row ids. */
-  private async replaceRecurrenceExceptionsAndOverrides(
+  /**
+   * Makes a recurrence's cancelled and moved sessions match the edited ones, writing
+   * only what differs: the family is told about every row that is written, and a row
+   * remembers whether they were to be told at all.
+   */
+  private async syncOneOffChanges(
     supabase: SupabaseServiceClient,
     orgId: string,
     recurrenceId: string,
@@ -2050,24 +2482,73 @@ export class SchedulesService {
     actorProfileId: string,
     now: string,
   ) {
-    const { error: deleteExceptionsError } = await supabase
-      .from('class_schedule_recurrence_exceptions')
-      .delete()
-      .eq('org_id', orgId)
-      .eq('recurrence_id', recurrenceId);
-    if (deleteExceptionsError) {
-      throw new InternalServerErrorException(deleteExceptionsError.message);
-    }
+    const saved = await this.loadOneOffChanges(supabase, orgId, [recurrenceId]);
+    const diff = <
+      Row extends { id: string; occurrence_key: string },
+      Next extends { occurrenceKey: string },
+    >(
+      rows: Row[],
+      wanted: Next[],
+      same: (row: Row, next: Next) => boolean,
+    ) => {
+      const stale = new Map(rows.map((row) => [Date.parse(row.occurrence_key), row]));
+      const added = wanted.filter((next) => {
+        const key = Date.parse(next.occurrenceKey);
+        const row = stale.get(key);
+        if (!row || !same(row, next)) return true;
+        stale.delete(key);
+        return false;
+      });
+      return { added, staleIds: [...stale.values()].map((row) => row.id) };
+    };
+    const reasonOf = (value: unknown) =>
+      (typeof value === 'string' && value.trim()) || null;
+    const cancelled = diff(
+      saved.exceptions,
+      exceptions,
+      (row, next) => reasonOf(row.reason) === reasonOf(next.reason),
+    );
+    const moved = diff(
+      saved.overrides,
+      overrides,
+      (row, next) =>
+        sameMove(row.patch, next.patch) &&
+        reasonOf(row.patch?.reason ?? row.patch?.description) ===
+          reasonOf(next.patch.reason),
+    );
 
-    const { error: deleteOverridesError } = await supabase
-      .from('class_schedule_recurrence_overrides')
-      .delete()
-      .eq('org_id', orgId)
-      .eq('recurrence_id', recurrenceId);
-    if (deleteOverridesError) {
-      throw new InternalServerErrorException(deleteOverridesError.message);
+    for (const [table, staleIds] of [
+      ['class_schedule_recurrence_exceptions', cancelled.staleIds],
+      ['class_schedule_recurrence_overrides', moved.staleIds],
+    ] as const) {
+      if (!staleIds.length) continue;
+      const { error } = await supabase
+        .from(table)
+        .delete()
+        .eq('org_id', orgId)
+        .in('id', staleIds);
+      if (error) throw new InternalServerErrorException(error.message);
     }
+    await this.insertOneOffChanges(
+      supabase,
+      orgId,
+      recurrenceId,
+      cancelled.added,
+      moved.added,
+      actorProfileId,
+      now,
+    );
+  }
 
+  private async insertOneOffChanges(
+    supabase: SupabaseServiceClient,
+    orgId: string,
+    recurrenceId: string,
+    exceptions: RecurrenceExceptionInput[],
+    overrides: RecurrenceOverrideInput[],
+    actorProfileId: string,
+    now: string,
+  ) {
     if (exceptions.length) {
       const exceptionRows = exceptions.map((e) => ({
         id: randomUUID(),
@@ -2116,12 +2597,31 @@ export class SchedulesService {
   private async updateScheduleInPlace(
     supabase: SupabaseServiceClient,
     dto: ReplaceSchedulesDto,
-    existingScheduleId: string,
-    existingRecurrenceId: string | null,
-    schedule: ScheduleRowInput,
+    saved: Pick<SavedSchedule, 'id' | 'recurrenceId'>,
+    plan: Omit<Extract<ScheduleUpdatePlan, { kind: 'inPlace' }>, 'kind'>,
     actorProfileId: string,
     now: string,
   ) {
+    const { id: existingScheduleId, recurrenceId: existingRecurrenceId } = saved;
+    const { schedule } = plan;
+    if (plan.rekey && schedule.recurrence && existingRecurrenceId) {
+      // Moves the carried changes to the new time without announcing them again.
+      const { error } = await supabase.rpc('update_class_schedule_series', {
+        p_org_id: dto.orgId,
+        p_schedule_id: existingScheduleId,
+        p_recurrence_id: existingRecurrenceId,
+        p_new_start_at: schedule.startAt,
+        p_new_end_at: schedule.endAt,
+        p_new_timezone: schedule.timezone,
+        p_new_byday: schedule.recurrence.byday,
+        p_kept_exceptions: toRpcExceptions(plan.carriedExceptions),
+        p_kept_overrides: toRpcOverrides(plan.carriedOverrides),
+        p_actor_profile_id: actorProfileId,
+        p_now: now,
+      });
+      if (error) throw new InternalServerErrorException(error.message);
+    }
+
     const { error: updateError } = await supabase
       .from('class_schedules')
       .update({

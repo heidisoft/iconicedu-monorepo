@@ -38,6 +38,15 @@ const mockFamilyActions = jest.fn(
     onRequestClass?: () => void;
   }) => null,
 );
+jest.mock('@/components/home/assigned-work-row', () => ({
+  AssignedWorkRow: () => {
+    const { Text } = require('react-native');
+    return <Text>Assigned work row</Text>;
+  },
+}));
+jest.mock('@/components/home/family-contacts-card', () => ({
+  FamilyContactsCard: () => null,
+}));
 jest.mock('@/components/home/family-actions-tile', () => ({
   FamilyActionsTile: (props: Parameters<typeof mockFamilyActions>[0]) => {
     const { Text } = require('react-native');
@@ -532,39 +541,14 @@ it('closes an open referral explainer when the flag turns off', () => {
   expect(view.queryByText('Referral explainer for org-1')).toBeNull();
 });
 
-it('opens the existing first-time class request flow from the new suggestion and submits to its conversation', async () => {
+it('opens booking, where classes are booked or requested, from the class suggestion', () => {
   mockHasChild = true;
   mockReferralEnabled = false;
   const view = render(<HomeScreen />);
   act(() => mockParentTiles.mock.calls.at(-1)![0].onRequestClass!());
-  expect(view.getByText('Introduction: class')).toBeTruthy();
-  expect(view.queryByText('Explore Classes')).toBeNull();
-  fireEvent.press(view.getByLabelText('Continue family introduction'));
-  expect(view.getByText('Explore Classes')).toBeTruthy();
-  expect(view.getByText('Child One')).toBeTruthy();
-  fireEvent.press(view.getByText('Submit request'));
-  expect(view.getByText('Select at least one subject.')).toBeTruthy();
+  expect(mockRouterPush).toHaveBeenCalledWith('/(app)/billing/book');
+  expect(view.queryByText('Introduction: class')).toBeNull();
   expect(mockSubmitClassRequest).not.toHaveBeenCalled();
-  fireEvent.press(view.getByLabelText('Select subjects'));
-  fireEvent.press(view.getByText('Math'));
-  fireEvent.press(view.getByLabelText('Done selecting'));
-  fireEvent.press(view.getByText('Submit request'));
-  await waitFor(() =>
-    expect(mockSubmitClassRequest).toHaveBeenCalledWith(
-      expect.objectContaining({
-        requestIntent: 'ongoing-tutoring',
-        studentProfileIds: ['child-1'],
-        subjects: ['Math'],
-      }),
-    ),
-  );
-  await waitFor(() =>
-    expect(mockRouterPush).toHaveBeenCalledWith({
-      pathname: '/(app)/channel/[channelId]',
-      params: { channelId: 'request-channel' },
-    }),
-  );
-  expect(view.queryByText('Explore Classes')).toBeNull();
 });
 it('does not offer the class request slide until there is a student', () => {
   render(<HomeScreen />);
@@ -613,17 +597,25 @@ it('keeps the carousel in place after dismissal and highlights the permanent las
   expect(endScroll).not.toHaveBeenCalled();
   endScroll.mockRestore();
 });
-it('opens the same introductions from the permanent family actions tile', () => {
+it('opens the child introduction and booking from the permanent family actions tile', () => {
   mockHasChild = true;
   const view = render(<HomeScreen />);
   act(() => mockFamilyActions.mock.calls.at(-1)![0].onAddChild());
   expect(view.getByText('Introduction: child')).toBeTruthy();
   fireEvent.press(view.getByLabelText('Close family introduction'));
   act(() => mockFamilyActions.mock.calls.at(-1)![0].onRequestClass!());
-  expect(view.getByText('Introduction: class')).toBeTruthy();
+  expect(mockRouterPush).toHaveBeenCalledWith('/(app)/billing/book');
 });
 it('keeps referrals gated in the permanent action list', () => {
   mockReferralEnabled = false;
   render(<HomeScreen />);
   expect(mockFamilyActions.mock.calls.at(-1)![0].onRefer).toBeUndefined();
+});
+it('shows staff, and only staff, the way into what they look after', () => {
+  mockProfileKind = 'staff';
+  const staff = render(<HomeScreen />);
+  expect(staff.getByText('Assigned work row')).toBeTruthy();
+  staff.unmount();
+  mockProfileKind = 'guardian';
+  expect(render(<HomeScreen />).queryByText('Assigned work row')).toBeNull();
 });

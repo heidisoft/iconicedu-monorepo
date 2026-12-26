@@ -17,10 +17,11 @@ describe('evaluatePosthogBooleanFlag', () => {
     delete process.env.DEBUG_POSTHOG_FLAGS;
   });
 
-  it('uses a separate project for development flags and ignores it in production', async () => {
-    const previousEnvironment = process.env.NODE_ENV;
-    process.env.POSTHOG_KEY = 'phc_analytics';
-    process.env.POSTHOG_HOST = 'https://analytics.example.com';
+  it('reads one PostHog project in every environment and sends app_env (ADR-034)', async () => {
+    const previous = { node: process.env.NODE_ENV, app: process.env.NEXT_PUBLIC_APP_ENV };
+    process.env.POSTHOG_KEY = 'phc_project';
+    process.env.POSTHOG_HOST = 'https://posthog.example.com';
+    // Ignored now: there is no separate project for local flags.
     process.env.POSTHOG_FLAGS_KEY = 'phc_flags';
     process.env.POSTHOG_FLAGS_HOST = 'https://flags.example.com';
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
@@ -28,24 +29,28 @@ describe('evaluatePosthogBooleanFlag', () => {
       json: async () => ({ featureFlags: { 'enable-parent-referrals': true } }),
     } as Response);
     try {
-      for (const environment of ['development', 'production']) {
-        process.env.NODE_ENV = environment;
+      for (const [nodeEnv, appEnv, expected] of [
+        ['development', undefined, 'local'],
+        ['production', 'preview', 'preview'],
+        ['production', undefined, 'production'],
+      ] as const) {
+        process.env.NODE_ENV = nodeEnv;
+        if (appEnv) process.env.NEXT_PUBLIC_APP_ENV = appEnv;
+        else delete process.env.NEXT_PUBLIC_APP_ENV;
         await evaluatePosthogBooleanFlag({
           flagKey: 'enable-parent-referrals',
           distinctId: 'test-parent',
         });
         const [url, init] = fetchSpy.mock.calls[fetchSpy.mock.calls.length - 1]!;
-        expect(String(url)).toContain(
-          environment === 'production'
-            ? 'https://analytics.example.com'
-            : 'https://flags.example.com',
-        );
-        expect(JSON.parse(init!.body as string).api_key).toBe(
-          environment === 'production' ? 'phc_analytics' : 'phc_flags',
-        );
+        expect(String(url)).toBe('https://posthog.example.com/decide/?v=3');
+        const body = JSON.parse(init!.body as string);
+        expect(body.api_key).toBe('phc_project');
+        expect(body.person_properties).toEqual({ app_env: expected });
       }
     } finally {
-      process.env.NODE_ENV = previousEnvironment;
+      process.env.NODE_ENV = previous.node;
+      if (previous.app === undefined) delete process.env.NEXT_PUBLIC_APP_ENV;
+      else process.env.NEXT_PUBLIC_APP_ENV = previous.app;
     }
   });
 

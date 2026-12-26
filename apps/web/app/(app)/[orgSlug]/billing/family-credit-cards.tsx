@@ -1,0 +1,128 @@
+'use client';
+
+import * as React from 'react';
+import {
+  OFFER_COPY,
+  type CardFeePolicyVM,
+  type FamilyBillingAccountVM,
+  type FamilyOffersVM,
+} from '@iconicedu/shared-types';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Input,
+  Label,
+  Loader2,
+} from '@iconicedu/ui-web';
+import {
+  formatMinor,
+  parseMajorToMinor,
+} from '@iconicedu/web/lib/billing/family-billing.api';
+import { CardFeeNote } from './card-fee-note';
+
+const toMajor = (minor: number) => String(minor / 100);
+
+/**
+ * Add credit any time, like topping up a prepaid balance: quick amounts
+ * suggested from the family's weekly lessons, or any amount within the
+ * organization's limits, paid through Stripe Checkout.
+ */
+export function AddCreditCard({
+  account,
+  busy,
+  onAddCredit,
+  bonus,
+  cardFee = null,
+}: {
+  account: FamilyBillingAccountVM;
+  busy: string | null;
+  onAddCredit: (amountMinor: number) => void;
+  /** ADR-024: extra credit on a large enough top-up, once a month. */
+  bonus?: FamilyOffersVM['topUpBonus'];
+  /** ADR-035: the card fee added to the payment, never to the credit. */
+  cardFee?: CardFeePolicyVM | null;
+}) {
+  const limits = account.creditLimits;
+  const [custom, setCustom] = React.useState('');
+  const [selected, setSelected] = React.useState<number | null>(
+    limits?.presetsMinor[1] ?? limits?.presetsMinor[0] ?? null,
+  );
+  if (!limits) return null;
+  const money = (minor: number) => formatMinor(minor, account.currency);
+  const customMinor = custom ? parseMajorToMinor(custom, account.currency) : null;
+  const amount = custom ? customMinor : selected;
+  const outOfRange =
+    amount !== null && (amount < limits.topUpMinMinor || amount > limits.topUpMaxMinor);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Add credit</CardTitle>
+        <CardDescription>
+          Lessons are paid from credit first, so a monthly top-up is only needed when
+          credit runs short.
+          {limits.weeklyLessonsMinor > 0
+            ? ` Your weekly lessons cost ${money(limits.weeklyLessonsMinor)}.`
+            : ''}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Amount to add">
+          {limits.presetsMinor.map((preset) => (
+            <Button
+              key={preset}
+              type="button"
+              size="sm"
+              variant={!custom && selected === preset ? 'default' : 'outline'}
+              aria-pressed={!custom && selected === preset}
+              onClick={() => {
+                setCustom('');
+                setSelected(preset);
+              }}
+            >
+              {money(preset)}
+            </Button>
+          ))}
+        </div>
+        <div className="flex flex-col gap-1 sm:max-w-xs">
+          <Label htmlFor={`credit-amount-${account.currency}`}>Other amount</Label>
+          <Input
+            id={`credit-amount-${account.currency}`}
+            inputMode="decimal"
+            placeholder={toMajor(limits.topUpMinMinor)}
+            value={custom}
+            onChange={(event) => setCustom(event.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            {money(limits.topUpMinMinor)} to {money(limits.topUpMaxMinor)}
+          </p>
+        </div>
+        {bonus ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {OFFER_COPY.topUpBonus(
+              bonus,
+              amount !== null && !outOfRange ? amount : null,
+              money,
+            )}
+          </p>
+        ) : null}
+        <CardFeeNote
+          policy={cardFee}
+          amountMinor={amount !== null && !outOfRange ? amount : null}
+        />
+        <Button
+          className="self-start"
+          disabled={busy !== null || amount === null || outOfRange}
+          onClick={() => amount !== null && onAddCredit(amount)}
+        >
+          {busy === 'credit' ? <Loader2 className="size-4 animate-spin" /> : null}
+          {amount !== null && !outOfRange ? `Add ${money(amount)}` : 'Add credit'}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}

@@ -1,13 +1,18 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
+import { PermissionFieldset } from '@iconicedu/web/components/admin/permission-fieldset';
 import { notFound } from 'next/navigation';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createAssessmentApiClient } from '@iconicedu/web/lib/assessments/api';
-import { Badge, Button } from '@iconicedu/ui-web';
-import { ArrowLeft, Pencil } from 'lucide-react';
+import { Badge } from '@iconicedu/ui-web';
+import { Pencil } from 'lucide-react';
 import { ItemEditor } from '@iconicedu/web/components/assessments/item-editor';
-import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
+import {
+  AdminPageHeading,
+  AdminPageShell,
+} from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = { title: 'Admin · Edit Question' };
 
@@ -20,40 +25,37 @@ export default async function EditItemPage({
   const { supabase } = await getDashboardAccountContext(orgSlug);
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  const actions = (await getAdminActions(org.id)).assessments;
 
   const api = createAssessmentApiClient(supabase);
   const item = await api.getItem(itemId, org.id).catch(() => null);
   if (!item) notFound();
 
   return (
-    <AdminPageShell title="Edit Question">
-      <div className="flex flex-col gap-4">
-        <Button
-          asChild
-          variant="ghost"
-          size="sm"
-          className="-ml-2 w-fit text-muted-foreground"
-        >
-          <Link href={`/${orgSlug}/admin/assessments/items`}>
-            <ArrowLeft className="mr-1.5 h-3.5 w-3.5" /> Item Bank
-          </Link>
-        </Button>
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-semibold tracking-tight">{item.title}</h1>
-            <Badge variant="secondary" className="gap-1 shrink-0">
-              <Pencil className="h-3 w-3" /> Editing
-            </Badge>
-          </div>
-          <p className="text-sm text-muted-foreground mt-1">
-            {item.skillName}
-            {item.domainName ? ` · ${item.domainName}` : ''}
-            {item.grade ? ` · Grade ${item.grade}` : ''}
-          </p>
-        </div>
-      </div>
+    <AdminPageShell title="Edit Question" menu={<AdminAreaMenu area="assessments" />}>
+      <AdminPageHeading
+        back={{ href: `/${orgSlug}/admin/assessments/items`, label: 'Item Bank' }}
+        title={item.title}
+        badges={
+          <Badge variant="secondary" className="gap-1 shrink-0">
+            <Pencil className="h-3 w-3" /> Editing
+          </Badge>
+        }
+        description={[
+          item.skillName,
+          item.domainName,
+          item.grade ? `Grade ${item.grade}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      />
 
-      <ItemEditor orgId={org.id} orgSlug={orgSlug} item={item} />
+      <PermissionFieldset
+        allowed={actions.author}
+        reason="Your role can view questions but not change them."
+      >
+        <ItemEditor orgId={org.id} orgSlug={orgSlug} item={item} />
+      </PermissionFieldset>
     </AdminPageShell>
   );
 }

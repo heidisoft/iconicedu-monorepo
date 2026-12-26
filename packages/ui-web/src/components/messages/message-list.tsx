@@ -54,7 +54,10 @@ import {
   getInlineReplyPreview,
 } from '@iconicedu/ui-web/components/messages/message-list.inline-thread.utils';
 import { shouldHideMessageQuickActions } from '@iconicedu/ui-web/components/messages/message-action-visibility.utils';
-import type { MessageActionState } from '@iconicedu/ui-web/components/messages/context/messages-state-provider';
+import {
+  useOptionalMessagesState,
+  type MessageActionState,
+} from '@iconicedu/ui-web/components/messages/context/messages-state-provider';
 import { useUnreadIndicator } from '@iconicedu/ui-web/components/messages/hooks/use-unread-indicator';
 import { UnreadDivider } from '@iconicedu/ui-web/components/messages/shared/unread-divider';
 import { VisibilityBadge } from '@iconicedu/ui-web/components/messages/shared/visibility-badge';
@@ -75,11 +78,12 @@ interface MessageListProps {
   };
   threadMessagesSource?: MessageVM[];
   onOpenThread: (thread: ThreadVM, parentMessage: MessageVM) => void | Promise<void>;
+  /** `false` when it was refused, so the text is kept. */
   onSendThreadReply?: (
     parentMessage: MessageVM,
     thread: ThreadVM,
     content: string,
-  ) => Promise<void> | void;
+  ) => void | false | Promise<void | false>;
   onProfileClick: (userId: string) => void;
   onToggleReaction?: (
     messageId: string,
@@ -259,6 +263,10 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
     },
     ref,
   ) => {
+    // Replies and reactions can each be off in a channel people still take part in.
+    const access = useOptionalMessagesState()?.access;
+    const isReplyClosed = isReadOnly || access?.canReply === false;
+    const isReactionClosed = isReadOnly || access?.canReact === false;
     const bottomRef = useRef<HTMLDivElement>(null);
     const scrollAreaRootRef = useRef<HTMLDivElement>(null);
     const isLoadingMoreRef = useRef(false);
@@ -826,7 +834,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
         if (!content) return;
         setSendingReplyByParent((prev) => ({ ...prev, [parentId]: true }));
         try {
-          await onSendThreadReply?.(parentMessage, thread, content);
+          const sent = await onSendThreadReply?.(parentMessage, thread, content);
+          if (sent === false) return;
           setDraftByParent((prev) => ({ ...prev, [parentId]: '' }));
           pendingInlineReplyScrollParentRef.current = parentId;
         } finally {
@@ -1041,20 +1050,20 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                 </div>
               </MessageManagementMenu>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <div className={cn(isReadOnly && 'pointer-events-none opacity-60')}>
+                <div className={cn(isReactionClosed && 'pointer-events-none opacity-60')}>
                   <ReactionBar
                     reactions={reply.social.reactions}
                     pendingEmojis={pendingReplyReactionEmojis}
                     size="compact"
                     onToggleReaction={
-                      isReadOnly
+                      isReactionClosed
                         ? undefined
                         : (emoji) => onToggleReaction?.(reply.ids.id, emoji, 'bar')
                     }
                   />
                 </div>
                 {!shouldHideQuickActions ? (
-                  isReadOnly ? (
+                  isReactionClosed ? (
                     <Button
                       variant="outline"
                       size="icon"
@@ -1086,7 +1095,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                     </EmojiPicker>
                   )
                 ) : null}
-                {!isReadOnly && thread ? (
+                {!isReplyClosed && thread ? (
                   <Button
                     variant="outline"
                     size="icon"
@@ -1178,7 +1187,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
               </>
             );
           })()}
-          {!isReadOnly && inlineThread && composerOpenByParent[message.ids.id] ? (
+          {!isReplyClosed && inlineThread && composerOpenByParent[message.ids.id] ? (
             <form
               className="pt-1"
               style={{ paddingLeft: FEED_INLINE_THREAD_GEOMETRY.gutter, paddingTop: 12 }}
@@ -1269,7 +1278,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
           <MessageItem
             message={message}
             onOpenThread={handleThreadIndicatorClick}
-            onReplyInThread={isReadOnly ? undefined : handleReplyInThread}
+            onReplyInThread={isReplyClosed ? undefined : handleReplyInThread}
             threadExpanded={Boolean(expandedThreadsByParent[message.ids.id])}
             isThreadReply={
               Boolean(message.social.thread) &&
@@ -1568,7 +1577,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                           </>
                         );
                       })()}
-                      {!isReadOnly && composerOpenByParent[message.ids.id] && (
+                      {!isReplyClosed && composerOpenByParent[message.ids.id] && (
                         <form
                           className="pt-1"
                           style={{
@@ -1666,7 +1675,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                       <MessageItem
                         message={message}
                         onOpenThread={handleThreadIndicatorClick}
-                        onReplyInThread={isReadOnly ? undefined : handleReplyInThread}
+                        onReplyInThread={isReplyClosed ? undefined : handleReplyInThread}
                         threadExpanded={Boolean(expandedThreadsByParent[message.ids.id])}
                         isThreadReply={
                           Boolean(message.social.thread) &&
@@ -1759,7 +1768,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                                 </>
                               );
                             })()}
-                            {!isReadOnly && composerOpenByParent[message.ids.id] && (
+                            {!isReplyClosed && composerOpenByParent[message.ids.id] && (
                               <form
                                 className="pt-1"
                                 style={{

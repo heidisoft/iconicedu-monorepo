@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
+import { isReviewableConversation } from '@iconicedu/shared-types';
 import { DashboardHeader } from '@iconicedu/ui-web';
 import {
   editTextMessageAction,
@@ -13,13 +14,15 @@ import {
 } from '@iconicedu/web/app/actions/messages';
 import { MessagesShellClient } from '@iconicedu/web/app/(app)/[orgSlug]/messages/messages-shell-client';
 
-import { getProfileById } from '@iconicedu/web/lib/profile/queries/profiles.query';
-import { ensureDirectMessageChannel } from '@iconicedu/web/lib/channels/actions/ensure-direct-message-channel';
+import { buildUserProfilesByIds } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
+import { ensureDirectMessage } from '@iconicedu/web/lib/channels/ensure-direct-message';
+import { CannotMessage } from '@iconicedu/web/app/(app)/[orgSlug]/dm/cannot-message';
 import {
   buildChannelByDmKey,
   buildChannelById,
 } from '@iconicedu/web/lib/channels/builders/channel.builder';
-import { isStaffObserverReadOnlyChannel } from '@iconicedu/web/lib/channels/read-only';
+import { getGroupOrigin } from '@iconicedu/web/lib/channels/group-messages';
+import { getConversationAccess } from '@iconicedu/web/lib/channels/conversation-access';
 import {
   getDashboardAccountContext,
   getDashboardProfileContext,
@@ -38,6 +41,8 @@ import {
   enableMessageSendReliability,
 } from '@iconicedu/web/flags';
 import { resolveThreadReplyFocusParams } from '@iconicedu/web/lib/messages/thread-reply-focus';
+import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
+import { channelMenuLinks } from '@iconicedu/web/app/(app)/[orgSlug]/messages/channel-menu-links';
 
 const INITIAL_MESSAGES_PAGE_SIZE = 40;
 
@@ -73,22 +78,38 @@ export default async function Page({
     }));
 
   if (!channel && currentProfileId) {
-    const profileByIdResponse = await getProfileById(supabase, channelId);
-    const dmProfile = profileByIdResponse.data;
-    if (dmProfile && dmProfile.org_id === account.org_id) {
-      const { channelId: resolvedChannelId } = await ensureDirectMessageChannel(
-        supabase,
-        account.org_id,
-        currentProfileId,
-        dmProfile.id,
-      );
-      redirect(`${dashboardPath}/dm/${resolvedChannelId}`);
+    // Someone in this workspace, from apps/api (ADR-038 4f).
+    const dmProfile = (
+      await buildUserProfilesByIds(supabase, account.org_id, [channelId])
+    ).get(channelId);
+    if (dmProfile) {
+      const opened = await ensureDirectMessage(supabase, {
+        orgId: account.org_id,
+        profileId: currentProfileId,
+        otherProfileId: dmProfile.ids.id,
+      });
+      if (!opened) return <CannotMessage homePath={dashboardPath} />;
+      redirect(`${dashboardPath}/dm/${opened.channelId}`);
     }
   }
 
   if (!channel) {
     notFound();
   }
+  const orgAccessRequest = getOrgAccess(account.org_id);
+  const accessRequest = getConversationAccess(supabase, {
+    orgId: account.org_id,
+    channelId: channel.ids.id,
+    profileId: profileResponse.data?.id ?? null,
+  });
+  const originRequest =
+    channel.basics.kind === 'group_dm' && currentProfileId
+      ? getGroupOrigin(supabase, {
+          orgId: account.org_id,
+          channelId: channel.ids.id,
+          profileId: currentProfileId,
+        })
+      : null;
   const identify = { profileId: profileResponse.data?.id ?? null };
   const [
     showCreateMessageTypeButton,
@@ -116,34 +137,17 @@ export default async function Page({
     enableMessageSendReliability.run({ identify }),
   ]);
 
-  const participantAccountIds = new Set(
-    (channel.collections.participants ?? []).map(
-      (participant) => participant.ids.accountId,
-    ),
-  );
-  const guardianChildAccountIds = new Set(
-    currentUserProfile?.kind === 'guardian'
-      ? (currentUserProfile.children?.items ?? []).map((child) => child.ids.accountId)
-      : [],
-  );
-  const hasGuardianInChannel = participantAccountIds.has(account.id);
-  const hasChildInChannel = Array.from(guardianChildAccountIds).some((childAccountId) =>
-    participantAccountIds.has(childAccountId),
-  );
-  const isSupervisedReadOnly =
-    currentUserProfile?.kind === 'guardian' &&
-    (channel.basics.kind === 'dm' || channel.basics.kind === 'group_dm') &&
-    !hasGuardianInChannel &&
-    hasChildInChannel;
-  const isStaffReadOnly = isStaffObserverReadOnlyChannel(
-    channel,
-    account.id,
-    currentUserProfile,
-  );
-
   const threadReplyFocus = resolveThreadReplyFocusParams(
     await searchParams,
     threadReplyFocusEnabled,
+  );
+  const orgAccess = await orgAccessRequest;
+  const access = await accessRequest;
+  // Staff who can edit conversations get a link to the admin editor in the ⋯ menu.
+  const headerMenuLinks = channelMenuLinks(
+    orgSlug,
+    { id: channel.ids.id, kind: channel.basics.kind },
+    orgAccess?.permissions ?? [],
   );
   return (
     <div className="flex h-[calc(100vh-1.0rem)] flex-col">
@@ -153,11 +157,15 @@ export default async function Page({
         channel={channel}
         currentUserId={profileResponse.data?.id ?? ''}
         currentUserProfile={currentUserProfile}
-        readOnly={isSupervisedReadOnly || isStaffReadOnly}
+        readOnly={!access}
+        access={access}
+        showReviewNotice={isReviewableConversation(channel.basics.kind)}
+        groupStartedFrom={await originRequest}
         showCreateMessageTypeButton={showCreateMessageTypeButton}
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}
         enableMessagePinning={showMessagePinning}
+        headerMenuLinks={headerMenuLinks}
         enableMessageSearch={showMessageSearch}
         enableScheduledSend={showScheduledSend}
         enableMessageMarkUnread={markUnreadEnabled}

@@ -1,11 +1,20 @@
+import { openingPermissions } from '@iconicedu/shared-types';
 import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
-import { SidebarProvider } from '@iconicedu/ui-web';
+import { MessageReportProvider, SidebarProvider } from '@iconicedu/ui-web';
+import { CommunityActions } from '@iconicedu/web/components/community/community-actions';
 
+import { loadFamilyContacts } from '@iconicedu/web/lib/api/family-contacts.server';
 import { SidebarShell } from '@iconicedu/web/app/(app)/[orgSlug]/sidebar-shell';
 import { buildAdminMenuSections } from '@iconicedu/web/lib/data/admin-menu-sections';
+import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions';
+import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
+import {
+  AdminMenuProvider,
+  type AdminMenuOptions,
+} from '@iconicedu/web/components/admin/admin-area-menu';
 import {
   getDashboardAccountContext,
   getDashboardFamilyViewResolution,
@@ -17,11 +26,10 @@ import {
   WEB_INCOMPLETE_ONBOARDING_LOGIN_REASON,
   WEB_INCOMPLETE_ONBOARDING_REAUTH_COOKIE,
 } from '@iconicedu/web/app/(app)/[orgSlug]/layout-auth-gate';
-import {
-  listActiveOrgSubjectCatalog,
-  mapOrgSubjectRowsToOptions,
-} from '@iconicedu/web/lib/subjects/queries/org-subject-catalog.query';
+import { getSubjectOptionsOrDefaults } from '@iconicedu/web/lib/api/subject-catalog';
 import { enableAssessments } from '@iconicedu/web/flags';
+
+import { reportMessageAction } from '@iconicedu/web/app/actions/messages';
 
 export const metadata: Metadata = {
   title: {
@@ -45,8 +53,7 @@ export default async function Layout({
 }) {
   const { orgSlug } = await params;
   const cookieStore = await cookies();
-  const { supabase, authUser, account, invite } =
-    await getDashboardAccountContext(orgSlug);
+  const { supabase, authUser, account } = await getDashboardAccountContext(orgSlug);
 
   if (
     shouldRedirectToAuthResume({
@@ -79,7 +86,6 @@ export default async function Layout({
   const { sidebarData, onboardingStatus } = await loadSidebarContext(supabase, {
     authUser,
     account,
-    familyInvite: invite,
     baseSidebarData,
     effectiveProfileRow: familyViewResolution.effectiveProfile,
     familySwitchOptions: familyViewResolution.familySwitchOptions.map((option) => ({
@@ -89,30 +95,141 @@ export default async function Layout({
     isViewingAsChild: familyViewResolution.isViewingAsChild,
     viewingAsProfileId: familyViewResolution.viewingAsProfileId,
   });
-  const subjectCatalogResponse = await listActiveOrgSubjectCatalog(
-    supabase,
-    account.org_id,
-  );
-  const subjectOptions = mapOrgSubjectRowsToOptions(subjectCatalogResponse.data);
+  const subjectOptions = await getSubjectOptionsOrDefaults(supabase, account.org_id);
   const assessmentsEnabled = await enableAssessments.run({
     identify: { profileId: familyViewResolution.effectiveProfile.id },
   });
-  const includeReports = false;
+  const paymentsEnabled = true;
+  // Guardians see booking and Billing; the API checks billing permission per family.
+  const billingEnabled =
+    Boolean(familyViewResolution.guardianProfile) &&
+    !familyViewResolution.isViewingAsChild;
+  // Staff billing operations and tutoring billing settings need payment providers.
+  const billingOperationsEnabled = paymentsEnabled;
+  // Tutors manage availability, away times and rates (TASK-029/037/038).
+  const teachingEnabled = familyViewResolution.effectiveProfile.kind === 'educator';
+  // Only parents and students request classes, and they do it from booking.
+  const classRequestsInBooking =
+    Boolean(familyViewResolution.guardianProfile) ||
+    familyViewResolution.effectiveProfile.kind === 'child';
+  // A parent's preferred currency starts their family's billing currency
+  // (ADR-035). Nobody sees a converted amount.
+  const preferredCurrencyEnabled =
+    Boolean(familyViewResolution.guardianProfile) &&
+    !familyViewResolution.isViewingAsChild;
+  // ADR-033: gifts to tutors, for families who book and for tutors.
+  const tutorGiftsEnabled = classRequestsInBooking || teachingEnabled;
+  const extraNav = [
+    ...(billingEnabled
+      ? [
+          { title: 'Book a class', url: `/${orgSlug}/book`, icon: 'book' as const },
+          { title: 'Billing', url: `/${orgSlug}/billing`, icon: 'billing' as const },
+        ]
+      : []),
+    ...(teachingEnabled
+      ? [
+          {
+            title: 'Teaching',
+            url: `/${orgSlug}/teaching`,
+            icon: 'class-schedule' as const,
+          },
+          // TASK-031: estimated pay, payable lessons and cover-ups owed.
+          { title: 'Earnings', url: `/${orgSlug}/earnings`, icon: 'billing' as const },
+        ]
+      : []),
+    // ADR-033: families send cards and gifts, tutors read them and thank them.
+    // The academy's own switch lives in its gift settings; the page says when it is off.
+    ...(tutorGiftsEnabled
+      ? [
+          {
+            title: 'Gifts',
+            url: teachingEnabled ? `/${orgSlug}/gifts?tab=received` : `/${orgSlug}/gifts`,
+            icon: 'gift' as const,
+          },
+        ]
+      : []),
+  ];
+  const navData = extraNav.length
+    ? {
+        ...sidebarData,
+        navigation: {
+          ...sidebarData.navigation,
+          navMain: [...sidebarData.navigation.navMain, ...extraNav],
+        },
+      }
+    : sidebarData;
+  // Admin menus follow the person's role permissions (Settings → Roles & permissions).
+  // The sidebar shows admin links to staff profiles only, so only they need asking.
+  const isStaff = familyViewResolution.effectiveProfile.kind === 'staff';
+  const staffAccess = isStaff ? await getOrgAccess(account.org_id) : null;
+  // With the team permissions in use, which open their areas (ADR-037).
+  const adminPermissions = staffAccess ? openingPermissions(staffAccess) : null;
+  const memberPoliciesEnabled = isStaff;
+  const isOwner = Boolean(
+    sidebarData.user.account?.access?.userRoles?.some(
+      ({ roleKey }) => roleKey === 'owner',
+    ),
+  );
+  // The API checks this again.
+  const canCreateWorkspace = isOwner;
+  // A parent's contact in the sidebar (ADR-029).
+  const familyContacts =
+    familyViewResolution.guardianProfile && !familyViewResolution.isViewingAsChild
+      ? await loadFamilyContacts(
+          supabase,
+          account.org_id,
+          familyViewResolution.guardianProfile,
+        )
+      : [];
+  const adminCan = adminPermissionCheck(adminPermissions);
+  const adminMenu: AdminMenuOptions = {
+    basePath: `/${orgSlug}`,
+    payments: paymentsEnabled,
+    billingOperations: billingOperationsEnabled,
+    memberPolicies: memberPoliciesEnabled,
+    assessments: assessmentsEnabled,
+    teamsPage: !staffAccess || staffAccess.permissions.includes('users.view'),
+    permissions: adminPermissions,
+    rolePermissions: staffAccess?.permissions ?? null,
+  };
 
   return (
     <SidebarProvider>
       <SidebarShell
-        data={sidebarData}
+        data={navData}
         initialOnboardingStatus={onboardingStatus}
+        bookingEnabledForGuardian={billingEnabled}
+        classRequestsInBooking={classRequestsInBooking}
         isPersonaSwitchEnabled
         isPersonaAddEnabled
         adminSections={buildAdminMenuSections(`/${orgSlug}`, {
-          includeReports,
           includeAssessments: assessmentsEnabled,
+          includeBillingOperations: billingOperationsEnabled,
+          includePaymentSettings: paymentsEnabled,
+          includeMemberPolicies: memberPoliciesEnabled,
+          can: adminCan,
         })}
+        adminMenu={adminMenu}
+        canCreateWorkspace={canCreateWorkspace}
         subjectOptions={subjectOptions}
+        teachingEnabled={teachingEnabled}
+        preferredCurrencyEnabled={preferredCurrencyEnabled}
+        familyContacts={familyContacts}
       >
-        {children}
+        <AdminMenuProvider value={adminMenu}>
+          <MessageReportProvider reportMessage={reportMessageAction}>
+            <CommunityActions
+              basePath={`/${orgSlug}`}
+              canBlock={
+                !familyViewResolution.isViewingAsChild &&
+                familyViewResolution.effectiveProfile.kind !== 'child'
+              }
+              canPublish={Boolean(adminPermissions?.includes('community.moderate'))}
+            >
+              {children}
+            </CommunityActions>
+          </MessageReportProvider>
+        </AdminMenuProvider>
       </SidebarShell>
     </SidebarProvider>
   );

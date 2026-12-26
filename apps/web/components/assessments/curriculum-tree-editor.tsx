@@ -25,7 +25,10 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
 } from '@iconicedu/ui-web';
+import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
 import {
   BookMarked,
   Check,
@@ -37,12 +40,15 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+import { AdminPageHeading } from '@iconicedu/web/components/admin/admin-page-layout';
 import { useConfirm } from './confirm-dialog';
 
 interface Props {
   subject: AssessmentSubjectVM;
   domains: AssessmentDomainVM[];
   orgId: string;
+  /** Link back to the curriculum list, shown above the heading. */
+  back?: { href: string; label: string };
 }
 
 const GRADES = Array.from({ length: 12 }, (_, i) => i + 1);
@@ -53,7 +59,12 @@ function getApi() {
   return createAssessmentApiClient(createSupabaseBrowserClient());
 }
 
-export function CurriculumTreeEditor({ subject, domains: initialDomains, orgId }: Props) {
+export function CurriculumTreeEditor({
+  subject,
+  domains: initialDomains,
+  orgId,
+  back,
+}: Props) {
   const [domains, setDomains] = useState(initialDomains);
   const [addDomainOpen, setAddDomainOpen] = useState(false);
   const [newDomainName, setNewDomainName] = useState('');
@@ -109,30 +120,32 @@ export function CurriculumTreeEditor({ subject, domains: initialDomains, orgId }
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Subject title + reactive subtitle */}
-      <div className="flex items-center gap-3">
-        {subject.icon && (
-          <div
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-2xl"
-            style={{ backgroundColor: subject.color ? `${subject.color}20` : undefined }}
-          >
-            {subject.icon}
-          </div>
-        )}
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-semibold tracking-tight">{subject.name}</h1>
-            <Badge variant="secondary" className="gap-1 shrink-0">
-              <Pencil className="h-3 w-3" /> Editing
-            </Badge>
-          </div>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            {selectedGrade !== null ? `Grade ${selectedGrade} · ` : ''}
-            {visibleDomains.length} domain{visibleDomains.length !== 1 ? 's' : ''} ·{' '}
-            {visibleSkillCount} skill{visibleSkillCount !== 1 ? 's' : ''}
-          </p>
-        </div>
-      </div>
+      <AdminPageHeading
+        back={back}
+        icon={
+          subject.icon ? (
+            <span
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-2xl"
+              style={{
+                backgroundColor: subject.color ? `${subject.color}20` : undefined,
+              }}
+            >
+              {subject.icon}
+            </span>
+          ) : undefined
+        }
+        title={subject.name}
+        badges={
+          <Badge variant="secondary" className="gap-1 shrink-0">
+            <Pencil className="h-3 w-3" /> Editing
+          </Badge>
+        }
+        description={`${selectedGrade !== null ? `Grade ${selectedGrade} · ` : ''}${
+          visibleDomains.length
+        } domain${visibleDomains.length !== 1 ? 's' : ''} · ${visibleSkillCount} skill${
+          visibleSkillCount !== 1 ? 's' : ''
+        }`}
+      />
 
       {/* Toolbar */}
       <div className="flex items-center justify-between gap-3">
@@ -656,36 +669,22 @@ function SkillRow({ skill, allSkills, orgId, onDelete, onUpdate }: SkillRowProps
         </div>
 
         {/* Actions — visible on hover */}
-        <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-7 w-7"
-            title="Set prerequisites"
-            onClick={openPrereq}
-          >
-            <Link2 className="h-3.5 w-3.5" />
-          </Button>
-
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-7 w-7"
-            title="Edit skill"
-            onClick={openEdit}
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-            title="Delete skill"
-            onClick={onDelete}
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
-        </div>
+        <AdminRowActions
+          name={skill.name}
+          editTitle="Edit skill"
+          onEdit={openEdit}
+          className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100"
+        >
+          <DropdownMenuItem onSelect={openPrereq}>
+            <Link2 className="size-4" />
+            Set prerequisites
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+            <Trash2 className="size-4" />
+            Delete
+          </DropdownMenuItem>
+        </AdminRowActions>
       </div>
 
       {/* Edit dialog */}

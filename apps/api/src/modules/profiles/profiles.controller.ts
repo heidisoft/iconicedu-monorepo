@@ -1,8 +1,21 @@
 import type {
+  ChildProfileSaveInput,
+  EducatorProfileSaveInput,
   ProfileSettingsInput,
   ProfileSettingsSectionInput,
+  StaffProfileSaveInput,
 } from '@iconicedu/shared-types';
+import {
+  ProfileSelfServiceService,
+  type ProfileAvatarInput,
+  type ProfileBasicsInput,
+  type ProfilePreferencesInput,
+  type EducatorAvailabilityInput,
+  type OnboardingStudentInput,
+  type OnboardingTeachingInput,
+} from './profile-self-service.service';
 import { ProfileSettingsService } from './profile-settings.service';
+import { ProfileViewsService } from './profile-views.service';
 import { TimezoneLocationService } from './timezone-location.service';
 import { UpdateProfileLocationDto } from './dto/update-profile-location.dto';
 import {
@@ -31,7 +44,154 @@ export class ProfilesController {
     private readonly profileSettingsService: ProfileSettingsService,
     private readonly profilesService: ProfilesService,
     private readonly timezoneLocationService: TimezoneLocationService,
+    private readonly selfService: ProfileSelfServiceService,
+    private readonly profileViews: ProfileViewsService,
   ) {}
+
+  /**
+   * People's profiles as the apps show them, each with its kind's details, in place
+   * of the web's profile builders (ADR-038 phase 4c). Row-level security decides.
+   */
+  @Post('views')
+  @UseGuards(AuthGuard)
+  views(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { profileIds?: unknown; orgId?: unknown },
+  ) {
+    return this.profileViews.byIds(
+      extractBearerToken(req.headers.authorization),
+      body ?? {},
+    );
+  }
+
+  // The web sidebar's profile editors (ADR-038 phase 3b). Row-level security decides.
+  @Put(':id/basics')
+  @UseGuards(AuthGuard)
+  saveBasics(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ProfileBasicsInput,
+  ) {
+    return this.selfService.saveBasics(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  @Put(':id/preferences')
+  @UseGuards(AuthGuard)
+  savePreferences(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ProfilePreferencesInput,
+  ) {
+    return this.selfService.savePreferences(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  @Put(':id/avatar')
+  @UseGuards(AuthGuard)
+  setAvatar(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ProfileAvatarInput,
+  ) {
+    return this.selfService.setAvatar(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  @Put(':id/staff-details')
+  @UseGuards(AuthGuard)
+  saveStaffDetails(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: StaffProfileSaveInput,
+  ) {
+    return this.selfService.saveStaffDetails(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  @Put(':id/child-details')
+  @UseGuards(AuthGuard)
+  saveChildDetails(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ChildProfileSaveInput,
+  ) {
+    return this.selfService.saveChildDetails(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  @Put(':id/educator-details')
+  @UseGuards(AuthGuard)
+  saveEducatorDetails(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: EducatorProfileSaveInput,
+  ) {
+    return this.selfService.saveEducatorDetails(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  /** Mobile onboarding's student step (ADR-038 phase 3c). */
+  @Put(':id/onboarding/student')
+  @UseGuards(AuthGuard)
+  saveOnboardingStudent(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: OnboardingStudentInput,
+  ) {
+    return this.selfService.saveOnboardingStudent(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  /** Mobile onboarding's subjects-and-grades step (ADR-038 phase 3c). */
+  @Put(':id/onboarding/teaching')
+  @UseGuards(AuthGuard)
+  saveOnboardingTeaching(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: OnboardingTeachingInput,
+  ) {
+    return this.selfService.saveOnboardingTeaching(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  @Put(':id/educator-availability')
+  @UseGuards(AuthGuard)
+  saveEducatorAvailability(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: EducatorAvailabilityInput,
+  ) {
+    return this.selfService.saveEducatorAvailability(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
 
   @Get('location-hint')
   @UseGuards(AuthGuard)
@@ -162,6 +322,20 @@ export class ProfilesController {
     return this.profileSettingsService.remove(
       extractBearerToken(req.headers.authorization),
       id,
+    );
+  }
+
+  @Put(':id/preferred-currency')
+  @UseGuards(AuthGuard)
+  updatePreferredCurrency(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { currency?: string | null },
+  ) {
+    return this.profilesService.updatePreferredCurrency(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body?.currency ?? null,
     );
   }
 

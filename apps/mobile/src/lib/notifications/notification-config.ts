@@ -17,6 +17,10 @@ export type NotificationConfig = {
     messageId?: string | null;
     /** True for thread-reply notifications, which open and highlight the reply. */
     threadReply?: boolean;
+    /** Billing notices: `?family=…&items=…&classroom=…` for the Billing screen. */
+    billingQuery?: string | null;
+    /** Where the notice leads on the web; known in the inbox, not in a push. */
+    actionHref?: string;
   }) => string;
 };
 
@@ -64,7 +68,51 @@ const feedbackNotificationConfig: NotificationConfig = {
       : '/(app)/(tabs)/inbox',
 };
 
+/** TASK-025: billing notices open Billing with the notice's items preselected. */
+const billingNotificationConfig: NotificationConfig = {
+  label: 'Billing',
+  getRoute: ({ billingQuery }) => {
+    // TASK-031: a tutor's earnings statement opens Earnings on its month.
+    const query = new URLSearchParams(
+      billingQuery?.startsWith('?') ? billingQuery.slice(1) : '',
+    );
+    const earningsMonth = query.get('earningsMonth');
+    if (earningsMonth)
+      return `/(app)/earnings?month=${encodeURIComponent(earningsMonth)}`;
+    // A decision opens the tutor's rates or cancellation terms. Staff review
+    // requests on the web, so theirs opens the notice itself.
+    const tutorRate = query.get('tutorRate');
+    if (tutorRate)
+      return tutorRate === 'submitted'
+        ? '/(app)/(tabs)/inbox'
+        : '/(app)/teaching?tab=rates';
+    const cancellationTerms = query.get('cancellationTerms');
+    if (cancellationTerms)
+      return cancellationTerms === 'submitted'
+        ? '/(app)/(tabs)/inbox'
+        : '/(app)/teaching?tab=cancellations';
+    return billingQuery && billingQuery.startsWith('?')
+      ? `/(app)/billing${billingQuery}`
+      : '/(app)/billing';
+  },
+};
+
+/** A community notice: the post that is up, or what is waiting for the person. */
+const communityNotificationConfig: NotificationConfig = {
+  label: 'Community',
+  getRoute: ({ actionHref = '', channelId }) => {
+    if (actionHref.endsWith('/community') && !actionHref.includes('/admin/')) {
+      return '/(app)/community';
+    }
+    if (actionHref.includes('/c/') && channelId) return `/(app)/channel/${channelId}`;
+    // Moderators decide on the web; a push opens the notice itself.
+    return '/(app)/(tabs)/inbox';
+  },
+};
+
 export const NOTIFICATION_REGISTRY: Record<string, NotificationConfig> = {
+  billing: billingNotificationConfig,
+  'community.notice': communityNotificationConfig,
   'message.posted': messageNotificationConfig,
   'message.mentioned': messageNotificationConfig,
   'message.thread_reply.posted': messageNotificationConfig,

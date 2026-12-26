@@ -131,20 +131,34 @@ ON CONFLICT DO NOTHING;
 -- Data for Name: profiles; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
-INSERT INTO "public"."profiles" ("id", "org_id", "account_id", "kind", "display_name", "first_name", "last_name", "bio", "avatar_source", "avatar_url", "avatar_seed", "avatar_updated_at", "timezone", "locale", "languages_spoken", "status", "country_code", "country_name", "region", "city", "postal_code", "notes_internal", "lead_source", "ui_theme_key", "created_at", "created_by", "updated_at", "updated_by", "deleted_at", "deleted_by") VALUES
-('26c8d9a4-75d1-4945-8de1-6f1006af8471', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'e093d55a-1ef6-4fd2-a4a7-3eb598647472', 'child', 'Kayla S', 'Kayla', 'Sawyer', NULL, 'seed', NULL, 'e093d55a-1ef6-4fd2-a4a7-3eb598647472', NULL, 'America/New_York', 'en-US', NULL, 'active', 'US', 'United States', 'New York', 'New York', '10314', NULL, NULL, 'orange', '2026-03-21 08:37:35.178316+00', '66bd5628-af1e-4bf4-9263-e0f097d388bd', '2026-03-21 08:37:35.178316+00', '66bd5628-af1e-4bf4-9263-e0f097d388bd', NULL, NULL),
-('bc6c30e6-0166-45cf-8f97-e7cfb08f4d88', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', 'staff', 'Marc F', 'Marc', 'Fielding', NULL, 'seed', NULL, 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', '2026-03-20 20:50:20.464+00', 'America/New_York', 'en-US', NULL, 'active', 'US', 'United States', 'New York', 'New York', '10314', NULL, NULL, 'teal', '2026-03-20 20:49:51.911664+00', NULL, '2026-03-20 20:50:43.972179+00', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', NULL, NULL),
-('18a0252b-e80e-41ac-a280-b330290d5c5e', '6d121c93-6deb-4130-8fb0-fb449999d21b', '3360e33b-7423-4007-8aee-73301da2aa95', 'child', 'Linda A', 'Linda', 'Ayers', NULL, 'seed', NULL, '3360e33b-7423-4007-8aee-73301da2aa95', NULL, 'Australia/Sydney', 'en-US', NULL, 'active', 'AU', 'Australia', 'New South Wales', 'Sydney', 'QLD', NULL, NULL, 'sky', '2026-03-21 08:43:19.265655+00', 'efb4fd26-82fa-45b8-a27c-f717a1749c87', '2026-03-21 08:43:19.265655+00', 'efb4fd26-82fa-45b8-a27c-f717a1749c87', NULL, NULL),
-('31e0ac04-7de8-470b-8025-9f4c95913330', '6d121c93-6deb-4130-8fb0-fb449999d21b', '66bd5628-af1e-4bf4-9263-e0f097d388bd', 'guardian', 'Lura H', 'Lura', 'Hines', NULL, 'seed', NULL, '66bd5628-af1e-4bf4-9263-e0f097d388bd', NULL, 'America/New_York', 'en-US', NULL, 'invited', 'US', 'United States', 'New York', 'New York', '10314', NULL, NULL, 'pink', '2026-03-20 20:51:59.259089+00', NULL, '2026-03-20 20:54:33.90302+00', '66bd5628-af1e-4bf4-9263-e0f097d388bd', NULL, NULL),
-('cdfb63cf-5603-455a-a7b8-a989256a1245', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'a88a0043-b643-4572-8093-ab690ea975b8', 'child', 'Scott S', 'Scott', 'Sawyer', NULL, 'seed', NULL, 'a88a0043-b643-4572-8093-ab690ea975b8', NULL, 'America/New_York', 'en-US', NULL, 'active', 'US', 'United States', 'New York', 'New York', '10314', NULL, NULL, 'rose', '2026-03-20 20:55:32.607518+00', '66bd5628-af1e-4bf4-9263-e0f097d388bd', '2026-03-20 20:55:32.607518+00', '66bd5628-af1e-4bf4-9263-e0f097d388bd', NULL, NULL),
-('f2006be7-2563-40fe-ade4-8d3561e0877e', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'af53337b-4f36-43cc-b4ee-10e327eba042', 'child', 'Andrea S', 'Andrea', 'Sawyer', NULL, 'seed', NULL, 'af53337b-4f36-43cc-b4ee-10e327eba042', NULL, 'America/New_York', 'en-US', NULL, 'active', 'US', 'United States', 'New York', 'New York', '10314', NULL, NULL, 'red', '2026-03-20 20:56:21.584922+00', '66bd5628-af1e-4bf4-9263-e0f097d388bd', '2026-03-20 20:56:21.584922+00', '66bd5628-af1e-4bf4-9263-e0f097d388bd', NULL, NULL),
-('20153b53-c8b9-4558-8472-146bedb9f76b', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'bc1fbf5e-cdd7-4244-adda-2cbd666433be', 'educator', 'Denise R', 'Denise', 'Rowe', NULL, 'seed', NULL, 'bc1fbf5e-cdd7-4244-adda-2cbd666433be', NULL, 'Asia/Colombo', 'en-US', NULL, 'invited', 'LK', 'Sri Lanka', 'Western Province', 'Negombo', '00200', NULL, NULL, 'teal', '2026-03-20 20:56:57.939978+00', NULL, '2026-03-20 20:58:15.625272+00', 'bc1fbf5e-cdd7-4244-adda-2cbd666433be', NULL, NULL),
-('f59bebaa-0e3b-4fd7-8f75-f23e1913d23b', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'c107a6b5-730c-4b71-87a8-2d629268d5de', 'educator', 'Barbara Y', 'Barbara', 'Yuen', NULL, 'seed', NULL, 'c107a6b5-730c-4b71-87a8-2d629268d5de', NULL, 'America/Los_Angeles', 'en-US', NULL, 'invited', 'US', 'United States', 'California', 'Los Angeles', '90014', NULL, NULL, 'teal', '2026-03-20 20:59:06.334471+00', NULL, '2026-03-20 21:01:52.026655+00', 'c107a6b5-730c-4b71-87a8-2d629268d5de', NULL, NULL),
-('ca5949ee-ce1e-4290-9a7d-7e66d6cce106', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'e11bc035-57c9-4c7f-8190-a598edd44e48', 'staff', 'Harold B', 'Harold', 'Blount', NULL, 'seed', NULL, 'e11bc035-57c9-4c7f-8190-a598edd44e48', NULL, 'Asia/Colombo', 'en-US', NULL, 'invited', 'LK', 'Sri Lanka', 'Western Province', 'Colombo', '00200', NULL, NULL, 'teal', '2026-03-20 21:02:41.350466+00', NULL, '2026-03-20 21:04:07.527619+00', 'e11bc035-57c9-4c7f-8190-a598edd44e48', NULL, NULL),
-('07749528-7ac5-428e-8c07-82a3e3d25c80', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'efb4fd26-82fa-45b8-a27c-f717a1749c87', 'guardian', 'Jessica K', 'Jessica', 'Klein', NULL, 'seed', NULL, 'efb4fd26-82fa-45b8-a27c-f717a1749c87', NULL, 'Australia/Sydney', 'en-US', NULL, 'invited', 'AU', 'Australia', 'New South Wales', 'Sydney', 'QLD', NULL, NULL, 'stone', '2026-03-20 21:06:42.04359+00', NULL, '2026-03-20 21:09:29.061506+00', 'efb4fd26-82fa-45b8-a27c-f717a1749c87', NULL, NULL),
-('0068cfbc-7abb-4c7d-8312-78c6fe3ddbbe', '6d121c93-6deb-4130-8fb0-fb449999d21b', '50091f02-bb35-43e7-846f-e2334e0e11a6', 'child', 'James D', 'James', 'Doyle', NULL, 'seed', NULL, '50091f02-bb35-43e7-846f-e2334e0e11a6', NULL, 'Australia/Sydney', 'en-US', NULL, 'active', 'AU', 'Australia', 'New South Wales', 'Sydney', 'QLD', NULL, NULL, 'cyan', '2026-03-20 21:10:11.382006+00', 'efb4fd26-82fa-45b8-a27c-f717a1749c87', '2026-03-20 21:10:11.382006+00', 'efb4fd26-82fa-45b8-a27c-f717a1749c87', NULL, NULL),
-('0e173213-a421-4a4f-a09d-702b5180e857', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'afbcd7fe-92d6-48ad-9538-8a2aa392ed84', 'system', 'System', 'System', NULL, NULL, 'seed', NULL, 'system:6d121c93-6deb-4130-8fb0-fb449999d21b:293c2bed-df71-4480-a52b-2ab1d75f2569', NULL, 'UTC', NULL, NULL, 'active', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'green', '2026-03-20 21:15:22.757+00', NULL, '2026-03-20 21:15:22.757+00', NULL, NULL, NULL)
+INSERT INTO "public"."profiles" ("id", "org_id", "account_id", "kind", "display_name", "first_name", "last_name", "bio", "avatar_source", "avatar_url", "avatar_seed", "avatar_updated_at", "timezone", "locale", "languages_spoken", "status", "country_code", "country_name", "region", "ui_theme_key", "created_at", "created_by", "updated_at", "updated_by", "deleted_at", "deleted_by") VALUES
+('26c8d9a4-75d1-4945-8de1-6f1006af8471', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'e093d55a-1ef6-4fd2-a4a7-3eb598647472', 'child', 'Kayla S', 'Kayla', 'Sawyer', NULL, 'seed', NULL, 'e093d55a-1ef6-4fd2-a4a7-3eb598647472', NULL, 'America/New_York', 'en-US', NULL, 'active', 'US', 'United States', 'New York', 'orange', '2026-03-21 08:37:35.178316+00', '66bd5628-af1e-4bf4-9263-e0f097d388bd', '2026-03-21 08:37:35.178316+00', '66bd5628-af1e-4bf4-9263-e0f097d388bd', NULL, NULL),
+('bc6c30e6-0166-45cf-8f97-e7cfb08f4d88', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', 'staff', 'Marc F', 'Marc', 'Fielding', NULL, 'seed', NULL, 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', '2026-03-20 20:50:20.464+00', 'America/New_York', 'en-US', NULL, 'active', 'US', 'United States', 'New York', 'teal', '2026-03-20 20:49:51.911664+00', NULL, '2026-03-20 20:50:43.972179+00', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', NULL, NULL),
+('18a0252b-e80e-41ac-a280-b330290d5c5e', '6d121c93-6deb-4130-8fb0-fb449999d21b', '3360e33b-7423-4007-8aee-73301da2aa95', 'child', 'Linda A', 'Linda', 'Ayers', NULL, 'seed', NULL, '3360e33b-7423-4007-8aee-73301da2aa95', NULL, 'Australia/Sydney', 'en-US', NULL, 'active', 'AU', 'Australia', 'New South Wales', 'sky', '2026-03-21 08:43:19.265655+00', 'efb4fd26-82fa-45b8-a27c-f717a1749c87', '2026-03-21 08:43:19.265655+00', 'efb4fd26-82fa-45b8-a27c-f717a1749c87', NULL, NULL),
+('31e0ac04-7de8-470b-8025-9f4c95913330', '6d121c93-6deb-4130-8fb0-fb449999d21b', '66bd5628-af1e-4bf4-9263-e0f097d388bd', 'guardian', 'Lura H', 'Lura', 'Hines', NULL, 'seed', NULL, '66bd5628-af1e-4bf4-9263-e0f097d388bd', NULL, 'America/New_York', 'en-US', NULL, 'invited', 'US', 'United States', 'New York', 'pink', '2026-03-20 20:51:59.259089+00', NULL, '2026-03-20 20:54:33.90302+00', '66bd5628-af1e-4bf4-9263-e0f097d388bd', NULL, NULL),
+('cdfb63cf-5603-455a-a7b8-a989256a1245', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'a88a0043-b643-4572-8093-ab690ea975b8', 'child', 'Scott S', 'Scott', 'Sawyer', NULL, 'seed', NULL, 'a88a0043-b643-4572-8093-ab690ea975b8', NULL, 'America/New_York', 'en-US', NULL, 'active', 'US', 'United States', 'New York', 'rose', '2026-03-20 20:55:32.607518+00', '66bd5628-af1e-4bf4-9263-e0f097d388bd', '2026-03-20 20:55:32.607518+00', '66bd5628-af1e-4bf4-9263-e0f097d388bd', NULL, NULL),
+('f2006be7-2563-40fe-ade4-8d3561e0877e', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'af53337b-4f36-43cc-b4ee-10e327eba042', 'child', 'Andrea S', 'Andrea', 'Sawyer', NULL, 'seed', NULL, 'af53337b-4f36-43cc-b4ee-10e327eba042', NULL, 'America/New_York', 'en-US', NULL, 'active', 'US', 'United States', 'New York', 'red', '2026-03-20 20:56:21.584922+00', '66bd5628-af1e-4bf4-9263-e0f097d388bd', '2026-03-20 20:56:21.584922+00', '66bd5628-af1e-4bf4-9263-e0f097d388bd', NULL, NULL),
+('20153b53-c8b9-4558-8472-146bedb9f76b', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'bc1fbf5e-cdd7-4244-adda-2cbd666433be', 'educator', 'Denise R', 'Denise', 'Rowe', NULL, 'seed', NULL, 'bc1fbf5e-cdd7-4244-adda-2cbd666433be', NULL, 'Asia/Colombo', 'en-US', NULL, 'invited', 'LK', 'Sri Lanka', 'Western Province', 'teal', '2026-03-20 20:56:57.939978+00', NULL, '2026-03-20 20:58:15.625272+00', 'bc1fbf5e-cdd7-4244-adda-2cbd666433be', NULL, NULL),
+('f59bebaa-0e3b-4fd7-8f75-f23e1913d23b', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'c107a6b5-730c-4b71-87a8-2d629268d5de', 'educator', 'Barbara Y', 'Barbara', 'Yuen', NULL, 'seed', NULL, 'c107a6b5-730c-4b71-87a8-2d629268d5de', NULL, 'America/Los_Angeles', 'en-US', NULL, 'invited', 'US', 'United States', 'California', 'teal', '2026-03-20 20:59:06.334471+00', NULL, '2026-03-20 21:01:52.026655+00', 'c107a6b5-730c-4b71-87a8-2d629268d5de', NULL, NULL),
+('ca5949ee-ce1e-4290-9a7d-7e66d6cce106', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'e11bc035-57c9-4c7f-8190-a598edd44e48', 'staff', 'Harold B', 'Harold', 'Blount', NULL, 'seed', NULL, 'e11bc035-57c9-4c7f-8190-a598edd44e48', NULL, 'Asia/Colombo', 'en-US', NULL, 'invited', 'LK', 'Sri Lanka', 'Western Province', 'teal', '2026-03-20 21:02:41.350466+00', NULL, '2026-03-20 21:04:07.527619+00', 'e11bc035-57c9-4c7f-8190-a598edd44e48', NULL, NULL),
+('07749528-7ac5-428e-8c07-82a3e3d25c80', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'efb4fd26-82fa-45b8-a27c-f717a1749c87', 'guardian', 'Jessica K', 'Jessica', 'Klein', NULL, 'seed', NULL, 'efb4fd26-82fa-45b8-a27c-f717a1749c87', NULL, 'Australia/Sydney', 'en-US', NULL, 'invited', 'AU', 'Australia', 'New South Wales', 'stone', '2026-03-20 21:06:42.04359+00', NULL, '2026-03-20 21:09:29.061506+00', 'efb4fd26-82fa-45b8-a27c-f717a1749c87', NULL, NULL),
+('0068cfbc-7abb-4c7d-8312-78c6fe3ddbbe', '6d121c93-6deb-4130-8fb0-fb449999d21b', '50091f02-bb35-43e7-846f-e2334e0e11a6', 'child', 'James D', 'James', 'Doyle', NULL, 'seed', NULL, '50091f02-bb35-43e7-846f-e2334e0e11a6', NULL, 'Australia/Sydney', 'en-US', NULL, 'active', 'AU', 'Australia', 'New South Wales', 'cyan', '2026-03-20 21:10:11.382006+00', 'efb4fd26-82fa-45b8-a27c-f717a1749c87', '2026-03-20 21:10:11.382006+00', 'efb4fd26-82fa-45b8-a27c-f717a1749c87', NULL, NULL),
+('0e173213-a421-4a4f-a09d-702b5180e857', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'afbcd7fe-92d6-48ad-9538-8a2aa392ed84', 'system', 'System', 'System', NULL, NULL, 'seed', NULL, 'system:6d121c93-6deb-4130-8fb0-fb449999d21b:293c2bed-df71-4480-a52b-2ab1d75f2569', NULL, 'UTC', NULL, NULL, 'active', NULL, NULL, NULL, 'green', '2026-03-20 21:15:22.757+00', NULL, '2026-03-20 21:15:22.757+00', NULL, NULL, NULL)
 ON CONFLICT DO NOTHING;
+
+-- City and postal code are private to the person and their guardians.
+INSERT INTO "public"."profile_private_details" ("profile_id", "org_id", "city", "postal_code") VALUES
+	('26c8d9a4-75d1-4945-8de1-6f1006af8471', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'New York', '10314'),
+	('bc6c30e6-0166-45cf-8f97-e7cfb08f4d88', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'New York', '10314'),
+	('18a0252b-e80e-41ac-a280-b330290d5c5e', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'Sydney', 'QLD'),
+	('31e0ac04-7de8-470b-8025-9f4c95913330', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'New York', '10314'),
+	('cdfb63cf-5603-455a-a7b8-a989256a1245', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'New York', '10314'),
+	('f2006be7-2563-40fe-ade4-8d3561e0877e', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'New York', '10314'),
+	('20153b53-c8b9-4558-8472-146bedb9f76b', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'Negombo', '00200'),
+	('f59bebaa-0e3b-4fd7-8f75-f23e1913d23b', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'Los Angeles', '90014'),
+	('ca5949ee-ce1e-4290-9a7d-7e66d6cce106', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'Colombo', '00200'),
+	('07749528-7ac5-428e-8c07-82a3e3d25c80', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'Sydney', 'QLD'),
+	('0068cfbc-7abb-4c7d-8312-78c6fe3ddbbe', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'Sydney', 'QLD');
 
 
 
@@ -1253,3 +1267,186 @@ ON CONFLICT DO NOTHING;
 -- ---------------------------------------------------------------------------
 
 RESET ALL;
+
+-- ---------------------------------------------------------------------------
+-- TUTORING BOOKING AND BILLING SEED DATA (local testing)
+-- ---------------------------------------------------------------------------
+-- Org: ICONIC Academy (6d121c93-6deb-4130-8fb0-fb449999d21b)
+--
+-- Makes the two seeded tutors bookable, so Explore Classes offers "Book a class
+-- now" for their subjects and keeps the request form for the rest:
+--   Denise R  (Asia/Colombo)        Math, Science                  Grades 1-4, 6-9
+--   Barbara Y (America/Los_Angeles) English Language Arts, Study Skills  Grades 1-12
+-- Social Studies, Computer Science, Test Prep, Languages and Arts have no tutor,
+-- so they stay request-only.
+--
+-- Offerings:
+--   * Organization-wide (Math, Science, Study Skills): lesson credit, paid at
+--     Stripe Checkout. Families choose the first lesson, the rest of the month,
+--     or this and next month.
+--   * English Language Arts: pay after lessons (no checkout).
+-- Prices: subject rate $40 per 60-minute lesson plus a $5 organization margin.
+--
+-- Payment gateway: no provider row is seeded. A Stripe connected account id
+-- belongs to one Stripe platform account, so connect your own test account from
+-- Admin -> Billing settings (see docs/operations/tutoring-booking-billing.md,
+-- "Local Testing With Stripe Test Mode"). Pay-after and credit bookings work
+-- without Stripe.
+--
+-- Billing staff: Marc F (owner) and Harold B (staff1).
+-- Guardians who can book: Lura H (guardian1) and Jessica K (guardian2).
+-- Password for every seed user: Seed123!
+-- ---------------------------------------------------------------------------
+
+-- One-to-one weekly hours. Hours are in each tutor's own timezone and wide
+-- enough that a family in any US timezone sees open times.
+UPDATE public.educator_availabilities
+   SET class_types = '{one-one}',
+       weekly_commitment = '20',
+       availability = '{"Mon": [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21], "Tue": [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21], "Wed": [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21], "Thu": [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21], "Fri": [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21], "Sat": [8, 9, 10, 11, 12, 13], "Sun": []}'
+ WHERE org_id = '6d121c93-6deb-4130-8fb0-fb449999d21b'
+   AND profile_id IN ('20153b53-c8b9-4558-8472-146bedb9f76b', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b');
+
+-- A second subject for each tutor.
+INSERT INTO public.educator_profile_subjects (id, org_id, profile_id, subject, created_by) VALUES
+  ('b1000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', '20153b53-c8b9-4558-8472-146bedb9f76b', 'Science',      'bc1fbf5e-cdd7-4244-adda-2cbd666433be'),
+  ('b1000000-0000-0000-0000-000000000002', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b', 'Study Skills', 'c107a6b5-730c-4b71-87a8-2d629268d5de')
+ON CONFLICT DO NOTHING;
+
+-- Who may run billing operations and staff bookings.
+INSERT INTO public.org_billing_staff (org_id, account_id) VALUES
+  ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c'),
+  ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'e11bc035-57c9-4c7f-8190-a598edd44e48')
+ON CONFLICT DO NOTHING;
+
+-- Billing settings. A 2-day new-class notice keeps the first bookable lesson close.
+INSERT INTO public.org_billing_settings (id, org_id, effective_from, currency, billing_timezone, new_class_notice_days, created_by_account_id) VALUES
+  ('b2000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', '2026-01-01', 'USD', 'America/New_York', 2, 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+ON CONFLICT DO NOTHING;
+
+-- Class offerings: organization-wide lesson credit, and pay-after for English Language Arts.
+INSERT INTO public.tutoring_class_offerings (
+  id, org_id, subject_id, effective_from, duration_minutes, base_minutes, booking_horizon_weeks,
+  min_notice_hours, new_class_notice_days, default_payment_option, allowed_first_purchases,
+  default_first_purchase, created_by_account_id
+) VALUES
+  ('b3000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', NULL,
+   '2026-01-01', 60, 60, 8, 24, 2, 'lesson_credit',
+   '{first_lesson,rest_of_month,this_and_next_month}', 'rest_of_month',
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c'),
+  ('b3000000-0000-0000-0000-000000000002', '6d121c93-6deb-4130-8fb0-fb449999d21b', '3d320137-d9a4-4242-b007-250508d6253c',
+   '2026-01-01', 60, 60, 8, 24, 2, 'pay_after',
+   '{first_lesson}', 'first_lesson',
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+ON CONFLICT DO NOTHING;
+
+-- Classroom defaults (Settings → Classrooms): booked classrooms meet on Zoom.
+INSERT INTO public.org_classroom_defaults (org_id, meeting_provider, updated_by)
+VALUES ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'zoom', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+ON CONFLICT DO NOTHING;
+
+-- Prices: $40 per lesson for each bookable subject plus a fixed $5 margin.
+INSERT INTO public.tutoring_pricing_settings (id, org_id, subject_id, kind, currency, effective_from, amount, margin_unit, created_at) VALUES
+  ('b4000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', '391c8024-5fd4-41ce-afd2-8b2cd90cf22e', 'subject_rate', 'USD', '2026-01-01', 4000, NULL, '2026-01-01'),
+  ('b4000000-0000-0000-0000-000000000002', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'dd461b96-6bb0-4cba-9447-dd940745677e', 'subject_rate', 'USD', '2026-01-01', 4000, NULL, '2026-01-01'),
+  ('b4000000-0000-0000-0000-000000000003', '6d121c93-6deb-4130-8fb0-fb449999d21b', '3d320137-d9a4-4242-b007-250508d6253c', 'subject_rate', 'USD', '2026-01-01', 4000, NULL, '2026-01-01'),
+  ('b4000000-0000-0000-0000-000000000004', '6d121c93-6deb-4130-8fb0-fb449999d21b', '59423a61-6742-4783-b349-3eba6c5e976c', 'subject_rate', 'USD', '2026-01-01', 4000, NULL, '2026-01-01'),
+  ('b4000000-0000-0000-0000-000000000005', '6d121c93-6deb-4130-8fb0-fb449999d21b', NULL,                                   'organization_margin', 'USD', '2026-01-01', 500, 'fixed', '2026-01-01')
+ON CONFLICT DO NOTHING;
+
+-- The range staff may approve per-tutor rates within.
+INSERT INTO public.tutoring_rate_bounds (id, org_id, currency, effective_from, minimum, maximum) VALUES
+  ('b5000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'USD', '2026-01-01', 2000, 8000)
+ON CONFLICT DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- PAY AND PRICING EXAMPLES (ADR-026, ADR-027)
+-- ---------------------------------------------------------------------------
+-- One example of each way the academy prices a lesson and pays a tutor.
+-- Families are billed in USD. Hourly amounts are per base length (60 minutes);
+-- a shorter lesson is priced for its minutes.
+--
+--   Subject (lesson)          Tutor      Tutor is paid        Families pay        Priced by
+--   Math (60 min, credit)     Denise R   LKR 2,000 an hour    $15.00 an hour      Denise's family price for Math
+--   Science (45 min, credit)  Denise R   LKR 3,000 an hour    $12.50 a lesson     Academy $5 margin on her converted pay,
+--                                                                                 rounded up to $0.50 (LKR 2,250 at 310 = $7.26 + $5)
+--   English (60 min, after)   Barbara Y  $45.00 an hour       $54.00 a lesson     Barbara's 20% margin (all her subjects)
+--   Study Skills (30 min,     Barbara Y  $40.00 an hour       $25.00 a lesson     Barbara's family price for Study Skills,
+--     pay after)                         (subject rate)       ($50 an hour)       ahead of her 20% margin
+--
+-- Offerings: the academy default (60-minute lesson credit) prices Math; Science
+-- sells 45-minute lessons in packs of 8 with the first weekly lesson free;
+-- English and Study Skills are paid after lessons.
+--
+-- Denise is paid in LKR from January 2026. With no feed rate cached, quotes
+-- use the academy's manual rate of 310 LKR per USD (Settings -> Payments ->
+-- Billing rules). Barbara has a pay request waiting under Billing -> Tutor
+-- rates -> Pay requests; Denise's request was approved.
+-- ---------------------------------------------------------------------------
+
+-- Offerings: Science in 45-minute lessons sold as packs of 8 with the first
+-- weekly lesson free; Study Skills in 30-minute lessons paid after.
+INSERT INTO public.tutoring_class_offerings (
+  id, org_id, subject_id, effective_from, duration_minutes, base_minutes, booking_horizon_weeks,
+  min_notice_hours, new_class_notice_days, default_payment_option, allowed_first_purchases,
+  default_first_purchase, first_purchase_lesson_count, introductory_offer, created_by_account_id
+) VALUES
+  ('b3000000-0000-0000-0000-000000000003', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'dd461b96-6bb0-4cba-9447-dd940745677e',
+   '2026-01-01', 45, 60, 8, 24, 2, 'lesson_credit',
+   '{first_lesson,lesson_count,rest_of_month}', 'lesson_count', 8, 'first_recurring_lesson_free',
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c'),
+  ('b3000000-0000-0000-0000-000000000004', '6d121c93-6deb-4130-8fb0-fb449999d21b', '59423a61-6742-4783-b349-3eba6c5e976c',
+   '2026-01-01', 30, 60, 8, 24, 2, 'pay_after',
+   '{first_lesson}', 'first_lesson', NULL, 'none',
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+ON CONFLICT DO NOTHING;
+
+-- Denise is paid in LKR from January 2026.
+INSERT INTO public.tutor_pay_currencies (id, org_id, tutor_profile_id, currency, effective_month, reason, created_by_account_id, created_at) VALUES
+  ('b6000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', '20153b53-c8b9-4558-8472-146bedb9f76b',
+   'LKR', '2026-01-01', 'Paid locally in Sri Lanka', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', '2026-01-01')
+ON CONFLICT DO NOTHING;
+
+-- The academy's own LKR rate, used when the daily feed has none.
+INSERT INTO public.org_fx_rates (org_id, base_currency, quote_currency, rate, updated_by_account_id) VALUES
+  ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'USD', 'LKR', 310, 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+ON CONFLICT DO NOTHING;
+
+-- Rates in LKR are approved within this range.
+INSERT INTO public.tutoring_rate_bounds (id, org_id, currency, effective_from, minimum, maximum) VALUES
+  ('b5000000-0000-0000-0000-000000000002', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'LKR', '2026-01-01', 100000, 500000)
+ON CONFLICT DO NOTHING;
+
+-- Tutor rates (approved) and the academy's pricing for each tutor.
+INSERT INTO public.tutoring_pricing_settings (id, org_id, subject_id, tutor_profile_id, kind, currency, effective_from, amount, margin_unit, approved_at, created_at) VALUES
+  -- Denise: LKR 2,000 an hour for Math and LKR 3,000 for Science.
+  ('b4000000-0000-0000-0000-000000000011', '6d121c93-6deb-4130-8fb0-fb449999d21b', '391c8024-5fd4-41ce-afd2-8b2cd90cf22e', '20153b53-c8b9-4558-8472-146bedb9f76b',
+   'tutor_rate', 'LKR', '2026-01-01', 200000, NULL, '2026-01-01', '2026-01-01'),
+  ('b4000000-0000-0000-0000-000000000012', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'dd461b96-6bb0-4cba-9447-dd940745677e', '20153b53-c8b9-4558-8472-146bedb9f76b',
+   'tutor_rate', 'LKR', '2026-01-01', 300000, NULL, '2026-01-01', '2026-01-01'),
+  -- Families pay $15 an hour for Math with Denise, whatever the exchange rate.
+  ('b4000000-0000-0000-0000-000000000013', '6d121c93-6deb-4130-8fb0-fb449999d21b', '391c8024-5fd4-41ce-afd2-8b2cd90cf22e', '20153b53-c8b9-4558-8472-146bedb9f76b',
+   'tutor_subject_family_price', 'USD', '2026-01-01', 1500, NULL, NULL, '2026-01-01'),
+  -- Barbara: $45 an hour for English, and a 20% margin on all her subjects.
+  ('b4000000-0000-0000-0000-000000000014', '6d121c93-6deb-4130-8fb0-fb449999d21b', '3d320137-d9a4-4242-b007-250508d6253c', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b',
+   'tutor_rate', 'USD', '2026-01-01', 4500, NULL, '2026-01-01', '2026-01-01'),
+  ('b4000000-0000-0000-0000-000000000015', '6d121c93-6deb-4130-8fb0-fb449999d21b', NULL, 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b',
+   'tutor_margin', 'USD', '2026-01-01', 2000, 'percentage', NULL, '2026-01-01'),
+  -- Families pay $50 an hour for Study Skills with Barbara, ahead of her margin.
+  ('b4000000-0000-0000-0000-000000000016', '6d121c93-6deb-4130-8fb0-fb449999d21b', '59423a61-6742-4783-b349-3eba6c5e976c', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b',
+   'tutor_subject_family_price', 'USD', '2026-01-01', 5000, NULL, NULL, '2026-01-01')
+ON CONFLICT DO NOTHING;
+
+-- Pay requests from sign-up: Denise's was approved; Barbara's is waiting.
+INSERT INTO public.tutor_pay_requests (
+  id, org_id, tutor_profile_id, currency, hourly_rate_minor, note, status, created_by_account_id, created_at,
+  decided_by_account_id, decided_at, decision_reason, approved_currency, approved_hourly_rate_minor, approved_effective_month
+) VALUES
+  ('b7000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', '20153b53-c8b9-4558-8472-146bedb9f76b',
+   'LKR', 250000, 'Elementary and middle school math', 'approved', 'bc1fbf5e-cdd7-4244-adda-2cbd666433be', '2025-12-20',
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', '2025-12-22', 'Agreed LKR 2,000 on the call; Science at LKR 3,000',
+   'LKR', 200000, '2026-01-01'),
+  ('b7000000-0000-0000-0000-000000000002', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b',
+   'USD', 5000, 'Five years teaching high school English', 'pending', 'c107a6b5-730c-4b71-87a8-2d629268d5de', now(),
+   NULL, NULL, NULL, NULL, NULL, NULL)
+ON CONFLICT DO NOTHING;

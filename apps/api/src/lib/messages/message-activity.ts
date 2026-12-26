@@ -1,7 +1,12 @@
 import type { AudienceRuleVM, MessageMentionVM } from '@iconicedu/shared-types';
 
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
+import {
+  familyIdsOfProfiles,
+  resolveDedicatedRecipients,
+} from '@iconicedu/api/lib/staff-assignments/dedicated-recipients';
 import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import { publishSupportMessageActivity } from '@iconicedu/api/lib/support/support-notifications';
 import { resolveUnviewedMessageAlertThresholdHours } from '@iconicedu/api/lib/messages/unviewed-message-alert-config';
 
 type SupabaseQueryClient = Pick<SupabaseServiceClient, 'from'>;
@@ -653,6 +658,8 @@ export async function publishChannelMessageActivity(input: {
   now: string;
   visibilityAudienceRules?: AudienceRuleVM[];
   visibilityAllowedProfileIds?: Set<string> | null;
+  /** An urgent announcement reaches people who muted the channel. */
+  urgent?: boolean;
 }) {
   const readSupabase = input.readSupabase ?? input.supabase;
   const activityContext =
@@ -715,6 +722,7 @@ export async function publishChannelMessageActivity(input: {
       content: input.content,
       threadId: input.threadId ?? null,
       threadReply: input.threadReply ?? false,
+      ...(input.urgent ? { urgent: true } : {}),
       learningSpaceId: activityContext.learningSpaceId ?? null,
       learningSpaceTitle: activityContext.learningSpaceTitle ?? null,
       channelTopic: activityContext.channelTopic ?? null,
@@ -1055,10 +1063,21 @@ export async function publishUnviewedClassroomMessageActivity(input: {
     return { suppressed: true, reason: 'all_intended_participants_viewed' };
   }
 
-  const staffProfileIds = await resolveStaffProfileIds({
-    supabase: readSupabase,
+  // The classroom's own staff, then those of the families in the conversation (ADR-029).
+  const dedicated = await resolveDedicatedRecipients({
+    supabase: input.supabase,
     orgId: input.orgId,
+    permission: 'messages.view',
+    learningSpaceId: activityContext.learningSpaceId,
+    families: () =>
+      familyIdsOfProfiles(input.supabase, input.orgId, [
+        message.sender_profile_id,
+        ...unviewedProfiles.map((profile) => profile.id),
+      ]),
   });
+  const staffProfileIds = dedicated.length
+    ? dedicated
+    : await resolveStaffProfileIds({ supabase: readSupabase, orgId: input.orgId });
 
   if (!staffProfileIds.length) {
     return { suppressed: true, reason: 'no_staff_recipients' };
@@ -1121,6 +1140,7 @@ export async function publishTextMessagePostSendActivities(input: {
   now: string;
   activityContext?: ActivityChannelContext;
   visibilityAudience?: VisibilityAudienceResolution;
+  urgent?: boolean;
 }) {
   const readSupabase = input.readSupabase ?? input.supabase;
   const activityContext =
@@ -1155,6 +1175,25 @@ export async function publishTextMessagePostSendActivities(input: {
       activityContext,
       visibilityAllowedProfileIds,
     });
+  }
+
+  // Support follows its request: who owns it, follows it, or asked (ADR-028 §9).
+  if (activityContext.channelPurpose === 'support') {
+    await publishSupportMessageActivity({
+      supabase: input.supabase,
+      publishActivity: input.publishActivity,
+      orgId: input.orgId,
+      channelId: input.channelId,
+      channelTopic: activityContext.channelTopic ?? null,
+      senderProfileId: input.senderProfileId,
+      senderName,
+      messageId: input.messageId,
+      content: input.content,
+      threadId: input.threadId ?? null,
+      threadReply: Boolean(input.threadId && input.threadReply),
+      now: input.now,
+    });
+    return;
   }
 
   if (input.visibilityAudience?.suppressActivity) {
@@ -1218,6 +1257,7 @@ export async function publishTextMessagePostSendActivities(input: {
     now: input.now,
     visibilityAudienceRules: input.visibilityAudience?.audienceRules,
     visibilityAllowedProfileIds,
+    urgent: input.urgent,
   });
 }
 

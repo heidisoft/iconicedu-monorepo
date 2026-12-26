@@ -92,6 +92,10 @@ describe('buildSidebarBaseData', () => {
     expect(result.collections.directMessages[0].ids.id).toBe('dm-1');
     expect(result.collections.classRequestChannels).toHaveLength(2);
     expect(result.collections.alertChannels).toHaveLength(4);
+    expect(result.collections.channels?.map(({ ids }) => ids.id)).toEqual([
+      'support-1',
+      'general-1',
+    ]);
     expect(result.navigation.navMain).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -107,7 +111,5 @@ describe('buildSidebarBaseData', () => {
         }),
       ]),
     );
-    expect(result.navigation.navSecondary[0]?.title).toBe('Live Support');
-    expect(result.navigation.navSecondary[0]?.url).toBe('/iconic-academy/c/support-1');
   });
 });

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { GET } from '@iconicedu/web/app/api/messages/link-preview/route';
 
+vi.mock('server-only', () => ({}));
+
 const fetchLinkPreviewMetadata = vi.fn();
 const isSafeLinkPreviewUrl = vi.fn();
 
@@ -35,6 +37,11 @@ describe('GET /api/messages/link-preview', () => {
     );
 
     expect(response.status).toBe(200);
+    // Checked DNS, and a connection pinned to the checked address.
+    expect(fetchLinkPreviewMetadata).toHaveBeenCalledWith('https://example.com/post', {
+      resolveHost: expect.any(Function),
+      fetchFrom: expect.any(Function),
+    });
     await expect(response.json()).resolves.toEqual({
       success: true,
       data: {

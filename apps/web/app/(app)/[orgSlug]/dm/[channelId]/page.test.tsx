@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 
 import Page from '@iconicedu/web/app/(app)/[orgSlug]/dm/[channelId]/page';
+import { CannotMessage } from '@iconicedu/web/app/(app)/[orgSlug]/dm/cannot-message';
 
 const messagesShellMock = vi.fn(() => null);
 const enableThreadReplyFocusRunMock = vi.fn(async () => false);
@@ -32,9 +33,22 @@ vi.mock('next/navigation', () => ({
 vi.mock('@iconicedu/ui-web', () => ({
   DashboardHeader: () => null,
 }));
+vi.mock('@iconicedu/web/app/(app)/[orgSlug]/dm/cannot-message', () => ({
+  CannotMessage: () => null,
+}));
+vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
+  getOrgAccess: vi.fn(async () => null),
+}));
 
 vi.mock('@iconicedu/web/app/(app)/[orgSlug]/messages/messages-shell-client', () => ({
   MessagesShellClient: (props: unknown) => messagesShellMock(props),
+}));
+
+const accessMock = vi.fn(
+  async (): Promise<Record<string, unknown> | null> => ({ mode: 'member' }),
+);
+vi.mock('@iconicedu/web/lib/channels/conversation-access', () => ({
+  getConversationAccess: () => accessMock(),
 }));
 
 vi.mock('@iconicedu/web/app/actions/messages', () => ({
@@ -46,6 +60,7 @@ vi.mock('@iconicedu/web/app/actions/messages', () => ({
   toggleSavedMessageAction: vi.fn(),
   deleteMessageAction: vi.fn(),
   toggleHiddenMessageAction: vi.fn(),
+  joinChannelAction: vi.fn(),
 }));
 
 vi.mock('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth', () => ({
@@ -60,8 +75,16 @@ vi.mock('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth', () => ({
   })),
 }));
 
-vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
-  getProfileById: vi.fn(async () => ({ data: { id: 'profile-2', org_id: 'org-1' } })),
+// The person to message comes from apps/api's profile views (ADR-038 4f), in the workspace.
+vi.mock('@iconicedu/web/lib/profile/builders/user-profile.builder', () => ({
+  buildUserProfilesByIds: vi.fn(
+    async (_supabase: unknown, orgId: string, ids: string[]) =>
+      new Map(
+        orgId === 'org-1' && ids.includes('profile-2')
+          ? [['profile-2', { ids: { id: 'profile-2', orgId: 'org-1' } }]]
+          : [],
+      ),
+  ),
 }));
 
 vi.mock('@iconicedu/web/lib/channels/builders/channel.builder', () => ({
@@ -69,8 +92,8 @@ vi.mock('@iconicedu/web/lib/channels/builders/channel.builder', () => ({
   buildChannelByDmKey: (...args: unknown[]) => buildChannelByDmKeyMock(...args),
 }));
 
-vi.mock('@iconicedu/web/lib/channels/actions/ensure-direct-message-channel', () => ({
-  ensureDirectMessageChannel: (...args: unknown[]) => ensureDmMock(...args),
+vi.mock('@iconicedu/web/lib/channels/ensure-direct-message', () => ({
+  ensureDirectMessage: (...args: unknown[]) => ensureDmMock(...args),
 }));
 
 vi.mock('@iconicedu/web/lib/org/resolve-dashboard-path', () => ({
@@ -130,6 +153,8 @@ describe('d/dm/[channelId] page', () => {
           currentUserId: 'profile-1',
           currentUserProfile: { ids: { id: 'profile-1', orgId: 'org-1' } },
           readOnly: false,
+          showReviewNotice: true,
+          groupStartedFrom: null,
           showCreateMessageTypeButton: true,
           showAiRefine: true,
           showAiSuggestedReplies: true,
@@ -137,6 +162,32 @@ describe('d/dm/[channelId] page', () => {
       );
     });
   });
+
+  it.each([
+    ['dm', true],
+    ['group_dm', true],
+    ['channel', false],
+  ])(
+    'shows the review notice for a %s whenever staff can review it, with no flag (%s)',
+    async (kind, shown) => {
+      buildChannelByIdMock.mockResolvedValueOnce({
+        ids: { id: 'channel-1', orgId: 'org-1' },
+        basics: { kind },
+        collections: { participants: [] },
+      });
+      buildChannelByDmKeyMock.mockResolvedValueOnce(null);
+      messagesShellMock.mockClear();
+      const element = await Page({
+        params: Promise.resolve({ orgSlug: 'iconic-academy', channelId: 'channel-1' }),
+      });
+      render(element as React.ReactElement);
+      await waitFor(() => {
+        expect(messagesShellMock).toHaveBeenCalledWith(
+          expect.objectContaining({ showReviewNotice: shown }),
+        );
+      });
+    },
+  );
 
   it('redirects to a created dm channel when channelId is a user id', async () => {
     buildChannelByIdMock.mockResolvedValueOnce(null);
@@ -153,80 +204,37 @@ describe('d/dm/[channelId] page', () => {
     expect(redirectMock).toHaveBeenCalledWith('/iconic-academy/dm/channel-new');
   });
 
-  it('enables read-only mode for supervised guardian dm channels', async () => {
-    buildChannelByIdMock.mockResolvedValueOnce({
-      ids: { id: 'channel-1', orgId: 'org-1' },
-      basics: { kind: 'dm' },
-      collections: {
-        participants: [
-          { ids: { accountId: 'account-child' } },
-          { ids: { accountId: 'account-other' } },
-        ],
-      },
-    });
+  it('says so when the person may not be messaged', async () => {
+    buildChannelByIdMock.mockResolvedValueOnce(null);
     buildChannelByDmKeyMock.mockResolvedValueOnce(null);
-    const { getDashboardProfileContext } =
-      await import('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth');
-    vi.mocked(getDashboardProfileContext).mockResolvedValueOnce({
-      profileResponse: { data: { id: 'profile-1' } },
-      currentUserProfile: {
-        kind: 'guardian',
-        ids: { id: 'profile-1', orgId: 'org-1', accountId: 'account-1' },
-        children: {
-          items: [
-            { ids: { id: 'profile-child', orgId: 'org-1', accountId: 'account-child' } },
-          ],
-        },
-      } as unknown,
-    });
+    ensureDmMock.mockResolvedValueOnce(null);
+    redirectMock.mockClear();
 
-    const element = await Page({
-      params: Promise.resolve({ orgSlug: 'iconic-academy', channelId: 'channel-1' }),
-    });
-    render(element as React.ReactElement);
+    const element = (await Page({
+      params: Promise.resolve({ orgSlug: 'iconic-academy', channelId: 'profile-2' }),
+    })) as React.ReactElement;
 
-    await waitFor(() => {
-      expect(messagesShellMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          readOnly: true,
-        }),
-      );
-    });
+    expect(element.type).toBe(CannotMessage);
+    expect(redirectMock).not.toHaveBeenCalled();
   });
 
-  it('keeps staff observers writable when observing a dm they do not participate in', async () => {
+  it.each([
+    ['the access apps/api returns', { mode: 'observer', canPost: false }, false],
+    ['read only when it cannot be asked', null, true],
+  ])('passes %s', async (_case, access, readOnly) => {
+    accessMock.mockResolvedValueOnce(access);
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
       basics: { kind: 'dm' },
-      collections: {
-        participants: [
-          { ids: { accountId: 'account-2' } },
-          { ids: { accountId: 'account-3' } },
-        ],
-      },
+      collections: { participants: [] },
     });
-    buildChannelByDmKeyMock.mockResolvedValueOnce(null);
-    const { getDashboardProfileContext } =
-      await import('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth');
-    vi.mocked(getDashboardProfileContext).mockResolvedValueOnce({
-      profileResponse: { data: { id: 'profile-1' } },
-      currentUserProfile: {
-        kind: 'staff',
-        ids: { id: 'profile-1', orgId: 'org-1', accountId: 'account-1' },
-      } as unknown,
-    });
-
+    buildChannelByDmKeyMock.mockResolvedValue(null);
     const element = await Page({
       params: Promise.resolve({ orgSlug: 'iconic-academy', channelId: 'channel-1' }),
     });
     render(element as React.ReactElement);
-
-    await waitFor(() => {
-      expect(messagesShellMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          readOnly: false,
-        }),
-      );
-    });
+    expect(messagesShellMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ access, readOnly }),
+    );
   });
 });

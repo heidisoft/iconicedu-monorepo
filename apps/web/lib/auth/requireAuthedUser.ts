@@ -1,13 +1,12 @@
 import { redirect } from 'next/navigation';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { resolveDefaultOrgLoginPath } from '@iconicedu/web/lib/org/resolve-auth-path';
 
 export async function requireAuthedUser(supabase: SupabaseClient) {
   const { data } = await supabase.auth.getUser();
   if (!data.user) {
-    const serviceSupabase = createSupabaseServiceClient();
-    redirect(await resolveDefaultOrgLoginPath(serviceSupabase));
+    // The default workspace comes from apps/api's public directory (ADR-038 4d).
+    redirect(await resolveDefaultOrgLoginPath(supabase));
   }
   return data.user;
 }

@@ -1,10 +1,6 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
 
-import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
-import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-import { FamiliesDashboard } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/families-dashboard';
-import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
+import { renderFamiliesViewPage } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/families-view-page';
 
 export const metadata: Metadata = {
   title: 'Admin · Families',
@@ -16,17 +12,5 @@ export default async function AdminFamiliesPage({
 }: {
   params: Promise<{ orgSlug: string }>;
 }) {
-  const { orgSlug } = await params;
-  const supabase = await createSupabaseServerClient();
-  const org = await buildOrgBySlug(supabase, orgSlug);
-
-  if (!org) {
-    notFound();
-  }
-
-  return (
-    <AdminPageShell title="Manage families">
-      <FamiliesDashboard orgSlug={orgSlug} />
-    </AdminPageShell>
-  );
+  return renderFamiliesViewPage((await params).orgSlug, 'all');
 }

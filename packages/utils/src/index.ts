@@ -41,6 +41,8 @@ export {
   getLocalDate,
   getLocalTime,
   isValidTimezone,
+  formatCalendarDay,
+  formatCalendarDays,
 } from './time';
 
 export {
@@ -64,11 +66,42 @@ export {
 } from './session-reauth';
 
 export { buildSenderProfile, mapRowToMessageVM } from './message-mappers';
+export {
+  type AddablePersonaKind,
+  type ScopedPreferenceInput,
+  THEME_KEYS,
+  THEME_KEY_SET,
+  buildAvailablePersonas,
+  evaluateAddablePersonas,
+  mapAccountRowToVM,
+  mapBaseProfile,
+  mapFamilyLinkInviteRowToVM,
+  mapNotificationDefaults,
+  mapNotificationScopedDefaults,
+  mapUserRoles,
+  normalizeCertifications,
+  normalizeIdentityVerificationStatus,
+  normalizePermissionsScope,
+  normalizeSessionNotesVisibility,
+  personaLabel,
+  resolveAvatarSource,
+  resolveThemeKey,
+} from './profile-view';
+export {
+  PRESENCE_AWAY_AFTER_MS,
+  PRESENCE_OFFLINE_AFTER_MS,
+  deriveDisplayStatusFromPresenceRow,
+  mapProfilePresenceRowToVM,
+} from './presence';
 
 export {
+  type LinkPreviewFetchOptions,
+  type LinkPreviewHostResolver,
   type LinkPreviewMetadata,
+  type LinkPreviewPinnedFetch,
   extractFirstUrl,
   fetchLinkPreviewMetadata,
+  isPublicAddress,
   isSafeLinkPreviewUrl,
 } from './link-preview';
 
@@ -99,3 +132,42 @@ export * from './annotations/state';
 export * from './annotations/participant-color';
 export * from './mobile-app-links';
 export * from './message-audience-policy';
+export * from './channel-config';
+
+export {
+  convertMinor,
+  currencyDisplayName,
+  currencyForCountry,
+  currencyMinorDigits,
+  currencyOptions,
+  currencyOptionsWith,
+  type CurrencyOption,
+  formatMinorMoney,
+  formatMinorPlain,
+  isCurrencyCode,
+  majorToMinor,
+  minorToMajor,
+  supportedCurrencyCodes,
+} from './currency';
+
+export { isEmailShape } from './email';
+
+export { giftProcessingFeeMinor } from './gift-fee';
+export {
+  CONTACT_DETAILS_MESSAGE,
+  findContactDetails,
+  type ContactDetailKind,
+} from './contact-details';
+export {
+  DEFAULT_FEATURE_FLAG_TIMEOUT_MS,
+  FEATURE_FLAG_APP_ENV_PROPERTY,
+  FEATURE_FLAG_APP_ENVS,
+  evaluatePosthogBooleanFlag,
+  parseFeatureFlagValue,
+  resolveFeatureFlagAppEnv,
+  type EvaluatePosthogBooleanFlagInput,
+  type FeatureFlagAppEnv,
+  type FeatureFlagPersonProperties,
+  type PosthogFlagConfig,
+} from './feature-flags';
+export * from './subjects';

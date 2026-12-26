@@ -1,8 +1,10 @@
 import {
   cancelRecurringSessionOccurrence,
   fetchChannelSessionCompletions,
+  fetchChannelAttachments,
   fetchChannelMembers,
   fetchChannelMetaByChannelId,
+  fetchFamilyLinks,
   fetchDirectMessageChannelMetaByChannelId,
   ensureDirectMessageChannelForProfiles,
   fetchSpaceSchedulesByChannelId,
@@ -990,5 +992,30 @@ describe('saveTimezoneStep', () => {
     await expect(saveTimezoneStep('profile-1', 'Not/AZone')).rejects.toThrow(
       'timezone must be a valid IANA time zone.',
     );
+  });
+});
+
+describe('channel files and family links come from apps/api (ADR-038 5a)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('lists a channel’s files through the API', async () => {
+    mockApiGet.mockResolvedValue({ files: [], media: [] });
+    await fetchChannelAttachments(SUP_ORG, 'channel-1', GUARDIAN_PROFILE_ID);
+    expect(mockApiGet).toHaveBeenCalledWith('/channels/channel-1/files', {
+      orgId: SUP_ORG,
+      profileId: GUARDIAN_PROFILE_ID,
+    });
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it('lists a parent’s family links through the API', async () => {
+    mockApiGet.mockResolvedValue([{ id: 'link-1', child_account_id: 'kid' }]);
+    await expect(fetchFamilyLinks(SUP_ORG, 'account-1')).resolves.toEqual([
+      { id: 'link-1', child_account_id: 'kid' },
+    ]);
+    expect(mockApiGet).toHaveBeenCalledWith('/accounts/account-1/family-links');
+    expect(mockFrom).not.toHaveBeenCalled();
   });
 });

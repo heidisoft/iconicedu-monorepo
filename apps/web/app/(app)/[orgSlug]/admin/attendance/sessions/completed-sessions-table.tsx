@@ -1,5 +1,7 @@
 'use client';
 
+import { AdminListPagination } from '@iconicedu/web/components/admin/admin-list-pagination';
+import { ADMIN_TABLE_CLASS } from '@iconicedu/web/components/admin/admin-table';
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -7,8 +9,6 @@ import {
   Check,
   Clock,
   CircleAlert,
-  ChevronLeft,
-  ChevronRight,
   Flag,
   Loader2,
   Plus,
@@ -32,6 +32,7 @@ import {
   AlertDialogTitle,
   Button,
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -42,7 +43,6 @@ import {
   HoverCardContent,
   HoverCardTrigger,
   Input,
-  Label,
   Select,
   SelectContent,
   SelectItem,
@@ -57,6 +57,10 @@ import {
   Textarea,
   toast,
 } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminSubmitButton,
+} from '@iconicedu/web/components/admin/admin-form';
 import {
   formatAttendanceDate,
   formatAttendanceDateTime,
@@ -268,8 +272,7 @@ function CreateSessionDialog({
           onSubmit={(event) => void handleSubmit(event)}
           className="space-y-4"
         >
-          <div className="space-y-1">
-            <Label htmlFor="create-session-student">Student</Label>
+          <AdminField id="create-session-student" label="Student">
             <Select
               value={studentProfileId}
               onValueChange={handleStudentChange}
@@ -286,9 +289,8 @@ function CreateSessionDialog({
                 ))}
               </SelectContent>
             </Select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="create-session-classroom">Classroom</Label>
+          </AdminField>
+          <AdminField id="create-session-classroom" label="Classroom">
             <Select
               value={scheduleId}
               onValueChange={setScheduleId}
@@ -309,9 +311,8 @@ function CreateSessionDialog({
                 ))}
               </SelectContent>
             </Select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="create-session-date">Session date</Label>
+          </AdminField>
+          <AdminField id="create-session-date" label="Session date" required>
             <Input
               id="create-session-date"
               name="date"
@@ -319,10 +320,9 @@ function CreateSessionDialog({
               required
               disabled={isSubmitting}
             />
-          </div>
+          </AdminField>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <Label htmlFor="create-session-start">Start time</Label>
+            <AdminField id="create-session-start" label="Start time" required>
               <Input
                 id="create-session-start"
                 name="startTime"
@@ -330,9 +330,8 @@ function CreateSessionDialog({
                 required
                 disabled={isSubmitting}
               />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="create-session-end">End time</Label>
+            </AdminField>
+            <AdminField id="create-session-end" label="End time" required>
               <Input
                 id="create-session-end"
                 name="endTime"
@@ -340,19 +339,21 @@ function CreateSessionDialog({
                 required
                 disabled={isSubmitting}
               />
-            </div>
+            </AdminField>
           </div>
           <DialogFooter>
-            <Button type="submit" disabled={isSubmitting || !scheduleId}>
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
-                  Creating…
-                </>
-              ) : (
-                'Create session'
-              )}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={isSubmitting}>
+                Cancel
+              </Button>
+            </DialogClose>
+            <AdminSubmitButton
+              pending={isSubmitting}
+              pendingLabel="Creating…"
+              disabled={!scheduleId}
+            >
+              Create session
+            </AdminSubmitButton>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -449,8 +450,11 @@ function ConfirmSessionDialog({
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
-          <div className="space-y-1">
-            <Label htmlFor="confirm-session-minutes">Verified minutes</Label>
+          <AdminField
+            id="confirm-session-minutes"
+            label="Verified minutes"
+            description={<>Scheduled for {scheduledMinutes} minutes.</>}
+          >
             <Input
               id="confirm-session-minutes"
               type="number"
@@ -459,14 +463,8 @@ function ConfirmSessionDialog({
               onChange={(event) => setVerifiedMinutes(event.target.value)}
               disabled={isSubmitting}
             />
-            <p className="text-xs text-muted-foreground">
-              Scheduled for {scheduledMinutes} minutes.
-            </p>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="confirm-session-note">
-              Note{isOverride ? ' (required)' : ' (optional)'}
-            </Label>
+          </AdminField>
+          <AdminField id="confirm-session-note" label="Note" required={isOverride}>
             <Textarea
               id="confirm-session-note"
               value={note}
@@ -475,18 +473,16 @@ function ConfirmSessionDialog({
               maxLength={500}
               placeholder="Why the verified duration differs from the schedule…"
             />
-          </div>
+          </AdminField>
           <DialogFooter>
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
-                  Confirming…
-                </>
-              ) : (
-                'Confirm session'
-              )}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={isSubmitting}>
+                Cancel
+              </Button>
+            </DialogClose>
+            <AdminSubmitButton pending={isSubmitting} pendingLabel="Confirming…">
+              Confirm session
+            </AdminSubmitButton>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -568,8 +564,7 @@ function DisputeSessionDialog({
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
-          <div className="space-y-1">
-            <Label htmlFor="dispute-session-category">Reason</Label>
+          <AdminField id="dispute-session-category" label="Reason">
             <Select
               value={category}
               onValueChange={(value) =>
@@ -588,9 +583,8 @@ function DisputeSessionDialog({
                 ))}
               </SelectContent>
             </Select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="dispute-session-reason">Notes (optional)</Label>
+          </AdminField>
+          <AdminField id="dispute-session-reason" label="Notes">
             <Textarea
               id="dispute-session-reason"
               value={reason}
@@ -599,18 +593,20 @@ function DisputeSessionDialog({
               maxLength={500}
               placeholder="Any extra context for this report…"
             />
-          </div>
+          </AdminField>
           <DialogFooter>
-            <Button type="submit" disabled={isSubmitting} variant="destructive">
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
-                  Reporting…
-                </>
-              ) : (
-                'Report session'
-              )}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={isSubmitting}>
+                Cancel
+              </Button>
+            </DialogClose>
+            <AdminSubmitButton
+              pending={isSubmitting}
+              pendingLabel="Reporting…"
+              variant="destructive"
+            >
+              Report session
+            </AdminSubmitButton>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -771,7 +767,7 @@ export function CompletedSessionsTable({
       <div className="flex items-center justify-end border-b px-4 py-3">
         <CreateSessionDialog orgId={orgId} schedules={schedules} />
       </div>
-      <Table>
+      <Table className={ADMIN_TABLE_CLASS}>
         <TableHeader>
           <TableRow>
             <TableHead>Session</TableHead>
@@ -1025,39 +1021,13 @@ export function CompletedSessionsTable({
           })}
         </TableBody>
       </Table>
-      {rows.length > 0 && (
-        <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
-          <p className="text-xs text-muted-foreground">
-            Showing {(currentPage - 1) * PAGE_SIZE + 1}–
-            {Math.min(currentPage * PAGE_SIZE, rows.length)} of {rows.length}
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1"
-              disabled={currentPage <= 1}
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              Previous
-            </Button>
-            <span className="text-xs text-muted-foreground">
-              Page {currentPage} of {totalPages}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1"
-              disabled={currentPage >= totalPages}
-              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-            >
-              Next
-              <ChevronRight className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        </div>
-      )}
+      <AdminListPagination
+        pageIndex={currentPage}
+        pageCount={totalPages}
+        total={rows.length}
+        pageSize={PAGE_SIZE}
+        onPageChange={setPage}
+      />
 
       <AlertDialog
         open={Boolean(pendingDelete)}

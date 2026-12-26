@@ -2,6 +2,7 @@
 
 import type {
   ChannelVM,
+  ConversationAccessVM,
   LearningSpaceVM,
   MessageEditTextInput,
   MessageSendFileInput,
@@ -10,8 +11,9 @@ import type {
   MessageVM,
   UserProfileVM,
 } from '@iconicedu/shared-types';
-import { LearningSpaceInfoPanel } from '@iconicedu/ui-web';
+import { LearningSpaceInfoPanel, type MessagesHeaderMenuLink } from '@iconicedu/ui-web';
 import { MessagesShellClient } from '@iconicedu/web/app/(app)/[orgSlug]/messages/messages-shell-client';
+import { MyLessonActionsProvider } from '@iconicedu/web/components/lessons/my-lesson-actions-provider';
 import type { MessageSendRejection } from '@iconicedu/web/lib/messages/message-send-rejection';
 
 export function LearningSpaceShell({
@@ -21,12 +23,15 @@ export function LearningSpaceShell({
   currentUserId,
   currentUserProfile,
   readOnly = false,
+  access,
   showCreateMessageTypeButton = true,
   showAiRefine = false,
   showAiSuggestedReplies = false,
   enableMessagePinning = false,
+  canManageSessions = false,
   enableMessageSearch = false,
   enableScheduledSend = false,
+  headerMenuLinks,
   enableMessageMarkUnread = false,
   enableMessageReplyReference = false,
   enableNotificationConversationControls = false,
@@ -51,12 +56,16 @@ export function LearningSpaceShell({
   currentUserId?: string;
   currentUserProfile?: UserProfileVM | null;
   readOnly?: boolean;
+  access?: ConversationAccessVM | null;
   showCreateMessageTypeButton?: boolean;
   showAiRefine?: boolean;
   showAiSuggestedReplies?: boolean;
   enableMessagePinning?: boolean;
+  /** Staff with `classrooms.schedule`. */
+  canManageSessions?: boolean;
   enableMessageSearch?: boolean;
   enableScheduledSend?: boolean;
+  headerMenuLinks?: MessagesHeaderMenuLink[];
   enableMessageMarkUnread?: boolean;
   enableMessageReplyReference?: boolean;
   enableNotificationConversationControls?: boolean;
@@ -93,41 +102,51 @@ export function LearningSpaceShell({
     isHidden: boolean;
   }) => Promise<void>;
 }) {
+  // The ⋯ menu on the classroom's Sessions, for its family, its tutor and staff.
   return (
-    <MessagesShellClient
+    <MyLessonActionsProvider
+      orgId={channel.ids.orgId}
       orgSlug={orgSlug}
-      channel={channel}
-      currentUserId={currentUserId}
-      currentUserProfile={currentUserProfile}
-      readOnly={readOnly}
-      showCreateMessageTypeButton={showCreateMessageTypeButton}
-      showAiRefine={showAiRefine}
-      showAiSuggestedReplies={showAiSuggestedReplies}
-      enableMessagePinning={enableMessagePinning}
-      enableMessageSearch={enableMessageSearch}
-      enableScheduledSend={enableScheduledSend}
-      enableMessageMarkUnread={enableMessageMarkUnread}
-      enableMessageReplyReference={enableMessageReplyReference}
-      enableNotificationConversationControls={enableNotificationConversationControls}
-      enableThreadReplyFocus={enableThreadReplyFocus}
-      focusThreadId={focusThreadId}
-      focusReplyId={focusReplyId}
-      enableMessageSendReliability={enableMessageSendReliability}
-      enableMessageAudience={enableMessageAudience}
-      enableStaffMessageReview={enableStaffMessageReview}
-      panelRegistry={{
-        channel_info: (props) => (
-          <LearningSpaceInfoPanel {...props} learningSpace={learningSpace} />
-        ),
-      }}
-      sendTextMessage={sendTextMessage}
-      sendFileMessage={sendFileMessage}
-      sendFilesMessage={sendFilesMessage}
-      editTextMessage={editTextMessage}
-      toggleReaction={toggleReaction}
-      toggleSavedMessage={toggleSavedMessage}
-      deleteMessage={deleteMessage}
-      toggleHiddenMessage={toggleHiddenMessage}
-    />
+      canManageSessions={canManageSessions}
+      timeZone={currentUserProfile?.prefs?.timezone ?? null}
+    >
+      <MessagesShellClient
+        orgSlug={orgSlug}
+        channel={channel}
+        currentUserId={currentUserId}
+        currentUserProfile={currentUserProfile}
+        readOnly={readOnly}
+        access={access}
+        showCreateMessageTypeButton={showCreateMessageTypeButton}
+        showAiRefine={showAiRefine}
+        showAiSuggestedReplies={showAiSuggestedReplies}
+        enableMessagePinning={enableMessagePinning}
+        enableMessageSearch={enableMessageSearch}
+        enableScheduledSend={enableScheduledSend}
+        headerMenuLinks={headerMenuLinks}
+        enableMessageMarkUnread={enableMessageMarkUnread}
+        enableMessageReplyReference={enableMessageReplyReference}
+        enableNotificationConversationControls={enableNotificationConversationControls}
+        enableThreadReplyFocus={enableThreadReplyFocus}
+        focusThreadId={focusThreadId}
+        focusReplyId={focusReplyId}
+        enableMessageSendReliability={enableMessageSendReliability}
+        enableMessageAudience={enableMessageAudience}
+        enableStaffMessageReview={enableStaffMessageReview}
+        panelRegistry={{
+          channel_info: (props) => (
+            <LearningSpaceInfoPanel {...props} learningSpace={learningSpace} />
+          ),
+        }}
+        sendTextMessage={sendTextMessage}
+        sendFileMessage={sendFileMessage}
+        sendFilesMessage={sendFilesMessage}
+        editTextMessage={editTextMessage}
+        toggleReaction={toggleReaction}
+        toggleSavedMessage={toggleSavedMessage}
+        deleteMessage={deleteMessage}
+        toggleHiddenMessage={toggleHiddenMessage}
+      />
+    </MyLessonActionsProvider>
   );
 }

@@ -133,7 +133,7 @@ function buildUnreadIncrementedChannel(
   };
 }
 
-function buildUnreadClearedChannel(
+export function buildUnreadClearedChannel(
   channel: SidebarLeftDataVM['collections']['learningSpaces'][number]['channels']['primaryChannel'],
   input?: { lastReadMessageId?: UUID | null; lastReadAt?: ISODateTime | null },
 ) {

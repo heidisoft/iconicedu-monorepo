@@ -1,4 +1,8 @@
-import type { DirectMessageContact } from '@iconicedu/shared-types';
+import type {
+  ConversationAccessVM,
+  DirectMessageContact,
+  OrgMemberPolicies,
+} from '@iconicedu/shared-types';
 import { randomUUID } from 'crypto';
 import {
   BadRequestException,
@@ -9,6 +13,20 @@ import {
 } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
+import {
+  COMMUNITY_RULES_VERSION,
+  CONVERSATION_REFUSAL_MESSAGES,
+  type ChannelDirectoryEntryVM,
+} from '@iconicedu/shared-types';
+import { resolveActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
+import { audienceOf } from '@iconicedu/api/modules/channels/admin-channels.service';
+import {
+  assertConversationAccess,
+  resolveConversationAccess,
+} from '@iconicedu/api/lib/conversations/conversation-access';
+import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
+import { isBlockedPair } from '@iconicedu/api/lib/community/community-posts';
+import { enforceRateLimit } from '@iconicedu/api/lib/org/rate-limit';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { ThreadsService } from '@iconicedu/api/modules/threads/threads.service';
@@ -48,6 +66,8 @@ type ChannelListItem = {
   icon_key?: string | null;
   themeKey?: string | null;
   messageUiThemeKey?: 'classic' | 'feed' | null;
+  /** The channel's display settings as stored, such as the info sheet's hidden tabs. */
+  ui_defaults?: unknown;
   purpose?: string | null;
   participants?: DmParticipant[];
   is_supervised?: boolean;
@@ -63,6 +83,9 @@ type ChannelListItem = {
     themeKey?: string | null;
   }>;
 };
+
+/** Direct and group messages are listed, opened and supervised the same way. */
+const DIRECT_KINDS = ['dm', 'group_dm'];
 
 /** DM lists show active DMs; a detail lookup also opens archived history. */
 function dmStatusesFor(channelId: string | undefined): string[] {
@@ -162,6 +185,106 @@ function resolveMessageUiThemeKey(uiDefaults: unknown): 'classic' | 'feed' | nul
 }
 
 const TUTOR_CONTACT_KINDS = new Set(['child', 'guardian']);
+
+type DirectMessageParty = {
+  id: string;
+  account_id?: string | null;
+  kind?: string | null;
+};
+
+/**
+ * Whether `from` may start a direct message with `to`: the same people
+ * getDirectMessageContacts lists, so knowing someone's id is not enough to write to them.
+ * Staff may message anyone. Everyone else needs an active class or family connection and
+ * has to be allowed by the organization's messaging rules. A student is only messaged by
+ * an adult when a guardian is linked who can see the conversation.
+ */
+export async function mayStartDirectMessage(
+  supabase: ReturnType<typeof createSupabaseServiceClient>,
+  orgId: string,
+  from: DirectMessageParty,
+  to: DirectMessageParty,
+): Promise<boolean> {
+  if (await isBlockedPair(supabase, orgId, from.account_id, to.account_id)) return false;
+  if (from.kind !== 'staff') {
+    const { messaging } = await loadOrgMemberPolicies(supabase, orgId);
+    if (!messagingRuleAllows(messaging, from.kind, to.kind)) return false;
+
+    // A tutor or parent who also has a staff role may reach colleagues, parents and
+    // tutors, but their own class and family rules still apply.
+    const needsConnection =
+      to.kind === 'child' ||
+      resolveTutorContactPair(from, to) !== null ||
+      !(await hasRosterReadRole({ supabase, orgId, profileId: from.id }));
+    if (needsConnection) {
+      const { data, error } = await supabase.rpc('direct_message_connected_profile_ids', {
+        p_org_id: orgId,
+        p_profile_id: from.id,
+      });
+      if (error) throw new InternalServerErrorException(error.message);
+      if (!((data ?? []) as string[]).includes(to.id)) return false;
+    }
+  }
+
+  const student = from.kind === 'child' ? from : to.kind === 'child' ? to : null;
+  if (!student) return true;
+  if (!student.account_id) return false;
+  const { data, error } = await supabase
+    .from('family_links')
+    .select('id')
+    .eq('org_id', orgId)
+    .eq('child_account_id', student.account_id)
+    .is('deleted_at', null)
+    .limit(1);
+  if (error) throw new InternalServerErrorException(error.message);
+  return Boolean(data?.length);
+}
+
+/**
+ * Before a new conversation is created: not while their posting is paused, and not more
+ * in a day than a person starts by hand. Opening one that exists never comes here.
+ */
+export async function assertMayOpenConversation(
+  supabase: ReturnType<typeof createSupabaseServiceClient>,
+  orgId: string,
+  from: DirectMessageParty,
+): Promise<void> {
+  if (!from.account_id) return;
+  const { data: restricted, error } = await supabase.rpc('is_posting_restricted', {
+    _org_id: orgId,
+    _account_id: from.account_id,
+  });
+  if (error) throw new InternalServerErrorException(error.message);
+  if (restricted === true) {
+    throw new ForbiddenException(CONVERSATION_REFUSAL_MESSAGES.restricted);
+  }
+  await enforceRateLimit(
+    supabase,
+    from.account_id,
+    from.kind === 'staff' ? 'conversation.start.staff' : 'conversation.start',
+  );
+}
+
+/**
+ * The messaging rules by kind of profile alone. Under `tutors_and_family` a student may
+ * message a parent only if it is their own, which the connection check makes sure of.
+ */
+function messagingRuleAllows(
+  messaging: OrgMemberPolicies['messaging'],
+  from: string | null | undefined,
+  to: string | null | undefined,
+): boolean {
+  if (from === 'educator') return to !== 'educator' || messaging.tutorDirectMessages;
+  if (from !== 'child') return true;
+  switch (messaging.studentDirectMessages) {
+    case 'anyone':
+      return true;
+    case 'none':
+      return false;
+    case 'tutors_and_family':
+      return to === 'educator' || to === 'guardian';
+  }
+}
 
 /**
  * Educator <-> child/guardian DMs are only allowed while an active class
@@ -269,7 +392,7 @@ async function hasRosterReadRole(input: {
   return Boolean(roleResponse.data?.id || accountResponse.data?.id);
 }
 
-async function canAccessProfileAsActor(input: {
+export async function canAccessProfileAsActor(input: {
   sessionSupabase: ReturnType<typeof createSupabaseSessionClient>;
   serviceSupabase: ReturnType<typeof createSupabaseServiceClient>;
   orgId: string;
@@ -288,6 +411,8 @@ async function canAccessProfileAsActor(input: {
     .select('id')
     .eq('auth_user_id', authUserId)
     .eq('org_id', input.orgId)
+    // A suspended person can neither look people up nor start a conversation.
+    .eq('status', 'active')
     .is('deleted_at', null)
     .maybeSingle<{ id: string }>();
   if (accountError) throw new InternalServerErrorException(accountError.message);
@@ -318,7 +443,6 @@ function buildDirectMessageChannelResult(
     avatar_url?: string | null;
     avatar_seed?: string | null;
     timezone?: string | null;
-    city?: string | null;
     country_code?: string | null;
     country_name?: string | null;
     kind?: string | null;
@@ -340,11 +464,18 @@ function buildDirectMessageChannelResult(
     avatarUrl: targetProfile.avatar_url ?? null,
     avatarRole: targetProfile.kind ?? null,
     avatarTimezone: targetProfile.timezone ?? null,
-    avatarCity: targetProfile.city ?? null,
+    // Another member's city is theirs to keep (20261230060000); the field stays for old apps.
+    avatarCity: null,
     avatarCountryCode: targetProfile.country_code ?? null,
     avatarCountryName: targetProfile.country_name ?? null,
     avatarThemeKey: targetProfile.ui_theme_key ?? null,
   };
+}
+
+function requireIds(input: { orgId: string; profileId: string; channelId: string }) {
+  if (!input.orgId || !input.profileId || !input.channelId) {
+    throw new BadRequestException('orgId, profileId and channelId are required');
+  }
 }
 
 @Injectable()
@@ -428,7 +559,16 @@ export class ChannelsService {
 
   async getDirectMessageContacts(
     accessToken: string,
-    input: { orgId: string; profileId: string },
+    input: {
+      orgId: string;
+      profileId: string;
+      /**
+       * List everyone the person may message: colleagues for staff; class staff,
+       * students and family for the rest. Opt-in because released mobile builds label
+       * every contact that is not a parent as a tutor.
+       */
+      includeAll?: boolean;
+    },
   ): Promise<DirectMessageContact[]> {
     if (!isUUID(input.orgId) || !isUUID(input.profileId)) {
       throw new BadRequestException('Valid orgId and profileId are required');
@@ -453,13 +593,22 @@ export class ChannelsService {
     )
       throw new ForbiddenException('Profile access denied');
     const staff = await hasRosterReadRole({ supabase: service, ...input });
-    const kinds = staff
-      ? ['guardian', 'educator']
-      : actor.kind === 'guardian'
-        ? ['educator']
-        : actor.kind === 'educator'
-          ? ['guardian']
-          : [];
+    // Staff profiles may message anyone. Others, even with a staff role, act as the
+    // tutor, parent or student they are, as starting the conversation will check.
+    const connections =
+      input.includeAll && actor.kind !== 'staff'
+        ? await this.loadMessageConnections(service, input.orgId, actor)
+        : null;
+    if (connections && !staff && !connections.ids.size) return [];
+    const kinds = connections
+      ? ['guardian', 'educator', 'staff', 'child']
+      : staff
+        ? ['guardian', 'educator', ...(input.includeAll ? ['staff'] : [])]
+        : actor.kind === 'guardian'
+          ? ['educator']
+          : actor.kind === 'educator'
+            ? ['guardian']
+            : [];
     if (!kinds.length) return [];
     const contacts: DirectMessageContact[] = [];
     // Page through the directory rather than silently truncating at PostgREST's limit.
@@ -492,7 +641,14 @@ export class ChannelsService {
           named
             .slice(start, start + 10)
             .map(async (candidate): Promise<DirectMessageContact | null> => {
-              if (!staff) {
+              if (connections) {
+                const needsConnection =
+                  !staff ||
+                  candidate.kind === 'child' ||
+                  resolveTutorContactPair(actor, candidate) !== null;
+                if (needsConnection && !connections.ids.has(candidate.id)) return null;
+                if (!connections.allows(candidate.kind)) return null;
+              } else if (!staff) {
                 const pair = resolveTutorContactPair(actor, candidate);
                 if (!pair) return null;
                 const { data: connected, error: connectionError } = await service.rpc(
@@ -527,6 +683,27 @@ export class ChannelsService {
     );
   }
 
+  /** People an active class or family connects, and what the messaging rules allow. */
+  private async loadMessageConnections(
+    service: ReturnType<typeof createSupabaseServiceClient>,
+    orgId: string,
+    actor: ProfileActorRow & { kind: string },
+  ): Promise<{ ids: Set<string>; allows: (kind: string) => boolean }> {
+    const [{ messaging }, { data, error }] = await Promise.all([
+      loadOrgMemberPolicies(service, orgId),
+      service.rpc('direct_message_connected_profile_ids', {
+        p_org_id: orgId,
+        p_profile_id: actor.id,
+      }),
+    ]);
+    if (error) throw new InternalServerErrorException(error.message);
+    return {
+      ids: new Set((data ?? []) as string[]),
+      // The parents connected to a student are always their own.
+      allows: (kind) => messagingRuleAllows(messaging, actor.kind, kind),
+    };
+  }
+
   async getDirectMessages(
     accessToken: string,
     input: {
@@ -558,7 +735,7 @@ export class ChannelsService {
       .select('id, org_id, topic, description, kind, status, updated_at, ui_defaults')
       .in('id', userChannelIds)
       .eq('org_id', input.orgId)
-      .eq('kind', 'dm')
+      .in('kind', DIRECT_KINDS)
       .in('status', dmStatusesFor(input.channelId))
       .is('deleted_at', null)
       .order('updated_at', { ascending: false });
@@ -575,7 +752,7 @@ export class ChannelsService {
       supabase
         .from('channel_members')
         .select(
-          'channel_id, profile_id, profile:profiles!profile_id(id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, city, country_code, country_name, kind, ui_theme_key)',
+          'channel_id, profile_id, profile:profiles!profile_id(id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, country_code, country_name, kind, ui_theme_key)',
         )
         .in('channel_id', channelIds)
         .is('deleted_at', null),
@@ -727,7 +904,7 @@ export class ChannelsService {
         .select('id, org_id, topic, description, kind, status, updated_at, ui_defaults')
         .in('id', childOnlyChannelIds)
         .eq('org_id', input.orgId)
-        .eq('kind', 'dm')
+        .in('kind', DIRECT_KINDS)
         .in('status', dmStatusesFor(input.channelId))
         .is('deleted_at', null)
         .order('updated_at', { ascending: false });
@@ -757,7 +934,7 @@ export class ChannelsService {
         supabase
           .from('channel_members')
           .select(
-            'channel_id, profile_id, profile:profiles!profile_id(id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, city, country_code, country_name, kind, ui_theme_key)',
+            'channel_id, profile_id, profile:profiles!profile_id(id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, country_code, country_name, kind, ui_theme_key)',
           )
           .in('channel_id', channelIds)
           .is('deleted_at', null),
@@ -888,7 +1065,7 @@ export class ChannelsService {
       supabase
         .from('profiles')
         .select(
-          'id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, city, country_code, country_name, kind, ui_theme_key',
+          'id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, country_code, country_name, kind, ui_theme_key',
         )
         .eq('id', input.otherProfileId)
         .is('deleted_at', null)
@@ -931,7 +1108,7 @@ export class ChannelsService {
       writeSupabase
         .from('profiles')
         .select(
-          'id, org_id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, city, country_code, country_name, kind, ui_theme_key',
+          'id, org_id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, country_code, country_name, kind, ui_theme_key',
         )
         .eq('id', input.otherProfileId)
         .eq('org_id', input.orgId)
@@ -939,6 +1116,7 @@ export class ChannelsService {
         .maybeSingle<{
           id: string;
           org_id: string;
+          account_id?: string | null;
           display_name: string | null;
           first_name: string | null;
           last_name: string | null;
@@ -1057,6 +1235,20 @@ export class ChannelsService {
         return buildDirectMessageChannelResult(channels[0].id, targetProfile);
       }
     }
+
+    // A new conversation: only with someone this person may message. Existing ones
+    // stay open above.
+    if (
+      !(await mayStartDirectMessage(
+        writeSupabase,
+        input.orgId,
+        currentProfile,
+        targetProfile,
+      ))
+    ) {
+      return null;
+    }
+    await assertMayOpenConversation(writeSupabase, input.orgId, currentProfile);
 
     const dmKey = `dm:${[input.profileId, input.otherProfileId].sort().join('-')}`;
     const now = new Date().toISOString();
@@ -1306,6 +1498,7 @@ export class ChannelsService {
       icon_key: space?.icon_key ?? channel.icon_key ?? null,
       themeKey: channel.ui_theme_key ?? null,
       messageUiThemeKey: resolveMessageUiThemeKey(channel.ui_defaults) ?? 'feed',
+      ui_defaults: channel.ui_defaults ?? null,
       is_learning_space: Boolean(space),
       is_support: channel.purpose === 'support',
       student_profiles: studentProfiles,
@@ -1368,6 +1561,148 @@ export class ChannelsService {
         is_learning_space: false,
       };
     });
+  }
+
+  getAccess(
+    authUserId: string,
+    input: { orgId: string; profileId: string; channelId: string },
+  ): Promise<ConversationAccessVM> {
+    requireIds(input);
+    return resolveConversationAccess({
+      supabase: createSupabaseServiceClient(),
+      authUserId,
+      ...input,
+    });
+  }
+
+  /** Adds the caller to a channel they may join; joining twice changes nothing. */
+  async join(
+    authUserId: string,
+    {
+      agreedToRules,
+      ...input
+    }: { orgId: string; profileId: string; channelId: string; agreedToRules?: boolean },
+  ): Promise<ConversationAccessVM> {
+    requireIds(input);
+    const target = {
+      supabase: createSupabaseServiceClient(),
+      authUserId,
+      ...input,
+    };
+    const current = await resolveConversationAccess(target);
+    if (current.isMember && !(current.needsAgreement && agreedToRules)) return current;
+    if (!current.isMember) await assertConversationAccess(target, 'join');
+    await this.agreeToCommunityRules(target, current, agreedToRules === true);
+    if (current.isMember) return resolveConversationAccess(target);
+
+    const now = new Date().toISOString();
+    const { error } = await target.supabase.from('channel_members').upsert(
+      {
+        org_id: input.orgId,
+        channel_id: input.channelId,
+        profile_id: input.profileId,
+        joined_at: now,
+        created_by: input.profileId,
+        updated_at: now,
+        updated_by: input.profileId,
+        deleted_at: null,
+        deleted_by: null,
+      },
+      { onConflict: 'org_id,channel_id,profile_id' },
+    );
+    if (error) throw new InternalServerErrorException(error.message);
+    return resolveConversationAccess(target);
+  }
+
+  /** A community is joined by agreeing to its rules, and only while it is switched on. */
+  private async agreeToCommunityRules(
+    target: {
+      supabase: ReturnType<typeof createSupabaseServiceClient>;
+      authUserId: string;
+      orgId: string;
+      profileId: string;
+      channelId: string;
+    },
+    access: ConversationAccessVM,
+    agreed: boolean,
+  ): Promise<void> {
+    const { supabase, orgId, profileId } = target;
+    const { data: channel, error } = await supabase
+      .from('channels')
+      .select('purpose')
+      .eq('id', target.channelId)
+      .maybeSingle<{ purpose: string }>();
+    if (error) throw new InternalServerErrorException(error.message);
+    if (channel?.purpose !== 'community') return;
+    if (!access.needsAgreement) return;
+    if (!agreed) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'Forbidden',
+        message: CONVERSATION_REFUSAL_MESSAGES.agree_first,
+        reason: 'agree_first',
+      });
+    }
+    const { accountId } = await resolveActingProfile({
+      supabase,
+      authUserId: target.authUserId,
+      orgId,
+      profileId,
+    });
+    const { error: agreeError } = await supabase.from('community_agreements').insert({
+      org_id: orgId,
+      account_id: accountId,
+      rules_version: COMMUNITY_RULES_VERSION,
+    });
+    // Agreeing twice, from two tabs, is still agreeing.
+    if (agreeError && agreeError.code !== '23505') {
+      throw new InternalServerErrorException(agreeError.message);
+    }
+  }
+
+  /** Open channels the person may find (ADR-028 §8). */
+  async directory(
+    authUserId: string,
+    input: { orgId: string; profileId: string },
+  ): Promise<ChannelDirectoryEntryVM[]> {
+    if (!input.orgId || !input.profileId) {
+      throw new BadRequestException('orgId and profileId are required');
+    }
+    const supabase = createSupabaseServiceClient();
+    const acting = await resolveActingProfile({ supabase, authUserId, ...input });
+    const { data, error } = await supabase.rpc('channel_directory', {
+      p_org_id: input.orgId,
+      p_profile_id: acting.profile.id,
+    });
+    if (error) throw new InternalServerErrorException(error.message);
+    return ((data ?? []) as Array<Record<string, unknown>>).map((row) => ({
+      channelId: String(row.channel_id),
+      topic: String(row.topic ?? ''),
+      description: (row.description as string | null) ?? null,
+      iconKey: (row.icon_key as string | null) ?? null,
+      themeKey: (row.ui_theme_key as string | null) ?? null,
+      audienceKinds: audienceOf(row.audience_kinds as string[] | null),
+      memberCount: Number(row.member_count ?? 0),
+      isMember: row.is_member === true,
+    }));
+  }
+
+  /** Leaves an open channel; automatic channels are left by leaving their audience. */
+  async leaveOpenChannel(
+    authUserId: string,
+    input: { orgId: string; profileId: string; channelId: string },
+  ): Promise<{ left: true }> {
+    requireIds(input);
+    const supabase = createSupabaseServiceClient();
+    await assertConversationAccess({ supabase, authUserId, ...input }, 'leave');
+    const { data, error } = await supabase.rpc('leave_open_channel', {
+      p_org_id: input.orgId,
+      p_channel_id: input.channelId,
+      p_profile_id: input.profileId,
+    });
+    if (error) throw new InternalServerErrorException(error.message);
+    if (data !== 'left') throw new NotFoundException('You are not in this channel.');
+    return { left: true };
   }
 
   async getMembership(
@@ -1828,7 +2163,7 @@ export class ChannelsService {
     if (!isUUID(input.orgId) || !isUUID(input.channelId)) {
       throw new BadRequestException('A valid orgId and channel id are required');
     }
-    await requireAdminAccount(authUserId, input.orgId);
+    await requireAdminAccount(authUserId, input.orgId, 'channels.archive');
     const serviceSupabase = createSupabaseServiceClient();
 
     const { data: channel, error: channelError } = await serviceSupabase

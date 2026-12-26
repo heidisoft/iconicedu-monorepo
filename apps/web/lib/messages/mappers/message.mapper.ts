@@ -1,10 +1,5 @@
 import type {
   AttachmentVM,
-  ChannelFileItemVM,
-  ChannelFileKind,
-  ChannelFileRow,
-  ChannelMediaItemVM,
-  ChannelMediaRow,
   DesignFileUpdateMessageVM,
   DesignFileAttachmentVM,
   FileAttachmentVM,
@@ -458,38 +453,4 @@ export function mapMessageRowToVM(row: MessageRow, input: MessageMapperInput): M
         content: { text: String(payload?.text ?? '') },
       };
   }
-}
-
-export function mapChannelFileRow(
-  row: ChannelFileRow,
-  options: { resolvedUrl?: string } = {},
-): ChannelFileItemVM {
-  return {
-    ids: { id: row.id, orgId: row.org_id, channelId: row.channel_id },
-    messageId: row.message_id ?? undefined,
-    senderId: row.sender_profile_id ?? undefined,
-    kind: (row.kind ?? 'file') as ChannelFileKind,
-    url: options.resolvedUrl ?? row.url,
-    storagePath: row.url,
-    name: row.name,
-    mimeType: row.mime_type ?? undefined,
-    size: row.size ?? undefined,
-    tool: row.tool ?? undefined,
-    createdAt: row.created_at,
-  };
-}
-
-export function mapChannelMediaRow(row: ChannelMediaRow): ChannelMediaItemVM {
-  return {
-    ids: { id: row.id, orgId: row.org_id, channelId: row.channel_id },
-    messageId: row.message_id ?? undefined,
-    senderId: row.sender_profile_id ?? undefined,
-    type: row.type as ChannelMediaItemVM['type'],
-    url: row.url,
-    storagePath: row.url,
-    name: row.name ?? undefined,
-    width: row.width ?? undefined,
-    height: row.height ?? undefined,
-    createdAt: row.created_at,
-  };
 }

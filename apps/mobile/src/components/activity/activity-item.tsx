@@ -360,6 +360,7 @@ export function getActivityTag(item: ActivityFeedItemVM): ActivityTag | null {
       return { label: 'Reminder', tone: 'info' };
     case 'session.feedback_request.sent':
       return { label: 'Feedback', tone: 'info' };
+    case 'message.reported':
     case 'session.completion.dispute_reported':
       return { label: 'Issue reported', tone: 'danger' };
     case 'message.unviewed_intended_participants':

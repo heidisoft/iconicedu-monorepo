@@ -18,7 +18,6 @@ describe('class request unread helpers', () => {
             icon: 'send',
           },
         ],
-        navSecondary: [],
       },
       user: {} as never,
       collections: {
@@ -48,7 +47,6 @@ describe('class request unread helpers', () => {
             icon: 'send',
           },
         ],
-        navSecondary: [],
       },
       user: {} as never,
       collections: {
@@ -81,7 +79,6 @@ describe('class request unread helpers', () => {
             count: 3,
           },
         ],
-        navSecondary: [],
       },
       user: {} as never,
       collections: {

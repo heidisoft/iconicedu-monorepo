@@ -2,8 +2,11 @@ import {
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
+  NotFoundException,
 } from '@nestjs/common';
 import type { PinnedMessageVM, RawSenderProfile } from '@iconicedu/shared-types';
+import { resolveActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
+import { assertConversationAccess } from '@iconicedu/api/lib/conversations/conversation-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { MessagesService } from '@iconicedu/api/modules/messages/messages.service';
@@ -16,19 +19,45 @@ const MAX_PINS_PER_CHANNEL = 25;
 export class MessagePinsService {
   constructor(private readonly messagesService: MessagesService) {}
 
-  private async requireCanManageChannel(accessToken: string, channelId: string) {
-    const sessionSupabase = createSupabaseSessionClient(accessToken);
-    const { data, error } = await sessionSupabase.rpc('can_manage_channel', {
-      _channel_id: channelId,
-    });
+  /**
+   * Who may pin is `canPin` (ADR-028 §3): people with `messages.moderate` in channels
+   * they can see, and tutors and managers in conversations they are in. The acting
+   * profile must be the caller's own, since it is recorded as the pinner.
+   */
+  private async requireCanPin(
+    authUserId: string,
+    input: {
+      orgId: string;
+      channelId: string;
+      messageId: string;
+      profileId: string;
+      isPinned: boolean;
+    },
+  ) {
+    const supabase = createSupabaseServiceClient();
+    const actor = await resolveActingProfile({ supabase, authUserId, ...input });
+    if (actor.profile.account_id !== actor.accountId) {
+      throw new ForbiddenException('That profile is not yours to pin with');
+    }
+    await assertConversationAccess({ supabase, authUserId, ...input }, 'pin');
+
+    const { data: message, error } = await supabase
+      .from('messages')
+      .select('id')
+      .eq('id', input.messageId)
+      .eq('org_id', input.orgId)
+      .eq('channel_id', input.channelId)
+      .is('deleted_at', null)
+      .maybeSingle<{ id: string }>();
     if (error) throw new InternalServerErrorException(error.message);
-    if (!data) {
-      throw new ForbiddenException('You do not have permission to pin messages here');
+    // A deleted message can still be unpinned.
+    if (!message && input.isPinned) {
+      throw new NotFoundException('Message not found in this channel');
     }
   }
 
   async togglePin(
-    accessToken: string,
+    authUserId: string,
     input: {
       orgId: string;
       channelId: string;
@@ -37,7 +66,7 @@ export class MessagePinsService {
       profileId: string;
     },
   ) {
-    await this.requireCanManageChannel(accessToken, input.channelId);
+    await this.requireCanPin(authUserId, input);
     const serviceSupabase = createSupabaseServiceClient();
     const now = new Date().toISOString();
 

@@ -225,6 +225,28 @@ describe('SpotlightOverlay positioning on any device', () => {
     expect(screen.getByTestId('spotlight-overlay-ring')).toBeTruthy();
   });
 
+  it('moves to the next step right as the measurement fallback fires', () => {
+    // The tour hides and shows the overlay between steps. When that lands
+    // between the fallback firing and React rendering it, the first fade starts
+    // while the previous step's view is unmounted but not yet detached.
+    jest.useFakeTimers();
+    jest.spyOn(console, 'error').mockImplementation(() => {}); // act() warning
+    const overlay = (visible: boolean) => (
+      <SpotlightOverlay
+        visible={visible}
+        target={null}
+        title="We're here to help"
+        body="Tap Support."
+        onPrimary={jest.fn()}
+      />
+    );
+    const view = render(overlay(true));
+    jest.advanceTimersByTime(250); // Outside act(), so the update stays pending.
+    view.rerender(overlay(false));
+    view.rerender(overlay(true));
+    expect(screen.getByText("We're here to help")).toBeTruthy();
+  });
+
   it('skips the tour on the Android back button while visible', () => {
     const listeners: Array<() => boolean> = [];
     jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {

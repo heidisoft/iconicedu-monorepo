@@ -1,5 +1,8 @@
 'use client';
 
+import { useAdminListState } from '@iconicedu/web/components/admin/use-admin-list-state';
+import { AdminListPagination } from '@iconicedu/web/components/admin/admin-list-pagination';
+
 import * as React from 'react';
 import Link from 'next/link';
 
@@ -11,108 +14,126 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  Loader2,
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from '@iconicedu/ui-web';
-import { Check, ChevronsUpDown, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { Check, ChevronsUpDown, Plus } from 'lucide-react';
+import { useAdminListPage } from '@iconicedu/web/components/admin/use-admin-list-page';
+import {
+  ADMIN_LIST_REFRESHING_CLASS,
+  AdminLoadingBar,
+  AdminRowsSkeleton,
+} from '@iconicedu/web/components/admin/admin-skeletons';
+import { cn } from '@iconicedu/ui-web/lib/utils';
 import { AdminFilterBar } from '@iconicedu/web/components/admin/admin-filter-bar';
 import { AdminPageHeading } from '@iconicedu/web/components/admin/admin-page-layout';
 
 import type { AdminLearningSpaceRow } from '@iconicedu/web/lib/admin/learning-spaces';
+import {
+  ALL_CLASSROOM_ACTIONS,
+  type ClassroomActionPermissions,
+} from '@iconicedu/web/lib/admin/admin-permissions';
 import { LearningSpacesTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/learning-spaces-table';
-import type { UserProfileVM } from '@iconicedu/shared-types';
+import { isStaffListView, type UserProfileVM } from '@iconicedu/shared-types';
+import {
+  CLASSROOM_VIEWS,
+  classroomEditHref,
+  type ClassroomViewId,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/classroom-views';
 
 const PAGE_SIZE = 10;
 
 type LearningSpacesDashboardProps = {
   orgSlug: string;
+  /** The preset view from the side menu; it fixes the status filter. */
+  view?: ClassroomViewId;
+  /** The classroom actions the caller may take; buttons for the rest are hidden. */
+  actions?: ClassroomActionPermissions;
 };
 
-export function LearningSpacesDashboard({ orgSlug }: LearningSpacesDashboardProps) {
-  // Lazy-load state
-  const [rows, setRows] = React.useState<AdminLearningSpaceRow[]>([]);
-  const [total, setTotal] = React.useState(0);
-  const [pageCount, setPageCount] = React.useState(1);
-  const [loading, setLoading] = React.useState(true);
-  const [fetchError, setFetchError] = React.useState<string | null>(null);
-
-  const [search, setSearch] = React.useState('');
-  const [debouncedSearch, setDebouncedSearch] = React.useState('');
-  const [statusFilter, setStatusFilter] = React.useState('all');
-  const [participantFilter, setParticipantFilter] = React.useState('all');
+export function LearningSpacesDashboard({
+  orgSlug,
+  view = 'all',
+  actions = ALL_CLASSROOM_ACTIONS,
+}: LearningSpacesDashboardProps) {
+  const preset = CLASSROOM_VIEWS[view];
+  // Each view keeps its own saved filters; stable so the saved state restores once.
+  const listDefaults = React.useMemo(
+    () => ({
+      search: '',
+      pageIndex: 1,
+      statusFilter: preset.status as string,
+      participantFilter: 'all',
+    }),
+    [preset],
+  );
+  const {
+    state: { search, pageIndex, statusFilter, participantFilter },
+    setFilter,
+    hasChanges,
+    resetFilters,
+    setPageIndex,
+    debouncedSearch,
+    ready,
+  } = useAdminListState(
+    view === 'all' ? `classrooms:${orgSlug}` : `classrooms:${orgSlug}:${view}`,
+    listDefaults,
+  );
+  const setSearch = (value: string) => setFilter('search', value);
+  const setStatusFilter = (value: string) => setFilter('statusFilter', value);
+  const setParticipantFilter = (value: string) => setFilter('participantFilter', value);
   const [participantFilterOpen, setParticipantFilterOpen] = React.useState(false);
-  const [pageIndex, setPageIndex] = React.useState(1);
   const [participantOptions, setParticipantOptions] = React.useState<UserProfileVM[]>([]);
 
-  // Debounce search
-  React.useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 400);
-    return () => clearTimeout(timer);
-  }, [search]);
+  const query = new URLSearchParams({
+    orgSlug,
+    page: String(pageIndex),
+    ...(debouncedSearch ? { search: debouncedSearch } : {}),
+    ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
+    ...(participantFilter !== 'all' ? { participantId: participantFilter } : {}),
+    staff: isStaffListView(view) ? view : 'all',
+  }).toString();
+  const {
+    rows,
+    total,
+    pageCount,
+    loading,
+    error: fetchError,
+    reload,
+  } = useAdminListPage<AdminLearningSpaceRow>({
+    endpoint: '/api/admin/spaces/list',
+    query,
+    enabled: ready,
+    errorMessage: 'Failed to load classrooms',
+  });
 
-  React.useEffect(() => {
-    setPageIndex(1);
-  }, [debouncedSearch, statusFilter, participantFilter]);
-
-  const fetchPage = React.useCallback(
-    async (page: number) => {
-      setLoading(true);
-      setFetchError(null);
-      try {
-        const params = new URLSearchParams({
-          orgSlug,
-          page: String(page),
-          ...(debouncedSearch ? { search: debouncedSearch } : {}),
-          ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
-          ...(participantFilter !== 'all' ? { participantId: participantFilter } : {}),
-        });
-        const res = await fetch(`/api/admin/spaces/list?${params.toString()}`);
-        const json = (await res.json()) as {
-          success?: boolean;
-          message?: string;
-          rows?: AdminLearningSpaceRow[];
-          total?: number;
-          pageCount?: number;
-        };
-        if (!res.ok || !json.success) throw new Error(json.message ?? 'Failed to load');
-        setRows(json.rows ?? []);
-        setTotal(json.total ?? 0);
-        setPageCount(json.pageCount ?? 1);
-      } catch (err) {
-        setFetchError(err instanceof Error ? err.message : 'Failed to load classrooms');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [orgSlug, debouncedSearch, statusFilter, participantFilter],
-  );
-
-  React.useEffect(() => {
-    void fetchPage(pageIndex);
-  }, [fetchPage, pageIndex]);
-
+  // Everyone in the org, for the participant filter: loaded the first time the
+  // filter opens rather than on every visit.
+  const participantsRequested = React.useRef(false);
   const loadParticipants = React.useCallback(async () => {
+    if (participantsRequested.current) return;
+    participantsRequested.current = true;
     try {
       const response = await fetch('/api/admin/spaces/participants', {
         method: 'GET',
         headers: { 'Content-Type': 'application/json' },
       });
       if (!response.ok) {
-        setParticipantOptions([]);
+        participantsRequested.current = false;
         return;
       }
       const payload = (await response.json()) as { data?: UserProfileVM[] };
       setParticipantOptions(payload.data ?? []);
     } catch {
-      setParticipantOptions([]);
+      participantsRequested.current = false;
     }
   }, []);
 
+  // A filter restored from an earlier visit needs its name for the button.
   React.useEffect(() => {
-    void loadParticipants();
-  }, [loadParticipants]);
+    if (ready && participantFilter !== 'all') void loadParticipants();
+  }, [ready, participantFilter, loadParticipants]);
 
   const participantFilterOptions = React.useMemo(
     () =>
@@ -134,166 +155,166 @@ export function LearningSpacesDashboard({ orgSlug }: LearningSpacesDashboardProp
   return (
     <div className="flex flex-col gap-4">
       <AdminPageHeading
-        title="Classrooms"
-        description="Manage learning spaces, subjects, participants, and schedules."
+        title={preset.title}
+        description={preset.description}
         actions={
-          <Button asChild size="sm" className="flex items-center gap-2">
-            <Link href={`/${orgSlug}/admin/classrooms/new`}>
-              <Plus className="size-4" />
-              Add new
-            </Link>
-          </Button>
-        }
-      />
-
-      <AdminFilterBar
-        layout="toolbar"
-        search={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Search classrooms or participants"
-        filterGroups={[
-          {
-            label: 'Status',
-            value: statusFilter,
-            options: [
-              { value: 'all', label: 'All' },
-              { value: 'active', label: 'Active' },
-              { value: 'archived', label: 'Archived' },
-              { value: 'paused', label: 'Paused' },
-            ],
-            onChange: setStatusFilter,
-          },
-        ]}
-        extraActiveCount={participantFilter === 'all' ? 0 : 1}
-        onClearExtraFilters={() => setParticipantFilter('all')}
-        extraFilters={
-          <div className="flex flex-col gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Participant
-            </span>
-            <Popover open={participantFilterOpen} onOpenChange={setParticipantFilterOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  role="combobox"
-                  aria-expanded={participantFilterOpen}
-                  aria-label="Filter by participant"
-                  className="w-full justify-between"
-                >
-                  <span className="truncate">{selectedParticipantFilterLabel}</span>
-                  <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-64 p-0" align="start">
-                <Command>
-                  <CommandInput
-                    aria-label="Search participants"
-                    placeholder="Search participants..."
-                  />
-                  <CommandList>
-                    <CommandEmpty>No participants found.</CommandEmpty>
-                    <CommandGroup>
-                      <CommandItem
-                        value="all"
-                        onSelect={() => {
-                          setParticipantFilter('all');
-                          setParticipantFilterOpen(false);
-                        }}
-                      >
-                        All
-                        <Check
-                          className={
-                            participantFilter === 'all'
-                              ? 'ml-auto size-4 opacity-100'
-                              : 'ml-auto size-4 opacity-0'
-                          }
-                        />
-                      </CommandItem>
-                      {participantFilterOptions.map((participant) => (
-                        <CommandItem
-                          key={participant.id}
-                          value={`${participant.name} ${participant.id}`}
-                          onSelect={() => {
-                            setParticipantFilter(participant.id);
-                            setParticipantFilterOpen(false);
-                          }}
-                        >
-                          {participant.name}
-                          <Check
-                            className={
-                              participantFilter === participant.id
-                                ? 'ml-auto size-4 opacity-100'
-                                : 'ml-auto size-4 opacity-0'
-                            }
-                          />
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  </CommandList>
-                </Command>
-              </PopoverContent>
-            </Popover>
-          </div>
+          actions.create ? (
+            <Button asChild size="sm" className="flex items-center gap-2">
+              <Link href={classroomEditHref(orgSlug, 'new', view)}>
+                <Plus className="size-4" />
+                Add new
+              </Link>
+            </Button>
+          ) : undefined
         }
       />
 
       <div className="rounded-xl border bg-card overflow-hidden">
         <div className="relative">
-          {loading && (
-            <div className="absolute inset-0 rounded-xl bg-card/90 flex items-center justify-center z-10">
-              <Loader2 className="size-5 animate-spin text-muted-foreground" />
-            </div>
-          )}
-          <div className="flex items-center justify-between px-6 py-4 border-b bg-muted/30">
-            <h2 className="text-sm font-semibold">Classrooms ({total})</h2>
+          {loading && <AdminLoadingBar label="Loading classrooms" />}
+          <div className="flex flex-col gap-3 border-b bg-muted/30 px-6 py-4 lg:flex-row lg:items-center lg:justify-between">
+            <h2 className="shrink-0 text-sm font-semibold">
+              {preset.title} ({total})
+            </h2>
+            <AdminFilterBar
+              embedded
+              layout="toolbar"
+              pagination={{ pageIndex, pageCount }}
+              onClear={resetFilters}
+              canClear={hasChanges}
+              search={search}
+              onSearchChange={setSearch}
+              searchPlaceholder="Search classrooms or participants"
+              filterGroups={[
+                // A view fixes its own status, so that filter is not offered.
+                ...(preset.status !== 'all'
+                  ? []
+                  : [
+                      {
+                        label: 'Status',
+                        value: statusFilter,
+                        options: [
+                          { value: 'all', label: 'All' },
+                          { value: 'active', label: 'Active' },
+                          // The staff views never hold archived classrooms.
+                          ...(isStaffListView(view)
+                            ? []
+                            : [{ value: 'archived', label: 'Archived' }]),
+                          { value: 'paused', label: 'Paused' },
+                        ],
+                        onChange: setStatusFilter,
+                      },
+                    ]),
+              ]}
+              extraActiveCount={participantFilter === 'all' ? 0 : 1}
+              onClearExtraFilters={() => setParticipantFilter('all')}
+              extraFilters={
+                <div className="flex flex-col gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Participant
+                  </span>
+                  <Popover
+                    open={participantFilterOpen}
+                    onOpenChange={(open) => {
+                      setParticipantFilterOpen(open);
+                      if (open) void loadParticipants();
+                    }}
+                  >
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="outline"
+                        role="combobox"
+                        aria-expanded={participantFilterOpen}
+                        aria-label="Filter by participant"
+                        className="w-full justify-between"
+                      >
+                        <span className="truncate">{selectedParticipantFilterLabel}</span>
+                        <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-64 p-0" align="start">
+                      <Command>
+                        <CommandInput
+                          aria-label="Search participants"
+                          placeholder="Search participants..."
+                        />
+                        <CommandList>
+                          <CommandEmpty>No participants found.</CommandEmpty>
+                          <CommandGroup>
+                            <CommandItem
+                              value="all"
+                              onSelect={() => {
+                                setParticipantFilter('all');
+                                setParticipantFilterOpen(false);
+                              }}
+                            >
+                              All
+                              <Check
+                                className={
+                                  participantFilter === 'all'
+                                    ? 'ml-auto size-4 opacity-100'
+                                    : 'ml-auto size-4 opacity-0'
+                                }
+                              />
+                            </CommandItem>
+                            {participantFilterOptions.map((participant) => (
+                              <CommandItem
+                                key={participant.id}
+                                value={`${participant.name} ${participant.id}`}
+                                onSelect={() => {
+                                  setParticipantFilter(participant.id);
+                                  setParticipantFilterOpen(false);
+                                }}
+                              >
+                                {participant.name}
+                                <Check
+                                  className={
+                                    participantFilter === participant.id
+                                      ? 'ml-auto size-4 opacity-100'
+                                      : 'ml-auto size-4 opacity-0'
+                                  }
+                                />
+                              </CommandItem>
+                            ))}
+                          </CommandGroup>
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
+                </div>
+              }
+            />
           </div>
           {fetchError ? (
             <p className="px-6 py-10 text-center text-sm text-destructive">
               {fetchError}
             </p>
+          ) : loading && rows.length === 0 ? (
+            <AdminRowsSkeleton columns={4} />
           ) : !loading && rows.length === 0 ? (
             <p className="px-6 py-10 text-center text-sm text-muted-foreground">
               No classrooms found.
             </p>
           ) : (
-            <LearningSpacesTable rows={rows} orgSlug={orgSlug} />
+            <div className={cn(loading && ADMIN_LIST_REFRESHING_CLASS)}>
+              <LearningSpacesTable
+                rows={rows}
+                orgSlug={orgSlug}
+                view={view}
+                actions={actions}
+                showStaff
+                onChanged={() => void reload()}
+              />
+            </div>
           )}
         </div>
-        {total > 0 && (
-          <div className="flex items-center justify-between px-6 py-3 border-t">
-            <p className="text-xs text-muted-foreground">
-              {(pageIndex - 1) * PAGE_SIZE + 1}–{Math.min(pageIndex * PAGE_SIZE, total)}{' '}
-              of {total}
-            </p>
-            {pageCount > 1 && (
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 w-8 p-0"
-                  disabled={pageIndex <= 1}
-                  onClick={() => setPageIndex((p) => Math.max(1, p - 1))}
-                  aria-label="Previous page"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <span className="px-2 text-xs text-muted-foreground">
-                  Page {pageIndex} of {pageCount}
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 w-8 p-0"
-                  disabled={pageIndex >= pageCount}
-                  onClick={() => setPageIndex((p) => Math.min(pageCount, p + 1))}
-                  aria-label="Next page"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
+        <AdminListPagination
+          pageIndex={pageIndex}
+          pageCount={pageCount}
+          total={total}
+          pageSize={PAGE_SIZE}
+          onPageChange={setPageIndex}
+        />
       </div>
     </div>
   );

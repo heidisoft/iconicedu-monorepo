@@ -1,4 +1,5 @@
 import { openLiveSession } from '@/lib/messages/open-live-session';
+import { MessageNotice } from './message-notice';
 import { useSessionClock, useSessionJoinState } from '@/hooks/use-session-join-state';
 import React, { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import {
@@ -3875,6 +3876,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
               s={s}
             />
           )}
+          <MessageNotice message={message} colors={colors} />
           <SocialBar
             reactions={reactions}
             thread={thread}
@@ -3996,6 +3998,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
             </View>
           )}
 
+          <MessageNotice message={message} colors={colors} />
           {/* Reactions + thread pill in one row */}
           <SocialBar
             reactions={reactions}

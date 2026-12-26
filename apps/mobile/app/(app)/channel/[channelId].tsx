@@ -16,11 +16,17 @@ import { useChannelMessageAudience } from '@/hooks/use-channel-message-audience'
 import { useInstantSend } from '@/hooks/use-instant-send';
 import { usePendingMessageHandoff } from '@/hooks/use-pending-message-handoff';
 import { buildReplyReference } from '@/lib/messages/optimistic-message';
-import { getMessageSendRefusal } from '@/components/messages/message-send-refusal';
+import {
+  getMessageSendRefusal,
+  HELD_POST_TITLE,
+  isHeldPost,
+} from '@/components/messages/message-send-refusal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MessageMentionVM, MessageVM, UserProfileVM } from '@iconicedu/shared-types';
 import { useAccount } from '@/hooks/use-account';
+import { useBlockMember } from '@/hooks/use-block-member';
+import { useReportMessage } from '@/hooks/use-report-message';
 import { useProfile } from '@/hooks/use-profile';
 import { useMessages } from '@/hooks/use-messages';
 import { useSpaceSessions } from '@/hooks/use-space-sessions';
@@ -51,6 +57,8 @@ import { TypingIndicator } from '@/components/messages/typing-indicator';
 import { ConversationHeader } from '@/components/messages/conversation-header';
 import { ClassroomHeroHeader } from '@/components/messages/classroom-hero-header';
 import { MessageActionsSheet } from '@/components/messages/message-actions-sheet';
+import { useConversationAccess } from '@/hooks/use-conversation-access';
+import { ConversationClosedNote } from '@/components/messages/conversation-closed-note';
 import { ChannelInfoSheet } from '@/components/messages/channel-info-sheet';
 import { ProfileSheet } from '@/components/messages/profile-sheet';
 import { SpaceSessionsTab } from '@/components/messages/space-sessions-tab';
@@ -64,6 +72,22 @@ import { useThreadReplyFocus } from '@/hooks/use-thread-reply-focus';
 import { useThreadReplyReveal } from '@/hooks/use-thread-reply-reveal';
 import { emitThreadReplyEvent } from '@/lib/messages/thread-reply-events';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
+import { useChannels } from '@/hooks/use-channels';
+import {
+  AnnouncementOptions,
+  NO_ANNOUNCEMENT_NOTICE,
+  type AnnouncementNoticeChoice,
+} from '@/components/messages/announcement-options';
+import { SupportConfidentialOption } from '@/components/messages/support-confidential-option';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
+import {
+  MessageNoticeContext,
+  type MessageNoticeActions,
+} from '@/components/messages/message-notice';
+import {
+  fetchMessageAcknowledgements,
+  setMessageAcknowledgement,
+} from '@/lib/api/messages/acknowledgements';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { usePushNudge } from '@/hooks/use-push-nudge';
 import { PushNudgeSheet } from '@/components/notifications/push-nudge-sheet';
@@ -83,6 +107,8 @@ export default function ChannelConversationScreen() {
     channelId: string;
   }>();
   const router = useRouter();
+  const onReport = useReportMessage();
+  const onBlock = useBlockMember();
   const isFocused = useIsFocused();
   const queryClient = useQueryClient();
   const { data: account } = useAccount();
@@ -112,6 +138,8 @@ export default function ChannelConversationScreen() {
     ((account as Record<string, unknown> | undefined)?.id as string) ?? '';
   const profileRecord = (profile as Record<string, unknown> | undefined) ?? undefined;
   const profileId = (profileRecord?.id as string | undefined) ?? '';
+  const { access, isReadOnly, canPost, canReply, canReact, canPin, canModerate, join } =
+    useConversationAccess({ orgId, channelId: channelId ?? '', profileId });
   const senderName =
     (profileRecord?.display_name as string | undefined)?.trim() ||
     (profileRecord?.first_name as string | undefined)?.trim() ||
@@ -147,6 +175,41 @@ export default function ChannelConversationScreen() {
     : (channelMeta?.icon_key ?? null);
   const resolvedThemeKey = channelMeta?.themeKey ?? null;
   const resolvedMessageUiThemeKey = channelMeta?.messageUiThemeKey ?? 'feed';
+
+  // Announcements (ADR-028 §8): urgent posts, "I've read this", and Contact support.
+  const announcementTools = channelMeta?.purpose === 'announcements';
+  const [noticeChoice, setNoticeChoice] =
+    useState<AnnouncementNoticeChoice>(NO_ANNOUNCEMENT_NOTICE);
+  const chosenNotice =
+    announcementTools && canPost ? noticeChoice : NO_ANNOUNCEMENT_NOTICE;
+
+  // Asking support in confidence, for anyone who isn't there to answer.
+  const { can } = useOrgPermissions();
+  const offerConfidential = isSupportChannel && canPost && !can('support.answer');
+  const [confidentialChoice, setConfidentialChoice] = useState(false);
+  const isConfidential = offerConfidential && confidentialChoice;
+  const { data: orgChannels } = useChannels(announcementTools ? orgId : '');
+  const supportChannelId = orgChannels?.find((item) => item.is_support)?.id ?? null;
+  const noticeActions = useMemo<MessageNoticeActions | null>(
+    () =>
+      announcementTools
+        ? {
+            currentProfileId: profileId || null,
+            canAcknowledge: access?.isMember ?? false,
+            canSeeWho: (message) =>
+              message.core.sender.ids.id === profileId || Boolean(access?.canModerate),
+            acknowledge: async (messageId, acknowledged) => {
+              await setMessageAcknowledgement(
+                { orgId, profileId, messageId },
+                acknowledged,
+              );
+            },
+            listAcknowledgements: (messageId) =>
+              fetchMessageAcknowledgements({ orgId, profileId, messageId }),
+          }
+        : null,
+    [access?.canModerate, access?.isMember, announcementTools, orgId, profileId],
+  );
 
   // Channel members power mention autocomplete, audience selection, and badge names.
   const {
@@ -295,7 +358,6 @@ export default function ChannelConversationScreen() {
     if (!isFocused || !channelId || !orgId) return;
     void refreshConversation();
   }, [channelId, isFocused, orgId, refreshConversation]);
-  const isStaffReadOnly = false;
 
   // ── Tab state ──
   const [activeTab, setActiveTab] = useState<ChannelTab>('messages');
@@ -521,6 +583,9 @@ export default function ChannelConversationScreen() {
       const audienceProfileIds = threadReplyTarget ? undefined : meta?.audienceProfileIds;
       const threadParentId = threadReplyTarget?.ids.id;
       const threadId = threadReplyTarget?.social?.thread?.ids.id;
+      // Urgent and "please confirm" go on announcements, never on a reply.
+      const notice = threadReplyTarget ? NO_ANNOUNCEMENT_NOTICE : chosenNotice;
+      const confidential = !threadReplyTarget && isConfidential;
 
       if (enableMessageSendReliability && clientMessageId) {
         const pendingRow: PendingUpload = {
@@ -535,6 +600,7 @@ export default function ChannelConversationScreen() {
           threadParentId,
           threadId,
           audienceProfileIds,
+          confidential,
         };
         // Instant send puts the message straight into the list; the pending
         // row is then only the "Not sent" affordance after a failure.
@@ -554,6 +620,8 @@ export default function ChannelConversationScreen() {
               clientMessageId,
               mentions,
               audienceProfileIds,
+              confidential,
+              ...notice,
             },
           );
           if (threadReplyTarget) {
@@ -577,6 +645,11 @@ export default function ChannelConversationScreen() {
             // on retry: explain why and drop the "Not sent" row. The composer
             // keeps the draft so the audience can be changed.
             setPendingUploads((prev) => prev.filter((p) => p.id !== clientMessageId));
+            if (isHeldPost(error)) {
+              Alert.alert(HELD_POST_TITLE, refusal);
+              setThreadReplyTarget(null);
+              return;
+            }
             Alert.alert('Message not sent', refusal);
             throw error;
           }
@@ -594,6 +667,10 @@ export default function ChannelConversationScreen() {
           // Rethrow so the composer keeps the draft — the "Not sent" pending
           // row above is the error affordance now, not a one-shot Alert.
           throw error;
+        }
+        if (!threadReplyTarget) {
+          setNoticeChoice(NO_ANNOUNCEMENT_NOTICE);
+          setConfidentialChoice(false);
         }
         void handlePushNotificationMoment();
         return;
@@ -633,6 +710,8 @@ export default function ChannelConversationScreen() {
             mentions,
             audienceProfileIds,
             clientMessageId: instantMessageId,
+            confidential,
+            ...notice,
           });
           setQuoteReplyTarget(null);
           // Realtime subscription handles cache invalidation for non-thread messages.
@@ -644,8 +723,19 @@ export default function ChannelConversationScreen() {
             text,
             undefined,
             undefined,
-            mentions?.length || audienceProfileIds?.length || instantMessageId
-              ? { mentions, audienceProfileIds, clientMessageId: instantMessageId }
+            mentions?.length ||
+              audienceProfileIds?.length ||
+              instantMessageId ||
+              confidential ||
+              notice.urgent ||
+              notice.askAcknowledgement
+              ? {
+                  mentions,
+                  audienceProfileIds,
+                  clientMessageId: instantMessageId,
+                  confidential,
+                  ...notice,
+                }
               : undefined,
           );
           // Realtime subscription handles cache invalidation for non-thread messages.
@@ -653,6 +743,11 @@ export default function ChannelConversationScreen() {
       } catch (error) {
         if (threadReplyTarget) threadReplyFailed(threadReplyTarget.ids.id);
         instant?.rollback();
+        const refusal = getMessageSendRefusal(error);
+        if (refusal) {
+          Alert.alert(isHeldPost(error) ? HELD_POST_TITLE : 'Message not sent', refusal);
+          return;
+        }
         reportMobileObservedError({
           error,
           source: 'mobile.messages.channel.send_text',
@@ -667,9 +762,15 @@ export default function ChannelConversationScreen() {
         );
         return;
       }
+      if (!threadReplyTarget) {
+        setNoticeChoice(NO_ANNOUNCEMENT_NOTICE);
+        setConfidentialChoice(false);
+      }
       void handlePushNotificationMoment();
     },
     [
+      chosenNotice,
+      isConfidential,
       channelId,
       profileId,
       orgId,
@@ -725,6 +826,7 @@ export default function ChannelConversationScreen() {
             clientMessageId: pending.clientMessageId,
             mentions: pending.mentions,
             audienceProfileIds: pending.audienceProfileIds,
+            confidential: pending.confidential,
           },
         );
         if (pending.threadParentId) {
@@ -735,6 +837,14 @@ export default function ChannelConversationScreen() {
         void refetch();
       } catch (error) {
         if (pending.threadParentId) threadReplyFailed(pending.threadParentId);
+        const refusal = getMessageSendRefusal(error);
+        if (refusal) {
+          // Trying again can't help, or a moderator has it now.
+          instant?.rollback();
+          setPendingUploads((prev) => prev.filter((p) => p.id !== pendingId));
+          Alert.alert(isHeldPost(error) ? HELD_POST_TITLE : 'Message not sent', refusal);
+          return;
+        }
         reportMobileObservedError({
           error,
           source: 'mobile.messages.channel.retry_text',
@@ -797,6 +907,7 @@ export default function ChannelConversationScreen() {
           caption,
           clientMessageId,
           audienceProfileIds,
+          confidential: isConfidential,
         },
       ]);
 
@@ -821,6 +932,7 @@ export default function ChannelConversationScreen() {
             undefined,
             clientMessageId,
             audienceProfileIds,
+            isConfidential,
           );
         } else {
           const uploaded = await Promise.all(
@@ -847,6 +959,7 @@ export default function ChannelConversationScreen() {
               undefined,
               clientMessageId,
               audienceProfileIds,
+              isConfidential,
             );
           } else {
             await sendFilesMessage(
@@ -859,12 +972,14 @@ export default function ChannelConversationScreen() {
               undefined,
               clientMessageId,
               audienceProfileIds,
+              isConfidential,
             );
           }
         }
 
         // 2. Remove pending entry — the realtime subscription will add the real message
         setPendingUploads((prev) => prev.filter((p) => p.id !== pendingId));
+        setConfidentialChoice(false);
         void handlePushNotificationMoment();
       } catch (error) {
         reportMobileObservedError({
@@ -886,7 +1001,14 @@ export default function ChannelConversationScreen() {
         );
       }
     },
-    [channelId, profileId, orgId, senderName, handlePushNotificationMoment],
+    [
+      channelId,
+      profileId,
+      orgId,
+      senderName,
+      handlePushNotificationMoment,
+      isConfidential,
+    ],
   );
 
   // ── Delete message ──
@@ -947,6 +1069,8 @@ export default function ChannelConversationScreen() {
             undefined,
             undefined,
             clientMessageId,
+            pending.audienceProfileIds,
+            pending.confidential,
           );
         } else {
           const uploaded = await Promise.all(
@@ -972,6 +1096,8 @@ export default function ChannelConversationScreen() {
               undefined,
               undefined,
               clientMessageId,
+              pending.audienceProfileIds,
+              pending.confidential,
             );
           } else {
             await sendFilesMessage(
@@ -983,6 +1109,8 @@ export default function ChannelConversationScreen() {
               undefined,
               undefined,
               clientMessageId,
+              pending.audienceProfileIds,
+              pending.confidential,
             );
           }
         }
@@ -1071,6 +1199,11 @@ export default function ChannelConversationScreen() {
   });
   const isOwnMessage = (msg: MessageVM) => msg.core.sender.ids.id === profileId;
 
+  // Staff can review private messages they are not part of, read-only.
+  const isActionsMessageReview = actionsMessage
+    ? isStaffReviewMessage(actionsMessage)
+    : false;
+
   if (!channelId) return null;
 
   return (
@@ -1088,7 +1221,7 @@ export default function ChannelConversationScreen() {
           supportIsLive={isSupportLive}
           collapsed={isKeyboardVisible}
           controller={heroHeader}
-          isReadOnly={isStaffReadOnly}
+          isReadOnly={isReadOnly}
           loading={isLoadingChannelMeta && !channelMeta}
           onBack={() => router.back()}
           onMore={() => setInfoVisible(true)}
@@ -1108,7 +1241,7 @@ export default function ChannelConversationScreen() {
           kind={isSpaceChannel ? 'space' : 'channel'}
           iconKey={resolvedIconKey}
           themeKey={resolvedThemeKey}
-          isReadOnly={isStaffReadOnly}
+          isReadOnly={isReadOnly}
           loading={isLoadingChannelMeta && !channelMeta}
           onBack={() => router.back()}
           onMore={() => setInfoVisible(true)}
@@ -1160,81 +1293,121 @@ export default function ChannelConversationScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           keyboardVerticalOffset={0}
         >
-          <ThemedMessageList
-            messages={messages ?? []}
-            channelId={channelId ?? ''}
-            currentProfileId={profileId}
-            currentAccountId={accountId}
-            audienceParticipants={channelMembers}
-            lastReadMessageId={channelReadState?.lastReadMessageId ?? null}
-            lastReadAt={channelReadState?.lastReadAt ?? null}
-            unreadCount={channelReadState?.unreadCount ?? 0}
-            manuallyUnreadFromMessageId={
-              channelReadState?.manuallyUnreadFromMessageId ?? null
-            }
-            onLoadMore={loadMore}
-            loading={isLoading}
-            loadingOlder={isLoadingOlder}
-            hasOlderMessages={hasOlderMessages}
-            refreshing={isRefetching}
-            onRefresh={refreshConversation}
-            onMessageLongPress={isStaffReadOnly ? undefined : handleLongPress}
-            onReactionToggle={isStaffReadOnly ? undefined : handleReactionToggle}
-            onThreadOpen={isStaffReadOnly ? undefined : handleThreadOpen}
-            onProfilePress={setProfileUser}
-            pendingUploads={visiblePendingUploads}
-            onRetryUpload={handleRetryUpload}
-            isReadOnly={isStaffReadOnly}
-            onUnreadViewed={handleUnreadViewed}
-            onSendAnnotation={(attachment) => {
-              void handleSendAttachment([attachment]);
-            }}
-            isScreenActive={isFocused && activeTab === 'messages'}
-            emptyTitle={emptyStateCopy.title}
-            emptyDescription={emptyStateCopy.description}
-            emptyIcon={emptyStateCopy.icon}
-            pinnedMessageIds={p2.pinnedMessageIds}
-            highlightMessageId={p2.highlightMessageId}
-            onScrollToMessageResult={p2.handleScrollToMessageResult}
-            enableThreadReplyFocus={threadReplyFocus.enableThreadReplyFocus}
-            focusThreadId={threadReplyFocus.focusThreadId}
-            focusReplyId={threadReplyFocus.focusReplyId}
-            revealThreadReply={revealedThreadReply}
-            collapsibleHeader={useSupportHeroHeader ? heroHeader : undefined}
-            contentInsetTop={useSupportHeroHeader ? heroHeaderHeight : undefined}
-          />
+          <MessageNoticeContext.Provider value={noticeActions}>
+            <ThemedMessageList
+              messages={messages ?? []}
+              channelId={channelId ?? ''}
+              currentProfileId={profileId}
+              currentAccountId={accountId}
+              audienceParticipants={channelMembers}
+              lastReadMessageId={channelReadState?.lastReadMessageId ?? null}
+              lastReadAt={channelReadState?.lastReadAt ?? null}
+              unreadCount={channelReadState?.unreadCount ?? 0}
+              manuallyUnreadFromMessageId={
+                channelReadState?.manuallyUnreadFromMessageId ?? null
+              }
+              onLoadMore={loadMore}
+              loading={isLoading}
+              loadingOlder={isLoadingOlder}
+              hasOlderMessages={hasOlderMessages}
+              refreshing={isRefetching}
+              onRefresh={refreshConversation}
+              onMessageLongPress={
+                isReadOnly && !canModerate && !canPin ? undefined : handleLongPress
+              }
+              onReactionToggle={
+                isReadOnly || !canReact ? undefined : handleReactionToggle
+              }
+              onThreadOpen={isReadOnly || !canReply ? undefined : handleThreadOpen}
+              onProfilePress={setProfileUser}
+              pendingUploads={visiblePendingUploads}
+              onRetryUpload={handleRetryUpload}
+              isReadOnly={isReadOnly}
+              onUnreadViewed={handleUnreadViewed}
+              onSendAnnotation={(attachment) => {
+                void handleSendAttachment([attachment]);
+              }}
+              isScreenActive={isFocused && activeTab === 'messages'}
+              emptyTitle={emptyStateCopy.title}
+              emptyDescription={emptyStateCopy.description}
+              emptyIcon={emptyStateCopy.icon}
+              pinnedMessageIds={p2.pinnedMessageIds}
+              highlightMessageId={p2.highlightMessageId}
+              onScrollToMessageResult={p2.handleScrollToMessageResult}
+              enableThreadReplyFocus={threadReplyFocus.enableThreadReplyFocus}
+              focusThreadId={threadReplyFocus.focusThreadId}
+              focusReplyId={threadReplyFocus.focusReplyId}
+              revealThreadReply={revealedThreadReply}
+              collapsibleHeader={useSupportHeroHeader ? heroHeader : undefined}
+              contentInsetTop={useSupportHeroHeader ? heroHeaderHeight : undefined}
+            />
+          </MessageNoticeContext.Provider>
           <TypingIndicator typingUsers={typingUsers} />
-          <MessageInput
-            onSend={handleSend}
-            onSendAttachment={handleSendAttachment}
-            placeholder={`Message ${isSpaceChannel ? resolvedTitle : `#${resolvedTitle}`}…`}
-            onTypingChange={broadcastTyping}
-            onTypingStop={broadcastTypingStop}
-            replyTo={threadReplyTarget}
-            onCancelReply={() => setThreadReplyTarget(null)}
-            quoteReplyTo={quoteReplyTarget}
-            onCancelQuoteReply={() => setQuoteReplyTarget(null)}
-            uploading={pendingUploads.some((p) => !p.failed)}
-            orgId={orgId}
-            channelId={channelId}
-            profileId={profileId}
-            enableScheduledSend={p2.enableScheduledSend}
-            onScheduleSend={p2.scheduleSend}
-            enableDrafts
-            draftScope={
-              orgId && profileId && accountId && channelId
-                ? { accountId, profileId, orgId, channelId }
-                : undefined
-            }
-            editingMessage={editingMessage}
-            onSaveEdit={handleSaveEdit}
-            onCancelEdit={handleCancelEdit}
-            enableMentions={enableMobileMessageComposerParity}
-            mentionCandidates={mentionCandidates}
-            enableSendReliability={enableMessageSendReliability}
-            audienceParticipants={canChooseMessageAudience ? channelMembers : undefined}
-            currentProfileKind={profileKind}
-          />
+          {!isReadOnly &&
+          (canPost || editingMessage || (canReply && threadReplyTarget)) ? (
+            <>
+              {announcementTools && canPost && !threadReplyTarget && !editingMessage ? (
+                <AnnouncementOptions
+                  value={noticeChoice}
+                  onChange={setNoticeChoice}
+                  colors={colors}
+                />
+              ) : null}
+              {offerConfidential && !threadReplyTarget && !editingMessage ? (
+                <SupportConfidentialOption
+                  value={confidentialChoice}
+                  onChange={setConfidentialChoice}
+                  colors={colors}
+                />
+              ) : null}
+              <MessageInput
+                onSend={handleSend}
+                onSendAttachment={handleSendAttachment}
+                placeholder={`Message ${isSpaceChannel ? resolvedTitle : `#${resolvedTitle}`}…`}
+                onTypingChange={broadcastTyping}
+                onTypingStop={broadcastTypingStop}
+                replyTo={threadReplyTarget}
+                onCancelReply={() => setThreadReplyTarget(null)}
+                quoteReplyTo={quoteReplyTarget}
+                onCancelQuoteReply={() => setQuoteReplyTarget(null)}
+                uploading={pendingUploads.some((p) => !p.failed)}
+                orgId={orgId}
+                channelId={channelId}
+                profileId={profileId}
+                enableScheduledSend={p2.enableScheduledSend}
+                onScheduleSend={async (message) => {
+                  await p2.scheduleSend({ ...message, ...chosenNotice });
+                  setNoticeChoice(NO_ANNOUNCEMENT_NOTICE);
+                }}
+                enableDrafts
+                draftScope={
+                  orgId && profileId && accountId && channelId
+                    ? { accountId, profileId, orgId, channelId }
+                    : undefined
+                }
+                editingMessage={editingMessage}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+                enableMentions={enableMobileMessageComposerParity}
+                mentionCandidates={mentionCandidates}
+                enableSendReliability={enableMessageSendReliability}
+                audienceParticipants={
+                  canChooseMessageAudience ? channelMembers : undefined
+                }
+                currentProfileKind={profileKind}
+              />
+            </>
+          ) : (
+            <ConversationClosedNote
+              access={access}
+              onJoin={join}
+              onContactSupport={
+                announcementTools && supportChannelId
+                  ? () => router.push(`/channel/${supportChannelId}`)
+                  : null
+              }
+            />
+          )}
         </KeyboardAvoidingView>
       )}
 
@@ -1323,21 +1496,25 @@ export default function ChannelConversationScreen() {
         visible={actionsVisible}
         message={actionsMessage}
         isOwn={actionsMessage ? isOwnMessage(actionsMessage) : false}
-        isReadOnly={
-          isStaffReadOnly ||
-          (actionsMessage ? isStaffReviewMessage(actionsMessage) : false)
-        }
+        isReadOnly={isReadOnly || isActionsMessageReview}
         onClose={() => setActionsVisible(false)}
         onReact={handleReactionToggle}
         onThread={handleThreadOpen}
         onDelete={handleDelete}
-        enablePinning={p2.enablePinning}
+        canReact={canReact}
+        canReply={canReply}
+        enablePinning={p2.enablePinning && canPin && !isActionsMessageReview}
+        canModerate={canModerate && !isActionsMessageReview}
         isPinned={actionsMessage ? p2.pinnedMessageIds.has(actionsMessage.ids.id) : false}
         onTogglePin={p2.handleTogglePin}
-        onQuoteReply={enableMessageReplyReference ? handleQuoteReply : undefined}
+        onQuoteReply={
+          enableMessageReplyReference && canPost ? handleQuoteReply : undefined
+        }
         onMarkUnread={enableMessageMarkUnread ? handleMarkUnread : undefined}
         isChannelUnread={isChannelUnread}
         onEdit={handleEditMessage}
+        onReport={onReport}
+        onBlock={onBlock}
       />
 
       {/* Push notification nudge */}

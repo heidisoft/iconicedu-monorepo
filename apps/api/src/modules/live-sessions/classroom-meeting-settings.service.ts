@@ -7,13 +7,17 @@ import {
 } from '@nestjs/common';
 import {
   DEFAULT_LIVE_SESSION_SETTINGS,
+  ORG_PERMISSION_DETAILS,
   platformFeatureFlagKeys,
   type ClassroomMeetingSettingsVM,
+  type OrgPermissionKey,
 } from '@iconicedu/shared-types';
+import { loadOrgAccess, resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
+import { holdsPermissionOn } from '@iconicedu/api/lib/auth/team-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { loadAndAuthorizeProfile } from '@iconicedu/api/lib/actor/resolve-actor-profile';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { parseLiveSessionSettings } from './live-session-settings';
 
 type Context = { orgId: string; profileId: string };
@@ -24,25 +28,39 @@ export type SaveClassroomMeetingSettings = Context & {
 
 @Injectable()
 export class ClassroomMeetingSettingsService {
-  async authorize(accessToken: string, context: Context) {
+  /**
+   * Reading needs `classrooms.view`; saving needs `classrooms.update`: from the role, or
+   * (ADR-037) from a team that looks after the classroom.
+   */
+  async authorize(
+    accessToken: string,
+    context: Context,
+    permission: Extract<OrgPermissionKey, 'classrooms.view' | 'classrooms.update'>,
+    classroomId?: string,
+  ) {
     const supabase = createSupabaseServiceClient();
     const { profile, account } = await loadAndAuthorizeProfile({
       serviceSupabase: supabase,
       sessionSupabase: createSupabaseSessionClient(accessToken),
       ...context,
     });
-    const roles = await supabase
-      .from('user_roles')
-      .select('role_key')
-      .eq('org_id', context.orgId)
-      .eq('account_id', account.id)
-      .is('deleted_at', null);
-    if (roles.error)
-      throw new InternalServerErrorException('Unable to verify meeting settings access');
-    if (!roles.data?.some((role) => ['owner', 'admin', 'staff'].includes(role.role_key)))
-      throw new ForbiddenException('Classroom manager access required');
-    // Guardian delegation must never lend a manager account's permissions to a child.
     const user = await createSupabaseSessionClient(accessToken).auth.getUser();
+    const access = await resolveAccountAccess(supabase, context.orgId, account);
+    const allowed =
+      access.permissions.includes(permission) ||
+      (!!classroomId &&
+        !!user.data.user &&
+        (await holdsPermissionOn(
+          user.data.user.id,
+          await loadOrgAccess(user.data.user.id, context.orgId),
+          permission,
+          { classroomId },
+        )));
+    if (!allowed)
+      throw new ForbiddenException(
+        `${ORG_PERMISSION_DETAILS[permission].label} permission required`,
+      );
+    // Guardian delegation must never lend a manager account's permissions to a child.
     const ownAccount = await supabase
       .from('accounts')
       .select('id')
@@ -88,7 +106,12 @@ export class ClassroomMeetingSettingsService {
       .maybeSingle();
     if (profile.error || !profile.data)
       throw new ForbiddenException('Classroom manager access required');
-    await this.authorize(accessToken, { orgId: org.data.id, profileId: profile.data.id });
+    await this.authorize(
+      accessToken,
+      { orgId: org.data.id, profileId: profile.data.id },
+      'classrooms.view',
+      classroomId,
+    );
     const enabled = await evaluateApiBooleanFlag({
       flagKey: platformFeatureFlagKeys.enableClassroomMeetingSettings,
       distinctId: profile.data.id,
@@ -118,7 +141,12 @@ export class ClassroomMeetingSettingsService {
 
   async save(accessToken: string, input: SaveClassroomMeetingSettings) {
     const settings = parseLiveSessionSettings(input.settings);
-    const { supabase } = await this.authorize(accessToken, input);
+    const { supabase } = await this.authorize(
+      accessToken,
+      input,
+      'classrooms.update',
+      input.classroomId,
+    );
     const enabled = await evaluateApiBooleanFlag({
       flagKey: platformFeatureFlagKeys.enableClassroomMeetingSettings,
       distinctId: input.profileId,

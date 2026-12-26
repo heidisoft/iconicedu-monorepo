@@ -5,6 +5,7 @@ import '@iconicedu/ui-web/styles.css';
 import { ThemeProvider, Toaster } from '@iconicedu/ui-web';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import { PostHogPageView } from '@iconicedu/web/components/analytics-provider';
+import { NextAppLinkProvider } from '@iconicedu/web/components/next-app-link-provider';
 
 export { metadata } from './layout.metadata';
 
@@ -26,7 +27,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <WebReferralFlowBoundary />
             <PostHogPageView />
           </Suspense>
-          {children}
+          <NextAppLinkProvider>{children}</NextAppLinkProvider>
           <Toaster />
           <SpeedInsights />
         </ThemeProvider>

@@ -23,31 +23,56 @@ import {
   getClassSchedulesByOrg,
 } from './class-schedule.query';
 
+export interface BuildClassSchedulesOptions {
+  /**
+   * Throw when any read fails instead of treating it as empty. Callers that use
+   * the result to decide a time is free (booking, conflict checks) must set this:
+   * a failed read is not the same as no schedules.
+   */
+  strict?: boolean;
+}
+
+type ReadResponse<T> = { data: T[] | null; error?: { message: string } | null };
+
+function rowsOf<T>(
+  response: ReadResponse<T>,
+  label: string,
+  options: BuildClassSchedulesOptions,
+): T[] {
+  if (options.strict && response.error) {
+    throw new Error(`${label} could not be read: ${response.error.message}`);
+  }
+  return response.data ?? [];
+}
+
 export async function buildClassSchedulesByOrg(
   supabase: SupabaseClient,
   orgId: string,
+  options: BuildClassSchedulesOptions = {},
 ): Promise<ClassScheduleVM[]> {
   const schedulesResponse = await getClassSchedulesByOrg(supabase, orgId);
-  const scheduleRows = schedulesResponse.data ?? [];
+  const scheduleRows = rowsOf(schedulesResponse, 'Class schedules', options);
 
-  return buildClassSchedulesFromRows(supabase, orgId, scheduleRows);
+  return buildClassSchedulesFromRows(supabase, orgId, scheduleRows, options);
 }
 
 export async function buildClassSchedulesByIds(
   supabase: SupabaseClient,
   orgId: string,
   scheduleIds: string[],
+  options: BuildClassSchedulesOptions = {},
 ): Promise<ClassScheduleVM[]> {
   const schedulesResponse = await getClassSchedulesByIds(supabase, orgId, scheduleIds);
-  const scheduleRows = schedulesResponse.data ?? [];
+  const scheduleRows = rowsOf(schedulesResponse, 'Class schedules', options);
 
-  return buildClassSchedulesFromRows(supabase, orgId, scheduleRows);
+  return buildClassSchedulesFromRows(supabase, orgId, scheduleRows, options);
 }
 
 async function buildClassSchedulesFromRows(
   supabase: SupabaseClient,
   orgId: string,
   scheduleRows: ClassScheduleRow[],
+  options: BuildClassSchedulesOptions,
 ): Promise<ClassScheduleVM[]> {
   if (!scheduleRows.length) {
     return [];
@@ -58,16 +83,17 @@ async function buildClassSchedulesFromRows(
     await Promise.all([
       getClassScheduleParticipantsByScheduleIds(supabase, orgId, scheduleIds),
       getClassScheduleRecurrencesByScheduleIds(supabase, orgId, scheduleIds),
-      loadLearningSpaceArchiveMetadata(supabase, orgId, scheduleRows),
+      loadLearningSpaceArchiveMetadata(supabase, orgId, scheduleRows, options),
     ]);
 
   const participantsBySchedule = groupParticipantsBySchedule(
-    participantsResponse.data ?? [],
+    rowsOf(participantsResponse, 'Class schedule participants', options),
   );
   const recurrencesBySchedule = await loadRecurrencesBySchedule(
     supabase,
     orgId,
-    recurrencesResponse.data ?? [],
+    rowsOf(recurrencesResponse, 'Class schedule recurrences', options),
+    options,
   );
 
   return scheduleRows.map((row) => {
@@ -91,6 +117,7 @@ async function loadLearningSpaceArchiveMetadata(
   supabase: SupabaseClient,
   orgId: string,
   scheduleRows: ClassScheduleRow[],
+  options: BuildClassSchedulesOptions,
 ) {
   const learningSpaceIds = Array.from(
     new Set(
@@ -113,7 +140,9 @@ async function loadLearningSpaceArchiveMetadata(
       Array<{ id: string; status?: string | null; archived_at?: string | null }>
     >();
 
-  return new Map((response.data ?? []).map((row) => [row.id, row]));
+  return new Map(
+    rowsOf(response, 'Learning spaces', options).map((row) => [row.id, row]),
+  );
 }
 
 function groupParticipantsBySchedule(
@@ -138,6 +167,7 @@ async function loadRecurrencesBySchedule(
   supabase: SupabaseClient,
   orgId: string,
   recurrenceRows: ClassScheduleRecurrenceRow[],
+  options: BuildClassSchedulesOptions,
 ): Promise<Map<string, RecurrenceVM>> {
   if (!recurrenceRows.length) {
     return new Map();
@@ -149,8 +179,12 @@ async function loadRecurrencesBySchedule(
     getClassScheduleRecurrenceOverridesByRecurrenceIds(supabase, orgId, recurrenceIds),
   ]);
 
-  const exceptionsByRecurrence = groupRecurrenceExceptions(exceptionsResponse.data ?? []);
-  const overridesByRecurrence = groupRecurrenceOverrides(overridesResponse.data ?? []);
+  const exceptionsByRecurrence = groupRecurrenceExceptions(
+    rowsOf(exceptionsResponse, 'Recurrence exceptions', options),
+  );
+  const overridesByRecurrence = groupRecurrenceOverrides(
+    rowsOf(overridesResponse, 'Recurrence overrides', options),
+  );
 
   const recurrencesBySchedule = new Map<string, RecurrenceVM>();
   recurrenceRows.forEach((row) => {

@@ -90,10 +90,18 @@ export class ProfileSettingsService {
       error: authError,
     } = await session.auth.getUser();
     if (authError || !user) throw new ForbiddenException();
+    // The account in the profile's own workspace; the person may have one in others too.
+    const { data: target, error: targetError } = await session
+      .from('profiles')
+      .select('org_id')
+      .eq('id', id)
+      .single();
+    if (targetError || !target) throw new ForbiddenException();
     const { data: actor, error: actorError } = await session
       .from('accounts')
       .select('id')
       .eq('auth_user_id', user.id)
+      .eq('org_id', target.org_id)
       .is('deleted_at', null)
       .single();
     if (actorError || !actor) throw new ForbiddenException();

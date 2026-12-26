@@ -11,8 +11,11 @@ import {
   Loader2,
   LogOut,
   MoreHorizontal,
+  Pencil,
   Pin,
+  ReceiptText,
   Search,
+  UserPlus,
   Video,
 } from 'lucide-react';
 import { Button } from '@iconicedu/ui-web/ui/button';
@@ -27,6 +30,10 @@ import {
   resolveLiveSessionJoinAction,
   resolveLiveSessionJoinHref,
 } from '@iconicedu/ui-web/components/messages/live-session-join.utils';
+import {
+  AddPeopleDialog,
+  LeaveGroupDialog,
+} from '@iconicedu/ui-web/components/messages/group-message-dialogs';
 import { ExternalLiveSessionJoinDialog } from '@iconicedu/ui-web/components/messages/external-live-session-join-dialog';
 import { useExternalLiveSessionJoinDialog } from '@iconicedu/ui-web/components/messages/use-external-live-session-join-dialog';
 import {
@@ -86,6 +93,12 @@ const ActionButton = memo(function ActionButton({
   );
 });
 
+const HEADER_MENU_LINK_ICONS = {
+  edit: Pencil,
+  billing: ReceiptText,
+  support: LifeBuoy,
+} as const;
+
 export function getVisibleHeaderActions(
   actions?: ChannelHeaderActionVM[] | null,
 ): ChannelHeaderActionVM[] {
@@ -137,7 +150,12 @@ export const MessagesContainerHeaderActions = memo(
       enableMessagePinning,
       enableMessageSearch,
       enableScheduledSend,
+      headerMenuLinks,
+      group,
     } = useMessagesState();
+    const [groupDialog, setGroupDialog] = useState<'add' | 'leave' | null>(null);
+    const addPeople = group?.addPeople;
+    const leaveGroup = group?.leave;
     const [isJoinPending, setIsJoinPending] = useState(false);
     const otherParticipant =
       channel.basics.kind === 'dm'
@@ -271,11 +289,31 @@ export const MessagesContainerHeaderActions = memo(
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem>
-                <LogOut className="h-4 w-4 text-muted-foreground" />
-                <span>Leave</span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
+              {headerMenuLinks.map((link) => {
+                const LinkIcon = HEADER_MENU_LINK_ICONS[link.icon ?? 'edit'];
+                return (
+                  <DropdownMenuItem key={link.key} asChild>
+                    <a href={link.href}>
+                      <LinkIcon className="h-4 w-4 text-muted-foreground" />
+                      <span>{link.label}</span>
+                    </a>
+                  </DropdownMenuItem>
+                );
+              })}
+              {headerMenuLinks.length ? <DropdownMenuSeparator /> : null}
+              {addPeople ? (
+                <DropdownMenuItem onSelect={() => setGroupDialog('add')}>
+                  <UserPlus className="h-4 w-4 text-muted-foreground" />
+                  <span>Add people</span>
+                </DropdownMenuItem>
+              ) : null}
+              {leaveGroup ? (
+                <DropdownMenuItem onSelect={() => setGroupDialog('leave')}>
+                  <LogOut className="h-4 w-4 text-muted-foreground" />
+                  <span>Leave group</span>
+                </DropdownMenuItem>
+              ) : null}
+              {addPeople || leaveGroup ? <DropdownMenuSeparator /> : null}
               <DropdownMenuItem>
                 <Flag className="h-4 w-4 text-muted-foreground" />
                 <span>Report</span>
@@ -283,6 +321,21 @@ export const MessagesContainerHeaderActions = memo(
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+        {group && addPeople ? (
+          <AddPeopleDialog
+            open={groupDialog === 'add'}
+            onOpenChange={(open) => setGroupDialog(open ? 'add' : null)}
+            loadOptions={group.loadOptions}
+            addPeople={addPeople}
+          />
+        ) : null}
+        {leaveGroup ? (
+          <LeaveGroupDialog
+            open={groupDialog === 'leave'}
+            onOpenChange={(open) => setGroupDialog(open ? 'leave' : null)}
+            leave={leaveGroup}
+          />
+        ) : null}
         <ExternalLiveSessionJoinDialog
           target={externalJoinTarget}
           onOpenChange={(open) => {

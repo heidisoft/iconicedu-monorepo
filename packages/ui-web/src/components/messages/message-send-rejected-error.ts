@@ -6,7 +6,11 @@
 export class MessageSendRejectedError extends Error {
   readonly isMessageSendRejection = true;
 
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** `held` means a moderator has it, so it did not fail. */
+    readonly reason: string | null = null,
+  ) {
     super(message);
     this.name = 'MessageSendRejectedError';
   }

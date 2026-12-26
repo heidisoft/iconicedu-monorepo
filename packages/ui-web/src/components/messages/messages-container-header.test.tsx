@@ -9,6 +9,7 @@ import { MessagesTopSurface } from './messages-top-surface';
 
 const mockMessagesState = vi.hoisted(() => ({
   currentUserId: 'profile-self',
+  group: null as null | { startedFrom: string[] | null },
 }));
 
 vi.mock('./context/messages-state-provider', () => ({
@@ -21,6 +22,7 @@ vi.mock('./context/messages-state-provider', () => ({
     toggle: vi.fn(),
     messageFilter: null,
     toggleMessageFilter: vi.fn(),
+    group: mockMessagesState.group,
   }),
 }));
 
@@ -37,6 +39,7 @@ describe('MessagesContainerHeader', () => {
   afterEach(() => {
     vi.useRealTimers();
     mockMessagesState.currentUserId = 'profile-self';
+    mockMessagesState.group = null;
   });
 
   it('renders a skeleton when the header is explicitly loading', () => {
@@ -506,5 +509,26 @@ describe('MessagesContainerHeader', () => {
     expect(screen.getByText('Maya Johnson')).toBeInTheDocument();
     expect(screen.getByText('Tevin Brooks')).toBeInTheDocument();
     expect(screen.getByText('Tehara Singh')).toBeInTheDocument();
+  });
+
+  it('names a group after its other people and says where it came from', () => {
+    const channel = {
+      basics: { kind: 'group_dm', topic: 'Group message', purpose: 'general' },
+      collections: {
+        participants: ['self', 'a', 'b'].map((id) =>
+          makeParticipant(id === 'self' ? 'profile-self' : id),
+        ),
+      },
+      ui: { headerQuickMetaActions: [] },
+    } as any;
+    const view = render(<MessagesContainerHeader channel={channel} />);
+    expect(screen.getByText('User a, User b')).toBeInTheDocument();
+    expect(screen.getByText('3 people')).toBeInTheDocument();
+    view.unmount();
+    mockMessagesState.group = { startedFrom: ['Ana'] };
+    render(<MessagesContainerHeader channel={channel} />);
+    expect(
+      screen.getByText('3 people · Started from your conversation with Ana'),
+    ).toBeInTheDocument();
   });
 });

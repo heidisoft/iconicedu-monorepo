@@ -1,0 +1,132 @@
+import { getLocalDate } from '@iconicedu/utils';
+
+/**
+ * Why an existing classroom cannot start monthly billing yet (TASK-041). Staff
+ * resolve every issue before activation; none is guessed by code.
+ */
+export type ClassroomActivationIssue =
+  /** More than one learner or tutor, or a group classroom: booking billing is one-to-one. */
+  | 'group_classroom'
+  | 'no_learner'
+  | 'no_tutor'
+  /** No family with a billing-permitted guardian for the learner. */
+  | 'no_billing_family'
+  /** The learner is in several such families; staff pick the payer (DEP-006). */
+  | 'multiple_billing_families'
+  | 'no_schedule'
+  /** The classroom's subject text matches no subject in the organization's catalog. */
+  | 'subject_not_in_catalog'
+  /** No billing settings or class offering is published for the subject. */
+  | 'not_offered'
+  /** No subject rate and margin are in effect for the proposed start date. */
+  | 'no_rate';
+
+export interface ClassroomActivationFacts {
+  kind: string;
+  learnerProfileIds: string[];
+  tutorProfileIds: string[];
+  billingFamilyIds: string[];
+  scheduleCount: number;
+  subjectId: string | null;
+  offered: boolean;
+  priced: boolean;
+}
+
+/** Every issue that blocks activating one classroom, in the order staff fix them. */
+export function classroomActivationIssues(
+  facts: ClassroomActivationFacts,
+): ClassroomActivationIssue[] {
+  const issues: ClassroomActivationIssue[] = [];
+  if (
+    facts.kind !== 'one_on_one' ||
+    facts.learnerProfileIds.length > 1 ||
+    facts.tutorProfileIds.length > 1
+  )
+    issues.push('group_classroom');
+  if (!facts.learnerProfileIds.length) issues.push('no_learner');
+  if (!facts.tutorProfileIds.length) issues.push('no_tutor');
+  if (facts.learnerProfileIds.length === 1) {
+    if (!facts.billingFamilyIds.length) issues.push('no_billing_family');
+    else if (facts.billingFamilyIds.length > 1) issues.push('multiple_billing_families');
+  }
+  if (!facts.scheduleCount) issues.push('no_schedule');
+  if (!facts.subjectId) issues.push('subject_not_in_catalog');
+  else if (!facts.offered) issues.push('not_offered');
+  else if (!facts.priced) issues.push('no_rate');
+  return issues;
+}
+
+/**
+ * The proposed billing start: the next 1st of the month in the billing
+ * timezone, matching how payment option switches take effect (ALT-010). Staff
+ * may choose another date at activation.
+ */
+export function proposedBillingStartDate(now: Date, billingTimezone: string) {
+  const today =
+    getLocalDate(now.toISOString(), billingTimezone) ?? now.toISOString().slice(0, 10);
+  const [year, month] = today.split('-').map(Number) as [number, number];
+  const next = new Date(Date.UTC(year, month, 1));
+  return next.toISOString().slice(0, 10);
+}
+
+const WEEKDAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
+
+/** The weekday of a local calendar date (YYYY-MM-DD). */
+export function weekdayOfLocalDate(date: string): (typeof WEEKDAYS)[number] {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return WEEKDAYS[(day + 6) % 7]!;
+}
+
+/** Issues staff can resolve by choosing at activation rather than fixing data first. */
+const RESOLVED_BY_CHOICE: readonly ClassroomActivationIssue[] = [
+  'multiple_billing_families',
+];
+
+/**
+ * Whether a classroom can be activated with the staff's choices (TASK-041).
+ * Every dry-run issue blocks except several billing families, which staff
+ * resolve by naming the payer.
+ */
+export function activationBlockers(
+  issues: readonly ClassroomActivationIssue[],
+  choice: { billingFamilyId: string; billingFamilyIds: readonly string[] },
+) {
+  const blockers = issues.filter((issue) => !RESOLVED_BY_CHOICE.includes(issue));
+  if (!choice.billingFamilyIds.includes(choice.billingFamilyId))
+    blockers.push('no_billing_family');
+  return blockers;
+}
+
+/**
+ * When the first monthly document for an activated classroom would be sent
+ * and fall due (TASK-041 shadow check). Lesson credit is topped up before
+ * the month; pay-after lessons are billed after it closes.
+ */
+export function projectedFirstDocument(
+  month: string,
+  paymentOption: 'lesson_credit' | 'pay_after',
+  settings: {
+    noticeWindowDays: number;
+    completionCutoffDays: number;
+    dueWindowDays: number;
+  },
+) {
+  const addDays = (date: string, days: number) =>
+    new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+  const [year, monthIndex] = month.split('-').map(Number) as [number, number];
+  const nextMonth = new Date(Date.UTC(year, monthIndex, 1)).toISOString().slice(0, 10);
+  if (paymentOption === 'lesson_credit')
+    return {
+      kind: 'credit_top_up' as const,
+      issueDate: addDays(month, -settings.noticeWindowDays),
+      dueDate: month,
+    };
+  const issueDate = addDays(nextMonth, settings.completionCutoffDays);
+  return {
+    kind: 'lessons_bill' as const,
+    issueDate,
+    dueDate: addDays(issueDate, settings.dueWindowDays),
+  };
+}

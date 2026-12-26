@@ -7,6 +7,7 @@ import {
 import { SessionCompletionsService } from '@iconicedu/api/modules/session-completions/session-completions.service';
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import { requireOrgPermissionOn } from '@iconicedu/api/lib/auth/team-access';
 
 jest.mock('@iconicedu/api/lib/activity-feed/activity-publisher', () => ({
   publishActivityEvent: jest.fn(async () => ({ id: 'activity-event-1' })),
@@ -14,6 +15,11 @@ jest.mock('@iconicedu/api/lib/activity-feed/activity-publisher', () => ({
 
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
+}));
+
+jest.mock('@iconicedu/api/lib/auth/team-access', () => ({
+  requireOrgPermissionOn: jest.fn(async () => ({})),
+  requireOrgPermissionScope: jest.fn(async () => ({ access: {}, scope: { all: true } })),
 }));
 
 const ORG_ID = '00000000-0000-4000-8000-000000000001';
@@ -947,7 +953,8 @@ describe('SessionCompletionsService', () => {
       expect(updateChain.in).toHaveBeenCalledWith('id', [COMPLETION_ID]);
     });
 
-    it('rejects a non-admin caller', async () => {
+    it('rejects a caller without the attendance permission', async () => {
+      jest.mocked(requireOrgPermissionOn).mockRejectedValueOnce(new ForbiddenException());
       setup({ rows: [], roleRow: null, primaryRoleRow: null });
 
       await expect(
@@ -957,6 +964,12 @@ describe('SessionCompletionsService', () => {
           occurrenceKey: OCCURRENCE_KEY,
         }),
       ).rejects.toThrow(ForbiddenException);
+      expect(requireOrgPermissionOn).toHaveBeenCalledWith(
+        AUTH_USER_ID,
+        ORG_ID,
+        'classrooms.attendance',
+        { scheduleId: SCHEDULE_ID },
+      );
     });
 
     it('rejects when the occurrence has no completion rows', async () => {
@@ -1190,7 +1203,8 @@ describe('SessionCompletionsService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('rejects a non-admin caller', async () => {
+    it('rejects a caller without the attendance permission', async () => {
+      jest.mocked(requireOrgPermissionOn).mockRejectedValueOnce(new ForbiddenException());
       setup({ rows: [], roleRow: null, primaryRoleRow: null });
 
       await expect(

@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { Alert, StyleSheet } from 'react-native';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import type { MessageVM } from '@iconicedu/shared-types';
 import { isMessageEditEligible, MessageActionsSheet } from './message-actions-sheet';
@@ -377,4 +377,157 @@ it('swaps in the same compact emoji picker without growing the sheet', () => {
   expect(mockNativeSheet).toHaveBeenLastCalledWith(
     expect.not.objectContaining({ fullScreen: true }),
   );
+});
+
+describe('MessageActionsSheet — Delete row', () => {
+  function renderSheet(props: {
+    isOwn: boolean;
+    canModerate?: boolean;
+    isReadOnly?: boolean;
+    canReply?: boolean;
+    canReact?: boolean;
+  }) {
+    render(
+      <MessageActionsSheet
+        visible
+        message={baseMessage}
+        onClose={noop}
+        onReact={noop}
+        onThread={noop}
+        onDelete={noop}
+        onHide={noop}
+        {...props}
+      />,
+    );
+  }
+
+  it('offers Delete on someone else’s message only to people who can moderate', () => {
+    renderSheet({ isOwn: false });
+    expect(screen.queryByText('Delete message')).toBeNull();
+    screen.unmount();
+    renderSheet({ isOwn: false, canModerate: true });
+    expect(screen.getByText('Delete message')).toBeTruthy();
+    // Hiding stays a sender-only action.
+    expect(screen.queryByText('Hide message')).toBeNull();
+  });
+
+  it('still offers Delete and Hide on your own message', () => {
+    renderSheet({ isOwn: true });
+    expect(screen.getByText('Delete message')).toBeTruthy();
+    expect(screen.getByText('Hide message')).toBeTruthy();
+  });
+
+  it('lets moderators delete where they only watch, and nobody else', () => {
+    renderSheet({ isOwn: true, isReadOnly: true });
+    expect(screen.queryByText('Delete message')).toBeNull();
+    screen.unmount();
+    renderSheet({ isOwn: false, canModerate: true, isReadOnly: true });
+    expect(screen.getByText('Delete message')).toBeTruthy();
+    expect(screen.queryByText('Reply in thread')).toBeNull();
+  });
+
+  it('hides replies and reactions where the channel has them off', () => {
+    renderSheet({ isOwn: false, canReply: false, canReact: false });
+    expect(screen.queryByText('Reply in thread')).toBeNull();
+    expect(screen.queryByLabelText('More reactions')).toBeNull();
+    expect(screen.getByText('Save message')).toBeTruthy();
+  });
+});
+
+describe('reporting a message', () => {
+  const sheet = (props: Partial<React.ComponentProps<typeof MessageActionsSheet>>) =>
+    render(
+      <MessageActionsSheet
+        visible
+        message={baseMessage}
+        isOwn={false}
+        onClose={noop}
+        onReact={noop}
+        onThread={noop}
+        onDelete={noop}
+        {...props}
+      />,
+    );
+
+  it('is offered only where reporting is on, and never for your own message', () => {
+    const { unmount } = sheet({});
+    expect(screen.queryByText('Report message')).toBeNull();
+    unmount();
+    sheet({ onReport: jest.fn(), isOwn: true });
+    expect(screen.queryByText('Report message')).toBeNull();
+  });
+
+  it('sends the reason and note, even from a read-only conversation', async () => {
+    const onReport = jest.fn().mockResolvedValue(undefined);
+    const onClose = jest.fn();
+    sheet({ onReport, onClose, isReadOnly: true });
+    fireEvent.press(screen.getByText('Report message'));
+    fireEvent.press(screen.getByLabelText('Send report'));
+    expect(onReport).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByLabelText('A child may not be safe'));
+    fireEvent.changeText(screen.getByLabelText(/Anything we should know/), ' Worrying ');
+    fireEvent.press(screen.getByLabelText('Send report'));
+    expect(await screen.findByText(/responsible for safety/)).toBeTruthy();
+    expect(onReport).toHaveBeenCalledWith('msg-1', 'child_safety', 'Worrying');
+    fireEvent.press(screen.getByLabelText('Done'));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('says why a report was refused and keeps the form', async () => {
+    sheet({ onReport: jest.fn().mockRejectedValue(new Error('Too many today.')) });
+    fireEvent.press(screen.getByText('Report message'));
+    fireEvent.press(screen.getByLabelText('Spam or advertising'));
+    fireEvent.press(screen.getByLabelText('Send report'));
+    expect(await screen.findByText('Too many today.')).toBeTruthy();
+    expect(screen.getByLabelText('Send report')).toBeTruthy();
+  });
+});
+
+describe('blocking someone', () => {
+  const sheet = (props: Partial<React.ComponentProps<typeof MessageActionsSheet>>) =>
+    render(
+      <MessageActionsSheet
+        visible
+        message={baseMessage}
+        isOwn={false}
+        onClose={noop}
+        onReact={noop}
+        onThread={noop}
+        onDelete={noop}
+        {...props}
+      />,
+    );
+  const from = (kind: string) =>
+    ({
+      ...baseMessage,
+      core: { ...baseMessage.core, sender: { ...sender, kind } },
+    }) as unknown as MessageVM;
+
+  it('is offered for parents and tutors only, never for yourself', () => {
+    for (const props of [
+      {},
+      { onBlock: jest.fn(), isOwn: true },
+      { onBlock: jest.fn(), message: from('staff') },
+      { onBlock: jest.fn(), message: from('child') },
+    ]) {
+      const { unmount } = sheet(props);
+      expect(screen.queryByText('Block John Doe')).toBeNull();
+      unmount();
+    }
+  });
+
+  it('asks first, and says why it could not', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const onBlock = jest.fn().mockRejectedValue(new Error('Not possible.'));
+    sheet({ onBlock });
+    fireEvent.press(screen.getByText('Block John Doe'));
+    expect(onBlock).not.toHaveBeenCalled();
+    const buttons = alert.mock.calls[0]![2]!;
+    buttons.find(({ text }) => text === 'Block')!.onPress!();
+    expect(onBlock).toHaveBeenCalledWith('user-1');
+    await waitFor(() =>
+      expect(alert).toHaveBeenLastCalledWith('Could not block them', 'Not possible.'),
+    );
+    alert.mockRestore();
+  });
 });

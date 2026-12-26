@@ -1,7 +1,9 @@
 import { ForbiddenException } from '@nestjs/common';
 import { SpacesService } from './spaces.service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
+import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 jest.mock('@iconicedu/api/lib/supabase/session');
+jest.mock('@iconicedu/api/lib/auth/org-access', () => ({ loadOrgAccess: jest.fn() }));
 
 const classroom = (id: string, status = 'active', channelStatus = 'active') => ({
   channel_id: `channel-${id}`,
@@ -17,9 +19,11 @@ const classroom = (id: string, status = 'active', channelStatus = 'active') => (
 });
 function setup(
   options: {
+    /** The viewer's role: owner, admin and staff hold `classrooms.view` by default. */
     primaryRole?: string;
     role?: boolean;
-    staffProfile?: boolean;
+    /** Overrides the permissions the role would give. */
+    permissions?: string[];
     signedIn?: boolean;
     orgMember?: boolean;
     memberships?: string[];
@@ -100,9 +104,7 @@ function setup(
             ? options.role
               ? { id: 'role' }
               : null
-            : table === 'profiles' && options.staffProfile
-              ? { id: 'staff-profile' }
-              : null,
+            : null,
       error:
         options.policyError && table === 'user_roles'
           ? { message: 'role lookup failed' }
@@ -114,6 +116,16 @@ function setup(
     ) => Promise.resolve(result()).then(resolve, reject);
     queries.push({ table, calls });
     return query;
+  });
+  jest.mocked(loadOrgAccess).mockImplementation(async () => {
+    if (options.orgMember === false) throw new ForbiddenException('Not a member');
+    if (options.policyError) throw new Error('role lookup failed');
+    const adminRole =
+      options.role || ['owner', 'admin', 'staff'].includes(options.primaryRole ?? '');
+    return {
+      accountId: 'actual-account',
+      permissions: options.permissions ?? (adminRole ? ['classrooms.view'] : []),
+    } as never;
   });
   jest.mocked(createSupabaseSessionClient).mockReturnValue({
     from,
@@ -175,13 +187,20 @@ it('treats every classroom as engaged for non-staff without extra lookups', asyn
   expect(result.map((row) => row.viewer_engaged)).toEqual([true]);
   expect(queries.some((query) => query.table === 'messages')).toBe(false);
 });
-it.each([{ role: true }, { staffProfile: true }])(
-  'recognizes staff through active role or profile fallback: %j',
-  async (options) => {
-    const { service } = setup(options);
-    expect(await service.channels('token', 'org', 'profile', 'account')).toHaveLength(2);
-  },
-);
+it('recognizes staff through an active role', async () => {
+  const { service } = setup({ role: true });
+  expect(await service.channels('token', 'org', 'profile', 'account')).toHaveLength(2);
+});
+it('keeps a staff member whose role lacks classroom viewing to joined classrooms', async () => {
+  const { service } = setup({
+    primaryRole: 'staff',
+    permissions: [],
+    memberships: ['one'],
+  });
+  expect(
+    (await service.channels('token', 'org', 'profile', 'account')).map((row) => row.id),
+  ).toEqual(['channel-one']);
+});
 it.each(['guardian', 'educator', 'child'])(
   '%s stays limited to joined classrooms',
   async (primaryRole) => {

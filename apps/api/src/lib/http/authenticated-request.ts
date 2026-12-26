@@ -1,7 +1,8 @@
 import { UnauthorizedException } from '@nestjs/common';
 
 export type AuthenticatedRequest = {
-  user: { id: string };
+  /** The verified Supabase user; `email` is absent for phone-only sign-in. */
+  user: { id: string; email?: string };
   headers: { authorization?: string };
 };
 

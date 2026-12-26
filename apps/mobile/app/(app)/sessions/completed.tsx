@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { CalendarCheck, ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { SessionHistorySkeleton } from '@/components/skeletons';
 import { CompletedSessionRow } from '@/components/sessions/completed-session-row';
 import { ReportCompletionSheet } from '@/components/sessions/report-completion-sheet';
 import { SessionCompletedTile } from '@/components/sessions/session-completed-tile';
@@ -285,11 +286,7 @@ export default function CompletedSessionsScreen() {
 
   let content: React.ReactNode;
   if (isPending && !refreshing) {
-    content = (
-      <View style={s.centered}>
-        <ActivityIndicator size="large" color={colors.teal} />
-      </View>
-    );
+    content = <SessionHistorySkeleton />;
   } else if (isError && visibleRows.length === 0) {
     content = (
       <View style={s.centered}>

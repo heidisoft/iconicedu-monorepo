@@ -1,3 +1,4 @@
+import { openingPermissions } from '@iconicedu/shared-types';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { DashboardHeader } from '@iconicedu/ui-web';
@@ -10,10 +11,13 @@ import {
   toggleSavedMessageAction,
   deleteMessageAction,
   toggleHiddenMessageAction,
+  joinChannelAction,
+  listMessageAcknowledgementsAction,
+  setMessageAcknowledgementAction,
 } from '@iconicedu/web/app/actions/messages';
 import { MessagesShellClient } from '@iconicedu/web/app/(app)/[orgSlug]/messages/messages-shell-client';
 import { buildChannelById } from '@iconicedu/web/lib/channels/builders/channel.builder';
-import { isStaffObserverReadOnlyChannel } from '@iconicedu/web/lib/channels/read-only';
+import { getConversationAccess } from '@iconicedu/web/lib/channels/conversation-access';
 import {
   getDashboardAccountContext,
   getDashboardProfileContext,
@@ -33,6 +37,11 @@ import {
   enableChannelCommunications,
 } from '@iconicedu/web/flags';
 import { resolveThreadReplyFocusParams } from '@iconicedu/web/lib/messages/thread-reply-focus';
+import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
+import {
+  channelMenuLinks,
+  supportMenuLinks,
+} from '@iconicedu/web/app/(app)/[orgSlug]/messages/channel-menu-links';
 
 const INITIAL_MESSAGES_PAGE_SIZE = 40;
 
@@ -64,6 +73,12 @@ export default async function Page({
   if (!channel) {
     notFound();
   }
+  const orgAccessRequest = getOrgAccess(account.org_id);
+  const accessRequest = getConversationAccess(supabase, {
+    orgId: account.org_id,
+    channelId: channel.ids.id,
+    profileId: profileResponse.data?.id ?? null,
+  });
   const identify = { profileId: profileResponse.data?.id ?? null };
   const [
     showCreateMessageTypeButton,
@@ -92,16 +107,27 @@ export default async function Page({
     enableMessageSendReliability.run({ identify }),
     enableChannelCommunications.run({ identify }),
   ]);
-  const isStaffReadOnly = isStaffObserverReadOnlyChannel(
-    channel,
-    account.id,
-    currentUserProfile,
-  );
 
   const threadReplyFocus = resolveThreadReplyFocusParams(
     await searchParams,
     threadReplyFocusEnabled,
   );
+  const orgAccess = await orgAccessRequest;
+  const access = await accessRequest;
+  // Staff who can edit conversations get a link to the admin editor in the ⋯ menu.
+  const headerMenuLinks = [
+    ...channelMenuLinks(
+      orgSlug,
+      { id: channel.ids.id, kind: channel.basics.kind },
+      orgAccess?.permissions ?? [],
+    ),
+    // A team that answers support opens the queue too; the API shows its requests (ADR-037).
+    ...supportMenuLinks(
+      orgSlug,
+      { purpose: channel.basics.purpose },
+      orgAccess ? openingPermissions(orgAccess) : [],
+    ),
+  ];
   return (
     <div className="flex h-[calc(100vh-1.0rem)] flex-col">
       <DashboardHeader />
@@ -110,11 +136,13 @@ export default async function Page({
         channel={channel}
         currentUserId={profileResponse.data?.id ?? ''}
         currentUserProfile={currentUserProfile}
-        readOnly={isStaffReadOnly}
+        readOnly={!access}
+        access={access}
         showCreateMessageTypeButton={showCreateMessageTypeButton}
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}
         enableMessagePinning={showMessagePinning}
+        headerMenuLinks={headerMenuLinks}
         enableMessageSearch={showMessageSearch}
         enableScheduledSend={showScheduledSend}
         enableMessageMarkUnread={markUnreadEnabled}
@@ -136,6 +164,14 @@ export default async function Page({
         toggleSavedMessage={toggleSavedMessageAction}
         deleteMessage={deleteMessageAction}
         toggleHiddenMessage={toggleHiddenMessageAction}
+        joinChannel={joinChannelAction}
+        // Staff who answer support aren't asking it anything.
+        offerConfidential={
+          channel.basics.purpose === 'support' &&
+          !(orgAccess && openingPermissions(orgAccess).includes('support.answer'))
+        }
+        setMessageAcknowledgement={setMessageAcknowledgementAction}
+        listMessageAcknowledgements={listMessageAcknowledgementsAction}
       />
     </div>
   );

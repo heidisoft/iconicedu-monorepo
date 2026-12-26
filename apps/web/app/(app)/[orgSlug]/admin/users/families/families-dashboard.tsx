@@ -1,40 +1,75 @@
 'use client';
 
+import { useAdminListState } from '@iconicedu/web/components/admin/use-admin-list-state';
+import { AdminListPagination } from '@iconicedu/web/components/admin/admin-list-pagination';
+
 import * as React from 'react';
-import { Button, Loader2 } from '@iconicedu/ui-web';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+
+import { cn } from '@iconicedu/ui-web/lib/utils';
+import {
+  ADMIN_LIST_REFRESHING_CLASS,
+  AdminLoadingBar,
+  AdminRowsSkeleton,
+} from '@iconicedu/web/components/admin/admin-skeletons';
+
 import { AdminFilterBar } from '@iconicedu/web/components/admin/admin-filter-bar';
 import { AdminPageHeading } from '@iconicedu/web/components/admin/admin-page-layout';
 
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@iconicedu/ui-web';
+import { DefaultFamilyLeadSetting } from '@iconicedu/web/components/admin/default-family-lead-setting';
+import { DedicatedStaffEditor } from '@iconicedu/web/components/admin/dedicated-staff-editor';
 import type { AdminFamilyRow } from '@iconicedu/web/lib/admin/families';
 import { FamiliesTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/families-table';
+
+import {
+  FAMILY_VIEWS,
+  type FamilyViewId,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/family-views';
 
 const PAGE_SIZE = 10;
 
 type FamiliesDashboardProps = {
   orgSlug: string;
+  view?: FamilyViewId;
+  /** Shows each family's lead, and offers each family's dedicated staff (ADR-036). */
+  staffOrgId?: string;
 };
 
-export function FamiliesDashboard({ orgSlug }: FamiliesDashboardProps) {
+const LIST_DEFAULTS = { search: '', pageIndex: 1, invitesFilter: 'all' };
+
+export function FamiliesDashboard({
+  orgSlug,
+  view = 'all',
+  staffOrgId,
+}: FamiliesDashboardProps) {
+  const preset = FAMILY_VIEWS[view];
   const [rows, setRows] = React.useState<AdminFamilyRow[]>([]);
   const [total, setTotal] = React.useState(0);
   const [pageCount, setPageCount] = React.useState(1);
   const [loading, setLoading] = React.useState(true);
+  const [staffFamily, setStaffFamily] = React.useState<AdminFamilyRow | null>(null);
   const [fetchError, setFetchError] = React.useState<string | null>(null);
 
-  const [search, setSearch] = React.useState('');
-  const [debouncedSearch, setDebouncedSearch] = React.useState('');
-  const [invitesFilter, setInvitesFilter] = React.useState('all');
-  const [pageIndex, setPageIndex] = React.useState(1);
-
-  React.useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 400);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  React.useEffect(() => {
-    setPageIndex(1);
-  }, [debouncedSearch, invitesFilter]);
+  const {
+    state: { search, pageIndex, invitesFilter },
+    setFilter,
+    hasChanges,
+    resetFilters,
+    setPageIndex,
+    debouncedSearch,
+    ready,
+  } = useAdminListState(
+    view === 'all' ? `families:${orgSlug}` : `families:${orgSlug}:${view}`,
+    LIST_DEFAULTS,
+  );
+  const setSearch = (value: string) => setFilter('search', value);
+  const setInvitesFilter = (value: string) => setFilter('invitesFilter', value);
 
   const fetchPage = React.useCallback(
     async (page: number) => {
@@ -46,6 +81,7 @@ export function FamiliesDashboard({ orgSlug }: FamiliesDashboardProps) {
           page: String(page),
           ...(debouncedSearch ? { search: debouncedSearch } : {}),
           ...(invitesFilter !== 'all' ? { invites: invitesFilter } : {}),
+          ...(staffOrgId ? { staff: view } : {}),
         });
         const res = await fetch(`/api/admin/families/list?${params.toString()}`);
         const json = (await res.json()) as {
@@ -65,96 +101,105 @@ export function FamiliesDashboard({ orgSlug }: FamiliesDashboardProps) {
         setLoading(false);
       }
     },
-    [orgSlug, debouncedSearch, invitesFilter],
+    [orgSlug, debouncedSearch, invitesFilter, staffOrgId, view],
   );
 
   React.useEffect(() => {
-    void fetchPage(pageIndex);
-  }, [fetchPage, pageIndex]);
+    if (ready) void fetchPage(pageIndex);
+  }, [ready, fetchPage, pageIndex]);
 
   return (
     <div className="flex flex-col gap-4">
-      <AdminPageHeading
-        title="Families"
-        description="View and manage family groups, guardians, and their children."
-      />
+      <AdminPageHeading title={preset.title} description={preset.description} />
 
-      <AdminFilterBar
-        layout="toolbar"
-        search={search}
-        onSearchChange={setSearch}
-        filterGroups={[
-          {
-            label: 'Invites',
-            value: invitesFilter,
-            options: [
-              { value: 'all', label: 'All' },
-              { value: 'with-invites', label: 'Pending' },
-              { value: 'without-invites', label: 'None' },
-            ],
-            onChange: setInvitesFilter,
-          },
-        ]}
-      />
+      {staffOrgId && view === 'needs-lead' ? (
+        <DefaultFamilyLeadSetting orgId={staffOrgId} />
+      ) : null}
 
       <div className="rounded-xl border bg-card overflow-hidden">
         <div className="relative">
-          {loading && (
-            <div className="absolute inset-0 rounded-xl bg-card/90 flex items-center justify-center z-10">
-              <Loader2 className="size-5 animate-spin text-muted-foreground" />
-            </div>
-          )}
-          <div className="flex items-center justify-between px-6 py-4 border-b bg-muted/30">
-            <h2 className="text-sm font-semibold">Families ({total})</h2>
+          {loading && <AdminLoadingBar label="Loading families" />}
+          <div className="flex flex-col gap-3 border-b bg-muted/30 px-6 py-4 lg:flex-row lg:items-center lg:justify-between">
+            <h2 className="shrink-0 text-sm font-semibold">
+              {preset.title} ({total})
+            </h2>
+            <AdminFilterBar
+              embedded
+              layout="toolbar"
+              pagination={{ pageIndex, pageCount }}
+              onClear={resetFilters}
+              canClear={hasChanges}
+              search={search}
+              onSearchChange={setSearch}
+              filterGroups={[
+                {
+                  label: 'Invites',
+                  value: invitesFilter,
+                  options: [
+                    { value: 'all', label: 'All' },
+                    { value: 'with-invites', label: 'Pending' },
+                    { value: 'without-invites', label: 'None' },
+                  ],
+                  onChange: setInvitesFilter,
+                },
+              ]}
+            />
           </div>
           {fetchError ? (
             <p className="px-6 py-10 text-center text-sm text-destructive">
               {fetchError}
             </p>
+          ) : loading && rows.length === 0 ? (
+            <AdminRowsSkeleton columns={staffOrgId ? 6 : 5} />
           ) : !loading && rows.length === 0 ? (
             <p className="px-6 py-10 text-center text-sm text-muted-foreground">
               No families found.
             </p>
           ) : (
-            <FamiliesTable rows={rows} />
+            <div className={cn(loading && ADMIN_LIST_REFRESHING_CLASS)}>
+              <FamiliesTable
+                rows={rows}
+                onOpenStaff={staffOrgId ? setStaffFamily : undefined}
+              />
+            </div>
           )}
         </div>
-        {total > 0 && (
-          <div className="flex items-center justify-between px-6 py-3 border-t">
-            <p className="text-xs text-muted-foreground">
-              {(pageIndex - 1) * PAGE_SIZE + 1}–{Math.min(pageIndex * PAGE_SIZE, total)}{' '}
-              of {total}
-            </p>
-            {pageCount > 1 && (
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 w-8 p-0"
-                  disabled={pageIndex <= 1}
-                  onClick={() => setPageIndex((p) => Math.max(1, p - 1))}
-                  aria-label="Previous page"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <span className="px-2 text-xs text-muted-foreground">
-                  Page {pageIndex} of {pageCount}
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 w-8 p-0"
-                  disabled={pageIndex >= pageCount}
-                  onClick={() => setPageIndex((p) => Math.min(pageCount, p + 1))}
-                  aria-label="Next page"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
+        <AdminListPagination
+          pageIndex={pageIndex}
+          pageCount={pageCount}
+          total={total}
+          pageSize={PAGE_SIZE}
+          onPageChange={setPageIndex}
+        />
       </div>
+
+      {staffOrgId ? (
+        <Dialog
+          open={staffFamily !== null}
+          onOpenChange={(open) => {
+            if (!open) setStaffFamily(null);
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Dedicated staff</DialogTitle>
+              <DialogDescription>{staffFamily?.displayName}</DialogDescription>
+            </DialogHeader>
+            {staffFamily ? (
+              <DedicatedStaffEditor
+                key={staffFamily.familyId}
+                orgId={staffOrgId}
+                target={{ familyId: staffFamily.familyId }}
+                teamsHref={`/${orgSlug}/admin/users/teams`}
+                onSaved={() => {
+                  setStaffFamily(null);
+                  void fetchPage(pageIndex);
+                }}
+              />
+            ) : null}
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </div>
   );
 }

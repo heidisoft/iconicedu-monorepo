@@ -19,7 +19,13 @@ vi.mock('@iconicedu/web/lib/api/admin-tools', () => ({ dispatchAdminTool: dispat
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
   createSupabaseBrowserClient: () => ({}),
 }));
-vi.mock('@iconicedu/ui-web', () => ({
+vi.mock('@iconicedu/ui-web', async (importOriginal) => ({
+  // The real Field primitives, so the shared admin form pieces render.
+  ...Object.fromEntries(
+    Object.entries(await importOriginal<Record<string, unknown>>()).filter(([name]) =>
+      name.startsWith('Field'),
+    ),
+  ),
   Badge: ({ children }: React.PropsWithChildren) => <span>{children}</span>,
   Button: ({ children, onClick, disabled }: React.ComponentProps<'button'>) => (
     <button onClick={onClick} disabled={disabled}>
@@ -47,8 +53,7 @@ describe('Admin background job tools', () => {
     ['Schedule Reconciliation', 'schedule-reconciliation-dispatch'],
   ])('runs %s independently for the selected organization', async (title, kind) => {
     render(<EdgeFunctionsDashboard orgId="org-1" />);
-    const card = screen.getByRole('heading', { name: title }).parentElement!
-      .parentElement!;
+    const card = screen.getByRole('region', { name: title });
     fireEvent.change(within(card).getByLabelText('Limit'), { target: { value: '7' } });
     fireEvent.click(within(card).getByRole('button', { name: 'Run now' }));
     await waitFor(() =>
@@ -68,8 +73,7 @@ describe('Admin background job tools', () => {
       data: { result: { claimed: 3, failed: 2 } },
     });
     render(<EdgeFunctionsDashboard orgId="org-1" />);
-    const card = screen.getByRole('heading', { name: 'Session Completion Checks' })
-      .parentElement!.parentElement!;
+    const card = screen.getByRole('region', { name: 'Session Completion Checks' });
     fireEvent.click(within(card).getByRole('button', { name: 'Run now' }));
     await waitFor(() => expect(error).toHaveBeenCalled());
     expect(success).not.toHaveBeenCalled();

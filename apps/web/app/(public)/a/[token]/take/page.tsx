@@ -7,6 +7,7 @@ import {
   savePublicResponse,
   submitPublicSession,
 } from '@iconicedu/web/lib/assessments/api';
+import { QuestionSkeleton } from '@iconicedu/web/components/assessments/assessment-skeletons';
 import { QuestionPlayer } from '@iconicedu/web/components/assessments/question-player';
 
 export default function PublicTakePage({
@@ -51,7 +52,7 @@ export default function PublicTakePage({
       .finally(() => setLoading(false));
   }, [sessionId]);
 
-  if (loading) return <LoadingScreen />;
+  if (loading) return <QuestionSkeleton />;
   if (error || !session || !sessionId) return <ErrorScreen message={error} />;
 
   const currentItem = session.currentItem;
@@ -79,14 +80,6 @@ export default function PublicTakePage({
           redirectOnComplete={`/a/${token ?? ''}/complete?s=${sessionId}`}
         />
       </div>
-    </div>
-  );
-}
-
-function LoadingScreen() {
-  return (
-    <div className="min-h-screen flex items-center justify-center">
-      <p className="text-muted-foreground">Loading…</p>
     </div>
   );
 }

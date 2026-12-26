@@ -1,3 +1,5 @@
+import { notificationNotConnected } from '@iconicedu/api/lib/notifications/providers/not-connected';
+
 type SmsNotificationPayload = {
   orgId: string;
   recipientProfileId: string;
@@ -6,4 +8,7 @@ type SmsNotificationPayload = {
   metadata?: Record<string, unknown>;
 };
 
-export async function sendSmsNotification(_payload: SmsNotificationPayload) {}
+/** Nothing is sent: no text message provider is connected yet (#184). */
+export async function sendSmsNotification(payload: SmsNotificationPayload) {
+  return notificationNotConnected('sms', payload);
+}

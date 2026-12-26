@@ -1,15 +1,65 @@
 'use client';
 
+import { cn } from '@iconicedu/ui-web/lib/utils';
 import * as React from 'react';
-import type { OrgSubjectCatalogSnapshotVM } from '@iconicedu/shared-types';
-import { Badge, Button, Input, Loader2, Search, toast } from '@iconicedu/ui-web';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import type { OrgSubjectCatalogItemVM } from '@iconicedu/shared-types';
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DropdownMenuItem,
+  Input,
+  Search,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  toast,
+} from '@iconicedu/ui-web';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from '@iconicedu/ui-web/ui/input-group';
+import { Eye, EyeOff, Plus } from 'lucide-react';
+import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
+import {
+  AdminField,
+  AdminSubmitButton,
+} from '@iconicedu/web/components/admin/admin-form';
+import { AdminListSkeleton } from '@iconicedu/web/components/admin/admin-skeletons';
+import {
+  AdminEmptyState,
+  AdminTableCard,
+} from '@iconicedu/web/components/admin/admin-table-card';
+import {
+  ADMIN_TABLE_CLASS,
+  ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_ROW_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
 import { normalizeSubjectKey } from '@iconicedu/web/lib/subjects/utils';
+import { adjustment, fromMinor } from '../payments/effective-settings';
+import { useBillingSettings } from '../payments/use-billing-settings';
+import { createSubject, listSubjects, updateSubject } from './subject-catalog-client';
+import { useCanPriceSubjects } from './subject-access';
 
 type SubjectCatalogSettingsDashboardProps = {
   orgId: string;
+  /** `/${orgSlug}/admin/settings/subjects` */
+  basePath: string;
 };
 
-function formatUsageLabel(input: {
+export function formatUsageLabel(input: {
   learningSpaceCount: number;
   educatorProfileCount: number;
 }) {
@@ -29,320 +79,286 @@ function formatUsageLabel(input: {
 
 export function SubjectCatalogSettingsDashboard({
   orgId,
+  basePath,
 }: SubjectCatalogSettingsDashboardProps) {
-  const [snapshot, setSnapshot] = React.useState<OrgSubjectCatalogSnapshotVM>({
-    items: [],
-  });
+  const router = useRouter();
+  const canPrice = useCanPriceSubjects();
+  const { load } = useBillingSettings(orgId, canPrice);
+  const billing = load.kind === 'ready' ? load.data : null;
+  const [items, setItems] = React.useState<OrgSubjectCatalogItemVM[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [isSaving, setIsSaving] = React.useState(false);
   const [search, setSearch] = React.useState('');
   const [newSubject, setNewSubject] = React.useState('');
-  const [editingSubjectId, setEditingSubjectId] = React.useState<string | null>(null);
-  const [editingSubjectValue, setEditingSubjectValue] = React.useState('');
-  const [editingSubjectKeyValue, setEditingSubjectKeyValue] = React.useState('');
-  const [isEditingKeyDirty, setIsEditingKeyDirty] = React.useState(false);
+  const [adding, setAdding] = React.useState(false);
 
-  const loadSnapshot = React.useCallback(async () => {
+  const loadSubjects = React.useCallback(async () => {
     setIsLoading(true);
     try {
-      const response = await fetch(
-        `/api/admin/settings/subjects?orgId=${encodeURIComponent(orgId)}`,
-      );
-      const payload = (await response.json()) as {
-        success?: boolean;
-        message?: string;
-        data?: OrgSubjectCatalogSnapshotVM;
-      };
-      if (!response.ok || !payload.success || !payload.data) {
-        throw new Error(payload.message ?? 'Failed to load subject catalog.');
-      }
-      setSnapshot(payload.data);
+      setItems(await listSubjects(orgId));
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Failed to load subject catalog.',
-      );
+      toast.error(error instanceof Error ? error.message : 'Failed to load subjects.');
     } finally {
       setIsLoading(false);
     }
   }, [orgId]);
 
   React.useEffect(() => {
-    void loadSnapshot();
-  }, [loadSnapshot]);
+    void loadSubjects();
+  }, [loadSubjects]);
 
   const filteredItems = React.useMemo(() => {
     const normalized = search.trim().toLowerCase();
     if (!normalized) {
-      return snapshot.items;
+      return items;
     }
-    return snapshot.items.filter(
+    return items.filter(
       (item) =>
         item.subject.toLowerCase().includes(normalized) ||
         item.subjectKey.toLowerCase().includes(normalized),
     );
-  }, [search, snapshot.items]);
+  }, [search, items]);
 
-  const handleAddSubject = React.useCallback(async () => {
-    if (!newSubject.trim()) {
-      return;
-    }
+  const handleAddSubject = async () => {
+    const key = normalizeSubjectKey(newSubject);
+    if (!key) return;
     setIsSaving(true);
     try {
-      const response = await fetch('/api/admin/settings/subjects', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orgId, subject: newSubject }),
-      });
-      const payload = (await response.json()) as { success?: boolean; message?: string };
-      if (!response.ok || !payload.success) {
-        throw new Error(payload.message ?? 'Failed to add subject.');
+      await createSubject({ orgId, subject: newSubject });
+      // Straight to the subject's page, where what it still needs is listed.
+      const added = (await listSubjects(orgId)).find((item) => item.subjectKey === key);
+      toast.success('Subject added');
+      if (added) {
+        router.push(`${basePath}/${added.id}`);
+        return;
       }
+      setAdding(false);
       setNewSubject('');
-      await loadSnapshot();
-      toast.success('Subject saved');
+      await loadSubjects();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to add subject.');
     } finally {
       setIsSaving(false);
     }
-  }, [loadSnapshot, newSubject, orgId]);
+  };
 
-  const toggleSubject = React.useCallback(
-    async (subjectId: string, isActive: boolean) => {
-      setIsSaving(true);
-      try {
-        const response = await fetch('/api/admin/settings/subjects', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ orgId, subjectId, isActive }),
-        });
-        const payload = (await response.json()) as {
-          success?: boolean;
-          message?: string;
-        };
-        if (!response.ok || !payload.success) {
-          throw new Error(payload.message ?? 'Failed to update subject.');
-        }
-        await loadSnapshot();
-        toast.success(
-          isActive ? 'Subject restored' : 'Subject hidden from new selections',
-        );
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'Failed to update subject.');
-      } finally {
-        setIsSaving(false);
-      }
-    },
-    [loadSnapshot, orgId],
-  );
+  const toggleSubject = async (subjectId: string, isActive: boolean) => {
+    setIsSaving(true);
+    try {
+      await updateSubject({ orgId, subjectId, isActive });
+      await loadSubjects();
+      toast.success(isActive ? 'Subject restored' : 'Subject hidden from new selections');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to update subject.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
-  const handleRenameSubject = React.useCallback(
-    async (subjectId: string) => {
-      if (!editingSubjectValue.trim()) {
-        return;
-      }
-      setIsSaving(true);
-      try {
-        const response = await fetch('/api/admin/settings/subjects', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            orgId,
-            subjectId,
-            subject: editingSubjectValue,
-            subjectKey: editingSubjectKeyValue,
-          }),
-        });
-        const payload = (await response.json()) as {
-          success?: boolean;
-          message?: string;
-        };
-        if (!response.ok || !payload.success) {
-          throw new Error(payload.message ?? 'Failed to rename subject.');
-        }
-        setEditingSubjectId(null);
-        setEditingSubjectValue('');
-        setEditingSubjectKeyValue('');
-        setIsEditingKeyDirty(false);
-        await loadSnapshot();
-        toast.success('Subject updated');
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'Failed to update subject.');
-      } finally {
-        setIsSaving(false);
-      }
-    },
-    [editingSubjectKeyValue, editingSubjectValue, loadSnapshot, orgId],
-  );
+  const currentPrices = (subjectId: string) => {
+    const inUse = (row: { current: boolean; currency: string }) =>
+      row.current && row.currency === billing?.currency;
+    return {
+      rate: billing?.pricingDefaults.find(
+        (row) => inUse(row) && row.kind === 'subject_rate' && row.subjectId === subjectId,
+      ),
+      range:
+        billing?.rateBounds.find((row) => inUse(row) && row.subjectId === subjectId) ??
+        billing?.rateBounds.find((row) => inUse(row) && !row.subjectId),
+    };
+  };
+  const needsSetup = (subjectId: string) =>
+    !!billing?.subjects.find((subject) => subject.id === subjectId)?.missing.length;
 
-  if (isLoading) {
+  if (isLoading && items.length === 0) {
     return (
-      <div className="rounded-xl border bg-card overflow-hidden">
-        <div className="flex items-center gap-2 px-6 py-4 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
-          Loading subject catalog...
-        </div>
+      <div role="status" aria-busy="true">
+        <span className="sr-only">Loading subject catalog…</span>
+        <AdminListSkeleton rows={5} columns={3} />
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="rounded-xl border bg-card overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b bg-muted/30">
-          <h2 className="text-sm font-semibold">Subject catalog</h2>
-          <p className="text-xs text-muted-foreground">
-            Active subjects appear in classroom, educator, and class-request subject
-            pickers.
-          </p>
-        </div>
-        <div className="px-6 py-4 border-b">
-          <div className="flex flex-col gap-3 md:flex-row">
-            <div className="flex items-center gap-2 h-9 w-full md:max-w-sm rounded-lg border bg-background px-3 focus-within:ring-2 focus-within:ring-ring shrink-0">
-              <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <input
-                className="flex-1 bg-transparent text-sm placeholder:text-muted-foreground focus:outline-none"
+    <>
+      <AdminTableCard
+        loading={isLoading || isSaving}
+        loadingLabel="Saving subjects"
+        toolbar={
+          <>
+            <InputGroup className="lg:max-w-sm">
+              <InputGroupAddon>
+                <Search className="size-4" />
+              </InputGroupAddon>
+              <InputGroupInput
+                aria-label="Search subjects"
                 placeholder="Search subjects"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(event) => setSearch(event.target.value)}
               />
-            </div>
-            <div className="flex gap-2 md:ml-auto md:max-w-md md:flex-1">
-              <Input
-                value={newSubject}
-                onChange={(event) => setNewSubject(event.target.value)}
-                placeholder="Add subject"
-                disabled={isSaving}
-              />
-              <Button
-                type="button"
-                onClick={() => void handleAddSubject()}
-                disabled={isSaving || !newSubject.trim()}
-              >
-                Add
-              </Button>
-            </div>
-          </div>
-        </div>
-        <div className="divide-y divide-border">
-          {filteredItems.map((item) => (
-            <div
-              key={item.id}
-              className="flex flex-col gap-3 px-6 py-4 hover:bg-muted/30 transition-colors md:flex-row md:items-center md:justify-between"
-            >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  {editingSubjectId === item.id ? (
-                    <div className="grid gap-2 md:grid-cols-[minmax(0,18rem)_minmax(0,14rem)]">
-                      <Input
-                        value={editingSubjectValue}
-                        onChange={(event) => {
-                          const nextValue = event.target.value;
-                          setEditingSubjectValue(nextValue);
-                          if (!isEditingKeyDirty) {
-                            setEditingSubjectKeyValue(normalizeSubjectKey(nextValue));
-                          }
-                        }}
-                        className="h-8 w-full"
-                        disabled={isSaving}
-                        placeholder="Subject name"
-                      />
-                      <Input
-                        value={editingSubjectKeyValue}
-                        onChange={(event) => {
-                          setEditingSubjectKeyValue(event.target.value);
-                          setIsEditingKeyDirty(true);
-                        }}
-                        className="h-8 w-full font-mono"
-                        disabled={isSaving}
-                        placeholder="machine-name"
-                      />
-                    </div>
-                  ) : (
-                    <>
-                      <p className="text-sm font-medium">{item.subject}</p>
-                      <code className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                        {item.subjectKey}
-                      </code>
-                    </>
-                  )}
-                  <Badge variant={item.isActive ? 'secondary' : 'outline'}>
-                    {item.isActive ? 'Active' : 'Hidden'}
-                  </Badge>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {formatUsageLabel(item)}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {editingSubjectId === item.id ? (
+            </InputGroup>
+            <Button size="sm" onClick={() => setAdding(true)} disabled={isSaving}>
+              <Plus className="size-4" aria-hidden />
+              New subject
+            </Button>
+          </>
+        }
+      >
+        {items.length === 0 ? (
+          <AdminEmptyState
+            className="m-6"
+            title="No subjects yet"
+            description="Active subjects appear in classroom, educator and class-request pickers."
+          />
+        ) : filteredItems.length === 0 ? (
+          <p className="px-6 py-10 text-center text-sm text-muted-foreground">
+            No subjects match the filter.
+          </p>
+        ) : (
+          <Table className={ADMIN_TABLE_CLASS} aria-label="Subject catalog">
+            <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+              <TableRow>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>
+                  Subject
+                </TableHead>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Used in</TableHead>
+                {billing && (
                   <>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={
-                        isSaving ||
-                        !editingSubjectValue.trim() ||
-                        !normalizeSubjectKey(editingSubjectKeyValue)
-                      }
-                      onClick={() => void handleRenameSubject(item.id)}
-                    >
-                      Save
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={isSaving}
-                      onClick={() => {
-                        setEditingSubjectId(null);
-                        setEditingSubjectValue('');
-                        setEditingSubjectKeyValue('');
-                        setIsEditingKeyDirty(false);
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={isSaving}
-                      onClick={() => {
-                        setEditingSubjectId(item.id);
-                        setEditingSubjectValue(item.subject);
-                        setEditingSubjectKeyValue(item.subjectKey);
-                        setIsEditingKeyDirty(false);
-                      }}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={item.isActive ? 'outline' : 'secondary'}
-                      size="sm"
-                      disabled={isSaving}
-                      onClick={() => void toggleSubject(item.id, !item.isActive)}
-                    >
-                      {item.isActive ? 'Hide' : 'Restore'}
-                    </Button>
+                    <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Default rate</TableHead>
+                    <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Tutor range</TableHead>
                   </>
                 )}
-              </div>
-            </div>
-          ))}
-          {!filteredItems.length ? (
-            <div className="px-6 py-4">
-              <p className="text-sm text-muted-foreground">
-                No subjects match the filter.
-              </p>
-            </div>
-          ) : null}
-        </div>
-      </div>
-    </div>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Status</TableHead>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6 text-right')}>
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredItems.map((item) => (
+                <TableRow key={item.id} className={ADMIN_TABLE_ROW_CLASS}>
+                  <TableCell className="py-3 pl-6">
+                    <Link
+                      href={`${basePath}/${item.id}`}
+                      className="block font-medium hover:underline"
+                    >
+                      {item.subject}
+                    </Link>
+                    <code className="text-xs text-muted-foreground">
+                      {item.subjectKey}
+                    </code>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {formatUsageLabel(item)}
+                  </TableCell>
+                  {billing && <PriceCells {...currentPrices(item.id)} />}
+                  <TableCell>
+                    <div className="flex flex-wrap gap-1.5">
+                      {' '}
+                      <Badge variant={item.isActive ? 'secondary' : 'outline'}>
+                        {item.isActive ? 'Active' : 'Hidden'}
+                      </Badge>
+                      {needsSetup(item.id) && (
+                        <Badge variant="outline" className="border-warning text-warning">
+                          Can’t be booked yet
+                        </Badge>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell className="pr-6">
+                    <AdminRowActions
+                      name={item.subject}
+                      editTitle="Edit subject"
+                      disabled={isSaving}
+                      onEdit={() => router.push(`${basePath}/${item.id}`)}
+                    >
+                      <DropdownMenuItem
+                        onSelect={() => void toggleSubject(item.id, !item.isActive)}
+                      >
+                        {item.isActive ? (
+                          <EyeOff className="size-4" />
+                        ) : (
+                          <Eye className="size-4" />
+                        )}
+                        {item.isActive ? 'Hide from new selections' : 'Restore'}
+                      </DropdownMenuItem>
+                    </AdminRowActions>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </AdminTableCard>
+
+      {adding && (
+        <Dialog open onOpenChange={(open) => !open && !isSaving && setAdding(false)}>
+          <DialogContent className="sm:max-w-md">
+            <form
+              className="space-y-4"
+              aria-label="New subject"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleAddSubject();
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>New subject</DialogTitle>
+                <DialogDescription>
+                  It appears in classroom, educator and class-request pickers straight
+                  away.
+                  {canPrice &&
+                    ' Next, set its rate and see what families need to book it.'}
+                </DialogDescription>
+              </DialogHeader>
+              <AdminField id="new-subject" label="Subject name" required>
+                <Input
+                  id="new-subject"
+                  value={newSubject}
+                  required
+                  autoFocus
+                  placeholder="Mathematics"
+                  onChange={(event) => setNewSubject(event.target.value)}
+                  disabled={isSaving}
+                />
+              </AdminField>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setAdding(false)}
+                  disabled={isSaving}
+                >
+                  Cancel
+                </Button>
+                <AdminSubmitButton pending={isSaving} disabled={!newSubject.trim()}>
+                  Add subject
+                </AdminSubmitButton>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+function PriceCells({
+  rate,
+  range,
+}: {
+  rate?: { currency: string; amount: number };
+  range?: { minimum: number; maximum: number };
+}) {
+  const unset = <span className="text-muted-foreground">Not set</span>;
+  return (
+    <>
+      <TableCell className="tabular-nums">
+        {rate ? adjustment(rate.currency, 'fixed', rate.amount) : unset}
+      </TableCell>
+      <TableCell className="tabular-nums">
+        {range ? `${fromMinor(range.minimum)}–${fromMinor(range.maximum)}` : unset}
+      </TableCell>
+    </>
   );
 }
