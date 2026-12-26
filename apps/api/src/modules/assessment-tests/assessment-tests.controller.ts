@@ -14,6 +14,7 @@ import { AssessmentTestsService } from './assessment-tests.service';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import {
+  requireAssessmentLibraryReader,
   requireAssessmentOrgManager,
   requireAssessmentSectionManager,
   requireAssessmentSkillPoolManager,
@@ -34,7 +35,7 @@ export class AssessmentTestsController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
+    await requireAssessmentLibraryReader(req.user.id, orgId);
     return this.service.listTests(orgId, {
       search: search || undefined,
       mode: mode || undefined,
@@ -50,7 +51,7 @@ export class AssessmentTestsController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
+    await requireAssessmentLibraryReader(req.user.id, orgId);
     return this.service.getTest(id, orgId);
   }
 

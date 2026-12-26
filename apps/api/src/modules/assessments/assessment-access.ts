@@ -4,7 +4,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { OrgPermissionKey } from '@iconicedu/shared-types';
-import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
+import { loadOrgAccess, resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
+import {
+  holdsPermissionOn,
+  permissionScope,
+  type PermissionTarget,
+} from '@iconicedu/api/lib/auth/team-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
 const MANAGER_ROLES = ['owner', 'admin', 'staff'] as const;
@@ -21,6 +26,8 @@ export type AssessmentActor = {
   orgId: string;
   profileId: string | null;
   role: string | null;
+  /** The permission comes from a team on this record, not the role (ADR-037 step 4). */
+  throughTeam?: boolean;
 };
 
 function requireOrgId(orgId: string | undefined | null): string {
@@ -78,6 +85,127 @@ async function findManagerRole(
   });
   if (!access.permissions.includes(permission)) return null;
   return MANAGER_ROLES.find((role) => access.roles.includes(role)) ?? null;
+}
+
+/**
+ * Whether a team the caller is on gives `permission` on one of these records (ADR-037
+ * step 4): a delivery's classroom channel, or a learner through their family. The role's
+ * own permissions are left out; the caller has already checked them.
+ */
+async function teamGives(
+  authUserId: string,
+  orgId: string,
+  permission: AssessmentPermission,
+  targets: PermissionTarget[],
+): Promise<boolean> {
+  if (!targets.length) return false;
+  const access = await loadOrgAccess(authUserId, orgId, { includePrimaryRole: true });
+  if (!access.teamPermissions?.includes(permission)) return false;
+  const teamOnly = { ...access, permissions: [] };
+  for (const target of targets) {
+    if (await holdsPermissionOn(authUserId, teamOnly, permission, target)) return true;
+  }
+  return false;
+}
+
+/**
+ * An assessment manager for some records: the role (everywhere), or a team that gives
+ * `permission` on one of `targets`.
+ */
+async function requireAssessmentManagerOn(
+  authUserId: string,
+  orgId: string,
+  permission: AssessmentPermission,
+  targets: PermissionTarget[],
+): Promise<AssessmentActor> {
+  const supabase = createSupabaseServiceClient();
+  const account = await findCallerAccount(supabase, authUserId, orgId);
+  if (!account)
+    throw new ForbiddenException('You do not have access to this organization');
+  const actor = { accountId: account.id, orgId, profileId: account.active_profile_id };
+  const role = await findManagerRole(supabase, account, orgId, permission);
+  if (role) return { ...actor, role };
+  if (await teamGives(authUserId, orgId, permission, targets))
+    return { ...actor, role: account.primary_role, throughTeam: true };
+  throw new ForbiddenException(ASSESSMENT_PERMISSION_DENIED[permission]);
+}
+
+/** A delivery to a classroom's channel belongs to that classroom. */
+function deliveryTargets(channelId: string | null | undefined): PermissionTarget[] {
+  return channelId ? [{ channelId }] : [];
+}
+
+/** Creating a delivery: in a classroom's channel, a team on the classroom may. */
+export async function requireAssessmentDeliveryCreator(
+  authUserId: string,
+  orgIdInput: string | undefined | null,
+  channelId: string | null | undefined,
+): Promise<AssessmentActor> {
+  return requireAssessmentManagerOn(
+    authUserId,
+    requireOrgId(orgIdInput),
+    'assessments.assign',
+    deliveryTargets(channelId),
+  );
+}
+
+/**
+ * The deliveries a list may show: every one from the role (null), or those sent to the
+ * channels of the classrooms a team gives `assessments.view` on.
+ */
+export async function assessmentDeliveryChannels(
+  authUserId: string,
+  orgIdInput: string | undefined | null,
+): Promise<string[] | null> {
+  const orgId = requireOrgId(orgIdInput);
+  const supabase = createSupabaseServiceClient();
+  const account = await findCallerAccount(supabase, authUserId, orgId);
+  if (!account)
+    throw new ForbiddenException('You do not have access to this organization');
+  if (await findManagerRole(supabase, account, orgId, 'assessments.view')) return null;
+  const access = await loadOrgAccess(authUserId, orgId, { includePrimaryRole: true });
+  if (!access.teamPermissions?.includes('assessments.view'))
+    throw new ForbiddenException(ASSESSMENT_PERMISSION_DENIED['assessments.view']);
+  const scope = await permissionScope(
+    authUserId,
+    { ...access, permissions: [] },
+    'assessments.view',
+    'classroom',
+  );
+  const classroomIds = scope.all ? [] : scope.ids;
+  if (!classroomIds.length) return [];
+  const { data, error } = await supabase
+    .from('learning_space_channels')
+    .select('channel_id')
+    .eq('org_id', orgId)
+    .in('learning_space_id', classroomIds)
+    .is('deleted_at', null)
+    .returns<Array<{ channel_id: string }>>();
+  if (error) throw new BadRequestException(error.message);
+  return [...new Set((data ?? []).map((row) => row.channel_id))];
+}
+
+/**
+ * The test library, read to choose a test: the role's `assessments.view`, or
+ * `assessments.assign` from any team (a test belongs to no classroom or family). Writing
+ * tests, questions and the curriculum stays with the role.
+ */
+export async function requireAssessmentLibraryReader(
+  authUserId: string,
+  orgIdInput: string | undefined | null,
+): Promise<AssessmentActor> {
+  const orgId = requireOrgId(orgIdInput);
+  const supabase = createSupabaseServiceClient();
+  const account = await findCallerAccount(supabase, authUserId, orgId);
+  if (!account)
+    throw new ForbiddenException('You do not have access to this organization');
+  const actor = { accountId: account.id, orgId, profileId: account.active_profile_id };
+  const role = await findManagerRole(supabase, account, orgId, 'assessments.view');
+  if (role) return { ...actor, role };
+  const access = await loadOrgAccess(authUserId, orgId, { includePrimaryRole: true });
+  if (access.teamPermissions?.includes('assessments.assign'))
+    return { ...actor, role: account.primary_role, throughTeam: true };
+  throw new ForbiddenException(ASSESSMENT_PERMISSION_DENIED['assessments.view']);
 }
 
 export async function requireAssessmentOrgManager(
@@ -196,17 +324,89 @@ export async function requireAssessmentSkillManager(
   return requireAssessmentOrgManager(authUserId, data.org_id, permission);
 }
 
+/**
+ * One delivery: the role, or a team on the classroom whose channel it was sent to
+ * (ADR-037 step 4). With `orgId`, a delivery of another organization is not found.
+ */
 export async function requireAssessmentDeliveryManager(
   authUserId: string,
   deliveryId: string,
   permission: AssessmentPermission,
-): Promise<AssessmentActor> {
-  const orgId = await resolveOrgIdFromTable(
-    'assessment_deliveries',
-    deliveryId,
-    'Delivery not found',
+  orgIdInput?: string | null,
+): Promise<AssessmentActor & { channelId: string | null }> {
+  if (!deliveryId) throw new BadRequestException('Missing resource id');
+  const { data, error } = await createSupabaseServiceClient()
+    .from('assessment_deliveries')
+    .select('org_id, channel_id')
+    .eq('id', deliveryId)
+    .is('deleted_at', null)
+    .maybeSingle<{ org_id: string | null; channel_id: string | null }>();
+  if (error) throw new BadRequestException(error.message);
+  if (!data?.org_id || (orgIdInput && orgIdInput !== data.org_id))
+    throw new NotFoundException('Delivery not found');
+  const actor = await requireAssessmentManagerOn(
+    authUserId,
+    data.org_id,
+    permission,
+    deliveryTargets(data.channel_id),
   );
-  return requireAssessmentOrgManager(authUserId, orgId, permission);
+  return { ...actor, channelId: data.channel_id };
+}
+
+/**
+ * The people a team member may add to a delivery: those in the delivery's classroom, or
+ * whom a team of theirs gives `assessments.assign` on through their family.
+ */
+export async function assertMayAddParticipants(
+  authUserId: string,
+  actor: AssessmentActor & { channelId: string | null },
+  profileIds: string[],
+): Promise<void> {
+  if (!actor.throughTeam || !profileIds.length) return;
+  const supabase = createSupabaseServiceClient();
+  const classroomIds = actor.channelId
+    ? ((
+        await supabase
+          .from('learning_space_channels')
+          .select('learning_space_id')
+          .eq('org_id', actor.orgId)
+          .eq('channel_id', actor.channelId)
+          .is('deleted_at', null)
+          .returns<Array<{ learning_space_id: string }>>()
+      ).data?.map((row) => row.learning_space_id) ?? [])
+    : [];
+  const [participants, profiles] = await Promise.all([
+    classroomIds.length
+      ? supabase
+          .from('learning_space_participants')
+          .select('profile_id')
+          .eq('org_id', actor.orgId)
+          .in('learning_space_id', classroomIds)
+          .in('profile_id', profileIds)
+          .is('deleted_at', null)
+          .returns<Array<{ profile_id: string }>>()
+      : Promise.resolve({ data: [] as Array<{ profile_id: string }>, error: null }),
+    supabase
+      .from('profiles')
+      .select('id, account_id')
+      .eq('org_id', actor.orgId)
+      .in('id', profileIds)
+      .returns<Array<{ id: string; account_id: string | null }>>(),
+  ]);
+  if (participants.error || profiles.error)
+    throw new BadRequestException('Could not check the participants');
+  const inClassroom = new Set((participants.data ?? []).map((row) => row.profile_id));
+  for (const profileId of new Set(profileIds)) {
+    if (inClassroom.has(profileId)) continue;
+    const accountId = profiles.data?.find((row) => row.id === profileId)?.account_id;
+    if (
+      !accountId ||
+      !(await teamGives(authUserId, actor.orgId, 'assessments.assign', [{ accountId }]))
+    )
+      throw new ForbiddenException(
+        'You may add only the people in this classroom or your team’s families',
+      );
+  }
 }
 
 export async function resolveAssessmentActorProfile(
@@ -260,10 +460,11 @@ export async function resolveAssessmentActorProfile(
   };
 }
 
+type SessionDeliveryRow = { org_id: string | null; channel_id: string | null };
 type SessionAccessRow = {
   id: string;
   profile_id: string | null;
-  assessment_deliveries: { org_id: string | null } | { org_id: string | null }[] | null;
+  assessment_deliveries: SessionDeliveryRow | SessionDeliveryRow[] | null;
 };
 
 export type AssessmentSessionAccess = {
@@ -276,11 +477,11 @@ export type AssessmentSessionAccess = {
 async function loadSessionForAccess(
   supabase: ReturnType<typeof createSupabaseServiceClient>,
   sessionId: string,
-): Promise<{ profileId: string | null; orgId: string }> {
+): Promise<{ profileId: string | null; orgId: string; channelId: string | null }> {
   if (!sessionId) throw new BadRequestException('Missing session id');
   const { data, error } = await supabase
     .from('assessment_sessions')
-    .select('id, profile_id, assessment_deliveries!inner(org_id)')
+    .select('id, profile_id, assessment_deliveries!inner(org_id, channel_id)')
     .eq('id', sessionId)
     .maybeSingle<SessionAccessRow>();
   if (error) throw new BadRequestException(error.message);
@@ -288,7 +489,29 @@ async function loadSessionForAccess(
     ? data?.assessment_deliveries[0]
     : data?.assessment_deliveries;
   if (!data || !delivery?.org_id) throw new NotFoundException('Session not found');
-  return { profileId: data.profile_id, orgId: delivery.org_id };
+  return {
+    profileId: data.profile_id,
+    orgId: delivery.org_id,
+    channelId: delivery.channel_id ?? null,
+  };
+}
+
+/** A session is a team's through its delivery's classroom or the learner's family. */
+async function sessionTargets(
+  supabase: ReturnType<typeof createSupabaseServiceClient>,
+  session: { profileId: string | null; orgId: string; channelId: string | null },
+): Promise<PermissionTarget[]> {
+  const targets = deliveryTargets(session.channelId);
+  if (session.profileId) {
+    const { data } = await supabase
+      .from('profiles')
+      .select('account_id')
+      .eq('id', session.profileId)
+      .eq('org_id', session.orgId)
+      .maybeSingle<{ account_id: string | null }>();
+    if (data?.account_id) targets.push({ accountId: data.account_id });
+  }
+  return targets;
 }
 
 /**
@@ -344,6 +567,16 @@ export async function requireAssessmentSessionAccess(
   if (await findManagerRole(supabase, account, session.orgId, 'assessments.view')) {
     return { sessionId, orgId: session.orgId, anonymous: false };
   }
+  if (
+    await teamGives(
+      authUserId,
+      session.orgId,
+      'assessments.view',
+      await sessionTargets(supabase, session),
+    )
+  ) {
+    return { sessionId, orgId: session.orgId, anonymous: false };
+  }
 
   throw denied();
 }
@@ -356,5 +589,10 @@ export async function requireAssessmentSessionManager(
 ): Promise<AssessmentActor> {
   const supabase = createSupabaseServiceClient();
   const session = await loadSessionForAccess(supabase, sessionId);
-  return requireAssessmentOrgManager(authUserId, session.orgId, permission);
+  return requireAssessmentManagerOn(
+    authUserId,
+    session.orgId,
+    permission,
+    await sessionTargets(supabase, session),
+  );
 }

@@ -12,6 +12,11 @@ import {
 export const ADMIN_PATH_PERMISSIONS: ReadonlyArray<{
   path: string;
   permission: OrgPermissionKey;
+  /**
+   * Organization-wide pages in an area a team opens (ADR-037): only the role's permission
+   * opens them.
+   */
+  roleOnly?: boolean;
 }> = [
   { path: 'users', permission: 'users.view' },
   { path: 'classrooms', permission: 'classrooms.view' },
@@ -19,6 +24,10 @@ export const ADMIN_PATH_PERMISSIONS: ReadonlyArray<{
   { path: 'spaces', permission: 'classrooms.view' },
   { path: 'channels', permission: 'channels.view' },
   { path: 'assessments', permission: 'assessments.view' },
+  // The test library; a team's work is its classrooms' deliveries.
+  { path: 'assessments/curriculum', permission: 'assessments.view', roleOnly: true },
+  { path: 'assessments/items', permission: 'assessments.view', roleOnly: true },
+  { path: 'assessments/tests', permission: 'assessments.view', roleOnly: true },
   { path: 'community', permission: 'community.moderate' },
   { path: 'activity', permission: 'activity.view' },
   { path: 'billing', permission: 'billing.view' },

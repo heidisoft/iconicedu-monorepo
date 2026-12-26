@@ -290,7 +290,12 @@ export function buildAdminAreaGroups(
           href: reportHref(options.basePath, id),
         })),
       }));
-    case 'assessments':
+    case 'assessments': {
+      // A team gives assessments on its classrooms' deliveries only; the library and the
+      // overview are the role's (ADR-037).
+      const library =
+        options.rolePermissions == null ||
+        options.rolePermissions.includes('assessments.view');
       return [
         {
           label: 'Assessments',
@@ -325,9 +330,10 @@ export function buildAdminAreaGroups(
               href: `${admin}/assessments/deliveries`,
               icon: Send,
             },
-          ],
+          ].filter((item) => library || item.id === 'deliveries'),
         },
       ];
+    }
     case 'system': {
       const can = adminPermissionCheck(options.permissions);
       const seesJobs = can('activity.view');

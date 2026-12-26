@@ -14,9 +14,16 @@ import { AssessmentDeliveriesService } from './assessment-deliveries.service';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import {
+  assertMayAddParticipants,
+  assessmentDeliveryChannels,
+  requireAssessmentDeliveryCreator,
   requireAssessmentDeliveryManager,
-  requireAssessmentOrgManager,
 } from '@iconicedu/api/modules/assessments/assessment-access';
+
+/**
+ * Deliveries follow the role, or a team on the classroom whose channel a delivery is
+ * sent to (ADR-037 step 4).
+ */
 
 @Controller('assessment-deliveries')
 export class AssessmentDeliveriesController {
@@ -32,8 +39,9 @@ export class AssessmentDeliveriesController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
+    const channelIds = await assessmentDeliveryChannels(req.user.id, orgId);
     return this.service.listDeliveries(orgId, {
+      channelIds,
       search: search || undefined,
       accessType: accessType || undefined,
       page: page ? Number(page) : undefined,
@@ -53,7 +61,7 @@ export class AssessmentDeliveriesController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
+    await requireAssessmentDeliveryManager(req.user.id, id, 'assessments.view', orgId);
     return this.service.getDelivery(id, orgId);
   }
 
@@ -75,7 +83,7 @@ export class AssessmentDeliveriesController {
       allowResume?: boolean;
     },
   ) {
-    await requireAssessmentOrgManager(req.user.id, body.orgId, 'assessments.assign');
+    await requireAssessmentDeliveryCreator(req.user.id, body.orgId, body.channelId);
     return this.service.createDelivery(body.orgId, req.user.id, body);
   }
 
@@ -86,7 +94,15 @@ export class AssessmentDeliveriesController {
     @Param('id') id: string,
     @Body() body: { orgId: string } & Record<string, unknown>,
   ) {
-    await requireAssessmentOrgManager(req.user.id, body.orgId, 'assessments.assign');
+    await requireAssessmentDeliveryManager(
+      req.user.id,
+      id,
+      'assessments.assign',
+      body.orgId,
+    );
+    // Moving it to another channel needs the permission there too.
+    if (typeof body.channelId === 'string')
+      await requireAssessmentDeliveryCreator(req.user.id, body.orgId, body.channelId);
     return this.service.updateDelivery(id, body.orgId, body);
   }
 
@@ -97,7 +113,7 @@ export class AssessmentDeliveriesController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.assign');
+    await requireAssessmentDeliveryManager(req.user.id, id, 'assessments.assign', orgId);
     return this.service.deleteDelivery(id, orgId);
   }
 
@@ -108,7 +124,7 @@ export class AssessmentDeliveriesController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.assign');
+    await requireAssessmentDeliveryManager(req.user.id, id, 'assessments.assign', orgId);
     return this.service.generateToken(id, orgId);
   }
 
@@ -124,6 +140,7 @@ export class AssessmentDeliveriesController {
       deliveryId,
       'assessments.assign',
     );
+    await assertMayAddParticipants(req.user.id, actor, body.profileIds ?? []);
     return this.service.addParticipants(deliveryId, actor.orgId, body.profileIds);
   }
 
@@ -134,7 +151,7 @@ export class AssessmentDeliveriesController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
+    await requireAssessmentDeliveryManager(req.user.id, id, 'assessments.view', orgId);
     return this.service.getDeliveryResults(id, orgId);
   }
 
@@ -145,7 +162,7 @@ export class AssessmentDeliveriesController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
+    await requireAssessmentDeliveryManager(req.user.id, id, 'assessments.view', orgId);
     return this.service.getDeliverySkillBreakdown(id, orgId);
   }
 }

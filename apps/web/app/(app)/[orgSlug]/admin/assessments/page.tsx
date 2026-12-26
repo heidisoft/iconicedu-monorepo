@@ -1,7 +1,10 @@
 import type { Metadata } from 'next';
-import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
+import {
+  getAdminActions,
+  getOrgAccess,
+} from '@iconicedu/web/lib/admin/org-access.server';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createAssessmentApiClient } from '@iconicedu/web/lib/assessments/api';
@@ -33,6 +36,10 @@ export default async function AssessmentsOverviewPage({
   const { supabase } = await getDashboardAccountContext(orgSlug);
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  // Assessments only through a team (ADR-037): their work is their classrooms' deliveries.
+  const access = await getOrgAccess(org.id);
+  if (access && !access.permissions.includes('assessments.view'))
+    redirect(`/${orgSlug}/admin/assessments/deliveries`);
   const actions = (await getAdminActions(org.id)).assessments;
 
   const api = createAssessmentApiClient(supabase);

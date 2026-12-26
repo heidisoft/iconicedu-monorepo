@@ -87,6 +87,23 @@ it('lists only the billing sections the person may use', () => {
   expect(resolveBillingSection('reports', can)).toBe('reports');
 });
 
+it('shows only Deliveries to assessments from a team (ADR-037)', () => {
+  const ids = (rolePermissions: AdminMenuOptions['rolePermissions']) =>
+    buildAdminAreaGroups('assessments', {
+      ...OPTIONS,
+      permissions: ['assessments.view'],
+      rolePermissions,
+    }).flatMap(({ items }) => items.map(({ id }) => id));
+  expect(ids([])).toEqual(['deliveries']);
+  expect(ids(['assessments.view'])).toEqual([
+    'overview',
+    'curriculum',
+    'items',
+    'tests',
+    'deliveries',
+  ]);
+});
+
 it('opens only Families and Refunds to billing from a team (ADR-037)', () => {
   // The menu passes the role's permissions apart from those a team adds.
   expect(

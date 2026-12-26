@@ -68,6 +68,19 @@ describe('mayOpenAdminRoute', () => {
     // A permission without an admin-area role is not enough.
     expect(mayOpenAdminRoute(access(['guardian'], ['roles.manage']), roles)).toBe(false);
   });
+
+  it('opens deliveries but not the test library from a team (ADR-037)', () => {
+    const team = {
+      ...access(['staff'], []),
+      teamPermissions: ['assessments.view', 'assessments.assign'],
+    } as OrgAccessVM;
+    const deliveries = adminRouteRequirement('/i/admin/assessments/deliveries/d-1')!;
+    const tests = adminRouteRequirement('/i/admin/assessments/tests/t-1')!;
+    expect(tests.roleOnly).toBe(true);
+    expect(mayOpenAdminRoute(team, deliveries)).toBe(true);
+    expect(mayOpenAdminRoute(team, tests)).toBe(false);
+    expect(mayOpenAdminRoute(access(['staff'], ['assessments.view']), tests)).toBe(true);
+  });
 });
 
 describe('checkAdminRoute', () => {

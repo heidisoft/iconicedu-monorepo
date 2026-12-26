@@ -27,6 +27,8 @@ export type AdminRouteRequirement = {
   orgSlug: string;
   /** The permission the page needs, or null for the admin landing page. */
   permission: OrgPermissionKey | null;
+  /** Only the role's permission opens it, not a team's (ADR-037). */
+  roleOnly?: boolean;
 };
 
 /** What an admin URL requires, or null when the URL is not an admin page. */
@@ -39,7 +41,11 @@ export function adminRouteRequirement(pathname: string): AdminRouteRequirement |
   const entry = [...ADMIN_PATH_PERMISSIONS]
     .sort((a, b) => b.path.length - a.path.length)
     .find(({ path }) => rest === path || rest.startsWith(`${path}/`));
-  return { orgSlug: match[1]!, permission: entry?.permission ?? null };
+  return {
+    orgSlug: match[1]!,
+    permission: entry?.permission ?? null,
+    ...(entry?.roleOnly ? { roleOnly: true } : {}),
+  };
 }
 
 /** Whether someone with `access` may open a page with `requirement`. */
@@ -49,9 +55,10 @@ export function mayOpenAdminRoute(
 ): boolean {
   if (!access.roles.some((role) => ADMIN_AREA_ROLES.has(role))) return false;
   // A team's classroom permissions open the area; its pages show only the team's (ADR-037).
-  return requirement.permission
-    ? openingPermissions(access).includes(requirement.permission)
-    : true;
+  if (!requirement.permission) return true;
+  return requirement.roleOnly
+    ? access.permissions.includes(requirement.permission)
+    : openingPermissions(access).includes(requirement.permission);
 }
 
 export type AdminGateResult =

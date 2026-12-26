@@ -1,7 +1,7 @@
 # ADR-037 — Teams grant permissions on what they look after
 
 **Date:** 2026-12-25
-**Status:** Accepted (steps 1 to 3 of §8 built 2026-12-25; step 4, assessments, to come)
+**Status:** Accepted (all four steps of §8 built 2026-12-25)
 
 Amends [ADR-012](012-granular-permissions-and-editable-builtin-roles.md) (access comes from roles
 alone) and supersedes §4 and the team-creating part of §5 of
@@ -327,6 +327,30 @@ the service role), so this part is the API and the web app only.
   (`STAFF_TEAM_ACTIVE_PERMISSION_KEYS`), but only its **Families** and **Refunds** sections (`team`
   in `billing-sections.ts`). Someone with billing only from a team starts on Families.
 
+**Step 4, assessments, as built.**
+
+- Migration `20261230020000_assessments_through_the_api.sql` closes the database's own access
+  first, as step 2b did for classrooms. Every signed-in member could read every test and question
+  (answer keys included) and every delivery (with its public link token), any staff member could
+  read every learner's skill mastery, and any staff, admin or owner could write tests, questions
+  and the curriculum without `assessments.author`. Neither app uses these tables directly, so the
+  test library and deliveries are now the API's only, and learners keep reading their own
+  sessions, answers and results.
+- A delivery sent to a classroom's channel belongs to that classroom. A session is in scope
+  through its delivery's classroom or the learner's family. `assessments.view`, `assessments.assign`
+  and `assessments.grade` count from a team there: the deliveries list (only its classrooms'),
+  opening a delivery, its results and skill breakdown, creating one in a team classroom's channel,
+  changing, deleting or relinking it, adding participants (only the classroom's people or the
+  team's families'), and opening and grading sessions.
+- A delivery with no classroom channel (a public link, or chosen people) belongs to no classroom,
+  so only the role counts for it.
+- The test library stays with the role: writing tests, questions and the curriculum needs
+  `assessments.author`, which is never on a team. Someone who may assign through a team may read
+  the test list and a test, to choose one; a test belongs to no classroom or family.
+- On the web, a team's `assessments.*` opens Assessments (`STAFF_TEAM_ACTIVE_PERMISSION_KEYS`) on
+  **Deliveries** only; the overview, curriculum, item bank and tests pages need the role
+  (`roleOnly` in `ADMIN_PATH_PERMISSIONS`, checked by the admin route gate).
+
 ## Alternatives considered
 
 | Option                                               | Why rejected                                                                                                                                    |
@@ -389,3 +413,5 @@ the service role), so this part is the API and the web app only.
   `apps/api/src/modules/admin-users/admin-user-directory.service.ts`,
   `apps/api/src/modules/support/support.service.ts` and
   `apps/api/src/modules/billing/require-billing-staff.ts`
+- Step 4: migration `20261230020000_assessments_through_the_api.sql`; API
+  `apps/api/src/modules/assessments/assessment-access.ts`

@@ -14,8 +14,9 @@ Staff teams ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)): migrati
 `20261229200000_team_permissions.sql`, `20261229210000_team_permission_checks.sql`,
 `20261229220000_classroom_access_by_permission.sql`,
 `20261229230000_team_permissions_in_channels.sql`,
-`20261230000000_family_access_by_permission.sql` and
-`20261230010000_support_by_team_permission.sql`
+`20261230000000_family_access_by_permission.sql`,
+`20261230010000_support_by_team_permission.sql` and
+`20261230020000_assessments_through_the_api.sql`
 ([ADR-037](../decisions/037-teams-grant-permissions-on-what-they-look-after.md)), API
 `apps/api/src/modules/staff-teams` and `apps/api/src/lib/auth/team-access.ts`.
 
@@ -106,7 +107,11 @@ menu or its page, after a confirmation.
 - **Billing from a team.** `billing.view`, `billing.operate` and `billing.refund` from a team (only an
   owner can give them) open **Billing → Families** and **Refunds** for the team's families, and a
   tutor's **Rates** for its tutors. The rest of Billing (overview, queues, month end, reports, tutor
-  earnings, settings) stays with the role. Assessments come in a later step of ADR-037.
+  earnings, settings) stays with the role.
+- **Assessments from a team.** `assessments.view`, `assessments.assign` and `assessments.grade` from a
+  team open **Assessments → Deliveries** for the deliveries sent to the team's classrooms: opening
+  them and their results, sending new ones in those classrooms, and grading. The test library
+  (curriculum, item bank, tests) stays with the role, though a team that sends may pick any test.
 - **Nobody can hand out what they don't hold.** A permission someone doesn't hold through their role
   is greyed out for them. Adding people to a team, or giving it a classroom, family or tutor (on its
   page, from a classroom, family or tutor, or as the team for new families or tutors), needs every

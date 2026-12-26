@@ -12,13 +12,22 @@ describe('openingPermissions', () => {
     ).toEqual(['users.view', 'classrooms.view', 'classrooms.attendance']);
   });
 
-  it('leaves out team permissions whose step is not built', () => {
+  it('leaves out team permissions that hold only inside a classroom’s channel', () => {
     expect(
       openingPermissions({
         permissions: [],
-        teamPermissions: ['assessments.view', 'messages.view', 'classrooms.schedule'],
+        teamPermissions: ['messages.view', 'sessions.host', 'classrooms.schedule'],
       }),
     ).toEqual(['classrooms.schedule']);
+  });
+
+  it('opens Assessments from a team that looks after classrooms', () => {
+    expect(
+      openingPermissions({
+        permissions: [],
+        teamPermissions: ['assessments.view', 'assessments.grade'],
+      }),
+    ).toEqual(['assessments.view', 'assessments.grade']);
   });
 
   it('opens the Users pages from a team that looks after families or tutors', () => {
