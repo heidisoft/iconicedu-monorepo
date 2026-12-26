@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { GET, POST } from './route';
+import { DELETE, GET, POST } from './route';
 
 const requireAdminOrgContext = vi.fn();
 const createSupabaseServiceClient = vi.fn();
@@ -168,5 +168,121 @@ describe('admin activity suppression route', () => {
       scope: 'org',
       isEnabled: false,
     });
+  });
+});
+
+/**
+ * Characterization (ADR-038 phase 2), written before the rules move to apps/api:
+ * what the rules table holds after each write, against an in-memory table.
+ */
+describe('admin activity suppression route — stored rules', () => {
+  let db: import('@iconicedu/web/lib/testing/fake-supabase').FakeSupabase;
+  const rule = (overrides: Record<string, unknown>) => ({
+    id: 'rule-org',
+    org_id: 'org-1',
+    event_type: 'message.posted',
+    actor_profile_id: null,
+    is_enabled: true,
+    created_at: '2026-03-09T12:00:00.000Z',
+    updated_at: '2026-03-09T12:00:00.000Z',
+    deleted_at: null,
+    ...overrides,
+  });
+  const call = (method: 'POST' | 'DELETE', body: Record<string, unknown>) =>
+    (method === 'POST' ? POST : DELETE)(
+      new Request('http://localhost/api/admin/activity/suppression', {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  beforeEach(async () => {
+    const { createFakeSupabase } =
+      await import('@iconicedu/web/lib/testing/fake-supabase');
+    db = createFakeSupabase({
+      activity_event_suppression_rules: [
+        rule({}),
+        rule({ id: 'rule-actor', actor_profile_id: 'profile-2' }),
+      ],
+    });
+    createSupabaseServiceClient.mockReturnValue(db);
+    requireAdminOrgContext.mockResolvedValue({
+      ok: true,
+      orgId: 'org-1',
+      actorProfileId: 'profile-admin-1',
+    });
+  });
+
+  it('POST updates the matching org rule rather than adding one', async () => {
+    const response = await call('POST', {
+      orgId: 'org-1',
+      eventType: ' message.posted ',
+      isEnabled: false,
+    });
+    expect(await response.json()).toMatchObject({
+      success: true,
+      rule: { id: 'rule-org', scope: 'org', isEnabled: false },
+    });
+    expect(db.tables.activity_event_suppression_rules).toHaveLength(2);
+    expect(db.tables.activity_event_suppression_rules[0]).toMatchObject({
+      is_enabled: false,
+      updated_by: 'profile-admin-1',
+    });
+    // The actor's own rule for the same verb is a separate rule.
+    expect(db.tables.activity_event_suppression_rules[1]?.is_enabled).toBe(true);
+  });
+
+  it('POST adds an actor rule when only an org rule exists for the verb', async () => {
+    const response = await call('POST', {
+      orgId: 'org-1',
+      eventType: 'message.posted',
+      actorProfileId: 'profile-3',
+      isEnabled: false,
+    });
+    expect(await response.json()).toMatchObject({
+      rule: { scope: 'actor', actorProfileId: 'profile-3', isEnabled: false },
+    });
+    expect(db.tables.activity_event_suppression_rules).toHaveLength(3);
+    expect(db.tables.activity_event_suppression_rules[2]).toMatchObject({
+      created_by: 'profile-admin-1',
+      updated_by: 'profile-admin-1',
+    });
+  });
+
+  it('DELETE soft-deletes only the rule for that scope', async () => {
+    const response = await call('DELETE', {
+      orgId: 'org-1',
+      eventType: 'message.posted',
+      actorProfileId: 'profile-2',
+    });
+    expect(await response.json()).toEqual({ success: true, deletedCount: 1 });
+    const [orgRule, actorRule] = db.tables.activity_event_suppression_rules;
+    expect(orgRule?.deleted_at).toBeNull();
+    expect(actorRule).toMatchObject({
+      deleted_at: expect.any(String),
+      deleted_by: 'profile-admin-1',
+    });
+  });
+
+  it('refuses incomplete input and callers without settings.activity', async () => {
+    expect((await call('POST', { orgId: 'org-1', eventType: 'x' })).status).toBe(400);
+    expect((await call('DELETE', { orgId: 'org-1' })).status).toBe(400);
+
+    requireAdminOrgContext.mockResolvedValue({
+      ok: false,
+      status: 403,
+      message: 'Forbidden',
+    });
+    const refused = await call('POST', {
+      orgId: 'org-1',
+      eventType: 'x',
+      isEnabled: true,
+    });
+    expect(refused.status).toBe(403);
+    expect(requireAdminOrgContext).toHaveBeenCalledWith('org-1', {
+      permission: 'settings.activity',
+    });
+    expect(db.tables.activity_event_suppression_rules).toHaveLength(2);
   });
 });

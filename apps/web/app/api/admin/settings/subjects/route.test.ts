@@ -298,3 +298,144 @@ describe('admin subject catalog route', () => {
     expect((await response.json()).message).toBe('Forbidden');
   });
 });
+
+/**
+ * Characterization (ADR-038 phase 2), written before the catalog moves to
+ * apps/api: what the tables hold after each change, against in-memory tables.
+ */
+describe('admin subjects route — stored catalog', () => {
+  let db: import('@iconicedu/web/lib/testing/fake-supabase').FakeSupabase;
+  const subject = (overrides: Record<string, unknown>) => ({
+    org_id: 'org-1',
+    is_active: true,
+    deleted_at: null,
+    created_at: '2026-03-15T12:00:00.000Z',
+    updated_at: '2026-03-15T12:00:00.000Z',
+    ...overrides,
+  });
+  const send = (method: 'POST' | 'PATCH', body: Record<string, unknown>) =>
+    (method === 'POST' ? POST : PATCH)(
+      new Request('http://localhost/api/admin/settings/subjects', {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  beforeEach(async () => {
+    const { createFakeSupabase } =
+      await import('@iconicedu/web/lib/testing/fake-supabase');
+    db = createFakeSupabase({
+      org_subject_catalog: [
+        subject({ id: 'math', subject: 'Math', subject_key: 'math', sort_order: 10 }),
+        subject({
+          id: 'sci',
+          subject: 'Science',
+          subject_key: 'science',
+          sort_order: 40,
+        }),
+      ],
+      learning_spaces: [
+        { org_id: 'org-1', subject: 'Math', deleted_at: null },
+        { org_id: 'org-1', subject: 'Math', deleted_at: null },
+        { org_id: 'org-1', subject: 'Science', deleted_at: null },
+      ],
+      educator_profile_subjects: [{ org_id: 'org-1', subject: 'Math', deleted_at: null }],
+    });
+    createSupabaseServiceClientMock.mockReturnValue(db);
+    listOrgSubjectCatalogMock.mockImplementation((client: typeof db, orgId: string) =>
+      client
+        .from('org_subject_catalog')
+        .select('*')
+        .eq('org_id', orgId)
+        .is('deleted_at', null),
+    );
+    requireAdminOrgContextMock.mockResolvedValue({
+      ok: true,
+      orgId: 'org-1',
+      actorProfileId: 'admin-1',
+    });
+  });
+
+  it('GET counts classrooms and tutors per subject key', async () => {
+    const payload = await (
+      await GET(new Request('http://localhost/api/admin/settings/subjects?orgId=org-1'))
+    ).json();
+    const byKey = Object.fromEntries(
+      payload.data.items.map((item: { subjectKey: string }) => [item.subjectKey, item]),
+    );
+    expect(byKey.math).toMatchObject({
+      learningSpaceCount: 2,
+      educatorProfileCount: 1,
+      usageCount: 3,
+    });
+    expect(byKey.science).toMatchObject({ learningSpaceCount: 1, usageCount: 1 });
+  });
+
+  it('POST adds a new subject after the last one, tidying its label', async () => {
+    await send('POST', { orgId: 'org-1', subject: '  Computer   Science ' });
+    expect(db.tables.org_subject_catalog[2]).toMatchObject({
+      subject: 'Computer Science',
+      subject_key: 'computer-science',
+      is_active: true,
+      sort_order: 50,
+      created_by: 'admin-1',
+    });
+  });
+
+  it('POST of an existing key reactivates and relabels it instead of adding one', async () => {
+    db.tables.org_subject_catalog[0]!.is_active = false;
+    await send('POST', { orgId: 'org-1', subject: 'MATH' });
+    expect(db.tables.org_subject_catalog).toHaveLength(2);
+    expect(db.tables.org_subject_catalog[0]).toMatchObject({
+      subject: 'MATH',
+      is_active: true,
+      updated_by: 'admin-1',
+    });
+  });
+
+  it('PATCH rename carries the new name to classrooms and tutor subjects', async () => {
+    const response = await send('PATCH', {
+      orgId: 'org-1',
+      subjectId: 'math',
+      subject: 'Mathematics',
+    });
+    expect(response.status).toBe(200);
+    expect(db.tables.org_subject_catalog[0]).toMatchObject({
+      subject: 'Mathematics',
+      subject_key: 'mathematics',
+    });
+    expect(db.tables.learning_spaces.map((row) => row.subject)).toEqual([
+      'Mathematics',
+      'Mathematics',
+      'Science',
+    ]);
+    expect(db.tables.educator_profile_subjects[0]?.subject).toBe('Mathematics');
+  });
+
+  it('PATCH refuses a key another subject has, and a subject that is not there', async () => {
+    const clash = await send('PATCH', {
+      orgId: 'org-1',
+      subjectId: 'math',
+      subjectKey: 'Science',
+    });
+    expect(clash.status).toBe(409);
+    expect(db.tables.org_subject_catalog[0]?.subject_key).toBe('math');
+
+    const missing = await send('PATCH', {
+      orgId: 'org-1',
+      subjectId: 'gone',
+      isActive: false,
+    });
+    expect(missing.status).toBe(404);
+  });
+
+  it('PATCH with only isActive leaves names alone', async () => {
+    await send('PATCH', { orgId: 'org-1', subjectId: 'sci', isActive: false });
+    expect(db.tables.org_subject_catalog[1]).toMatchObject({
+      subject: 'Science',
+      is_active: false,
+    });
+    expect(db.tables.learning_spaces[2]?.subject).toBe('Science');
+  });
+});
