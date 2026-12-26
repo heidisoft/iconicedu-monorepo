@@ -109,6 +109,15 @@ single database transaction; child creation uses the existing API's compensating
 cleanup on failure, whose writes are also audited. Never copy audit snapshots
 into application logs or support messages.
 
+Members of an organization read each other's profiles (names and avatars appear across
+chats), but not the staff-only columns `notes_internal` and `lead_source`
+(`20261230030000_profile_staff_columns_private.sql`): signed-in users hold column grants
+on `profiles` for every other column, and only the API's service role reads those two. A
+query with the user's session must name its columns, because `select('*')` on `profiles`
+is refused. A migration that adds a column to `profiles` must grant it to
+`authenticated` (or keep it staff-only on purpose); `profile-columns.live.db.spec.ts`
+fails until it does.
+
 Apply `20261126170000_profile_family_settings.sql`,
 `20261126190000_profile_section_updates.sql` and
 `20261126210000_mobile_family_child_invitations.sql` before deploying the API and mobile
