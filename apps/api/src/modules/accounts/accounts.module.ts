@@ -1,3 +1,5 @@
+import { SidebarUserService } from '@iconicedu/api/modules/accounts/sidebar-user.service';
+import { NotificationPreferencesModule } from '@iconicedu/api/modules/notification-preferences/notification-preferences.module';
 import { WorkspaceEntryService } from '@iconicedu/api/modules/accounts/workspace-entry.service';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@iconicedu/api/modules/auth/auth.module';
@@ -6,8 +8,13 @@ import { AccountsService } from '@iconicedu/api/modules/accounts/accounts.servic
 import { ProfileSelfServiceService } from '@iconicedu/api/modules/profiles/profile-self-service.service';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, NotificationPreferencesModule],
   controllers: [AccountsController],
-  providers: [AccountsService, ProfileSelfServiceService, WorkspaceEntryService],
+  providers: [
+    AccountsService,
+    ProfileSelfServiceService,
+    WorkspaceEntryService,
+    SidebarUserService,
+  ],
 })
 export class AccountsModule {}

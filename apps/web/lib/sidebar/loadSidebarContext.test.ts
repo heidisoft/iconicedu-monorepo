@@ -3,17 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadSidebarContext } from '@iconicedu/web/lib/sidebar/loadSidebarContext';
 
-const buildSidebarUser = vi.fn();
+// The signed-in person's view comes from apps/api (ADR-038 phase 4b).
+const getSidebarUser = vi.fn();
 const buildChannelsSidebarProjection = vi.fn();
 const getLatestMessagesByChannelId = vi.fn();
 const getChannelReadStatesByAccountIds = vi.fn();
 const getThreadReadStatesByAccountIds = vi.fn();
 const getAccountsByAuthUserId = vi.fn();
 const getOrgsByIds = vi.fn();
-
-vi.mock('@iconicedu/web/lib/sidebar/user/buildSidebarUser', () => ({
-  buildSidebarUser: (...args: unknown[]) => buildSidebarUser(...args),
-}));
 
 vi.mock('@iconicedu/web/lib/channels/builders/channel-sidebar.builder', () => ({
   buildChannelsSidebarProjection: (...args: unknown[]) =>
@@ -49,7 +46,10 @@ vi.mock('@iconicedu/web/lib/accounts/queries/accounts.query', () => ({
 
 const apiPost = vi.fn(async () => []);
 vi.mock('@iconicedu/web/lib/api/http-client', () => ({
-  createApiClient: () => ({ post: apiPost }),
+  createApiClient: () => ({
+    post: apiPost,
+    get: (...args: unknown[]) => getSidebarUser(...args),
+  }),
 }));
 
 vi.mock('@iconicedu/web/lib/org/queries/org.query', () => ({
@@ -79,7 +79,7 @@ describe('loadSidebarContext', () => {
     getLatestMessagesByChannelId.mockReset();
     getChannelReadStatesByAccountIds.mockReset();
     getThreadReadStatesByAccountIds.mockReset();
-    buildSidebarUser.mockReset();
+    getSidebarUser.mockReset();
     getAccountsByAuthUserId.mockReset();
     getOrgsByIds.mockReset();
     getAccountsByAuthUserId.mockResolvedValue({ data: [] });
@@ -91,7 +91,7 @@ describe('loadSidebarContext', () => {
   });
 
   it('filters direct messages for guardians to only include their channels', async () => {
-    buildSidebarUser.mockResolvedValueOnce({
+    getSidebarUser.mockResolvedValueOnce({
       accountVM: { ids: { id: 'account-1', orgId: 'org-1' } },
       profileVM: {
         ids: { id: 'profile-1', orgId: 'org-1', accountId: 'account-1' },
@@ -125,11 +125,15 @@ describe('loadSidebarContext', () => {
     const result = await loadSidebarContext(supabase, {
       authUser: { id: 'auth-1' },
       account: { id: 'account-1', org_id: 'org-1' },
+      effectiveProfileRow: { id: 'profile-1' } as any,
       baseSidebarData,
     });
 
     expect(result.sidebarData.collections.directMessages).toHaveLength(1);
     expect(result.sidebarData.collections.directMessages[0].ids.id).toBe('dm-1');
+    expect(getSidebarUser).toHaveBeenCalledWith('/accounts/account-1/sidebar-user', {
+      profileId: 'profile-1',
+    });
   });
 
   it('includes child direct messages for guardians', async () => {
@@ -139,7 +143,7 @@ describe('loadSidebarContext', () => {
     getChannelReadStatesByAccountIds.mockResolvedValueOnce({
       data: [{ channel_id: 'dm-child', account_id: 'account-child', unread_count: 3 }],
     });
-    buildSidebarUser.mockResolvedValueOnce({
+    getSidebarUser.mockResolvedValueOnce({
       accountVM: { ids: { id: 'account-1', orgId: 'org-1' } },
       profileVM: {
         ids: { id: 'profile-1', orgId: 'org-1', accountId: 'account-1' },
@@ -175,6 +179,7 @@ describe('loadSidebarContext', () => {
     const result = await loadSidebarContext(supabase, {
       authUser: { id: 'auth-1' },
       account: { id: 'account-1', org_id: 'org-1' },
+      effectiveProfileRow: { id: 'profile-1' } as any,
       baseSidebarData,
     });
 
@@ -197,7 +202,7 @@ describe('loadSidebarContext', () => {
   });
 
   it('adds organization switcher items from all auth-user accounts', async () => {
-    buildSidebarUser.mockResolvedValueOnce({
+    getSidebarUser.mockResolvedValueOnce({
       accountVM: { ids: { id: 'account-1', orgId: 'org-1' } },
       profileVM: {
         ids: { id: 'profile-1', orgId: 'org-1', accountId: 'account-1' },
@@ -229,6 +234,7 @@ describe('loadSidebarContext', () => {
     const result = await loadSidebarContext(supabase, {
       authUser: { id: 'auth-1' },
       account: { id: 'account-1', org_id: 'org-1' },
+      effectiveProfileRow: { id: 'profile-1' } as any,
       baseSidebarData: {
         navigation: { navMain: [] },
         collections: { learningSpaces: [], directMessages: [] },
@@ -254,7 +260,7 @@ describe('loadSidebarContext', () => {
   });
 
   it('asks apps/api to accept the account’s pending family invites, and loads on if it fails', async () => {
-    buildSidebarUser.mockResolvedValue({
+    getSidebarUser.mockResolvedValue({
       accountVM: { ids: { id: 'account-1', orgId: 'org-1' } },
       profileVM: {
         ids: { id: 'profile-1', orgId: 'org-1', accountId: 'account-1' },
@@ -265,6 +271,7 @@ describe('loadSidebarContext', () => {
     const input = {
       authUser: { id: 'auth-1' },
       account: { id: 'account-1', org_id: 'org-1' },
+      effectiveProfileRow: { id: 'profile-1' } as any,
       baseSidebarData: {
         navigation: { navMain: [] },
         collections: { learningSpaces: [], directMessages: [] },

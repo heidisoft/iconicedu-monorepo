@@ -281,6 +281,18 @@ sidebar now only reads. Specs ported the web behaviour, and a live test runs aga
 
 The baseline went from 26 files to 25 (`invite.query.ts` keeps only its mapper).
 
+**4b, the signed-in person's sidebar view (built).** The layout calls
+`GET /accounts/:id/sidebar-user?profileId=`, which returns the account, the profile being shown
+with its kind's details (a parent's children and pending invites, a tutor's teaching details, a
+staff member's role), and the profiles the person can switch to or add. It replaces
+`buildSidebarUser`. The API reads with the person's session, so row-level security still decides,
+and it builds only the caller's own account, as one of their profiles or a child linked to them,
+which the web never checked. The mappers moved to `@iconicedu/utils` (`profile-view.ts`) so the web
+and the API share one copy, and the response is `SignedInSidebarUserVM` in shared-types.
+
+The web profile builders stay for the other pages that use them, so the baseline is unchanged at
+25 files; they move in 4d. The unused `roles.builder.ts` was deleted.
+
 **Phase 5, messages, channels and classrooms.**
 
 - Messages:

@@ -67,6 +67,27 @@ export {
 
 export { buildSenderProfile, mapRowToMessageVM } from './message-mappers';
 export {
+  type AddablePersonaKind,
+  type ScopedPreferenceInput,
+  THEME_KEYS,
+  THEME_KEY_SET,
+  buildAvailablePersonas,
+  evaluateAddablePersonas,
+  mapAccountRowToVM,
+  mapBaseProfile,
+  mapFamilyLinkInviteRowToVM,
+  mapNotificationDefaults,
+  mapNotificationScopedDefaults,
+  mapUserRoles,
+  normalizeCertifications,
+  normalizeIdentityVerificationStatus,
+  normalizePermissionsScope,
+  normalizeSessionNotesVisibility,
+  personaLabel,
+  resolveAvatarSource,
+  resolveThemeKey,
+} from './profile-view';
+export {
   PRESENCE_AWAY_AFTER_MS,
   PRESENCE_OFFLINE_AFTER_MS,
   deriveDisplayStatusFromPresenceRow,

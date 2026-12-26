@@ -126,6 +126,10 @@ export const API_ONLY_PATHS = new Map([
   ],
   // ADR-038 phase 4a: entering a workspace.
   ['apps/web/lib/accounts/getOrCreateAccount', 'POST /accounts/enter on apps/api'],
+  [
+    'apps/web/lib/sidebar/user/buildSidebarUser',
+    'GET /accounts/:id/sidebar-user on apps/api',
+  ],
 ]);
 
 function apiOnlyReplacement(filePath) {

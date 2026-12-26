@@ -18,6 +18,7 @@ import {
   type AccountContactsInput,
 } from '@iconicedu/api/modules/profiles/profile-self-service.service';
 import { WorkspaceEntryService } from '@iconicedu/api/modules/accounts/workspace-entry.service';
+import { SidebarUserService } from '@iconicedu/api/modules/accounts/sidebar-user.service';
 import {
   extractBearerToken,
   type AuthenticatedRequest,
@@ -29,6 +30,7 @@ export class AccountsController {
     private readonly accountsService: AccountsService,
     private readonly selfService: ProfileSelfServiceService,
     private readonly workspaceEntry: WorkspaceEntryService,
+    private readonly sidebarUsers: SidebarUserService,
   ) {}
 
   /**
@@ -41,6 +43,24 @@ export class AccountsController {
     return this.workspaceEntry.enter(
       extractBearerToken(req.headers.authorization),
       typeof body?.orgId === 'string' ? body.orgId : '',
+    );
+  }
+
+  /**
+   * The signed-in person's own account and the profile they are using or viewing
+   * as (one of theirs, or a linked child), for the web sidebar (ADR-038 phase 4b).
+   */
+  @Get(':id/sidebar-user')
+  @UseGuards(AuthGuard)
+  sidebarUser(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('profileId', ParseUUIDPipe) profileId: string,
+  ) {
+    return this.sidebarUsers.sidebarUser(
+      req.user,
+      extractBearerToken(req.headers.authorization),
+      { accountId: id, profileId },
     );
   }
 

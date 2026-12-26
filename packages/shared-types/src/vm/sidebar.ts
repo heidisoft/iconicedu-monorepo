@@ -72,6 +72,17 @@ export interface SidebarUserVM {
   linkedAccounts?: UserAccountVM[] | null;
 }
 
+/**
+ * `GET /accounts/:id/sidebar-user` on apps/api (ADR-038 phase 4b): the signed-in
+ * person's account and the profile they are using or viewing as.
+ */
+export interface SignedInSidebarUserVM {
+  accountVM: UserAccountVM;
+  profileVM: UserProfileVM;
+  availablePersonas: NonNullable<SidebarUserVM['availablePersonas']>;
+  addablePersonas: NonNullable<SidebarUserVM['addablePersonas']>;
+}
+
 export interface SidebarPrimaryNavVM {
   navMain: SidebarNavItemData[];
 }

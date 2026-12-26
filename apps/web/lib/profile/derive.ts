@@ -1,7 +1,3 @@
-import type { AvatarSource, ThemeKey } from '@iconicedu/shared-types';
-
-import { THEME_KEY_SET } from '@iconicedu/web/lib/profile/constants/theme';
-
 export function deriveDisplayName(user: {
   email?: string | null;
   user_metadata?: Record<string, unknown>;
@@ -19,16 +15,5 @@ export function deriveDisplayName(user: {
   return 'New user';
 }
 
-export function resolveAvatarSource(value: string | null): AvatarSource {
-  if (value === 'upload' || value === 'external' || value === 'seed') {
-    return value;
-  }
-  return 'seed';
-}
-
-export function resolveThemeKey(value: string | null): ThemeKey | null {
-  if (value && THEME_KEY_SET.has(value as ThemeKey)) {
-    return value as ThemeKey;
-  }
-  return null;
-}
+// Shared with apps/api (ADR-038 phase 4b).
+export { resolveAvatarSource, resolveThemeKey } from '@iconicedu/utils';

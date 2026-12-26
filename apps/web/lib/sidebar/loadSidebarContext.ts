@@ -4,13 +4,13 @@ import type {
   ProfileRow,
   SidebarLeftDataVM,
   SidebarOrganizationSwitchItemVM,
+  SignedInSidebarUserVM,
   UserAccountVM,
   UserOnboardingStatusVM,
   UserProfileVM,
 } from '@iconicedu/shared-types';
 
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
-import { buildSidebarUser } from '@iconicedu/web/lib/sidebar/user/buildSidebarUser';
 import { getAccountsByAuthUserId } from '@iconicedu/web/lib/accounts/queries/accounts.query';
 import { determineOnboardingStep } from '@iconicedu/web/lib/onboarding/determineOnboardingStep';
 import {
@@ -30,15 +30,11 @@ import { reportWebObservedError } from '@iconicedu/web/lib/analytics/report-erro
 export async function loadSidebarContext(
   supabase: SupabaseClient,
   input: {
-    authUser: {
-      id: string;
-      email?: string | null;
-      user_metadata?: Record<string, unknown>;
-      app_metadata?: Record<string, unknown>;
-    };
+    authUser: { id: string };
     account: { id: string; org_id: string };
     baseSidebarData: Omit<SidebarLeftDataVM, 'user'>;
-    effectiveProfileRow: ProfileRow;
+    /** The profile being shown: the person's own, or a child they are viewing as. */
+    effectiveProfileRow: Pick<ProfileRow, 'id'>;
     familySwitchOptions?: SidebarLeftDataVM['user']['familySwitchOptions'];
     isViewingAsChild?: boolean;
     viewingAsProfileId?: string | null;
@@ -52,11 +48,9 @@ export async function loadSidebarContext(
   await autoAcceptPendingInvites(supabase, input.account);
 
   const { accountVM, profileVM, availablePersonas, addablePersonas } =
-    await buildSidebarUser(
-      supabase,
-      input.authUser,
-      input.account,
-      input.effectiveProfileRow,
+    await createApiClient(supabase).get<SignedInSidebarUserVM>(
+      `/accounts/${input.account.id}/sidebar-user`,
+      { profileId: input.effectiveProfileRow.id },
     );
 
   const directMessages =
