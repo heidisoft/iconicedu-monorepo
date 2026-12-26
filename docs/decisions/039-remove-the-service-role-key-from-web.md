@@ -133,7 +133,14 @@ The next production sync then proves the key is gone: the check from step 2 pass
 Since step 2 deletes the key itself, the first production deploy after it does the deletion.
 What is left of step 3 is to check that production web works after that deploy, to look for a
 Supabase–Vercel integration and turn off its variable sync, and to confirm the deploy's warning
-does not come back on the next one.
+does not come back on the next one. The checklist is in `docs/operations/deployment.md`
+("First production deploy without web's service-role key").
+
+Two things found while writing it. On 2026-12-26, `main` still used the service-role client in
+20 web files, including the sign-in and sign-up pages, so the key must not be deleted by hand
+before the change reaches production. And a rollback must promote an earlier deployment, not
+redeploy an old commit: a commit from before step 1 would build without the key and fail at
+sign-in.
 
 ### 4. The key is not rotated now
 

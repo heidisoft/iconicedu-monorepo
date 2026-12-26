@@ -386,6 +386,34 @@ key it dropped, so this is what removes one. If the warning appears on a later
 deploy, something re-added the key: check the Vercel dashboard and any
 Supabase–Vercel integration.
 
+#### First production deploy without web's service-role key (ADR-039 step 3)
+
+Until the change that deletes web's service-role client (ADR-039 steps 1 and 2) is
+deployed, production web still reads the key, including on its sign-in and sign-up
+pages. Do not delete it from Vercel by hand before then.
+
+On the first production deploy that includes those steps:
+
+1. Confirm the `Configure Vercel production env` step logged the warning that it
+   removed `SUPABASE_SERVICE_ROLE_KEY`, then `Vercel holds no forbidden variables.`
+2. Check production web: sign in, open the admin users page, send a message and
+   open a classroom.
+3. In the Vercel project, open Settings → Environment Variables and confirm the key
+   is gone for production, preview and development. Under Integrations, if a
+   Supabase integration is connected, turn off its environment variable sync or
+   disconnect it; the manifest already sets every Supabase value web needs.
+4. On the next production deploy, confirm the warning does not appear. If it does,
+   something re-added the key.
+
+Vercel may build the merged commit before the sync removes the key, so that first
+deployment can still carry it, unused. The next deployment is built without it.
+
+**Rolling back:** promote or instantly roll back to an earlier deployment; each
+keeps the variables it was built with. Do not redeploy a commit from before
+ADR-039 step 1: it would build without the key, and its sign-in would fail. If
+that is unavoidable, add the key back for that deployment and remove it again
+afterwards.
+
 After functions are deployed and migrations are applied, configure pg_cron with the Supabase project URL:
 
 ```sql
