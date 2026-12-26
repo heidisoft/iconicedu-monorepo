@@ -13,7 +13,7 @@ const renderer = steps.find((step) => step.run?.includes('const manifestPath =')
 const script = renderer.run.split("node <<'NODE'\n")[1].split('\nNODE')[0];
 const manifest = JSON.parse(fs.readFileSync('ops/env/production.env.json', 'utf8'));
 
-function render(extra = {}) {
+function renderFiles(extra = {}, sourceManifest = manifest) {
   const secrets = Object.fromEntries(
     [
       'RAILWAY_API_TOKEN',
@@ -25,9 +25,10 @@ function render(extra = {}) {
       'SUPABASE_PROJECT_ID',
     ].map((key) => [key, `synthetic-${key}`]),
   );
-  for (const entries of Object.values(manifest)) {
+  for (const entries of Object.values(sourceManifest)) {
     if (!Array.isArray(entries)) continue;
     for (const entry of entries) {
+      if (typeof entry !== 'object') continue;
       if (!entry.optional && !entry.value)
         secrets[entry.source ?? entry.sources?.[0]] = 'synthetic';
     }
@@ -39,7 +40,7 @@ function render(extra = {}) {
       name === 'node:path'
         ? path
         : {
-            readFileSync: () => JSON.stringify(manifest),
+            readFileSync: () => JSON.stringify(sourceManifest),
             existsSync: () => false,
             mkdirSync: () => {},
             writeFileSync: (file, data) => files.set(path.basename(file), data),
@@ -52,8 +53,31 @@ function render(extra = {}) {
     },
     console: { log: () => {}, error: () => {} },
   });
-  return JSON.parse(files.get('railway.json'));
+  return files;
 }
+function render(extra = {}) {
+  return JSON.parse(renderFiles(extra).get('railway.json'));
+}
+test('web is never given the service-role key, and the sync removes it (ADR-039)', () => {
+  const vercelNames = manifest.vercel.map((entry) => entry.name);
+  assert.ok(!vercelNames.includes('SUPABASE_SERVICE_ROLE_KEY'));
+  assert.deepEqual(manifest.vercelForbidden, ['SUPABASE_SERVICE_ROLE_KEY']);
+  assert.deepEqual(JSON.parse(renderFiles().get('vercel-forbidden.json')), [
+    'SUPABASE_SERVICE_ROLE_KEY',
+  ]);
+  const railwayNames = manifest.railway.map((entry) => entry.name);
+  assert.ok(railwayNames.includes('SUPABASE_SERVICE_ROLE_KEY'));
+});
+test('the renderer refuses a manifest that gives web a forbidden variable', () => {
+  const leaky = {
+    ...manifest,
+    vercel: [
+      ...manifest.vercel,
+      { name: 'SUPABASE_SERVICE_ROLE_KEY', source: 'SUPABASE_SERVICE_ROLE_KEY' },
+    ],
+  };
+  assert.throws(() => renderFiles({}, leaky), /vercelForbidden/);
+});
 test('external meeting deployments require no Zoom configuration', () => {
   assert.equal(render().ZOOM_VIDEO_SDK_KEY, undefined);
 });

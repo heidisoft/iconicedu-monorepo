@@ -1,7 +1,7 @@
 # ADR-039 — Remove the service-role key from web
 
 **Date:** 2026-12-26
-**Status:** Accepted 2026-12-26; step 1 built
+**Status:** Accepted 2026-12-26; steps 1 and 2 built
 
 Makes the decision [ADR-038](038-finish-moving-frontend-table-access-to-the-api.md) §4 left
 for later. It changes none of [ADR-004](004-api-first-frontend-boundary.md)'s rules; it removes
@@ -94,6 +94,30 @@ classroom save never touches the service client was kept: it still says somethin
   key that comes back through the dashboard or an integration then fails the deploy instead of
   staying unnoticed.
 
+Built on 2026-12-26, with one departure from the plan. The planned check could not ship as
+written: until step 3 removed the key by hand, it would fail the same production deploy that
+step 3 waits for. So the sync deletes the key itself instead of only failing on it:
+
+- The manifest has a `vercelForbidden` list (today only `SUPABASE_SERVICE_ROLE_KEY`). The
+  renderer refuses a manifest whose `vercel` array names one.
+- After writing the `vercel` values, the sync lists the project's variables for every target,
+  deletes each forbidden one with a warning that names it, then lists again and fails if any
+  remains. `scripts/vercel-forbidden-env.mjs` picks them out of Vercel's response, and fails on
+  a response that is not an env list, so an API error never reads as "nothing to remove".
+- Deleting is safe for the deployment already running: Vercel fixes a deployment's variables
+  when it is built, so the change reaches only the next deployment, which is built from code
+  that no longer reads the key.
+- This is still a check on named keys, not the rejected "delete every key not in the
+  manifest" rule. A key that comes back is removed and reported on every deploy.
+
+The head `build` job no longer sets the key. The `bundle-size` job also builds the base branch,
+which can predate step 1, so its base build keeps a placeholder value but never the real
+secret. Remove that line once `main` includes step 1. Web was built locally with the key empty,
+and its server output never names it. The API build reads no environment at build time.
+
+The deployment tests (`pnpm test:deployment:live-sessions`) cover the manifest, the renderer's
+refusal and the new script. CI did not run them before; the workflow-script step now does.
+
 ### 3. Delete it from Vercel (once, after the change is deployed)
 
 - Deploy the change, and check that production web works without reading the key.
@@ -105,6 +129,11 @@ classroom save never touches the service client was kept: it still says somethin
   `STACK.md` agree.
 
 The next production sync then proves the key is gone: the check from step 2 passes.
+
+Since step 2 deletes the key itself, the first production deploy after it does the deletion.
+What is left of step 3 is to check that production web works after that deploy, to look for a
+Supabase–Vercel integration and turn off its variable sync, and to confirm the deploy's warning
+does not come back on the next one.
 
 ### 4. The key is not rotated now
 

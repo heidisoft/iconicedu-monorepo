@@ -376,6 +376,16 @@ When a PR introduces a new production env var, add it to
 variable before merge. The production job fails before mutating anything if a
 required manifest value is missing.
 
+The manifest's `vercelForbidden` list names variables web must never hold
+([ADR-039](../decisions/039-remove-the-service-role-key-from-web.md)); today that
+is `SUPABASE_SERVICE_ROLE_KEY`. The production job refuses a manifest whose
+`vercel` array includes one. After writing the `vercel` values it deletes every
+forbidden variable from the Vercel project, for every target, with a warning that
+names it, then fails if any is still there. Writing the manifest never deletes a
+key it dropped, so this is what removes one. If the warning appears on a later
+deploy, something re-added the key: check the Vercel dashboard and any
+Supabase–Vercel integration.
+
 After functions are deployed and migrations are applied, configure pg_cron with the Supabase project URL:
 
 ```sql
@@ -491,7 +501,7 @@ Production migrations run before the workflow triggers the API deployment. Exist
 A new env var has more consumers than it looks like it does — missing one silently breaks the feature in exactly one environment (a past miss: an env var reached Railway PR previews but not Vercel PR previews, so saving settings 500'd only on preview, not locally or in production). Wire every consumer in the same change:
 
 1. **Local dev**: add it to `apps/api/.env.example` and/or `apps/web/.env.local.example` (whichever app(s) read it), with a comment on where the real value comes from.
-2. **Production**: add an entry to the relevant array(s) — `railway` (apps/api) and/or `vercel` (apps/web) — in [`ops/env/production.env.json`](../../ops/env/production.env.json). This is the only place production env resolution is defined; the CI job that deploys to production reads this manifest generically, so nothing else to touch there.
+2. **Production**: add an entry to the relevant array(s) — `railway` (apps/api) and/or `vercel` (apps/web) — in [`ops/env/production.env.json`](../../ops/env/production.env.json). A name in `vercelForbidden` can never go in `vercel`. This is the only place production env resolution is defined; the CI job that deploys to production reads this manifest generically, so nothing else to touch there.
 3. **PR previews**: unlike production, the two PR-preview steps in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) do **not** read the manifest — each hardcodes its own variable list and both need the addition separately:
    - The `Configure Railway PR environment` step building `VARS_JSON` (apps/api preview).
    - The `Configure Vercel preview env vars` step building `VERCEL_ENV_PAYLOAD` (apps/web preview).

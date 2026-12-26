@@ -214,7 +214,7 @@ jobs:
 
       - name: Test repository workflow scripts
         run: |
-          node --test scripts/message-audience-workflow.test.mjs
+          pnpm test:deployment:live-sessions
           pnpm test:commitlint
           pnpm test:guard:supabase-access-control
           pnpm test:guard:frontend-table-access
@@ -428,12 +428,14 @@ jobs:
           echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=${_PUBLISHABLE:-placeholder-publishable-key}" >> "$GITHUB_ENV"
           echo "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${_PUBLISHABLE:-placeholder-publishable-key}" >> "$GITHUB_ENV"
           echo "EXPO_PUBLIC_SUPABASE_ANON_KEY=${_PUBLISHABLE:-placeholder-publishable-key}" >> "$GITHUB_ENV"
-          echo "SUPABASE_SERVICE_ROLE_KEY=${_SRK:-placeholder-service-role-key}" >> "$GITHUB_ENV"
+          # A base branch from before ADR-039 step 1 may still read the key while
+          # building web. Give it a placeholder, never the real secret; remove this
+          # line once main includes step 1.
+          echo "SUPABASE_SERVICE_ROLE_KEY=placeholder-service-role-key" >> "$GITHUB_ENV"
         env:
           _API_URL: ${{ vars.API_URL || secrets.API_URL }}
           _URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           _PUBLISHABLE: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          _SRK: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
       # continue-on-error: base may differ enough to fail a sub-build;
       # missing data renders as "—" in the comment rather than blocking.
@@ -544,11 +546,9 @@ jobs:
           echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=${_PUBLISHABLE:-placeholder-publishable-key}" >> "$GITHUB_ENV"
           echo "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${_PUBLISHABLE:-placeholder-publishable-key}" >> "$GITHUB_ENV"
           echo "EXPO_PUBLIC_SUPABASE_ANON_KEY=${_PUBLISHABLE:-placeholder-publishable-key}" >> "$GITHUB_ENV"
-          echo "SUPABASE_SERVICE_ROLE_KEY=${_SRK:-placeholder-service-role-key}" >> "$GITHUB_ENV"
         env:
           _URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           _PUBLISHABLE: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          _SRK: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
       - name: Write measurement script
         if: needs.changes.outputs.code == 'true'
@@ -1844,6 +1844,15 @@ jobs:
 
           const railway = resolveGroup('railway');
           const vercel = resolveGroup('vercel');
+          // Variables web must never hold (ADR-039). The Vercel sync deletes them.
+          const vercelForbidden = manifest.vercelForbidden ?? [];
+          if (!Array.isArray(vercelForbidden) || vercelForbidden.some((name) => typeof name !== 'string')) {
+            throw new Error('Production env manifest vercelForbidden must be an array of names');
+          }
+          const leaked = vercel.filter((entry) => vercelForbidden.includes(entry.name));
+          if (leaked.length > 0) {
+            throw new Error(`Production env manifest gives web vercelForbidden variables: ${leaked.map((entry) => entry.name).join(', ')}`);
+          }
           const supabaseEdge = resolveGroup('supabaseEdge');
           const apiEnv = Object.fromEntries(railway.map((entry) => [entry.name, entry.value]));
           if (apiEnv.ZOOM_VIDEO_SDK_KEY || apiEnv.ZOOM_VIDEO_SDK_SECRET) {
@@ -1864,6 +1873,7 @@ jobs:
           fs.mkdirSync(outDir, { recursive: true });
           fs.writeFileSync(path.join(outDir, 'railway.json'), JSON.stringify(Object.fromEntries(railway.map((entry) => [entry.name, entry.value]))));
           fs.writeFileSync(path.join(outDir, 'vercel.json'), JSON.stringify(vercel));
+          fs.writeFileSync(path.join(outDir, 'vercel-forbidden.json'), JSON.stringify(vercelForbidden));
           fs.writeFileSync(path.join(outDir, 'supabase.env'), `${supabaseEdge.map((entry) => `${entry.name}=${entry.value}`).join('\n')}\n`);
           const railwayByName = Object.fromEntries(railway.map((entry) => [entry.name, entry.value]));
           const edgeByName = Object.fromEntries(supabaseEdge.map((entry) => [entry.name, entry.value]));
@@ -2013,6 +2023,33 @@ jobs:
           done
 
           echo "Vercel production variables set."
+
+          # ADR-039: web never holds a vercelForbidden variable, for any target. The
+          # writes above never delete a key the manifest dropped, so remove these by name,
+          # then check again. A key the dashboard or an integration re-adds is removed and
+          # reported on every deploy.
+          list_forbidden_vercel_envs() {
+            curl -sf \
+              -H "Authorization: Bearer $VERCEL_TOKEN" \
+              "https://api.vercel.com/v10/projects/${PROJECT_ID}/env${TEAM_Q}" \
+              | node scripts/vercel-forbidden-env.mjs /tmp/iconicedu-production-env/vercel-forbidden.json
+          }
+
+          FORBIDDEN_ENVS="$(list_forbidden_vercel_envs)"
+          while read -r ENV_ID ENV_KEY ENV_TARGETS; do
+            [[ -z "$ENV_ID" ]] && continue
+            echo "::warning::Removing $ENV_KEY from Vercel ($ENV_TARGETS): web must never hold it (ADR-039). Check whether an integration or the dashboard added it."
+            curl -sf -X DELETE \
+              -H "Authorization: Bearer $VERCEL_TOKEN" \
+              "https://api.vercel.com/v10/projects/${PROJECT_ID}/env/${ENV_ID}${TEAM_Q}" > /dev/null
+          done <<< "$FORBIDDEN_ENVS"
+
+          REMAINING_ENVS="$(list_forbidden_vercel_envs)"
+          if [[ -n "$REMAINING_ENVS" ]]; then
+            echo "::error::Vercel still holds variables web must never have (ADR-039): $(echo "$REMAINING_ENVS" | awk '{print $2}' | sort -u | paste -sd, -)"
+            exit 1
+          fi
+          echo "Vercel holds no forbidden variables."
 
       - name: Configure Supabase production Edge Functions and cron
         env:
