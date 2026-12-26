@@ -29,7 +29,6 @@ export const platformFeatureFlagKeys = {
   enableMobileAppTour: 'enable-mobile-app-tour',
   enableMessageTypeComposer: 'enable-message-type-composer',
   enableAssessments: 'assessments-enabled',
-  enableAdminJobStorage: 'admin-job-storage',
   mobileMinAppVersion: 'mobile-min-app-version',
 } as const;
 

@@ -34,9 +34,8 @@ whatever their age.
 
 ## What Is Not Purged (Yet)
 
-The admin Job activity page can display workspace-scoped record totals and
-estimated row data per job type when the PostHog flag `admin-job-storage` is on
-([ADR-034](../decisions/034-one-feature-flag-mechanism-posthog-only.md)). These estimates exclude shared indexes and free space. They are separate
+The admin Job activity page displays workspace-scoped record totals and
+estimated row data per job type. These estimates exclude shared indexes and free space. They are separate
 from the recent activity sample and from physical database size.
 
 User-facing notification content is out of scope for this job:

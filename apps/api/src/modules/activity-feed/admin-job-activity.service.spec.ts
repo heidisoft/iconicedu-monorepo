@@ -260,6 +260,39 @@ describe('AdminJobActivityService', () => {
     expect(from).not.toHaveBeenCalledWith('reminder_jobs');
   });
 
+  it('always includes record totals and estimated storage, or null when they fail', async () => {
+    const from = mockClient({
+      accounts: ADMIN_ACCOUNT,
+      user_roles: ADMIN_ROLES,
+      event_pipeline_jobs: () => makeFilteredQuery(PIPELINE_ROWS),
+      profiles: PROFILES,
+    });
+    let storage: { data: unknown; error: { message: string } | null } = {
+      data: [{ job_key: 'notification.deliver', total_records: 12, row_bytes: 2048 }],
+      error: null,
+    };
+    const rpc = jest.fn(async (name: string) =>
+      name === 'admin_job_storage_totals' ? storage : { data: [], error: null },
+    );
+    createSupabaseServiceClientMock.mockReturnValue({ from, rpc } as never);
+    const service = new AdminJobActivityService();
+
+    const overview = await service.fetchJobActivity('auth-1', 'org-1', {
+      kind: 'notification-deliver',
+    });
+    expect(rpc).toHaveBeenCalledWith('admin_job_storage_totals', { p_org_id: 'org-1' });
+    expect(overview.groups[0]?.storage).toEqual({
+      totalRecords: 12,
+      estimatedRowBytes: 2048,
+    });
+
+    storage = { data: null, error: { message: 'down' } };
+    const failed = await service.fetchJobActivity('auth-1', 'org-1', {
+      kind: 'notification-deliver',
+    });
+    expect(failed.groups[0]?.storage).toBeNull();
+  });
+
   it('returns no groups for an unknown kind', async () => {
     mockClient({ accounts: ADMIN_ACCOUNT, user_roles: ADMIN_ROLES });
 

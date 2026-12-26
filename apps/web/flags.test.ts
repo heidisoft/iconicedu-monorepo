@@ -7,7 +7,6 @@ vi.mock('@iconicedu/web/lib/flags/posthog-flags', () => ({
 }));
 
 import {
-  enableAdminJobStorage,
   enableChannelCommunications,
   enableMobileAppleSignIn,
   enableMobileGoogleSignIn,
@@ -30,7 +29,6 @@ describe('web flags', () => {
 
   it('ignores the old ENABLE_* environment overrides: only PostHog decides (ADR-034)', async () => {
     process.env.ENABLE_CHANNEL_COMMUNICATIONS = 'true';
-    process.env.ENABLE_ADMIN_JOB_STORAGE = 'true';
     evaluatePosthogBooleanFlag.mockResolvedValue(false);
 
     await expect(
@@ -42,14 +40,6 @@ describe('web flags', () => {
         }
       ).decide({ entities: { profileId: 'profile-1' } }),
     ).resolves.toBe(false);
-    await expect(
-      (enableAdminJobStorage as unknown as { decide: () => Promise<boolean> }).decide(),
-    ).resolves.toBe(false);
-    expect(evaluatePosthogBooleanFlag).toHaveBeenCalledWith({
-      flagKey: 'admin-job-storage',
-      distinctId: 'anonymous',
-    });
-    delete process.env.ENABLE_ADMIN_JOB_STORAGE;
   });
 
   it('declares the mobile social sign-in flags with stable metadata', () => {

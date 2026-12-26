@@ -55,7 +55,8 @@ As a result:
      mobile's second flags client;
    - every `EXPO_PUBLIC_ENABLE_*` fallback;
    - `ENABLE_CHANNEL_COMMUNICATIONS`;
-   - `ENABLE_ADMIN_JOB_STORAGE` (now the PostHog flag `admin-job-storage`).
+   - `ENABLE_ADMIN_JOB_STORAGE` (now the PostHog flag `admin-job-storage`). **As built (2026-12-26):**
+     that flag was later removed and job storage totals are always shown to `activity.view`.
 
 2. **Fail closed.** No key, no person, a timeout, an error or an unknown flag all mean off.
 3. **Environments are targeted in PostHog, not in code.** Every evaluation sends the person property

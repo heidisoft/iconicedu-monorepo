@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { enableAdminJobStorage } from '@iconicedu/web/flags';
 import { notFound } from 'next/navigation';
 import {
   ADMIN_JOB_ACTIVITY_KINDS,
@@ -46,7 +45,6 @@ export default async function AdminJobActivityDetailPage({
   const overview = await getAdminJobActivity(account.org_id, {
     kind: job,
     limit: 50,
-    includeStorage: await enableAdminJobStorage(),
   });
   const group = overview.groups.find((entry) => entry.kind === job);
 

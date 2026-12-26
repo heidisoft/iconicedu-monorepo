@@ -350,24 +350,7 @@ export const enableSessionCompletionReports = flag<
   },
 });
 
-/** One switch for the whole deployment, so it is evaluated without a person. */
-export const enableAdminJobStorage = flag<boolean>({
-  key: platformFeatureFlagKeys.enableAdminJobStorage,
-  description: 'Show workspace job record totals and estimated row storage.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide() {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableAdminJobStorage,
-    });
-  },
-});
-
 export const webFlags = {
-  enableAdminJobStorage,
   enableClassroomWhiteboard,
   enableClassroomMeetingSettings,
   enableAiRefine,
