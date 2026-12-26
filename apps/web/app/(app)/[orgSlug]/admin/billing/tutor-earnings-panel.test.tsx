@@ -3,13 +3,19 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-import { TutorEarningsPanel } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/tutor-earnings-panel';
+import {
+  TutorCoverUpsPanel,
+  TutorEarningsPanel,
+  TutorMarginPanel,
+  TutorPayoutsPanel,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/tutor-earnings-panel';
 import type { StaffTutorEarningsApi } from '@iconicedu/web/lib/billing/tutor-earnings.api';
 import { BillingActionsProvider } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/billing-actions';
 
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
   createSupabaseBrowserClient: () => ({}),
 }));
+vi.mock('next/navigation', () => ({ useParams: () => ({ orgSlug: 'academy' }) }));
 
 const totals = {
   earnedMinor: 8000,
@@ -90,12 +96,37 @@ function api(): StaffTutorEarningsApi & Record<string, ReturnType<typeof vi.fn>>
   } as never;
 }
 
-describe('TutorEarningsPanel', () => {
-  it('lists tutor totals, flags lessons sold at a loss, and confirms a cover-up', async () => {
+describe('Tutor earnings sections (ADR-040 §7)', () => {
+  it('lists this month’s tutor totals, and loads only what the section shows', async () => {
     const earningsApi = api();
     render(<TutorEarningsPanel earningsApi={earningsApi} />);
+    expect(await screen.findByRole('heading', { name: 'Tutor earnings' })).toBeTruthy();
     expect(await screen.findByText('Sam', { selector: 'td' })).toBeTruthy();
-    expect(screen.getByText('1 at a loss')).toBeTruthy();
+    expect(earningsApi.margins).not.toHaveBeenCalled();
+    expect(earningsApi.payouts).not.toHaveBeenCalled();
+    expect(earningsApi.coverUps).not.toHaveBeenCalled();
+  });
+
+  it('shows the margin by tutor, flags losses, regroups, and points to Stripe’s fees', async () => {
+    const earningsApi = api();
+    render(<TutorMarginPanel earningsApi={earningsApi} />);
+    expect(await screen.findByText('1 at a loss')).toBeTruthy();
+    expect(screen.getByText(/before Stripe's fees/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Payouts to bank' })).toHaveAttribute(
+      'href',
+      '/academy/admin/billing/payouts',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'By subject' }));
+    await waitFor(() =>
+      expect(earningsApi.margins).toHaveBeenLastCalledWith(expect.any(String), 'subject'),
+    );
+    expect(earningsApi.report).not.toHaveBeenCalled();
+  });
+
+  it('confirms a cover-up', async () => {
+    const earningsApi = api();
+    render(<TutorCoverUpsPanel earningsApi={earningsApi} />);
+    expect(await screen.findByText(/Sam owes 15 minutes to Maya/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Confirm delivered' }));
     await waitFor(() =>
       expect(earningsApi.resolveCoverUp).toHaveBeenCalledWith('cover-1', {
@@ -141,8 +172,8 @@ describe('TutorEarningsPanel', () => {
 
   it('records a payout for the chosen tutor in minor units', async () => {
     const earningsApi = api();
-    render(<TutorEarningsPanel earningsApi={earningsApi} />);
-    await screen.findByText('Sam', { selector: 'td' });
+    render(<TutorPayoutsPanel earningsApi={earningsApi} />);
+    expect(await screen.findByRole('option', { name: 'Sam (USD)' })).toBeTruthy();
     await userEvent.type(screen.getByLabelText('Amount'), '40.50');
     await userEvent.type(screen.getByLabelText('Reference'), 'TRX-9');
     await userEvent.click(screen.getByRole('button', { name: 'Record payout' }));
@@ -188,7 +219,7 @@ describe('TutorEarningsPanel', () => {
           { ...payout, id: 'p2', amountMinor: 4000, replacesPayoutId: 'p1' },
         ],
       });
-    render(<TutorEarningsPanel earningsApi={earningsApi} />);
+    render(<TutorPayoutsPanel earningsApi={earningsApi} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Void or correct' }));
     await userEvent.type(screen.getByLabelText('Reason'), 'Extra zeros');
     await userEvent.type(screen.getByLabelText('Corrected amount'), '40');
@@ -212,7 +243,7 @@ describe('TutorEarningsPanel', () => {
   });
 });
 
-it('shows earnings read-only to someone without month-end billing', async () => {
+it('shows cover-ups and payouts read-only to someone without month-end billing', async () => {
   const VIEW_ONLY = {
     view: true,
     operate: false,
@@ -222,10 +253,12 @@ it('shows earnings read-only to someone without month-end billing', async () => 
   };
   render(
     <BillingActionsProvider value={VIEW_ONLY}>
-      <TutorEarningsPanel earningsApi={api()} />
+      <TutorCoverUpsPanel earningsApi={api()} />
+      <TutorPayoutsPanel earningsApi={api()} />
     </BillingActionsProvider>,
   );
-  expect(await screen.findByText('Sam', { selector: 'td' })).toBeTruthy();
+  expect(await screen.findByText(/Sam owes 15 minutes/)).toBeTruthy();
+  expect(await screen.findByText('No payouts this month.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Confirm delivered' })).toBeNull();
   expect(screen.queryByRole('form', { name: 'Record a payout' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Void or correct' })).toBeNull();

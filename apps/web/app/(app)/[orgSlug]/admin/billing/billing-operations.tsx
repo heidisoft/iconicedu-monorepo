@@ -20,7 +20,12 @@ import { ReviewPanel } from './review-panel';
 import { StaffBookingPanel } from './staff-booking-panel';
 import { PastDuePanel } from './past-due-panel';
 import { TutorRatesPanel } from './tutor-rates-panel';
-import { TutorEarningsPanel } from './tutor-earnings-panel';
+import {
+  TutorCoverUpsPanel,
+  TutorEarningsPanel,
+  TutorMarginPanel,
+  TutorPayoutsPanel,
+} from './tutor-earnings-panel';
 import { TutorOffersPanel } from './class-offers-panel';
 import {
   ExceptionQueuePanel,
@@ -52,6 +57,9 @@ const OPERATION_PANELS = {
 const TUTOR_PANELS = {
   'tutor-rates': TutorRatesPanel,
   'tutor-earnings': TutorEarningsPanel,
+  'tutor-cover-ups': TutorCoverUpsPanel,
+  'tutor-payouts': TutorPayoutsPanel,
+  'tutor-margin': TutorMarginPanel,
   proposals: TutorOffersPanel,
 } satisfies Partial<Record<BillingOperationSection, unknown>>;
 

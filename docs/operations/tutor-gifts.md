@@ -6,7 +6,7 @@ Families send a tutor a card and a gift through the academy, and the tutor write
 note ([ADR-033](../decisions/033-gifts-to-tutors-through-the-academy.md)). No one's phone number or
 address is ever shared. Migration: `20261227150000_tutor_gifts.sql`. API:
 `apps/api/src/modules/gifts`. Web: `apps/web/app/(app)/[orgSlug]/gifts` and the staff panel under
-**Admin → Billing → Tutor earnings**.
+**Admin → Billing → Tutor payouts**.
 
 ## Switching It On
 
@@ -14,7 +14,7 @@ Gifts have no feature flag: families who book and tutors see them as soon as web
 are deployed. The academy controls them with its own setting below.
 
 1. The academy needs online payments set up on its own Stripe account ([ADR-030](../decisions/030-in-page-payments-on-the-academys-own-stripe.md)).
-2. In **Admin → Billing → Tutor earnings → Gifts to tutors**, check the settings (staff with
+2. In **Admin → Billing → Tutor payouts → Gifts to tutors**, check the settings (staff with
    `billing.settings`). Gifts are on by default, so check how local tax rules
    treat gifts paid with pay first, and turn **Families may send** off until that is settled.
 

@@ -235,7 +235,8 @@ Each step is one change, with tests, merged on its own:
 5. No extra fees (§6). Built 2026-12-26 (`20261231020000_no_extra_fees.sql`). The payouts
    report already showed the provider's real fees from reconciliation; it now labels them
    **Stripe's fees**.
-6. Tutor earnings sections (§7).
+6. Tutor earnings sections (§7). Built 2026-12-26: Tutor earnings, Cover-ups owed, Tutor
+   payouts (with gifts owed) and Margin are separate pages in the billing menu.
 7. Add-ons (§8).
 8. Tutor options layout, academy currency, tutors per currency (§9).
 9. Booking starts on a student, and the parent's mobile home (§9).
