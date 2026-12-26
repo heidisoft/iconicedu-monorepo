@@ -214,6 +214,8 @@ Installing dependencies configures Husky:
 | `commit-msg` | Conventional Commit validation                            | Keep history and squash titles consistent              |
 | `pre-push`   | affected guards, lint, typecheck, and tests               | Catch branch-level failures before CI                  |
 
+The `pre-push` hook runs the test suites one at a time (`turbo run test --concurrency=1`), as CI does. Each suite already starts a worker per CPU core, so running several at once exhausts memory and makes unrelated tests time out.
+
 Hooks support the workflow but do not replace the full CI run. If a hook reports unrelated baseline failures, document the evidence and coordinate with a maintainer; do not silently skip it.
 
 ## 9. Open And Maintain The Pull Request
