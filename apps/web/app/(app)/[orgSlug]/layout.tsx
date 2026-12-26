@@ -26,10 +26,7 @@ import {
   WEB_INCOMPLETE_ONBOARDING_LOGIN_REASON,
   WEB_INCOMPLETE_ONBOARDING_REAUTH_COOKIE,
 } from '@iconicedu/web/app/(app)/[orgSlug]/layout-auth-gate';
-import {
-  listActiveOrgSubjectCatalog,
-  mapOrgSubjectRowsToOptions,
-} from '@iconicedu/web/lib/subjects/queries/org-subject-catalog.query';
+import { getSubjectOptionsOrDefaults } from '@iconicedu/web/lib/api/subject-catalog';
 import {
   enableAssessments,
   enableChannelDirectory,
@@ -111,11 +108,7 @@ export default async function Layout({
     isViewingAsChild: familyViewResolution.isViewingAsChild,
     viewingAsProfileId: familyViewResolution.viewingAsProfileId,
   });
-  const subjectCatalogResponse = await listActiveOrgSubjectCatalog(
-    supabase,
-    account.org_id,
-  );
-  const subjectOptions = mapOrgSubjectRowsToOptions(subjectCatalogResponse.data);
+  const subjectOptions = await getSubjectOptionsOrDefaults(supabase, account.org_id);
   const assessmentsEnabled = await enableAssessments.run({
     identify: { profileId: familyViewResolution.effectiveProfile.id },
   });

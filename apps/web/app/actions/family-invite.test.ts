@@ -1,57 +1,67 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+
 const mocks = vi.hoisted(() => ({
-  deleteInvite: vi.fn(),
-  adminClient: vi.fn(),
   getUser: vi.fn(),
+  from: vi.fn(),
+  post: vi.fn(),
+  del: vi.fn(),
 }));
 vi.mock('@iconicedu/web/lib/supabase/server', () => ({
   createSupabaseServerClient: async () => ({
     auth: { getUser: mocks.getUser },
-    from: () => {
-      const query = {
-        select: () => query,
-        eq: () => query,
-        limit: () => query,
-        maybeSingle: async () => ({
-          data: { invited_email: 'child@example.invalid', status: 'pending' },
-          error: null,
-        }),
-      };
-      return query;
-    },
+    from: mocks.from,
   }),
 }));
 vi.mock('@iconicedu/web/lib/family-view/actor-context', () => ({
   requireParentActorContext: async () => ({ account: { id: 'parent', org_id: 'org' } }),
 }));
-vi.mock('@iconicedu/web/lib/family/queries/invite.query', () => ({
-  acceptFamilyInvite: vi.fn(),
-  createFamilyInvite: vi.fn(),
-  deleteFamilyInvite: mocks.deleteInvite,
-  getFamilyInviteAdminClient: mocks.adminClient,
-  mapFamilyLinkInviteRowToVM: vi.fn(),
+vi.mock('@iconicedu/web/lib/api/http-client', () => ({
+  createApiClient: () => ({ post: mocks.post, delete: mocks.del }),
 }));
-import { revokeFamilyInviteAction } from './family-invite';
+
+import { revokeFamilyInviteAction, sendFamilyInviteAction } from './family-invite';
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getUser.mockResolvedValue({ data: { user: { id: 'user' } } });
-  mocks.deleteInvite.mockResolvedValue(undefined);
+  mocks.post.mockResolvedValue({ id: 'invite' });
 });
-it('cancels a family invitation without deleting or looking up auth identities', async () => {
-  await revokeFamilyInviteAction({ inviteId: 'invite' });
-  expect(mocks.deleteInvite).toHaveBeenCalledWith(
-    expect.objectContaining({
-      inviteId: 'invite',
-      guardianAccountId: 'parent',
-      orgId: 'org',
+
+it('asks apps/api to send the invite in the guardian’s organization', async () => {
+  await expect(
+    sendFamilyInviteAction({
+      invitedRole: 'child',
+      invitedEmail: 'child@example.invalid',
+      targetAccountId: 'child-account',
     }),
-  );
-  expect(mocks.adminClient).not.toHaveBeenCalled();
+  ).resolves.toEqual({ id: 'invite' });
+  expect(mocks.post).toHaveBeenCalledExactlyOnceWith('/family-invites', {
+    orgId: 'org',
+    invitedRole: 'child',
+    invitedEmail: 'child@example.invalid',
+    invitedPhoneE164: null,
+    targetAccountId: 'child-account',
+  });
+  expect(mocks.from).not.toHaveBeenCalled();
 });
-it('rejects unauthenticated revocation before changing data', async () => {
+
+it('asks apps/api to cancel the invite, touching no table itself', async () => {
+  await revokeFamilyInviteAction({ inviteId: 'invite' });
+  expect(mocks.del).toHaveBeenCalledExactlyOnceWith('/family-invites/invite?orgId=org');
+  expect(mocks.from).not.toHaveBeenCalled();
+});
+
+it('rejects unauthenticated callers before calling the API', async () => {
   mocks.getUser.mockResolvedValue({ data: { user: null } });
   await expect(revokeFamilyInviteAction({ inviteId: 'invite' })).rejects.toThrow(
     'Unauthorized',
   );
-  expect(mocks.deleteInvite).not.toHaveBeenCalled();
+  await expect(
+    sendFamilyInviteAction({
+      invitedRole: 'guardian',
+      invitedEmail: 'a@example.invalid',
+    }),
+  ).rejects.toThrow('Unauthorized');
+  expect(mocks.del).not.toHaveBeenCalled();
+  expect(mocks.post).not.toHaveBeenCalled();
 });

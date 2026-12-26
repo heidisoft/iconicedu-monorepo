@@ -13,10 +13,10 @@ import {
   toggleSavedMessageAction,
 } from './messages';
 
-const publishActivityEvent = vi.fn();
 const apiPost = vi.fn();
 const apiDelete = vi.fn();
 const apiPatch = vi.fn();
+const apiPut = vi.fn();
 const resolveActiveProfileForAccountInOrg = vi.fn();
 const buildMessageById = vi.fn(async () => ({
   ids: { id: 'message-1', orgId: 'org-1' },
@@ -24,9 +24,6 @@ const buildMessageById = vi.fn(async () => ({
 
 vi.mock('@iconicedu/web/lib/supabase/server', () => ({
   createSupabaseServerClient: vi.fn(),
-}));
-vi.mock('@iconicedu/web/lib/supabase/service', () => ({
-  createSupabaseServiceClient: vi.fn(),
 }));
 
 vi.mock('@iconicedu/web/lib/auth/requireAuthedUser', () => ({
@@ -62,9 +59,6 @@ vi.mock('@iconicedu/web/lib/profile/queries/active-profile.query', () => ({
     resolveActiveProfileForAccountInOrg(...args),
 }));
 
-vi.mock('@iconicedu/web/lib/activity-feed/publisher/activity-publisher', () => ({
-  publishActivityEvent: (...args: unknown[]) => publishActivityEvent(...args),
-}));
 vi.mock('../../lib/api/http-client', async (importOriginal) => ({
   ApiHttpError: (await importOriginal<typeof import('../../lib/api/http-client')>())
     .ApiHttpError,
@@ -72,6 +66,7 @@ vi.mock('../../lib/api/http-client', async (importOriginal) => ({
     post: (...args: unknown[]) => apiPost(...args),
     delete: (...args: unknown[]) => apiDelete(...args),
     patch: (...args: unknown[]) => apiPatch(...args),
+    put: (...args: unknown[]) => apiPut(...args),
   })),
 }));
 
@@ -83,6 +78,7 @@ beforeEach(() => {
   apiPost.mockReset();
   apiDelete.mockReset();
   apiPatch.mockReset();
+  apiPut.mockReset();
   resolveActiveProfileForAccountInOrg.mockReset();
   resolveActiveProfileForAccountInOrg.mockResolvedValue({
     profile: { id: 'profile-1', kind: 'guardian' },
@@ -90,41 +86,17 @@ beforeEach(() => {
   });
 });
 
+async function useSession() {
+  const { createSupabaseServerClient } =
+    await import('@iconicedu/web/lib/supabase/server');
+  const from = vi.fn();
+  vi.mocked(createSupabaseServerClient).mockResolvedValue({ from } as never);
+  return from;
+}
+
 describe('toggleMessageReactionAction', () => {
-  beforeEach(() => {
-    apiPost.mockReset();
-    apiDelete.mockReset();
-    publishActivityEvent.mockReset();
-  });
-
-  it('adds a reaction via the API when none exists', async () => {
-    const supabase = {
-      auth: { getUser: vi.fn(async () => ({ data: { user: { id: 'auth-user' } } })) },
-      from: vi.fn(),
-    };
-    const { createSupabaseServerClient } =
-      await import('@iconicedu/web/lib/supabase/server');
-    (
-      createSupabaseServerClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(supabase);
-
-    const makeSelectChain = (response: { data: any }) => {
-      const chain: any = {};
-      chain.eq = vi.fn(() => chain);
-      chain.is = vi.fn(() => chain);
-      chain.maybeSingle = vi.fn(async () => response);
-      return chain;
-    };
-
-    const selectReaction = vi.fn().mockReturnValue(makeSelectChain({ data: null }));
-
-    supabase.from.mockImplementation((table: string) => {
-      if (table === 'message_reactions') {
-        return { select: selectReaction };
-      }
-      return {};
-    });
-
+  it('asks the API to toggle, as the acting account and profile', async () => {
+    const from = await useSession();
     const { toggleMessageReactionAction } =
       await import('@iconicedu/web/app/actions/messages');
     await toggleMessageReactionAction({
@@ -133,7 +105,8 @@ describe('toggleMessageReactionAction', () => {
       emoji: '👍',
     });
 
-    expect(apiPost).toHaveBeenCalledWith('/reactions', {
+    // apps/api reads the account's own reaction and adds or removes it.
+    expect(apiPost).toHaveBeenCalledExactlyOnceWith('/reactions/toggle', {
       orgId: 'org-1',
       messageId: 'message-1',
       emoji: '👍',
@@ -141,305 +114,42 @@ describe('toggleMessageReactionAction', () => {
       profileId: 'profile-1',
     });
     expect(apiDelete).not.toHaveBeenCalled();
+    expect(from).not.toHaveBeenCalled();
   });
 
-  it('removes a reaction via the API when it already exists', async () => {
-    const supabase = {
-      auth: { getUser: vi.fn(async () => ({ data: { user: { id: 'auth-user' } } })) },
-      from: vi.fn(),
-    };
-    const { createSupabaseServerClient } =
-      await import('@iconicedu/web/lib/supabase/server');
-    (
-      createSupabaseServerClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(supabase);
-
-    const makeSelectChain = (response: { data: any }) => {
-      const chain: any = {};
-      chain.eq = vi.fn(() => chain);
-      chain.is = vi.fn(() => chain);
-      chain.maybeSingle = vi.fn(async () => response);
-      return chain;
-    };
-
-    const selectReaction = vi
-      .fn()
-      .mockReturnValue(makeSelectChain({ data: { id: 'reaction-1' } }));
-
-    supabase.from.mockImplementation((table: string) => {
-      if (table === 'message_reactions') {
-        return { select: selectReaction };
-      }
-      return {};
-    });
-
+  it('refuses an empty emoji before calling the API', async () => {
+    await useSession();
     const { toggleMessageReactionAction } =
       await import('@iconicedu/web/app/actions/messages');
-    await toggleMessageReactionAction({
-      orgId: 'org-1',
-      messageId: 'message-1',
-      emoji: '👍',
-    });
-
-    expect(apiDelete).toHaveBeenCalledWith('/reactions', {
-      orgId: 'org-1',
-      messageId: 'message-1',
-      emoji: '👍',
-      accountId: 'account-1',
-      profileId: 'profile-1',
-    });
+    await expect(
+      toggleMessageReactionAction({ orgId: 'org-1', messageId: 'message-1', emoji: ' ' }),
+    ).rejects.toThrow('Emoji is required');
     expect(apiPost).not.toHaveBeenCalled();
-  });
-
-  it('delegates direct-message reaction adds to the API instead of publishing locally', async () => {
-    const supabase = {
-      auth: { getUser: vi.fn(async () => ({ data: { user: { id: 'auth-user' } } })) },
-      from: vi.fn(),
-    };
-    const { createSupabaseServerClient } =
-      await import('@iconicedu/web/lib/supabase/server');
-    (
-      createSupabaseServerClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(supabase);
-
-    const makeSelectChain = (response: { data: any }) => {
-      const chain: any = {};
-      chain.eq = vi.fn(() => chain);
-      chain.is = vi.fn(() => chain);
-      chain.maybeSingle = vi.fn(async () => response);
-      chain.returns = vi.fn(async () => response);
-      return chain;
-    };
-
-    const selectReaction = vi.fn().mockReturnValue(makeSelectChain({ data: null }));
-
-    supabase.from.mockImplementation((table: string) => {
-      if (table === 'message_reactions') return { select: selectReaction };
-      return {};
-    });
-
-    const { toggleMessageReactionAction } =
-      await import('@iconicedu/web/app/actions/messages');
-    await toggleMessageReactionAction({
-      orgId: 'org-1',
-      messageId: 'message-1',
-      emoji: '👍',
-    });
-
-    expect(apiPost).toHaveBeenCalledWith(
-      '/reactions',
-      expect.objectContaining({
-        orgId: 'org-1',
-        messageId: 'message-1',
-        emoji: '👍',
-        accountId: 'account-1',
-        profileId: 'profile-1',
-      }),
-    );
-    expect(publishActivityEvent).not.toHaveBeenCalled();
-  });
-
-  it('delegates channel reaction adds to the API instead of publishing locally', async () => {
-    const supabase = {
-      auth: { getUser: vi.fn(async () => ({ data: { user: { id: 'auth-user' } } })) },
-      from: vi.fn(),
-    };
-    const { createSupabaseServerClient } =
-      await import('@iconicedu/web/lib/supabase/server');
-    (
-      createSupabaseServerClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(supabase);
-
-    const makeSelectChain = (response: { data: any }) => {
-      const chain: any = {};
-      chain.eq = vi.fn(() => chain);
-      chain.is = vi.fn(() => chain);
-      chain.maybeSingle = vi.fn(async () => response);
-      return chain;
-    };
-
-    const selectReaction = vi.fn().mockReturnValue(makeSelectChain({ data: null }));
-
-    supabase.from.mockImplementation((table: string) => {
-      if (table === 'message_reactions') return { select: selectReaction };
-      return {};
-    });
-
-    const { toggleMessageReactionAction } =
-      await import('@iconicedu/web/app/actions/messages');
-    await toggleMessageReactionAction({
-      orgId: 'org-1',
-      messageId: 'message-1',
-      emoji: '👍',
-    });
-
-    expect(apiPost).toHaveBeenCalledWith(
-      '/reactions',
-      expect.objectContaining({
-        orgId: 'org-1',
-        messageId: 'message-1',
-        emoji: '👍',
-        accountId: 'account-1',
-        profileId: 'profile-1',
-      }),
-    );
-    expect(publishActivityEvent).not.toHaveBeenCalled();
   });
 });
 
 describe('deleteMessageAction', () => {
-  function deleteFixtures() {
-    const supabase = {
-      auth: { getUser: vi.fn(async () => ({ data: { user: { id: 'auth-user' } } })) },
-      from: vi.fn(() => ({})),
-    };
-    const updateMessage = vi.fn();
-    const activityEventSelectChain: any = {};
-    activityEventSelectChain.eq = vi.fn(() => activityEventSelectChain);
-    activityEventSelectChain.contains = vi.fn(() => activityEventSelectChain);
-    activityEventSelectChain.is = vi.fn(() => activityEventSelectChain);
-    activityEventSelectChain.returns = vi.fn(async () => ({ data: [], error: null }));
-    const serviceSupabase = {
-      from: vi.fn((table: string) => {
-        if (table === 'messages') return { update: updateMessage };
-        if (table === 'activity_events')
-          return { select: () => activityEventSelectChain };
-        return {};
-      }),
-    };
-    return { supabase, serviceSupabase, updateMessage, activityEventSelectChain };
-  }
-
-  async function useFixtures(fixtures: ReturnType<typeof deleteFixtures>) {
-    const { createSupabaseServerClient } =
-      await import('@iconicedu/web/lib/supabase/server');
-    const { createSupabaseServiceClient } =
-      await import('@iconicedu/web/lib/supabase/service');
-    (
-      createSupabaseServerClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(fixtures.supabase);
-    (
-      createSupabaseServiceClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(fixtures.serviceSupabase);
-  }
-
   it('asks the API to delete the message, as the acting profile', async () => {
-    const fixtures = deleteFixtures();
-    await useFixtures(fixtures);
+    const from = await useSession();
     apiDelete.mockResolvedValueOnce({ success: true });
 
     await deleteMessageAction({ orgId: 'org-1', messageId: 'message-1' });
 
-    // apps/api decides between the sender and `messages.moderate`, and audits it.
+    // apps/api decides between the sender and `messages.moderate`, audits it,
+    // and withdraws the message's activity.
     expect(apiDelete).toHaveBeenCalledWith('/messages/message-1', {
       orgId: 'org-1',
       profileId: 'profile-1',
     });
-    expect(fixtures.updateMessage).not.toHaveBeenCalled();
-    expect(fixtures.activityEventSelectChain.contains).toHaveBeenCalledWith(
-      'object_ref',
-      { kind: 'message', id: 'message-1' },
-    );
+    expect(from).not.toHaveBeenCalled();
   });
 
-  it('leaves the activity feed alone when the API refuses', async () => {
-    const fixtures = deleteFixtures();
-    await useFixtures(fixtures);
+  it('passes a refusal on', async () => {
+    await useSession();
     apiDelete.mockRejectedValueOnce(new Error('Moderate messages permission required'));
-
     await expect(
       deleteMessageAction({ orgId: 'org-1', messageId: 'message-1' }),
     ).rejects.toThrow('Moderate messages permission required');
-    expect(fixtures.serviceSupabase.from).not.toHaveBeenCalledWith('activity_events');
-  });
-
-  it('recalls related activity events/items and updates affected groups', async () => {
-    const supabase = {
-      auth: { getUser: vi.fn(async () => ({ data: { user: { id: 'auth-user' } } })) },
-      from: vi.fn(),
-    };
-    const serviceSupabase = {
-      from: vi.fn(),
-    };
-    const { createSupabaseServerClient } =
-      await import('@iconicedu/web/lib/supabase/server');
-    const { createSupabaseServiceClient } =
-      await import('@iconicedu/web/lib/supabase/service');
-    (
-      createSupabaseServerClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(supabase);
-    (
-      createSupabaseServiceClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(serviceSupabase);
-
-    const messageSelectChain: any = {};
-    messageSelectChain.eq = vi.fn(() => messageSelectChain);
-    messageSelectChain.maybeSingle = vi.fn(async () => ({
-      data: { id: 'message-1', org_id: 'org-1', sender_profile_id: 'profile-1' },
-    }));
-
-    supabase.from.mockImplementation((table: string) => {
-      if (table === 'messages') {
-        return { select: () => messageSelectChain };
-      }
-      return {};
-    });
-
-    const deleteMessageChain: any = {};
-    deleteMessageChain.eq = vi.fn(() => deleteMessageChain);
-    deleteMessageChain.is = vi.fn(async () => ({ error: null }));
-    const updateMessage = vi.fn(() => deleteMessageChain);
-
-    const activityEventSelectChain: any = {};
-    activityEventSelectChain.eq = vi.fn(() => activityEventSelectChain);
-    activityEventSelectChain.contains = vi.fn(() => activityEventSelectChain);
-    activityEventSelectChain.is = vi.fn(() => activityEventSelectChain);
-    activityEventSelectChain.returns = vi.fn(async () => ({
-      data: [{ id: 'event-1' }, { id: 'event-2' }],
-      error: null,
-    }));
-
-    const activityEventsUpdateChain: any = {};
-    activityEventsUpdateChain.eq = vi.fn(() => activityEventsUpdateChain);
-    activityEventsUpdateChain.in = vi.fn(() => activityEventsUpdateChain);
-    activityEventsUpdateChain.is = vi.fn(async () => ({ error: null }));
-    const updateActivityEvents = vi.fn(() => activityEventsUpdateChain);
-
-    const feedItemsSelectChain: any = {};
-    feedItemsSelectChain.eq = vi.fn(() => feedItemsSelectChain);
-    feedItemsSelectChain.in = vi.fn(() => feedItemsSelectChain);
-    feedItemsSelectChain.is = vi.fn(() => feedItemsSelectChain);
-    feedItemsSelectChain.returns = vi.fn(async () => ({
-      data: [{ id: 'leaf-1' }, { id: 'leaf-2' }],
-      error: null,
-    }));
-
-    const feedItemsDeleteChain: any = {};
-    feedItemsDeleteChain.eq = vi.fn(() => feedItemsDeleteChain);
-    feedItemsDeleteChain.in = vi.fn(() => feedItemsDeleteChain);
-    feedItemsDeleteChain.is = vi.fn(async () => ({ error: null }));
-    const updateFeedItems = vi.fn(() => feedItemsDeleteChain);
-
-    serviceSupabase.from.mockImplementation((table: string) => {
-      if (table === 'messages') {
-        return { update: updateMessage };
-      }
-      if (table === 'activity_events') {
-        return { select: () => activityEventSelectChain, update: updateActivityEvents };
-      }
-      if (table === 'activity_feed_items') {
-        return {
-          select: () => feedItemsSelectChain,
-          update: updateFeedItems,
-        };
-      }
-      return {};
-    });
-
-    await deleteMessageAction({ orgId: 'org-1', messageId: 'message-1' });
-
-    expect(updateActivityEvents).toHaveBeenCalled();
-    expect(updateFeedItems).toHaveBeenCalled();
   });
 });
 
@@ -537,121 +247,27 @@ describe('blockMemberAction', () => {
 });
 
 describe('toggleSavedMessageAction', () => {
-  it('upserts a per-profile saved message row', async () => {
-    const supabase = {
-      auth: { getUser: vi.fn(async () => ({ data: { user: { id: 'auth-user' } } })) },
-      from: vi.fn(),
-    };
-    const { createSupabaseServerClient } =
-      await import('@iconicedu/web/lib/supabase/server');
-    (
-      createSupabaseServerClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(supabase);
+  it.each([true, false])(
+    'asks the API to set saved=%s, as the acting profile',
+    async (isSaved) => {
+      const from = await useSession();
+      await toggleSavedMessageAction({ orgId: 'org-1', messageId: 'message-1', isSaved });
 
-    const messageSelectChain: any = {};
-    messageSelectChain.eq = vi.fn(() => messageSelectChain);
-    messageSelectChain.is = vi.fn(() => messageSelectChain);
-    messageSelectChain.maybeSingle = vi.fn(async () => ({
-      data: { id: 'message-1', org_id: 'org-1', channel_id: 'channel-1' },
-    }));
+      expect(apiPut).toHaveBeenCalledExactlyOnceWith('/messages/message-1/saved', {
+        orgId: 'org-1',
+        profileId: 'profile-1',
+        isSaved,
+      });
+      expect(from).not.toHaveBeenCalled();
+    },
+  );
 
-    const memberSelectChain: any = {};
-    memberSelectChain.eq = vi.fn(() => memberSelectChain);
-    memberSelectChain.is = vi.fn(() => memberSelectChain);
-    memberSelectChain.maybeSingle = vi.fn(async () => ({ data: { id: 'member-1' } }));
-
-    const upsertSave = vi.fn(async () => ({ error: null }));
-
-    supabase.from.mockImplementation((table: string) => {
-      if (table === 'messages') {
-        return { select: () => messageSelectChain };
-      }
-      if (table === 'channel_members') {
-        return { select: () => memberSelectChain };
-      }
-      if (table === 'message_saves') {
-        return { upsert: upsertSave };
-      }
-      return {};
-    });
-
-    await toggleSavedMessageAction({
-      orgId: 'org-1',
-      messageId: 'message-1',
-      isSaved: true,
-    });
-
-    expect(upsertSave).toHaveBeenCalledWith(
-      expect.objectContaining({
-        org_id: 'org-1',
-        message_id: 'message-1',
-        channel_id: 'channel-1',
-        profile_id: 'profile-1',
-        deleted_at: null,
-      }),
-      expect.objectContaining({
-        onConflict: 'org_id,message_id,profile_id',
-      }),
-    );
-  });
-
-  it('soft deletes the saved message row when unsaving', async () => {
-    const supabase = {
-      auth: { getUser: vi.fn(async () => ({ data: { user: { id: 'auth-user' } } })) },
-      from: vi.fn(),
-    };
-    const { createSupabaseServerClient } =
-      await import('@iconicedu/web/lib/supabase/server');
-    (
-      createSupabaseServerClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(supabase);
-
-    const messageSelectChain: any = {};
-    messageSelectChain.eq = vi.fn(() => messageSelectChain);
-    messageSelectChain.is = vi.fn(() => messageSelectChain);
-    messageSelectChain.maybeSingle = vi.fn(async () => ({
-      data: { id: 'message-1', org_id: 'org-1', channel_id: 'channel-1' },
-    }));
-
-    const memberSelectChain: any = {};
-    memberSelectChain.eq = vi.fn(() => memberSelectChain);
-    memberSelectChain.is = vi.fn(() => memberSelectChain);
-    memberSelectChain.maybeSingle = vi.fn(async () => ({ data: { id: 'member-1' } }));
-
-    const unsaveChain: any = {};
-    unsaveChain.eq = vi.fn(() => unsaveChain);
-    unsaveChain.is = vi.fn(async () => ({ error: null }));
-    const updateSave = vi.fn(() => unsaveChain);
-
-    supabase.from.mockImplementation((table: string) => {
-      if (table === 'messages') {
-        return { select: () => messageSelectChain };
-      }
-      if (table === 'channel_members') {
-        return { select: () => memberSelectChain };
-      }
-      if (table === 'message_saves') {
-        return { update: updateSave };
-      }
-      return {};
-    });
-
-    await toggleSavedMessageAction({
-      orgId: 'org-1',
-      messageId: 'message-1',
-      isSaved: false,
-    });
-
-    expect(updateSave).toHaveBeenCalledWith(
-      expect.objectContaining({
-        deleted_at: expect.any(String),
-        deleted_by: 'profile-1',
-      }),
-    );
-    expect(unsaveChain.eq).toHaveBeenCalledWith('org_id', 'org-1');
-    expect(unsaveChain.eq).toHaveBeenCalledWith('message_id', 'message-1');
-    expect(unsaveChain.eq).toHaveBeenCalledWith('profile_id', 'profile-1');
-    expect(unsaveChain.is).toHaveBeenCalledWith('deleted_at', null);
+  it('passes a refusal on', async () => {
+    await useSession();
+    apiPut.mockRejectedValueOnce(new Error('Unauthorized'));
+    await expect(
+      toggleSavedMessageAction({ orgId: 'org-1', messageId: 'message-1', isSaved: true }),
+    ).rejects.toThrow('Unauthorized');
   });
 });
 

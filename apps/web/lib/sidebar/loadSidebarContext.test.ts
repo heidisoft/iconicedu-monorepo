@@ -47,8 +47,9 @@ vi.mock('@iconicedu/web/lib/accounts/queries/accounts.query', () => ({
   getAccountsByAuthUserId: (...args: unknown[]) => getAccountsByAuthUserId(...args),
 }));
 
-vi.mock('@iconicedu/web/lib/family/queries/invite.query', () => ({
-  acceptFamilyInvite: vi.fn(),
+const apiPost = vi.fn(async () => []);
+vi.mock('@iconicedu/web/lib/api/http-client', () => ({
+  createApiClient: () => ({ post: apiPost }),
 }));
 
 vi.mock('@iconicedu/web/lib/org/queries/org.query', () => ({
@@ -250,5 +251,33 @@ describe('loadSidebarContext', () => {
         isCurrent: false,
       },
     ]);
+  });
+
+  it('asks apps/api to accept the account’s pending family invites, and loads on if it fails', async () => {
+    buildSidebarUser.mockResolvedValue({
+      accountVM: { ids: { id: 'account-1', orgId: 'org-1' } },
+      profileVM: {
+        ids: { id: 'profile-1', orgId: 'org-1', accountId: 'account-1' },
+        kind: 'educator',
+      },
+    });
+    const from = vi.fn();
+    const input = {
+      authUser: { id: 'auth-1' },
+      account: { id: 'account-1', org_id: 'org-1' },
+      baseSidebarData: {
+        navigation: { navMain: [] },
+        collections: { learningSpaces: [], directMessages: [] },
+      },
+    } as any;
+
+    await loadSidebarContext({ from } as any, input);
+    expect(apiPost).toHaveBeenCalledWith('/family-invites/auto-accept', {
+      orgId: 'org-1',
+    });
+    expect(from).not.toHaveBeenCalledWith('family_link_invites');
+
+    apiPost.mockRejectedValueOnce(new Error('API down'));
+    await expect(loadSidebarContext({ from } as any, input)).resolves.toBeTruthy();
   });
 });

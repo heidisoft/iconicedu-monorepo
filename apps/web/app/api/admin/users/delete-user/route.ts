@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { deleteUserAction } from '@iconicedu/web/lib/auth/admin-actions';
-import { getFamilyInviteAdminClient } from '@iconicedu/web/lib/family/queries/invite.query';
+import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 
 type DeleteRequestBody = {
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const adminClient = getFamilyInviteAdminClient();
+  const adminClient = createSupabaseServiceClient();
   const { data: account, error: accountError } = await adminClient
     .from('accounts')
     .select('id, org_id, auth_user_id')
@@ -99,7 +99,7 @@ export async function POST(request: Request) {
 }
 
 async function deleteAccountOnly(
-  adminClient: ReturnType<typeof getFamilyInviteAdminClient>,
+  adminClient: ReturnType<typeof createSupabaseServiceClient>,
   accountId: string,
   orgId: string,
 ) {

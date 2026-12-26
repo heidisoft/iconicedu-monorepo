@@ -5,7 +5,7 @@ import {
   normalizeSubjectKey,
   normalizeSubjectLabel,
   SUBJECT_KEY_REGEX,
-} from './utils';
+} from './subjects';
 
 describe('subject utils', () => {
   it('normalizes subject labels and keys', () => {

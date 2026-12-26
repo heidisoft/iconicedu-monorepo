@@ -19,13 +19,10 @@ import type {
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { requireAuthedUser } from '@iconicedu/web/lib/auth/requireAuthedUser';
 import { ApiHttpError, createApiClient } from '../../lib/api/http-client';
 import { resolveEffectiveProfileForAuthUserInOrg } from '@iconicedu/web/lib/family-view/effective-profile';
 import { buildMessageById } from '@iconicedu/web/lib/messages/builders/message.builder';
-
-type SupabaseServiceClient = ReturnType<typeof createSupabaseServiceClient>;
 
 async function resolveEffectiveMessageActor(input: {
   supabase: SupabaseClient;
@@ -41,77 +38,6 @@ async function resolveEffectiveMessageActor(input: {
     account: resolution.account,
     profile: resolution.effectiveProfile,
   };
-}
-
-async function recallMessageActivities(input: {
-  serviceSupabase: SupabaseServiceClient;
-  orgId: string;
-  messageId: string;
-  actorProfileId: string;
-  now: string;
-}) {
-  const eventIdsResponse = await input.serviceSupabase
-    .from('activity_events')
-    .select('id')
-    .eq('org_id', input.orgId)
-    .contains('object_ref', { kind: 'message', id: input.messageId })
-    .is('deleted_at', null)
-    .returns<Array<{ id: string }>>();
-
-  if (eventIdsResponse.error) {
-    throw new Error(eventIdsResponse.error.message);
-  }
-
-  const eventIds = (eventIdsResponse.data ?? []).map((row) => row.id);
-  if (!eventIds.length) {
-    return;
-  }
-
-  const softDeleteAudit = {
-    deleted_at: input.now,
-    deleted_by: input.actorProfileId,
-    updated_at: input.now,
-    updated_by: input.actorProfileId,
-  };
-
-  const deleteEventsResponse = await input.serviceSupabase
-    .from('activity_events')
-    .update(softDeleteAudit)
-    .eq('org_id', input.orgId)
-    .in('id', eventIds)
-    .is('deleted_at', null);
-
-  if (deleteEventsResponse.error) {
-    throw new Error(deleteEventsResponse.error.message);
-  }
-
-  const itemIdsResponse = await input.serviceSupabase
-    .from('activity_feed_items')
-    .select('id')
-    .eq('org_id', input.orgId)
-    .in('source_event_id', eventIds)
-    .is('deleted_at', null)
-    .returns<Array<{ id: string }>>();
-
-  if (itemIdsResponse.error) {
-    throw new Error(itemIdsResponse.error.message);
-  }
-
-  const itemIds = (itemIdsResponse.data ?? []).map((row) => row.id);
-  if (!itemIds.length) {
-    return;
-  }
-
-  const deleteItemsResponse = await input.serviceSupabase
-    .from('activity_feed_items')
-    .update(softDeleteAudit)
-    .eq('org_id', input.orgId)
-    .in('id', itemIds)
-    .is('deleted_at', null);
-
-  if (deleteItemsResponse.error) {
-    throw new Error(deleteItemsResponse.error.message);
-  }
 }
 
 /** Sends through apps/api, which decides whether the person may post here. */
@@ -291,29 +217,8 @@ export async function toggleMessageReactionAction(
     throw new Error('Emoji is required');
   }
 
-  const api = createApiClient(supabase);
-  const reactionResponse = await supabase
-    .from('message_reactions')
-    .select('id')
-    .eq('org_id', input.orgId)
-    .eq('message_id', input.messageId)
-    .eq('account_id', actor.account.id)
-    .eq('emoji', input.emoji)
-    .is('deleted_at', null)
-    .maybeSingle<{ id: string }>();
-
-  if (reactionResponse.data?.id) {
-    await api.delete('/reactions', {
-      orgId: input.orgId,
-      messageId: input.messageId,
-      emoji: input.emoji,
-      accountId: actor.account.id,
-      profileId: actor.profile.id,
-    });
-    return;
-  }
-
-  await api.post('/reactions', {
+  // apps/api adds the reaction, or takes it back when this account already made it.
+  await createApiClient(supabase).post('/reactions/toggle', {
     orgId: input.orgId,
     messageId: input.messageId,
     emoji: input.emoji,
@@ -327,7 +232,6 @@ export async function deleteMessageAction(input: {
   orgId: string;
 }): Promise<void> {
   const supabase = await createSupabaseServerClient();
-  const serviceSupabase = createSupabaseServiceClient();
   const authUser = await requireAuthedUser(supabase);
   const actor = await resolveEffectiveMessageActor({
     supabase,
@@ -336,19 +240,12 @@ export async function deleteMessageAction(input: {
   });
 
   // apps/api decides who may delete: the sender, or someone whose role has
-  // `messages.moderate`, and it records moderated deletions in the audit log.
+  // `messages.moderate`. It records moderated deletions in the audit log and
+  // withdraws the activity the message made.
   await createApiClient(supabase).delete(
     `/messages/${encodeURIComponent(input.messageId)}`,
     { orgId: input.orgId, profileId: actor.profile.id },
   );
-
-  await recallMessageActivities({
-    serviceSupabase,
-    orgId: input.orgId,
-    messageId: input.messageId,
-    actorProfileId: actor.profile.id,
-    now: new Date().toISOString(),
-  });
 }
 
 /** Hides someone's community posts and closes direct messages between the two. */
@@ -419,74 +316,11 @@ export async function toggleSavedMessageAction(
     orgId: input.orgId,
   });
 
-  const messageResponse = await supabase
-    .from('messages')
-    .select('id, org_id, channel_id')
-    .eq('id', input.messageId)
-    .is('deleted_at', null)
-    .maybeSingle<{ id: string; org_id: string; channel_id: string }>();
-
-  if (!messageResponse.data || messageResponse.data.org_id !== input.orgId) {
-    throw new Error('Message not found');
-  }
-
-  const membershipResponse = await supabase
-    .from('channel_members')
-    .select('id')
-    .eq('org_id', input.orgId)
-    .eq('channel_id', messageResponse.data.channel_id)
-    .eq('profile_id', actor.profile.id)
-    .is('deleted_at', null)
-    .maybeSingle<{ id: string }>();
-
-  if (!membershipResponse.data) {
-    throw new Error('Unauthorized');
-  }
-
-  const now = new Date().toISOString();
-
-  if (input.isSaved) {
-    const upsertResponse = await supabase.from('message_saves').upsert(
-      {
-        org_id: input.orgId,
-        message_id: input.messageId,
-        channel_id: messageResponse.data.channel_id,
-        profile_id: actor.profile.id,
-        created_at: now,
-        created_by: actor.profile.id,
-        updated_at: now,
-        updated_by: actor.profile.id,
-        deleted_at: null,
-        deleted_by: null,
-      },
-      {
-        onConflict: 'org_id,message_id,profile_id',
-      },
-    );
-
-    if (upsertResponse.error) {
-      throw new Error(upsertResponse.error.message);
-    }
-
-    return;
-  }
-
-  const unsaveResponse = await supabase
-    .from('message_saves')
-    .update({
-      deleted_at: now,
-      deleted_by: actor.profile.id,
-      updated_at: now,
-      updated_by: actor.profile.id,
-    })
-    .eq('org_id', input.orgId)
-    .eq('message_id', input.messageId)
-    .eq('profile_id', actor.profile.id)
-    .is('deleted_at', null);
-
-  if (unsaveResponse.error) {
-    throw new Error(unsaveResponse.error.message);
-  }
+  // apps/api checks the message is in this org and the profile is in its channel.
+  await createApiClient(supabase).put(
+    `/messages/${encodeURIComponent(input.messageId)}/saved`,
+    { orgId: input.orgId, profileId: actor.profile.id, isSaved: input.isSaved },
+  );
 }
 
 export async function editTextMessageAction(

@@ -45,6 +45,8 @@ import {
   InputGroupInput,
 } from '@iconicedu/ui-web/ui/input-group';
 import { Plus } from 'lucide-react';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import {
   AdminField,
   AdminSubmitButton,
@@ -82,6 +84,7 @@ export function ActivityVerbSuppressionDashboard({
   const [isLoading, setIsLoading] = React.useState(true);
   const [isSaving, setIsSaving] = React.useState(false);
   const [search, setSearch] = React.useState('');
+  const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
   const [snapshot, setSnapshot] = React.useState<ActivityVerbSuppressionSnapshotVM>({
     orgRules: [],
     actorRules: [],
@@ -95,19 +98,13 @@ export function ActivityVerbSuppressionDashboard({
   const loadSnapshot = React.useCallback(async () => {
     setIsLoading(true);
     try {
-      const response = await fetch(
-        `/api/admin/activity/suppression?orgId=${encodeURIComponent(orgId)}`,
+      setSnapshot(
+        await api.get<ActivityVerbSuppressionSnapshotVM>(
+          '/admin/activity/suppression',
+          { orgId },
+          { cache: 'no-store' },
+        ),
       );
-      const payload = (await response.json()) as {
-        success?: boolean;
-        message?: string;
-        data?: ActivityVerbSuppressionSnapshotVM;
-      };
-
-      if (!response.ok || !payload.success || !payload.data) {
-        throw new Error(payload.message ?? 'Failed to load activity controls.');
-      }
-      setSnapshot(payload.data);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Failed to load activity controls.',
@@ -115,7 +112,7 @@ export function ActivityVerbSuppressionDashboard({
     } finally {
       setIsLoading(false);
     }
-  }, [orgId]);
+  }, [api, orgId]);
 
   React.useEffect(() => {
     void loadSnapshot();
@@ -153,23 +150,12 @@ export function ActivityVerbSuppressionDashboard({
     }) => {
       setIsSaving(true);
       try {
-        const response = await fetch('/api/admin/activity/suppression', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            orgId,
-            eventType: input.eventType,
-            actorProfileId: input.actorProfileId ?? null,
-            isEnabled: input.isEnabled,
-          }),
+        await api.post('/admin/activity/suppression', {
+          orgId,
+          eventType: input.eventType,
+          actorProfileId: input.actorProfileId ?? null,
+          isEnabled: input.isEnabled,
         });
-        const payload = (await response.json()) as {
-          success?: boolean;
-          message?: string;
-        };
-        if (!response.ok || !payload.success) {
-          throw new Error(payload.message ?? 'Failed to update activity control.');
-        }
         await loadSnapshot();
       } catch (error) {
         toast.error(
@@ -179,29 +165,18 @@ export function ActivityVerbSuppressionDashboard({
         setIsSaving(false);
       }
     },
-    [loadSnapshot, orgId],
+    [api, loadSnapshot, orgId],
   );
 
   const deleteRule = React.useCallback(
     async (input: { eventType: string; actorProfileId?: string | null }) => {
       setIsSaving(true);
       try {
-        const response = await fetch('/api/admin/activity/suppression', {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            orgId,
-            eventType: input.eventType,
-            actorProfileId: input.actorProfileId ?? null,
-          }),
+        await api.delete('/admin/activity/suppression', {
+          orgId,
+          eventType: input.eventType,
+          actorProfileId: input.actorProfileId ?? null,
         });
-        const payload = (await response.json()) as {
-          success?: boolean;
-          message?: string;
-        };
-        if (!response.ok || !payload.success) {
-          throw new Error(payload.message ?? 'Failed to remove activity control.');
-        }
         await loadSnapshot();
       } catch (error) {
         toast.error(
@@ -211,7 +186,7 @@ export function ActivityVerbSuppressionDashboard({
         setIsSaving(false);
       }
     },
-    [loadSnapshot, orgId],
+    [api, loadSnapshot, orgId],
   );
 
   const [addingOverride, setAddingOverride] = React.useState(false);

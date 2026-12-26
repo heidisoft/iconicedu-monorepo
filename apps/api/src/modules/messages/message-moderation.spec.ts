@@ -14,6 +14,10 @@ const mockRecordAudit = jest.fn();
 jest.mock('@iconicedu/api/lib/org/audit-log', () => ({
   recordOrgAuditEvent: (...args: unknown[]) => mockRecordAudit(...args),
 }));
+const mockRecall = jest.fn();
+jest.mock('@iconicedu/api/lib/activity/recall-message-activities', () => ({
+  recallMessageActivities: (...args: unknown[]) => mockRecall(...args),
+}));
 const mockLoadPolicies = jest.fn();
 jest.mock('@iconicedu/api/lib/org/member-policies', () => ({
   loadOrgMemberPolicies: (...args: unknown[]) => mockLoadPolicies(...args),
@@ -66,6 +70,13 @@ describe('MessagesService.deleteMessage', () => {
     ).resolves.toEqual({ success: true });
     expect(update).toHaveBeenCalled();
     expect(mockRecordAudit).not.toHaveBeenCalled();
+    // Ported from apps/web messages.stored.test.ts (ADR-038 phase 2).
+    expect(mockRecall).toHaveBeenCalledWith(expect.anything(), {
+      orgId: 'org-1',
+      messageId: 'msg-1',
+      actorProfileId: 'author',
+      now: expect.any(String),
+    });
   });
 
   it('needs to be a moderator there to delete someone else’s message, and records it', async () => {
@@ -91,6 +102,8 @@ describe('MessagesService.deleteMessage', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(update).not.toHaveBeenCalled();
     expect(mockRecordAudit).not.toHaveBeenCalled();
+    // Withdraws nothing when the delete is refused.
+    expect(mockRecall).not.toHaveBeenCalled();
   });
 
   it('reports a missing or already deleted message as not found', async () => {

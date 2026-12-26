@@ -17,10 +17,7 @@ import { loadClassroomDefaults } from '@iconicedu/web/lib/admin/classroom-defaul
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { getActiveParticipantProfiles } from '@iconicedu/web/lib/admin/participants';
 import { getLearningSpaceDetail } from '@iconicedu/web/lib/admin/learning-space-detail';
-import {
-  listActiveOrgSubjectCatalog,
-  mapOrgSubjectRowsToOptions,
-} from '@iconicedu/web/lib/subjects/queries/org-subject-catalog.query';
+import { getSubjectOptionsOrDefaults } from '@iconicedu/web/lib/api/subject-catalog';
 import { LearningSpaceForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/learning-space-form';
 import {
   AdminPageHeading,
@@ -56,14 +53,14 @@ export default async function EditClassroomPage({
   const [
     detail,
     participantOptions,
-    subjectCatalogResponse,
+    subjectOptions,
     profileResponse,
     classroomDefaults,
     orgAccess,
   ] = await Promise.all([
     getLearningSpaceDetail(classroomId).catch(() => null),
     getActiveParticipantProfiles(org.id),
-    listActiveOrgSubjectCatalog(supabase, org.id),
+    getSubjectOptionsOrDefaults(supabase, org.id),
     supabase
       .from('profiles')
       .select('id, timezone')
@@ -77,7 +74,6 @@ export default async function EditClassroomPage({
 
   if (!detail) notFound();
 
-  const subjectOptions = mapOrgSubjectRowsToOptions(subjectCatalogResponse.data);
   const defaultTimezone = profileResponse.data?.timezone ?? null;
   // Billing staff see the classroom's prices here; the API checks again.
   const permissions = orgAccess?.permissions ?? [];

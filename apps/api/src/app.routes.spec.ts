@@ -89,6 +89,8 @@ const PUBLIC_ROUTES: Record<string, string> = {
   'GET /healthz': 'liveness probe',
   'POST /:orgRef/webhooks/stripe/accounts':
     "Stripe signature over the raw body, verified with the org's own webhook secret",
+  'POST /live-session-webhooks/:provider':
+    'Zoom or Daily signature over the raw body, relayed by the web webhook URL',
   'GET /referrals/offer': 'public referral offer copy',
   'GET /referrals/links/:code': 'resolve a referral code',
   'GET /booking/public/tutor-links/:code': 'a tutor invitation link page (ADR-032)',

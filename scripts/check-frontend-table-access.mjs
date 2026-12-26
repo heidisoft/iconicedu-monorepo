@@ -60,6 +60,39 @@ export const API_ONLY_PATHS = new Map([
     'apps/mobile/src/lib/api/spaces/',
     'GET /spaces/channel-meta and the other /spaces routes',
   ],
+  // ADR-038 phase 2: writes that used the service role from web.
+  [
+    'apps/web/lib/live-sessions/',
+    'POST /live-session-webhooks/:provider on apps/api (the web route only relays)',
+  ],
+  [
+    'apps/web/app/api/webhooks/live-sessions/',
+    'POST /live-session-webhooks/:provider via relayToApi (apps/web/lib/api/http-client.ts)',
+  ],
+  [
+    'apps/web/app/api/admin/activity/',
+    'GET, POST and DELETE /admin/activity/suppression on apps/api',
+  ],
+  [
+    'apps/web/app/api/admin/settings/subjects/',
+    'GET, POST and PATCH /admin/settings/subjects on apps/api',
+  ],
+  [
+    'apps/web/lib/subjects/',
+    'GET /subject-catalog/options via getSubjectOptions (apps/web/lib/api/subject-catalog.ts)',
+  ],
+  [
+    'apps/web/app/actions/messages.ts',
+    'DELETE /messages/:id, PUT /messages/:id/saved and POST /reactions/toggle on apps/api',
+  ],
+  [
+    'apps/web/app/actions/family-invite.ts',
+    'POST and DELETE /family-invites on apps/api',
+  ],
+  [
+    'apps/web/lib/sidebar/loadSidebarContext.ts',
+    'POST /family-invites/auto-accept on apps/api',
+  ],
 ]);
 
 function apiOnlyReplacement(filePath) {

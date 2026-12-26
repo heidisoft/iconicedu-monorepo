@@ -8,6 +8,7 @@ import {
   Patch,
   Query,
   Post,
+  Put,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -23,6 +24,10 @@ import {
   listAcknowledgements,
   setAcknowledgement,
 } from '@iconicedu/api/modules/messages/message-acknowledgements';
+import {
+  setMessageSaved,
+  type MessageSavedInput,
+} from '@iconicedu/api/modules/messages/message-saves';
 import {
   extractBearerToken,
   type AuthenticatedRequest,
@@ -164,6 +169,18 @@ export class MessagesController {
     @Body() body: { orgId: string; profileId: string; isHidden: boolean },
   ) {
     return this.messagesService.setMessageHidden(req.user.id, id, body);
+  }
+
+  /** Saves or unsaves a message for the profile the caller acts as. */
+  @Put(':id/saved')
+  @UseGuards(AuthGuard)
+  setSaved(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: MessageSavedInput,
+  ) {
+    const accessToken = extractBearerToken(req.headers.authorization);
+    return setMessageSaved(req.user.id, accessToken, id, body);
   }
 
   /** "I've read this" on an announcement that asks for it. */

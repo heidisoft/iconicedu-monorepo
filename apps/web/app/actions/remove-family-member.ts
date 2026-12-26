@@ -3,7 +3,7 @@
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { getAccountById } from '@iconicedu/web/lib/accounts/queries/accounts.query';
 import { requireParentActorContext } from '@iconicedu/web/lib/family-view/actor-context';
-import { getFamilyInviteAdminClient } from '@iconicedu/web/lib/family/queries/invite.query';
+import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 
 type RemoveFamilyMemberInput = {
   childAccountId: string;
@@ -25,7 +25,7 @@ export async function removeFamilyMemberAction(
   const actor = await requireParentActorContext(supabase);
   const guardianAccount = actor.account;
   const now = new Date().toISOString();
-  const serviceClient = getFamilyInviteAdminClient();
+  const serviceClient = createSupabaseServiceClient();
 
   const accountResult = await getAccountById(serviceClient, input.childAccountId);
   const childAccount = accountResult.data;

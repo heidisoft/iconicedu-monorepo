@@ -6,10 +6,7 @@ import { getClassroomActions } from '@iconicedu/web/lib/admin/org-access.server'
 import { loadClassroomDefaults } from '@iconicedu/web/lib/admin/classroom-defaults.server';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { getActiveParticipantProfiles } from '@iconicedu/web/lib/admin/participants';
-import {
-  listActiveOrgSubjectCatalog,
-  mapOrgSubjectRowsToOptions,
-} from '@iconicedu/web/lib/subjects/queries/org-subject-catalog.query';
+import { getSubjectOptionsOrDefaults } from '@iconicedu/web/lib/api/subject-catalog';
 import { LearningSpaceForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/learning-space-form';
 import {
   AdminPageHeading,
@@ -42,10 +39,10 @@ export default async function NewClassroomPage({
   // People who may only look at classrooms go back to the list.
   if (!actions.create) redirect(listHref);
 
-  const [participantOptions, subjectCatalogResponse, profileResponse, classroomDefaults] =
+  const [participantOptions, subjectOptions, profileResponse, classroomDefaults] =
     await Promise.all([
       getActiveParticipantProfiles(org.id),
-      listActiveOrgSubjectCatalog(supabase, org.id),
+      getSubjectOptionsOrDefaults(supabase, org.id),
       supabase
         .from('profiles')
         .select('timezone')
@@ -56,7 +53,6 @@ export default async function NewClassroomPage({
       loadClassroomDefaults(org.id),
     ]);
 
-  const subjectOptions = mapOrgSubjectRowsToOptions(subjectCatalogResponse.data);
   const defaultTimezone = profileResponse.data?.timezone ?? null;
 
   return (

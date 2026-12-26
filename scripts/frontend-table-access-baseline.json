@@ -31,27 +31,7 @@
       "staff_profile_specialties",
       "staff_profiles"
     ],
-    "apps/web/app/actions/family-invite.ts": ["family_link_invites"],
-    "apps/web/app/actions/messages.ts": [
-      "activity_events",
-      "activity_feed_items",
-      "channel_members",
-      "message_reactions",
-      "message_saves",
-      "messages"
-    ],
     "apps/web/app/actions/remove-family-member.ts": ["accounts", "family_links"],
-    "apps/web/app/api/admin/activity/events/failed/route.ts": ["activity_events"],
-    "apps/web/app/api/admin/activity/suppression/route.ts": [
-      "activity_event_suppression_rules",
-      "activity_events",
-      "profiles"
-    ],
-    "apps/web/app/api/admin/settings/subjects/route.ts": [
-      "educator_profile_subjects",
-      "learning_spaces",
-      "org_subject_catalog"
-    ],
     "apps/web/app/api/admin/users/delete-user/route.ts": [
       "accounts",
       "family_links",
@@ -91,21 +71,7 @@
       "family_link_invites",
       "family_links"
     ],
-    "apps/web/lib/family/queries/invite.query.ts": [
-      "accounts",
-      "families",
-      "family_link_invites",
-      "family_links"
-    ],
-    "apps/web/lib/live-sessions/attendance-evaluator.ts": [
-      "channel_live_session_expected_participants",
-      "channel_live_session_participants",
-      "channel_live_sessions"
-    ],
-    "apps/web/lib/live-sessions/service.ts": [
-      "channel_live_session_participants",
-      "channel_live_sessions"
-    ],
+    "apps/web/lib/family/queries/invite.query.ts": ["family_link_invites"],
     "apps/web/lib/messages/queries/messages.query.ts": [
       "channel_files",
       "channel_media",
@@ -159,13 +125,11 @@
       "staff_profile_specialties",
       "staff_profiles"
     ],
-    "apps/web/lib/sidebar/loadSidebarContext.ts": ["family_link_invites"],
     "apps/web/lib/spaces/builders/learning-space.builder.ts": ["class_schedules"],
     "apps/web/lib/spaces/queries/learning-space-relations.query.ts": [
       "learning_space_channels",
       "learning_space_participants"
     ],
-    "apps/web/lib/spaces/queries/learning-spaces.query.ts": ["learning_spaces"],
-    "apps/web/lib/subjects/queries/org-subject-catalog.query.ts": ["org_subject_catalog"]
+    "apps/web/lib/spaces/queries/learning-spaces.query.ts": ["learning_spaces"]
   }
 }

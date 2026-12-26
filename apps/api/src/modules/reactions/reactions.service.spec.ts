@@ -108,6 +108,34 @@ describe('ReactionsService', () => {
     expect(writes).toEqual([]);
   });
 
+  // Ported from apps/web toggleMessageReactionAction (ADR-038 phase 2): the
+  // caller's own reaction decides between adding and taking it back.
+  it('toggles: adds a reaction the account has not made', async () => {
+    const writes = setup();
+    await expect(service.toggle('auth-1', 'token', input)).resolves.toEqual({
+      success: true,
+      reacted: true,
+    });
+    expect(writes[0]).toMatchObject({ table: 'message_reactions', kind: 'upsert' });
+  });
+
+  it('toggles: takes back a reaction the account already made', async () => {
+    const writes = setup({ rows: { message_reactions: { id: 'r-1' } } });
+    await expect(service.toggle('auth-1', 'token', input)).resolves.toEqual({
+      success: true,
+      reacted: false,
+    });
+    expect(writes[0]).toMatchObject({ table: 'message_reactions', kind: 'delete' });
+  });
+
+  it('toggles: refuses someone else’s account before reading anything', async () => {
+    const writes = setup();
+    await expect(
+      service.toggle('auth-1', 'token', { ...input, accountId: 'acct-2' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(writes).toEqual([]);
+  });
+
   it('only lets reactions be taken back once they are switched off', async () => {
     const writes = setup({ access: { canReact: false } });
     await expect(service.add('auth-1', 'token', input)).rejects.toThrow(

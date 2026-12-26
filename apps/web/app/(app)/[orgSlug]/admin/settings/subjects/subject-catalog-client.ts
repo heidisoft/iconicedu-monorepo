@@ -4,38 +4,22 @@ import type {
   OrgSubjectCatalogSnapshotVM,
   UpdateOrgSubjectCatalogItemInput,
 } from '@iconicedu/shared-types';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
-const PATH = '/api/admin/settings/subjects';
+const PATH = '/admin/settings/subjects';
 
-async function read<T>(response: Response, fallback: string): Promise<T | undefined> {
-  const payload = (await response.json().catch(() => ({}))) as {
-    success?: boolean;
-    message?: string;
-    data?: T;
-  };
-  if (!response.ok || !payload.success) throw new Error(payload.message ?? fallback);
-  return payload.data;
-}
-
-const send = (method: 'POST' | 'PATCH', body: unknown) =>
-  fetch(PATH, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+const api = () => createApiClient(createSupabaseBrowserClient());
 
 export async function listSubjects(orgId: string): Promise<OrgSubjectCatalogItemVM[]> {
-  const data = await read<OrgSubjectCatalogSnapshotVM>(
-    await fetch(`${PATH}?orgId=${encodeURIComponent(orgId)}`),
-    'Failed to load subjects.',
-  );
-  return data?.items ?? [];
+  const snapshot = await api().get<OrgSubjectCatalogSnapshotVM>(PATH, { orgId });
+  return snapshot?.items ?? [];
 }
 
 export async function createSubject(input: CreateOrgSubjectCatalogItemInput) {
-  await read(await send('POST', input), 'Failed to add subject.');
+  await api().post(PATH, input);
 }
 
 export async function updateSubject(input: UpdateOrgSubjectCatalogItemInput) {
-  await read(await send('PATCH', input), 'Failed to update subject.');
+  await api().patch(PATH, input);
 }

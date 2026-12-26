@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { inviteAdminUserAction } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/actions/invite-user';
-import { getFamilyInviteAdminClient } from '@iconicedu/web/lib/family/queries/invite.query';
+import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 
 type RowInviteRequest = {
@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const adminClient = getFamilyInviteAdminClient();
+  const adminClient = createSupabaseServiceClient();
 
   const { data: account, error: accountError } = await adminClient
     .from('accounts')

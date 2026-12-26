@@ -19,7 +19,7 @@ import {
 } from '@iconicedu/web/lib/profile/queries/profiles.query';
 import { upsertUserRole } from '@iconicedu/web/lib/profile/queries/roles.query';
 import { seedSignupDefaultNotificationPreferences } from '@iconicedu/web/lib/profile/queries/notification-defaults-seed.query';
-import { getFamilyInviteAdminClient } from '@iconicedu/web/lib/family/queries/invite.query';
+import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { pickRandomThemeKey } from '@iconicedu/web/lib/profile/constants/theme';
 import { resolveAppUrl } from '@iconicedu/web/lib/config/app-url';
 import { getOrgById } from '@iconicedu/web/lib/org/queries/org.query';
@@ -115,7 +115,7 @@ export async function inviteAdminUserAction(
     throw new Error(authContext.message);
   }
 
-  const adminClient = getFamilyInviteAdminClient();
+  const adminClient = createSupabaseServiceClient();
   const normalizedEmail = parsed.email.toLowerCase();
   const orgResponse = await getOrgById(adminClient, orgId);
   if (orgResponse.error) {

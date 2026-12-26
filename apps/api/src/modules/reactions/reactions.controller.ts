@@ -23,6 +23,16 @@ export class ReactionsController {
     );
   }
 
+  @Post('toggle')
+  @UseGuards(AuthGuard)
+  toggle(@Req() req: AuthenticatedRequest, @Body() body: ReactionInput) {
+    return this.reactionsService.toggle(
+      req.user.id,
+      extractBearerToken(req.headers.authorization),
+      body,
+    );
+  }
+
   @Delete()
   @UseGuards(AuthGuard)
   remove(@Req() req: AuthenticatedRequest, @Body() body: ReactionInput) {

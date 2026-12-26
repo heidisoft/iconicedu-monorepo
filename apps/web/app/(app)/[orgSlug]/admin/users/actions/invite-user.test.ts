@@ -15,7 +15,7 @@ const {
   mockGetProfileByAccountId,
   mockSeedSignupDefaultNotificationPreferences,
   mockUpsertUserRole,
-  mockGetFamilyInviteAdminClient,
+  mockCreateServiceClient,
   mockGetOrgById,
   mockInviteUserByEmail,
   mockGenerateLink,
@@ -34,7 +34,7 @@ const {
   mockGetProfileByAccountId: vi.fn(),
   mockSeedSignupDefaultNotificationPreferences: vi.fn(),
   mockUpsertUserRole: vi.fn(),
-  mockGetFamilyInviteAdminClient: vi.fn(),
+  mockCreateServiceClient: vi.fn(),
   mockGetOrgById: vi.fn(),
   mockInviteUserByEmail: vi.fn(),
   mockGenerateLink: vi.fn(),
@@ -109,8 +109,8 @@ vi.mock(
   }),
 );
 
-vi.mock('@iconicedu/web/lib/family/queries/invite.query', () => ({
-  getFamilyInviteAdminClient: mockGetFamilyInviteAdminClient,
+vi.mock('@iconicedu/web/lib/supabase/service', () => ({
+  createSupabaseServiceClient: mockCreateServiceClient,
 }));
 
 vi.mock('@iconicedu/web/lib/org/queries/org.query', () => ({
@@ -213,7 +213,7 @@ describe('inviteAdminUserAction', () => {
     const accountsDeleteEq = vi.fn(() => ({ ilike: accountsDeleteIlike }));
     const accountsDelete = vi.fn(() => ({ eq: accountsDeleteEq }));
 
-    mockGetFamilyInviteAdminClient.mockReturnValue({
+    mockCreateServiceClient.mockReturnValue({
       auth: {
         signInWithOtp: mockSignInWithOtp,
         admin: {

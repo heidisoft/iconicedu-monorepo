@@ -154,11 +154,15 @@ apps/api/src/modules/live-sessions/
   dto/                               one parse function per endpoint,
                                     hand-rolled validation (no class-validator
                                     in this module)
+  live-session-webhooks.controller.ts  POST /live-session-webhooks/:provider,
+                                       shared by both providers: Zoom's
+                                       endpoint.url_validation handshake,
+                                       signature check, attendance updates
+                                       (src/lib/live-sessions/provider-webhook.ts)
 
 apps/web/app/api/webhooks/live-sessions/[provider]/route.ts
-                                    shared webhook endpoint for both
-                                    providers; handles Zoom's one-time
-                                    endpoint.url_validation handshake
+                                    the URL providers call; relays the raw
+                                    body and headers to apps/api (ADR-038)
 
 supabase/migrations/
   20260302000100_020_channel_live_sessions.sql           core tables

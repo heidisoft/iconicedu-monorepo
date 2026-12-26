@@ -1,3 +1,4 @@
+import { recallMessageActivities } from '@iconicedu/api/lib/activity/recall-message-activities';
 import {
   BadRequestException,
   ForbiddenException,
@@ -2662,6 +2663,13 @@ export class MessagesService {
       .eq('id', messageId);
 
     if (error) throw new InternalServerErrorException(error.message);
+    // The activity the message made goes with it.
+    await recallMessageActivities(serviceSupabase, {
+      orgId: body.orgId,
+      messageId,
+      actorProfileId: body.profileId,
+      now,
+    });
     if (moderated) {
       await recordOrgAuditEvent(serviceSupabase, {
         orgId: body.orgId,

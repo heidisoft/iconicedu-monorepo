@@ -1,20 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-import { processLiveSessionProviderWebhook } from '@iconicedu/web/lib/live-sessions/service';
-import {
-  createFakeSupabase,
-  type FakeSupabase,
-} from '@iconicedu/web/lib/testing/fake-supabase';
+import { processLiveSessionProviderWebhook } from './provider-webhook';
+import { createFakeSupabase, type FakeSupabase } from '../../../test/fake-supabase';
 
 /**
- * Characterization of the live-session provider webhook (ADR-038 phase 2),
- * written before it moves to apps/api: it pins what the tables look like after
+ * The live-session provider webhook, moved from apps/web (ADR-038 phase 2). These
+ * are the web's characterization tests, unchanged: they pin what the tables look like after
  * each kind of provider event, so the moved code can be held to the same result.
  */
-let events: Array<Record<string, unknown>> = [];
-vi.mock('@iconicedu/live-sessions-core', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@iconicedu/live-sessions-core')>()),
-  getLiveSessionProvider: () => ({ normalizeWebhook: async () => events }),
+let mockEvents: Array<Record<string, unknown>> = [];
+jest.mock('@iconicedu/live-sessions-core', () => ({
+  ...jest.requireActual('@iconicedu/live-sessions-core'),
+  getLiveSessionProvider: () => ({ normalizeWebhook: async () => mockEvents }),
 }));
 
 const process = (db: FakeSupabase) =>
@@ -57,12 +52,12 @@ const event = (
 
 describe('processLiveSessionProviderWebhook', () => {
   beforeEach(() => {
-    events = [];
+    mockEvents = [];
   });
 
   it('ignores events for a room it does not know, but still counts them', async () => {
     const db = createFakeSupabase({ channel_live_sessions: [session()] });
-    events = [
+    mockEvents = [
       event('session_started', '2026-03-02T10:00:00.000Z', {
         providerSessionId: 'other',
       }),
@@ -75,7 +70,7 @@ describe('processLiveSessionProviderWebhook', () => {
 
   it('records each event and marks the session live when it starts', async () => {
     const db = createFakeSupabase({ channel_live_sessions: [session()] });
-    events = [
+    mockEvents = [
       event('session_started', '2026-03-02T10:01:00.000Z', { providerEventId: 'evt-1' }),
     ];
 
@@ -103,7 +98,7 @@ describe('processLiveSessionProviderWebhook', () => {
     const db = createFakeSupabase({
       channel_live_sessions: [session({ report_status: 'generated' })],
     });
-    events = [event('session_started', '2026-03-02T10:01:00.000Z')];
+    mockEvents = [event('session_started', '2026-03-02T10:01:00.000Z')];
 
     await process(db);
 
@@ -114,7 +109,7 @@ describe('processLiveSessionProviderWebhook', () => {
     const db = createFakeSupabase({
       channel_live_sessions: [session({ status: 'live' })],
     });
-    events = [
+    mockEvents = [
       event('participant_joined', '2026-03-02T10:05:00.000Z', {
         profileId: 'kid',
         providerParticipantId: 'p-1',
@@ -148,7 +143,7 @@ describe('processLiveSessionProviderWebhook', () => {
     const db = createFakeSupabase({
       channel_live_sessions: [session({ status: 'live' })],
     });
-    events = [
+    mockEvents = [
       event('participant_left', '2026-03-02T10:16:00.000Z', { profileId: 'kid' }),
     ];
 
@@ -166,7 +161,7 @@ describe('processLiveSessionProviderWebhook', () => {
     const db = createFakeSupabase({
       channel_live_sessions: [session({ status: 'live', report_status: 'generated' })],
     });
-    events = [
+    mockEvents = [
       event('participant_joined', '2026-03-02T10:05:00.000Z', { profileId: 'kid' }),
     ];
 
@@ -209,7 +204,7 @@ describe('processLiveSessionProviderWebhook', () => {
         },
       ],
     });
-    events = [event('session_ended', '2026-03-02T11:00:00.000Z')];
+    mockEvents = [event('session_ended', '2026-03-02T11:00:00.000Z')];
 
     await process(db);
 
@@ -246,7 +241,7 @@ describe('processLiveSessionProviderWebhook', () => {
       message: 'duplicate key',
       code: '23505',
     });
-    events = [
+    mockEvents = [
       event('participant_joined', '2026-03-02T10:05:00.000Z', {
         profileId: 'kid',
         providerEventId: 'evt-dup',

@@ -1,15 +1,17 @@
+/**
+ * Provider webhooks for live sessions (Daily, Zoom): records each participant
+ * event, keeps who is in the room, and writes the attendance report when the
+ * session ends. Moved from apps/web (ADR-038 phase 2); it runs with the service
+ * role only after the provider's signature has been checked.
+ */
 import type { LiveSessionProviderVM } from '@iconicedu/shared-types';
 
 import {
   getLiveSessionProvider,
   insertParticipantEvent,
 } from '@iconicedu/live-sessions-core';
-import {
-  evaluateLiveSessionAttendance,
-  regenerateLiveSessionAttendanceReport,
-} from '@iconicedu/web/lib/live-sessions/attendance-evaluator';
-import { getProfilesByIds } from '@iconicedu/web/lib/profile/queries/profiles.query';
-import type { SupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
+import { evaluateLiveSessionAttendance } from '@iconicedu/api/lib/live-sessions/attendance-evaluator';
+import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
 type ChannelLiveSessionRowRecord = {
   id: string;
@@ -73,39 +75,6 @@ type ChannelLiveSessionParticipantRowRecord = {
   provider_metadata?: Record<string, unknown> | null;
   app_metadata?: Record<string, unknown> | null;
 };
-
-type ActivityParticipantSummary = {
-  profileId: string;
-  displayName: string;
-  avatarUrl: string | null;
-  themeKey: string | null;
-};
-
-async function loadActivityParticipants(input: {
-  supabase: SupabaseServiceClient;
-  orgId: string;
-  profileIds: string[];
-}) {
-  const uniqueProfileIds = Array.from(new Set(input.profileIds.filter(Boolean)));
-  if (!uniqueProfileIds.length) {
-    return [] satisfies ActivityParticipantSummary[];
-  }
-
-  const response = await getProfilesByIds(input.supabase, input.orgId, uniqueProfileIds);
-  if ('error' in response && response.error) {
-    throw new Error(response.error.message);
-  }
-
-  return (response.data ?? []).map((profile) => ({
-    profileId: profile.id,
-    displayName:
-      profile.display_name ??
-      [profile.first_name, profile.last_name].filter(Boolean).join(' ') ??
-      'Participant',
-    avatarUrl: profile.avatar_url ?? null,
-    themeKey: profile.ui_theme_key ?? null,
-  }));
-}
 
 async function markLiveSessionReportStatus(
   supabase: SupabaseServiceClient,
@@ -333,10 +302,6 @@ export async function processLiveSessionProviderWebhook(input: {
       event.eventType === 'participant_joined' ||
       event.eventType === 'participant_left'
     ) {
-      if (event.profileId) {
-        void event.profileId;
-      }
-
       if (session.report_status === 'generated') {
         await markLiveSessionReportStatus(input.supabase, session, 'stale');
       }
@@ -370,14 +335,6 @@ export async function processLiveSessionProviderWebhook(input: {
         throw new Error(participantsResponse.error.message);
       }
 
-      const sessionParticipants = await loadActivityParticipants({
-        supabase: input.supabase,
-        orgId: session.org_id,
-        profileIds: (participantsResponse.data ?? []).map(
-          (participant) => participant.profile_id,
-        ),
-      });
-
       for (const participant of participantsResponse.data ?? []) {
         await upsertProviderParticipantState({
           supabase: input.supabase,
@@ -395,20 +352,8 @@ export async function processLiveSessionProviderWebhook(input: {
         sessionId: session.id,
         orgId: session.org_id,
       });
-
-      void sessionParticipants;
     }
   }
 
   return { processed: events.length };
 }
-
-export async function regenerateLiveSessionAttendanceReportById(input: {
-  supabase: SupabaseServiceClient;
-  sessionId: string;
-  orgId?: string | null;
-}) {
-  return regenerateLiveSessionAttendanceReport(input);
-}
-
-export { evaluateLiveSessionAttendance, regenerateLiveSessionAttendanceReport };

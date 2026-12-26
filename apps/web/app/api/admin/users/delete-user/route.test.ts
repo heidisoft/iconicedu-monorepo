@@ -17,8 +17,8 @@ vi.mock('@iconicedu/web/lib/auth/admin-actions', () => ({
 }));
 
 /** Minimal service-role client: account lookup plus recorded deletes. */
-vi.mock('@iconicedu/web/lib/family/queries/invite.query', () => ({
-  getFamilyInviteAdminClient: () => ({
+vi.mock('@iconicedu/web/lib/supabase/service', () => ({
+  createSupabaseServiceClient: () => ({
     from(table: string) {
       const filters: string[] = [];
       let isDelete = false;

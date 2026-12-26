@@ -1,3 +1,4 @@
+/** Live-session attendance, evaluated when a session ends (moved from apps/web, ADR-038). */
 import type {
   ChannelLiveSessionExpectedParticipantRow,
   ChannelLiveSessionParticipantRow,
@@ -8,7 +9,7 @@ import {
   getLiveSessionAttendancePolicy,
   __test__ as expectedParticipantsTest,
 } from '@iconicedu/live-sessions-core';
-import type { SupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
+import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
 const ATTENDANCE_EVALUATION_VERSION = 'v1';
 

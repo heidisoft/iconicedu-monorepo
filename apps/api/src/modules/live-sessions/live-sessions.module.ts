@@ -13,6 +13,7 @@ import { AuthModule } from '@iconicedu/api/modules/auth/auth.module';
 import { LiveSessionsService } from '@iconicedu/api/modules/live-sessions/live-sessions.service';
 import { LiveSessionsController } from '@iconicedu/api/modules/live-sessions/live-sessions.controller';
 import { LiveSessionsPublicController } from '@iconicedu/api/modules/live-sessions/live-sessions-public.controller';
+import { LiveSessionWebhooksController } from '@iconicedu/api/modules/live-sessions/live-session-webhooks.controller';
 
 @Module({
   imports: [AuthModule],
@@ -29,6 +30,7 @@ import { LiveSessionsPublicController } from '@iconicedu/api/modules/live-sessio
     ScreenAnnotationsController,
     LiveSessionsController,
     LiveSessionsPublicController,
+    LiveSessionWebhooksController,
     ClassroomMeetingSettingsController,
   ],
 })

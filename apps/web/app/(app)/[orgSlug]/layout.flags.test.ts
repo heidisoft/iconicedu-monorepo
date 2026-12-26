@@ -12,8 +12,7 @@ const {
   buildSidebarBaseDataMock,
   loadSidebarContextMock,
   resolveEffectiveProfileForAccountInOrgMock,
-  listActiveOrgSubjectCatalogMock,
-  mapOrgSubjectRowsToOptionsMock,
+  getSubjectOptionsOrDefaultsMock,
   buildAdminMenuSectionsMock,
   enableAssessmentsRunMock,
   enableWorkspaceCreationRunMock,
@@ -34,8 +33,7 @@ const {
   buildSidebarBaseDataMock: vi.fn(),
   loadSidebarContextMock: vi.fn(),
   resolveEffectiveProfileForAccountInOrgMock: vi.fn(),
-  listActiveOrgSubjectCatalogMock: vi.fn(),
-  mapOrgSubjectRowsToOptionsMock: vi.fn(),
+  getSubjectOptionsOrDefaultsMock: vi.fn(),
   buildAdminMenuSectionsMock: vi.fn(),
   enableAssessmentsRunMock: vi.fn(),
   enableWorkspaceCreationRunMock: vi.fn(),
@@ -96,11 +94,9 @@ vi.mock('@iconicedu/web/lib/family-view/effective-profile', () => ({
     resolveEffectiveProfileForAccountInOrgMock(...args),
 }));
 
-vi.mock('@iconicedu/web/lib/subjects/queries/org-subject-catalog.query', () => ({
-  listActiveOrgSubjectCatalog: (...args: unknown[]) =>
-    listActiveOrgSubjectCatalogMock(...args),
-  mapOrgSubjectRowsToOptions: (...args: unknown[]) =>
-    mapOrgSubjectRowsToOptionsMock(...args),
+vi.mock('@iconicedu/web/lib/api/subject-catalog', () => ({
+  getSubjectOptionsOrDefaults: (...args: unknown[]) =>
+    getSubjectOptionsOrDefaultsMock(...args),
 }));
 
 vi.mock('@iconicedu/web/lib/data/admin-menu-sections', () => ({
@@ -163,8 +159,7 @@ describe('org layout persona flags', () => {
     buildSidebarBaseDataMock.mockReset();
     loadSidebarContextMock.mockReset();
     resolveEffectiveProfileForAccountInOrgMock.mockReset();
-    listActiveOrgSubjectCatalogMock.mockReset();
-    mapOrgSubjectRowsToOptionsMock.mockReset();
+    getSubjectOptionsOrDefaultsMock.mockReset();
     buildAdminMenuSectionsMock.mockReset();
     enableAssessmentsRunMock.mockReset();
     enableWorkspaceCreationRunMock.mockReset();
@@ -217,8 +212,7 @@ describe('org layout persona flags', () => {
       },
       onboardingStatus: null,
     });
-    listActiveOrgSubjectCatalogMock.mockResolvedValue({ data: [], error: null });
-    mapOrgSubjectRowsToOptionsMock.mockReturnValue([]);
+    getSubjectOptionsOrDefaultsMock.mockResolvedValue([]);
     buildAdminMenuSectionsMock.mockReturnValue([]);
     enableAssessmentsRunMock.mockResolvedValue(false);
     getOrgAccessMock.mockReset();

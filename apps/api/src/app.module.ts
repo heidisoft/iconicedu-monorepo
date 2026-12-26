@@ -32,6 +32,7 @@ import { ScheduledMessagesModule } from '@iconicedu/api/modules/scheduled-messag
 import { RemindersModule } from '@iconicedu/api/modules/reminders/reminders.module';
 import { AnalyticsModule } from '@iconicedu/api/analytics/analytics.module';
 import { ActivityFeedModule } from '@iconicedu/api/modules/activity-feed/activity-feed.module';
+import { SubjectCatalogModule } from '@iconicedu/api/modules/subject-catalog/subject-catalog.module';
 import { SessionCompletionsModule } from '@iconicedu/api/modules/session-completions/session-completions.module';
 import { ReactionsModule } from '@iconicedu/api/modules/reactions/reactions.module';
 import { PushTokensModule } from '@iconicedu/api/modules/push-tokens/push-tokens.module';
@@ -98,6 +99,7 @@ import { RequestLoggingInterceptor } from '@iconicedu/api/observability/request-
     MessageSearchModule,
     ScheduledMessagesModule,
     ActivityFeedModule,
+    SubjectCatalogModule,
     SessionCompletionsModule,
     RemindersModule,
     ReactionsModule,

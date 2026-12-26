@@ -149,3 +149,4 @@ export {
   type FeatureFlagPersonProperties,
   type PosthogFlagConfig,
 } from './feature-flags';
+export * from './subjects';

@@ -1,7 +1,7 @@
 # ADR-038 — Finish moving frontend table access to apps/api, in phases
 
 **Date:** 2026-12-25
-**Status:** Accepted (phases 0 and 1 built 2026-12-25)
+**Status:** Accepted (phases 0, 1 and 2 built 2026-12-25)
 
 Carries out [ADR-004](004-api-first-frontend-boundary.md), which made `apps/api` the only owner of
 table reads and writes and left the frontends' existing direct table access as "migration debt".
@@ -45,7 +45,7 @@ Each phase removes its files from the baseline. A phase is done when none of its
 | ----- | ----------------------------------------------------------------- | --------------- |
 | 0     | Delete dead code                                                  | 6 (built)       |
 | 1     | Switch to endpoints `apps/api` has, or nearly has                 | 6 (built)       |
-| 2     | Remove service-role table access from web                         | 12              |
+| 2     | Remove service-role table access from web                         | 10 (built)      |
 | 3     | Move the remaining writes                                         | 9               |
 | 4     | One endpoint for the signed-in user; then the shared read helpers | 10              |
 | 5     | Messages, channels and classrooms                                 | 11              |
@@ -92,20 +92,49 @@ through the message action. Joining the two is a change in behaviour, not a swit
 
 The phase 1 folders are API-only paths in the guard. The baseline went from 48 files to 42.
 
-**Phase 2, remove service-role table access from web.** One area at a time:
+**Phase 2, remove service-role table access from web (built).** Before any code moved, tests
+pinned what the web code wrote, using an in-memory Supabase fake (`apps/web/lib/testing`, copied
+to `apps/api/test`). The same assertions were then ported to API specs, which failed until the
+endpoints existed and pass now.
 
-- Family invites:
-  - `lib/family/queries/invite.query.ts`, `families.query.ts`;
-  - `lib/profile/queries/family-link-invites.query.ts`;
-  - `app/actions/family-invite.ts`;
-  - the invite read in `lib/sidebar/loadSidebarContext.ts`.
-- The subject catalog: `app/api/admin/settings/subjects`,
-  `lib/subjects/queries/org-subject-catalog.query.ts`.
-- Saved messages and activity marks in `app/actions/messages.ts`.
-- The admin activity screens: `app/api/admin/activity/events/failed`, `…/suppression`.
-- The live-session provider webhook: `lib/live-sessions/service.ts`, `attendance-evaluator.ts`.
-  It moves into the `live-sessions` module, which needs the provider's webhook URL changed in
-  each environment.
+- The live-session provider webhook → `POST /live-session-webhooks/:provider` in the
+  `live-sessions` module, with the processor and the attendance evaluator. The web route
+  `app/api/webhooks/live-sessions/[provider]` now relays the raw body and headers, so providers
+  keep their webhook URL and the API checks the signature. The API already had both webhook
+  secrets, so no environment changed.
+- The admin activity suppression screen → `GET`, `POST` and `DELETE /admin/activity/suppression`
+  (`settings.activity`). This also removed the web route's import from `apps/api`. The
+  failed-events route had no callers and was deleted.
+- The subject catalog → `GET`, `POST` and `PATCH /admin/settings/subjects`
+  (`settings.subjects`) and `GET /subject-catalog/options`, read with the caller's session. The
+  subject helpers moved to `@iconicedu/utils`. The dashboard class request now checks subjects
+  against the same list the form shows (the catalog's names, or the standard list when it is
+  empty). Before, it read the stored names with the service role and had no fallback.
+- Messages: deleting a message in the API now also withdraws its activity events and feed items.
+  New `PUT /messages/:id/saved` and `POST /reactions/toggle`. The saved write keeps using the
+  caller's session.
+- Family invites → `POST /family-invites`, `DELETE /family-invites/:id` and
+  `POST /family-invites/auto-accept` (the sidebar). A child invite now goes through the
+  hardened `/family-child-invites` flow mobile uses: rate limits, revoking when the email fails,
+  team set-up and family currency. A co-guardian invite keeps the web's behaviour. The family
+  and the invite are written with the caller's session, so row-level security still applies,
+  and today that lets only org admins create them. Opening co-guardian invites to guardians
+  needs a hardened function like the child one, and is a separate decision. The four phase 3
+  files that borrowed the invite module's service client now use `createSupabaseServiceClient`.
+
+Changes to the original list:
+
+- `families.query.ts` and `family-link-invites.query.ts` read with the session, for the sidebar
+  and the admin screens, so they moved to phase 4. `invite.query.ts` keeps only two session
+  helpers (finding the invite for an account, and its mapper), which phase 4 also takes.
+- Step 2b, not yet built: the sign-in flow uses the service role through helpers the baseline
+  cannot see, because the table call sits in a shared query file. That covers
+  `app/api/accounts/login-eligibility` and `…/activate`, the `[orgSlug]/login` and
+  `get-started` pages, and the organization and account lookups in
+  `lib/auth/requireAuthedUser.ts`. `lib/admin/participants.ts` also defaults to the service
+  client.
+
+The phase 2 paths are API-only paths in the guard. The baseline went from 42 files to 33.
 
 **Phase 3, move the remaining writes.**
 
@@ -131,6 +160,8 @@ The phase 1 folders are API-only paths in the guard. The baseline went from 48 f
   one by one: `accounts.query.ts`, `profiles.query.ts`, `active-profile.query.ts`,
   `child.query.ts`, `guardian.query.ts`, `staff.query.ts`, `presence.query.ts` and
   `org.query.ts` (the role and tutor helpers go in phase 3, with their writes).
+- The family reads moved from phase 2 go with it: `families.query.ts`,
+  `family-link-invites.query.ts` and what is left of `invite.query.ts`.
 - The remaining importers of `accounts.query.ts` and `profiles.query.ts` then move to existing
   endpoints, followed by the admin classroom pages' profile reads.
 

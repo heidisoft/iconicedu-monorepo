@@ -14,7 +14,7 @@ import { buildUserProfileById } from '@iconicedu/web/lib/profile/builders/user-p
 import { getProfilesByIds } from '@iconicedu/web/lib/profile/queries/profiles.query';
 import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-import { listActiveOrgSubjectCatalog } from '@iconicedu/web/lib/subjects/queries/org-subject-catalog.query';
+import { getSubjectOptions } from '@iconicedu/web/lib/api/subject-catalog';
 import { isClassRequestIntent, OTHER_SUBJECT_OPTION } from '@iconicedu/shared-types';
 
 const OTHER_SUBJECT = OTHER_SUBJECT_OPTION;
@@ -85,20 +85,22 @@ export async function POST(request: Request) {
       );
     }
 
-    const subjectCatalogResponse = await listActiveOrgSubjectCatalog(
-      serviceSupabase,
-      org.id,
-    );
-    if (subjectCatalogResponse.error) {
+    // The same list the request form offers, so every option it shows is
+    // accepted here.
+    let subjectOptions: string[];
+    try {
+      subjectOptions = await getSubjectOptions(supabase, org.id);
+    } catch (error) {
       return NextResponse.json(
-        { success: false, message: subjectCatalogResponse.error.message },
+        {
+          success: false,
+          message: error instanceof Error ? error.message : 'Failed to load subjects.',
+        },
         { status: 500 },
       );
     }
 
-    const allowedSubjects = new Set(
-      (subjectCatalogResponse.data ?? []).map((row) => row.subject).concat(OTHER_SUBJECT),
-    );
+    const allowedSubjects = new Set([...subjectOptions, OTHER_SUBJECT]);
     if (payload.subjects.some((subject) => !allowedSubjects.has(subject))) {
       return NextResponse.json(
         {

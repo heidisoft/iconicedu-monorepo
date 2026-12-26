@@ -67,6 +67,41 @@ export class ReactionsService {
   }
 
   /**
+   * Adds the caller's reaction, or takes it back when they already made it.
+   * Checks the account before reading so nobody learns another's reactions.
+   */
+  async toggle(authUserId: string, accessToken: string, body: ReactionInput) {
+    if (!body.emoji?.trim()) throw new BadRequestException('Emoji is required');
+    const supabase = createSupabaseServiceClient();
+    const actor = await resolveActingProfile({
+      supabase,
+      authUserId,
+      orgId: body.orgId,
+      profileId: body.profileId,
+    });
+    if (body.accountId !== actor.accountId) {
+      throw new ForbiddenException('You can only react as yourself');
+    }
+    const { data: existing, error } = await supabase
+      .from('message_reactions')
+      .select('id')
+      .eq('org_id', body.orgId)
+      .eq('message_id', body.messageId)
+      .eq('account_id', body.accountId)
+      .eq('emoji', body.emoji)
+      .is('deleted_at', null)
+      .maybeSingle<{ id: string }>();
+    if (error) throw new InternalServerErrorException(error.message);
+
+    if (existing?.id) {
+      await this.remove(authUserId, accessToken, body);
+      return { success: true, reacted: false };
+    }
+    await this.add(authUserId, accessToken, body);
+    return { success: true, reacted: true };
+  }
+
+  /**
    * The writes use the service role, so everything row-level security used to check is
    * checked here: the caller's own active account, a message they are in the audience of
    * (an observer can read it, but is not), and a conversation where they may react. Taking

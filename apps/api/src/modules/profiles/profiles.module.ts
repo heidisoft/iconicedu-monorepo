@@ -1,5 +1,7 @@
 import { FamilyChildInvitesController } from './family-child-invites.controller';
 import { FamilyChildInvitesService } from './family-child-invites.service';
+import { FamilyInvitesController } from './family-invites.controller';
+import { FamilyInvitesService } from './family-invites.service';
 import { ProfileSettingsService } from './profile-settings.service';
 import { TimezoneLocationService } from './timezone-location.service';
 import { Module } from '@nestjs/common';
@@ -10,9 +12,14 @@ import { ProfilesService } from '@iconicedu/api/modules/profiles/profiles.servic
 
 @Module({
   imports: [AuthModule, NotificationPreferencesModule],
-  controllers: [ProfilesController, FamilyChildInvitesController],
+  controllers: [
+    ProfilesController,
+    FamilyChildInvitesController,
+    FamilyInvitesController,
+  ],
   providers: [
     FamilyChildInvitesService,
+    FamilyInvitesService,
     ProfileSettingsService,
     ProfilesService,
     TimezoneLocationService,

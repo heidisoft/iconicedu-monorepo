@@ -1,6 +1,4 @@
-import { describe, expect, it } from 'vitest';
-
-import { __test__ } from '@iconicedu/web/lib/live-sessions/attendance-evaluator';
+import { __test__ } from './attendance-evaluator';
 
 describe('attendance-evaluator', () => {
   it('uses the shorter of scheduled and actual session duration for scheduled sessions', () => {

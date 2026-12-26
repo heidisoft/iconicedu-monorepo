@@ -10,13 +10,23 @@ import { AdminMenuProvider } from '@iconicedu/web/components/admin/admin-area-me
 import { SubjectCatalogSettingsDashboard } from '../subject-catalog-settings-dashboard';
 import { SubjectEditor } from './subject-editor';
 
-const { get, post, push } = vi.hoisted(() => ({
+const { get, post, push, subjects } = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   push: vi.fn(),
+  subjects: { get: vi.fn(), post: vi.fn(), patch: vi.fn() },
 }));
+// Subject catalog calls go to their own mocks so the billing assertions
+// below keep seeing only billing traffic.
+const SUBJECTS = '/admin/settings/subjects';
 vi.mock('@iconicedu/web/lib/api/http-client', () => ({
-  createApiClient: () => ({ get, post }),
+  createApiClient: () => ({
+    get: (path: string, query?: unknown) =>
+      path === SUBJECTS ? subjects.get(path, query) : get(path, query),
+    post: (path: string, body?: unknown) =>
+      path === SUBJECTS ? subjects.post(path, body) : post(path, body),
+    patch: (path: string, body?: unknown) => subjects.patch(path, body),
+  }),
 }));
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
   createSupabaseBrowserClient: () => ({}),
@@ -81,22 +91,19 @@ const overview: BillingSettingsOverviewVM = {
 };
 
 let items = [maths];
-const fetchMock = vi.fn();
-const sent = (method: string) =>
-  fetchMock.mock.calls
-    .filter(([, init]) => init?.method === method)
-    .map(([, init]) => JSON.parse(init.body as string));
+const sent = (method: 'POST' | 'PATCH') =>
+  (method === 'POST' ? subjects.post : subjects.patch).mock.calls
+    .filter(([path]) => path === SUBJECTS)
+    .map(([, body]) => body);
 
 beforeEach(() => {
   items = [maths];
   push.mockReset();
   get.mockReset().mockResolvedValue(overview);
   post.mockReset().mockResolvedValue({ id: 'new' });
-  fetchMock.mockReset().mockImplementation(async () => ({
-    ok: true,
-    json: async () => ({ success: true, data: { items } }),
-  }));
-  vi.stubGlobal('fetch', fetchMock);
+  subjects.get.mockReset().mockImplementation(async () => ({ items }));
+  subjects.post.mockReset().mockResolvedValue({ success: true });
+  subjects.patch.mockReset().mockResolvedValue({ success: true });
 });
 
 function renderIn(

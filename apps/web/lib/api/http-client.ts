@@ -79,6 +79,30 @@ export function createApiClient(supabase: SupabaseClient) {
   return createHttpClient(() => getAuthHeaders(supabase));
 }
 
+/**
+ * Passes a third-party callback (a provider webhook) to apps/api unchanged: the
+ * exact body bytes and the headers its signature depends on. The API's answer
+ * comes back as it is, so the caller sees the same status and body.
+ */
+export async function relayToApi(
+  path: string,
+  input: { body: string; headers: Headers },
+): Promise<Response> {
+  const headers = new Headers();
+  input.headers.forEach((value, key) => {
+    // Hop-by-hop and length headers belong to this request, not the relayed one.
+    if (!['host', 'connection', 'content-length', 'transfer-encoding'].includes(key)) {
+      headers.set(key, value);
+    }
+  });
+  return fetch(`${resolveApiUrl()}${path}`, {
+    method: 'POST',
+    headers,
+    body: input.body,
+    cache: 'no-store',
+  });
+}
+
 /** Use only for API endpoints whose controllers explicitly allow anonymous access. */
 export function createPublicApiClient(accessToken?: string | null) {
   return createHttpClient(async () => ({
