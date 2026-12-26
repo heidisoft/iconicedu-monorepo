@@ -16,7 +16,9 @@ jest.mock('@/lib/api/billing', () => ({
 const colors = { text: '#000', textMuted: '#666', border: '#ddd' };
 
 function renderRow(onOpen = jest.fn()) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
   render(
     <QueryClientProvider client={client}>
       <ClassroomBillingRow

@@ -66,8 +66,11 @@ const older = [
   message('m2', '2026-12-01T09:00:00.000Z'),
 ];
 
+const clients: QueryClient[] = [];
+
 function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  clients.push(client);
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
@@ -79,6 +82,11 @@ function setup() {
 }
 
 const ids = (messages: MessageVM[] | undefined) => (messages ?? []).map((m) => m.ids.id);
+
+// The hook sets its own cache time, which would keep a timer (and Jest) alive.
+afterEach(() => {
+  clients.splice(0).forEach((client) => client.clear());
+});
 
 beforeEach(() => {
   mockFetchChannelMessages.mockReset();

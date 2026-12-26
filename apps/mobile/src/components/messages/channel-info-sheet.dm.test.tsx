@@ -57,7 +57,9 @@ const partner = {
 
 function renderDm(dmSupervision?: { childName?: string | null } | null) {
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })}
+    >
       <ChannelInfoSheet
         visible
         kind="dm"

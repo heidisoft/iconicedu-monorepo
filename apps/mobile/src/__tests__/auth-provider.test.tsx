@@ -540,8 +540,13 @@ describe('AuthProvider', () => {
         },
       },
     });
-    // getUser never settles: a slow network must not hold the app on a spinner.
-    mockGetUser.mockReturnValueOnce(new Promise(() => {}));
+    // getUser hasn't answered yet: a slow network must not hold the app on a spinner.
+    let answerGetUser: (value: unknown) => void = () => {};
+    mockGetUser.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerGetUser = resolve;
+      }),
+    );
 
     const { result } = renderHook(() => useAuth(), { wrapper });
 
@@ -551,6 +556,11 @@ describe('AuthProvider', () => {
 
     expect(result.current.user?.id).toBe('user-1');
     expect(mockSignOut).not.toHaveBeenCalled();
+
+    // Let it answer, so the provider's timeout doesn't outlive the test.
+    await act(async () =>
+      answerGetUser({ data: { user: { id: 'user-1' } }, error: null }),
+    );
   });
 
   it('keeps the stored session when the Supabase user check fails offline', async () => {

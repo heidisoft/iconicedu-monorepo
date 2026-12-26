@@ -61,9 +61,15 @@ const makeThreadParentMessage = (input: {
     content: { text: 'hello' },
   }) as MessageVM;
 
+let queryClient: QueryClient;
+beforeEach(() => {
+  queryClient = new QueryClient();
+});
+// Cached queries hold a 5-minute garbage-collection timer that keeps Jest alive.
+afterEach(() => queryClient.clear());
+
 describe('applyOptimisticThreadReadState', () => {
   it('clears only the targeted thread and decrements the channel thread aggregate by that thread unread count', () => {
-    const queryClient = new QueryClient();
     const messages = [
       makeThreadParentMessage({
         messageId: 'parent-1',
@@ -149,7 +155,6 @@ describe('applyOptimisticThreadReadState', () => {
   });
 
   it('clamps thread_unread_count to 0 when cleared count exceeds current aggregate', () => {
-    const queryClient = new QueryClient();
     const messages = [
       makeThreadParentMessage({
         messageId: 'parent-1',
@@ -197,7 +202,6 @@ describe('applyOptimisticThreadReadState', () => {
   });
 
   it('does not update channel lists when the thread had zero unread', () => {
-    const queryClient = new QueryClient();
     const messages = [
       makeThreadParentMessage({
         messageId: 'parent-1',
@@ -264,8 +268,6 @@ describe('applyOptimisticChannelReadState', () => {
   ];
 
   it('zeros unread_count on dm, learning space, and supervised lists', () => {
-    const queryClient = new QueryClient();
-
     queryClient.setQueryData(
       queryKeys.directMessages('org-1', 'profile-1'),
       makeChannelList(4),
@@ -307,8 +309,6 @@ describe('applyOptimisticChannelReadState', () => {
   });
 
   it('updates channelReadState query key with lastReadMessageId', () => {
-    const queryClient = new QueryClient();
-
     applyOptimisticChannelReadState({
       queryClient,
       orgId: 'org-1',
@@ -330,7 +330,6 @@ describe('applyOptimisticChannelReadState', () => {
   });
 
   it('does not modify channels with zero unread (avoids spurious re-renders)', () => {
-    const queryClient = new QueryClient();
     const lists = makeChannelList(0);
     queryClient.setQueryData(queryKeys.directMessages('org-1', 'profile-1'), lists);
 
@@ -351,7 +350,6 @@ describe('applyOptimisticChannelReadState', () => {
   });
 
   it('clears an explicit manual-unread flag when the channel is read', () => {
-    const queryClient = new QueryClient();
     const lists = makeChannelList(0).map((item) => ({
       ...item,
       is_manually_unread: true,
@@ -379,7 +377,6 @@ describe('applyOptimisticChannelReadState', () => {
   });
 
   it('clears the manual-unread anchor when the channel is read', () => {
-    const queryClient = new QueryClient();
     queryClient.setQueryData(queryKeys.channelReadState('channel-1', 'account-1'), {
       channelId: 'channel-1',
       lastReadMessageId: 'msg-9',
@@ -436,7 +433,6 @@ describe('applyOptimisticChannelManualUnread', () => {
   ];
 
   it('flags the row as manually unread across dm, learning space and supervised lists', () => {
-    const queryClient = new QueryClient();
     queryClient.setQueryData(
       queryKeys.directMessages('org-1', 'profile-1'),
       makeChannelList(),
@@ -480,7 +476,6 @@ describe('applyOptimisticChannelManualUnread', () => {
   });
 
   it('marks the channel read-state cache as manually unread while keeping the unread count', () => {
-    const queryClient = new QueryClient();
     queryClient.setQueryData(queryKeys.channelReadState('channel-1', 'account-1'), {
       channelId: 'channel-1',
       lastReadMessageId: 'msg-9',
@@ -507,8 +502,6 @@ describe('applyOptimisticChannelManualUnread', () => {
   });
 
   it('stores the selected message as the manual-unread anchor', () => {
-    const queryClient = new QueryClient();
-
     applyOptimisticChannelManualUnread({
       queryClient,
       orgId: 'org-1',
@@ -525,7 +518,6 @@ describe('applyOptimisticChannelManualUnread', () => {
   });
 
   it('leaves list caches untouched when the channel is not in them', () => {
-    const queryClient = new QueryClient();
     const lists = makeChannelList();
     queryClient.setQueryData(queryKeys.directMessages('org-1', 'profile-1'), lists);
 
