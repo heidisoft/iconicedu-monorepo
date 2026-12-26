@@ -10,7 +10,6 @@ import {
   type DefaultFamilyLeadResponse,
 } from '@iconicedu/shared-types';
 import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
-import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
 import { avatarOf } from '@iconicedu/api/modules/support/support.service';
@@ -33,14 +32,12 @@ export class DefaultFamilyLeadService {
 
   async get(authUserId: string, orgIdInput: unknown): Promise<DefaultFamilyLeadResponse> {
     const orgId = uuidOf(orgIdInput, 'orgId');
-    await assertDedicatedStaffEnabled(authUserId);
     const access = await requireOrgPermission(authUserId, orgId, 'users.view');
     return this.load(orgId, access.permissions.includes('staff.assign'));
   }
 
   async set(authUserId: string, body: unknown): Promise<DefaultFamilyLeadResponse> {
     const input = parseDefaultFamilyLead(body);
-    await assertDedicatedStaffEnabled(authUserId);
     const access = await requireOrgPermission(authUserId, input.orgId, 'staff.assign');
     if (!access.permissions.includes('users.view')) {
       throw new ForbiddenException(

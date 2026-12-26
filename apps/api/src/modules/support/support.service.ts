@@ -13,7 +13,6 @@ import {
   isSupportRequestCategory,
   supportTopicsFor,
   isSupportRequestPriority,
-  platformFeatureFlagKeys,
   type MySupportRequestVM,
   type OrgAccessVM,
   type SupportPersonVM,
@@ -37,8 +36,6 @@ import {
   mayAnswerSupportRequestIn,
   supportRequestsOpenTo,
 } from '@iconicedu/api/lib/auth/team-access';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
-import { isDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import {
   createSupabaseServiceClient,
   type SupabaseServiceClient,
@@ -207,17 +204,8 @@ export function parseSupportNote(value: unknown): string {
  */
 @Injectable()
 export class SupportService {
-  private async assertEnabled(distinctId: string) {
-    const enabled = await evaluateApiBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableSupportQueue,
-      distinctId,
-    });
-    if (!enabled) throw new ForbiddenException('The support queue is not available yet.');
-  }
-
   private async staffContext(authUserId: string, orgId: string): Promise<StaffContext> {
     if (!orgId) throw new BadRequestException('orgId is required');
-    await this.assertEnabled(authUserId);
     // From the role, or a team: each request is then checked (ADR-037 step 3).
     const access = await loadOrgAccess(authUserId, orgId);
     assertMayHoldSomewhere(access, 'support.answer');
@@ -526,7 +514,6 @@ export class SupportService {
       !context.access.teamPermissions?.includes('users.view')
     )
       return new Set();
-    if (!(await isDedicatedStaffEnabled(authUserId))) return new Set();
     const { data, error } = await supabase.rpc('assigned_family_profile_ids', {
       _org_id: orgId,
       _account_id: context.access.accountId,
@@ -1004,7 +991,6 @@ export class SupportService {
     if (!input.orgId || !input.profileId) {
       throw new BadRequestException('orgId and profileId are required');
     }
-    await this.assertEnabled(input.profileId);
     const supabase = createSupabaseServiceClient();
     const acting = await resolveActingProfile({ supabase, authUserId, ...input });
     return { supabase, profileId: acting.profile.id, kind: acting.profile.kind };

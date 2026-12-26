@@ -203,159 +203,6 @@ export const enableMessageReplyReference = flag<boolean, { profileId?: string | 
   },
 });
 
-export const enableConversationAudit = flag<boolean, { profileId?: string | null }>({
-  key: platformFeatureFlagKeys.enableConversationAudit,
-  description:
-    'Shows the staff screen for auditing direct messages, and tells people their direct messages can be reviewed.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableConversationAudit,
-      profileId: entities?.profileId,
-    });
-  },
-});
-
-export const enableGroupMessages = flag<boolean, { profileId?: string | null }>({
-  key: platformFeatureFlagKeys.enableGroupMessages,
-  description:
-    'Lets people start a group from a direct or group message. Groups that exist stay open, and people can leave them, when it is off.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableGroupMessages,
-      profileId: entities?.profileId,
-    });
-  },
-});
-
-export const enableAnnouncementTools = flag<boolean, { profileId?: string | null }>({
-  key: platformFeatureFlagKeys.enableAnnouncementTools,
-  description:
-    'Urgent announcements, “I’ve read this” confirmations and a Contact support link in announcement channels. Posts already made keep working when it is off.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableAnnouncementTools,
-      profileId: entities?.profileId,
-    });
-  },
-});
-
-export const enableChannelDirectory = flag<boolean, { profileId?: string | null }>({
-  key: platformFeatureFlagKeys.enableChannelDirectory,
-  description:
-    'Browse channels: open channels people can find, join and leave. Joining and leaving from a channel keep working when it is off.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableChannelDirectory,
-      profileId: entities?.profileId,
-    });
-  },
-});
-
-export const enableSupportQueue = flag<boolean, { profileId?: string | null }>({
-  key: platformFeatureFlagKeys.enableSupportQueue,
-  description:
-    'Support queue: staff assign, categorize and resolve support requests, and requesters see My requests. Requests are tracked when it is off.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableSupportQueue,
-      profileId: entities?.profileId,
-    });
-  },
-});
-
-export const enableMessageReports = flag<boolean, { profileId?: string | null }>({
-  key: platformFeatureFlagKeys.enableMessageReports,
-  description:
-    'Report message in every conversation. The moderation queue opens for the people who handle reports.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableMessageReports,
-      profileId: entities?.profileId,
-    });
-  },
-});
-
-export const enableCommunityChannels = flag<boolean, { profileId?: string | null }>({
-  key: platformFeatureFlagKeys.enableCommunityChannels,
-  description:
-    'Community channels for adults: rules to agree to, first posts checked by a moderator, blocking, and answers published with each author’s permission. The API checks it too.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableCommunityChannels,
-      profileId: entities?.profileId,
-    });
-  },
-});
-
-export const enableDedicatedStaff = flag<boolean, { profileId?: string | null }>({
-  key: platformFeatureFlagKeys.enableDedicatedStaff,
-  description:
-    'Dedicated staff: a lead and a team for each family and classroom. The API checks it too.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableDedicatedStaff,
-      profileId: entities?.profileId,
-    });
-  },
-});
-
-export const enableActivityHistory = flag<boolean, { profileId?: string | null }>({
-  key: platformFeatureFlagKeys.enableActivityHistory,
-  description:
-    'The audit log for everyone (ADR-031): a History tab on people and classrooms, and Your activity in settings.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableActivityHistory,
-      profileId: entities?.profileId,
-    });
-  },
-});
-
 export const enableThreadReplyFocus = flag<boolean, { profileId?: string | null }>({
   key: platformFeatureFlagKeys.enableThreadReplyFocus,
   description:
@@ -519,40 +366,6 @@ export const enableAdminJobStorage = flag<boolean>({
   },
 });
 
-/** Per login, not per profile: a person has a profile in each of their workspaces. */
-export const enableWorkspaceCreation = flag<boolean, { authUserId?: string | null }>({
-  key: platformFeatureFlagKeys.enableWorkspaceCreation,
-  description: 'Lets workspace owners create another workspace from the logo menu.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableWorkspaceCreation,
-      profileId: entities?.authUserId,
-    });
-  },
-});
-
-export const enableTutorGifts = flag<boolean, { profileId?: string | null }>({
-  key: platformFeatureFlagKeys.enableTutorGifts,
-  description:
-    'Lets families send tutors a card and a gift through the academy, and tutors write back (ADR-033). The API refuses new gifts and notes while it is off.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableTutorGifts,
-      profileId: entities?.profileId,
-    });
-  },
-});
-
 export const webFlags = {
   enableAdminJobStorage,
   enableClassroomWhiteboard,
@@ -567,15 +380,6 @@ export const webFlags = {
   enableScheduledSend,
   enableMessageMarkUnread,
   enableMessageReplyReference,
-  enableConversationAudit,
-  enableGroupMessages,
-  enableAnnouncementTools,
-  enableChannelDirectory,
-  enableSupportQueue,
-  enableMessageReports,
-  enableCommunityChannels,
-  enableDedicatedStaff,
-  enableActivityHistory,
   enableNotificationConversationControls,
   enableMobileAppleSignIn,
   enableMobileGoogleSignIn,
@@ -583,8 +387,6 @@ export const webFlags = {
   enableMessageSendReliability,
   enableSessionCompletionReports,
   enableThreadReplyFocus,
-  enableWorkspaceCreation,
-  enableTutorGifts,
 } as const;
 
 export type WebFlagKey = keyof typeof webFlags;

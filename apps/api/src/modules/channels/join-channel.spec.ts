@@ -45,10 +45,6 @@ function setup(before: ConversationAccessVM, purpose = 'general') {
   return { upsert, insert, from };
 }
 
-jest.mock('@iconicedu/api/lib/community/community-posts', () => ({
-  ...jest.requireActual('@iconicedu/api/lib/community/community-posts'),
-  assertCommunityEnabled: jest.fn(async () => undefined),
-}));
 jest.mock('@iconicedu/api/lib/actor/resolve-acting-profile', () => ({
   resolveActingProfile: jest.fn(async () => ({ accountId: 'account' })),
 }));

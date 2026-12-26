@@ -14,9 +14,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { isAuditHistoryTarget } from '@iconicedu/shared-types';
 import { AuditEventRow } from '@/components/audit/audit-event-row';
 import { useAccount } from '@/hooks/use-account';
-import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { fetchRecordHistory } from '@/lib/api/audit';
-import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import type { AppColors } from '@/lib/theme';
 import { useTheme } from '@/providers/theme-provider';
 
@@ -54,7 +52,6 @@ export default function RecordHistoryScreen() {
   }>();
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const enabled = useMobileFeatureFlag(mobileFeatureFlagKeys.enableActivityHistory);
   const { data: account } = useAccount();
   const orgId = account?.org_id ?? '';
   const valid = isAuditHistoryTarget(target) && !!id;
@@ -65,7 +62,7 @@ export default function RecordHistoryScreen() {
       fetchRecordHistory(orgId, target as 'family' | 'classroom', id!, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
-    enabled: enabled && valid && !!orgId,
+    enabled: valid && !!orgId,
   });
   const events = history.data?.pages.flatMap((page) => page.events) ?? [];
 
@@ -84,7 +81,7 @@ export default function RecordHistoryScreen() {
           {title ? `History · ${title}` : 'History'}
         </Text>
       </View>
-      {!enabled || !valid ? (
+      {!valid ? (
         <Text style={s.empty}>History isn’t available here.</Text>
       ) : history.isPending ? (
         <ActivityIndicator style={{ marginTop: 40 }} accessibilityLabel="Loading" />

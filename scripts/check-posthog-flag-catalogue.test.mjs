@@ -89,7 +89,7 @@ test('reads every key of the real catalogue', () => {
     ),
   );
 
-  assert.ok(keys.includes('enable-tutor-gifts'));
+  assert.ok(keys.includes('enable-message-pinning'));
   assert.ok(keys.includes('mobile-min-app-version'));
   assert.equal(new Set(keys).size, keys.length);
 });

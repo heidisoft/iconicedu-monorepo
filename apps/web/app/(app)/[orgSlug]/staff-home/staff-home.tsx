@@ -55,7 +55,7 @@ export type StaffHomeProps = {
   completion: { completed: number; pending: number } | null;
   activeClassrooms: number | null;
   people: { students: number; tutors: number } | null;
-  /** The families and classrooms they look after (enable-dedicated-staff). */
+  /** The families and classrooms they look after. */
   assignedWork?: ReactNode;
   attention: StaffHomeAttentionRow[];
   attentionIncomplete: boolean;

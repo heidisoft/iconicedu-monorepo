@@ -6,13 +6,11 @@ import {
 import {
   POST_HELD_MESSAGE,
   contentHoldReasons,
-  platformFeatureFlagKeys,
   type MessageMentionVM,
   type PostHoldReason,
 } from '@iconicedu/shared-types';
 import type { ActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
 import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { listPermissionHolders } from '@iconicedu/api/lib/org/permission-holders';
 import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { publishCommunityNotice } from './community-notices';
@@ -27,19 +25,6 @@ function refuse(message: string, reason: 'held' | 'slow_mode' | 'community'): ne
 
 function fail(error: { message: string } | null): void {
   if (error) throw new InternalServerErrorException(error.message);
-}
-
-export function isCommunityEnabled(distinctId: string): Promise<boolean> {
-  return evaluateApiBooleanFlag({
-    flagKey: platformFeatureFlagKeys.enableCommunityChannels,
-    distinctId,
-  });
-}
-
-export async function assertCommunityEnabled(distinctId: string): Promise<void> {
-  if (!(await isCommunityEnabled(distinctId))) {
-    refuse('Community channels are not available yet.', 'community');
-  }
 }
 
 async function moderatesCommunity(
@@ -104,7 +89,6 @@ export async function holdOrAllowCommunityPost(input: {
   clientMessageId?: string | null;
 }): Promise<void> {
   const { supabase, orgId, channelId, accountId, profile } = input;
-  await assertCommunityEnabled(profile.id);
   if (input.clientMessageId) {
     // The same send again, after a lost answer.
     const { data, error } = await supabase

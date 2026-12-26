@@ -54,6 +54,7 @@ address.
    page and the staff panel. The API refuses gift options, new gifts and thank-you notes while it is off.
    Reading existing cards, staff settings, passing gifts on, and webhook settlement keep working, so
    switching the flag off strands nothing.
+   **As built (2026-12-26).** The flag was removed before release, because nothing here was live yet. Gifts are governed by the academy's own **Families may send** setting.
 
 ## Alternatives considered
 

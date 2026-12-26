@@ -5,7 +5,6 @@ import SupportScreen from './support';
 
 const mockPush = jest.fn();
 const mockParams = jest.fn((): Record<string, string> => ({}));
-const mockFlag = jest.fn();
 const mockQueue = jest.fn();
 const mockUpdate = jest.fn();
 const mockMine = jest.fn();
@@ -23,9 +22,6 @@ jest.mock('@/hooks/use-account', () => ({
   useAccount: () => ({ data: { org_id: 'org-1' } }),
 }));
 jest.mock('@/hooks/use-profile', () => ({ useProfile: () => ({ data: { id: 'me' } }) }));
-jest.mock('@/hooks/use-mobile-feature-flag', () => ({
-  useMobileFeatureFlag: () => mockFlag(),
-}));
 jest.mock('@/hooks/use-org-permissions', () => ({
   useOrgPermissions: () => mockPermissions(),
 }));
@@ -81,18 +77,10 @@ afterEach(() => client?.clear());
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockFlag.mockReturnValue(true);
   mockPermissions.mockReturnValue({ can: () => true, isReady: true });
   mockQueue.mockResolvedValue({ requests: [request], counts });
   mockUpdate.mockResolvedValue({});
   mockReopen.mockResolvedValue([]);
-});
-
-it('loads nothing while the flag is off', () => {
-  mockFlag.mockReturnValue(false);
-  renderScreen();
-  expect(screen.getByText("Support isn't available yet.")).toBeTruthy();
-  expect(mockQueue).not.toHaveBeenCalled();
 });
 
 it('shows staff the queue and lets them take a request', async () => {

@@ -11,7 +11,6 @@ import {
   getClassroomActions,
   getOrgAccess,
 } from '@iconicedu/web/lib/admin/org-access.server';
-import { enableActivityHistory, enableDedicatedStaff } from '@iconicedu/web/flags';
 import { AuditEventList } from '@iconicedu/web/components/audit/audit-event-list';
 import { DedicatedStaffEditor } from '@iconicedu/web/components/admin/dedicated-staff-editor';
 import { AdminEditorCard } from '@iconicedu/web/components/admin/admin-editor-tabs';
@@ -83,13 +82,6 @@ export default async function EditClassroomPage({
     />
   ) : undefined;
 
-  const staffEnabled = await enableDedicatedStaff.run({
-    identify: { profileId: profileResponse.data?.id },
-  });
-  const historyEnabled = await enableActivityHistory.run({
-    identify: { profileId: profileResponse.data?.id },
-  });
-
   return (
     <AdminPageShell
       title="Edit Classroom"
@@ -118,25 +110,21 @@ export default async function EditClassroomPage({
         classroomDefaults={classroomDefaults}
         billingPanel={billingPanel}
         historyPanel={
-          historyEnabled ? (
-            <AuditEventList
-              path={`/audit/${encodeURIComponent(org.id)}/history/classroom/${encodeURIComponent(classroomId)}`}
-              ariaLabel="Classroom history"
-              emptyTitle="Nothing recorded yet"
-              emptyDescription="Changes to this classroom, its staff and its prices appear here."
-            />
-          ) : undefined
+          <AuditEventList
+            path={`/audit/${encodeURIComponent(org.id)}/history/classroom/${encodeURIComponent(classroomId)}`}
+            ariaLabel="Classroom history"
+            emptyTitle="Nothing recorded yet"
+            emptyDescription="Changes to this classroom, its staff and its prices appear here."
+          />
         }
         staffPanel={
-          staffEnabled ? (
-            <AdminEditorCard>
-              <DedicatedStaffEditor
-                orgId={org.id}
-                target={{ learningSpaceId: classroomId }}
-                teamsHref={`/${orgSlug}/admin/users/teams`}
-              />
-            </AdminEditorCard>
-          ) : undefined
+          <AdminEditorCard>
+            <DedicatedStaffEditor
+              orgId={org.id}
+              target={{ learningSpaceId: classroomId }}
+              teamsHref={`/${orgSlug}/admin/users/teams`}
+            />
+          </AdminEditorCard>
         }
       />
     </AdminPageShell>

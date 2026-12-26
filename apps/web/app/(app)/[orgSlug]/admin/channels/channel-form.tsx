@@ -241,8 +241,6 @@ type ChannelFormProps = {
   backHref?: string;
   /** Everyone who can be added, loaded with the page; fetched here when absent. */
   participantOptions?: UserProfileVM[];
-  /** Offers Community as a type (enable-community-channels). */
-  communityEnabled?: boolean;
 };
 
 export function ChannelForm({
@@ -253,7 +251,6 @@ export function ChannelForm({
   channelId,
   backHref,
   participantOptions: loadedParticipantOptions,
-  communityEnabled = false,
 }: ChannelFormProps) {
   const router = useRouter();
   const backUrl = backHref ?? `/${orgSlug}/admin/channels`;
@@ -319,9 +316,7 @@ export function ChannelForm({
     membership,
   });
 
-  const creatableTypes = CREATABLE_TYPES.filter(
-    (option) => option !== 'community' || communityEnabled,
-  );
+  const creatableTypes = CREATABLE_TYPES;
   const [template, setTemplate] = React.useState<GeneralTemplate>('blank');
   const applyTemplate = (next: GeneralTemplate) => {
     setTemplate(next);

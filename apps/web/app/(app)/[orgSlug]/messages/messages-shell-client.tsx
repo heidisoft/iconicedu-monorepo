@@ -214,12 +214,8 @@ type MessagesShellClientProps = {
   }) => ReturnType<JoinChannelHandler>;
   /** Says that staff can review this conversation, for direct and group messages. */
   showReviewNotice?: boolean;
-  /** Lets the viewer start a group from a direct or group message. */
-  enableGroupMessages?: boolean;
   /** Who else was in the conversation this group was started from. */
   groupStartedFrom?: string[] | null;
-  /** Urgent posts, read confirmations and Contact support in announcements. */
-  enableAnnouncementTools?: boolean;
   /** Lets the person asking support mark a new question confidential. */
   offerConfidential?: boolean;
   setMessageAcknowledgement?: (input: {
@@ -267,9 +263,7 @@ export function MessagesShellClient({
   toggleHiddenMessage,
   joinChannel: joinChannelAction,
   showReviewNotice = false,
-  enableGroupMessages = false,
   groupStartedFrom = null,
-  enableAnnouncementTools = false,
   offerConfidential = false,
   setMessageAcknowledgement,
   listMessageAcknowledgements,
@@ -311,7 +305,7 @@ export function MessagesShellClient({
   const realtimeClient = useMemo(() => createSupabaseMessagesRealtimeClient(), []);
   const { orgId, id: channelId } = channel.ids;
   const isGroup = channel.basics.kind === 'group_dm';
-  const canAddPeople = enableGroupMessages && access?.canAddPeople === true;
+  const canAddPeople = access?.canAddPeople === true;
   const canLeave = isGroup && access?.isMember === true;
   const group = useMemo<MessagesGroupControls | null>(() => {
     if (!currentUserId || !(isGroup || canAddPeople)) return null;
@@ -354,7 +348,6 @@ export function MessagesShellClient({
   const announcements = useMemo<MessagesAnnouncementControls | null>(() => {
     const orgId = channel.ids.orgId;
     if (
-      !enableAnnouncementTools ||
       channel.basics.purpose !== 'announcements' ||
       !setMessageAcknowledgement ||
       !listMessageAcknowledgements
@@ -373,7 +366,6 @@ export function MessagesShellClient({
     access?.canPost,
     channel.basics.purpose,
     channel.ids.orgId,
-    enableAnnouncementTools,
     listMessageAcknowledgements,
     orgSlug,
     setMessageAcknowledgement,

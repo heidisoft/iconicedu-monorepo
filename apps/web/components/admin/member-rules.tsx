@@ -217,14 +217,7 @@ export function SignupRulesSection({ orgId }: { orgId: string }) {
 }
 
 /** Settings → Messaging: who may start direct messages, and student attachments. */
-export function MessagingRulesSection({
-  orgId,
-  showFamilyContact = false,
-}: {
-  orgId: string;
-  /** With dedicated staff on. */
-  showFamilyContact?: boolean;
-}) {
+export function MessagingRulesSection({ orgId }: { orgId: string }) {
   const { data, loadError, save } = useMemberPolicies(orgId);
   const [draft, setDraft] = React.useState<OrgMemberPolicies['messaging'] | null>(null);
   const [saving, setSaving] = React.useState(false);
@@ -296,19 +289,17 @@ export function MessagingRulesSection({
               />
             </AdminSwitchField>
           </AdminEditorCard>
-          {showFamilyContact ? (
-            <AdminEditorCard title="Family contacts" bodyClassName="flex flex-col gap-4">
-              <RuleSelect
-                id="rules-family-contact"
-                label="Parents see"
-                description="The staff who lead their family and their children’s classrooms, by name and photo. A family or classroom can have its own choice, under Dedicated staff. Tell staff before you show their names."
-                value={draft.familyContact}
-                options={FAMILY_CONTACT_RULES}
-                labels={FAMILY_CONTACT_LABELS}
-                onChange={(familyContact) => update({ familyContact })}
-              />
-            </AdminEditorCard>
-          ) : null}
+          <AdminEditorCard title="Family contacts" bodyClassName="flex flex-col gap-4">
+            <RuleSelect
+              id="rules-family-contact"
+              label="Parents see"
+              description="The staff who lead their family and their children’s classrooms, by name and photo. A family or classroom can have its own choice, under Dedicated staff. Tell staff before you show their names."
+              value={draft.familyContact}
+              options={FAMILY_CONTACT_RULES}
+              labels={FAMILY_CONTACT_LABELS}
+              onChange={(familyContact) => update({ familyContact })}
+            />
+          </AdminEditorCard>
           <AdminEditorCard title="Safeguarding" bodyClassName="flex flex-col gap-4">
             <AdminField
               id="rules-message-retention"

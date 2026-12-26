@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { AuditEventVM } from '@iconicedu/shared-types';
 import RecordHistoryScreen from './history';
 
-const mockFlag = jest.fn();
 const mockFetch = jest.fn();
 let mockParams: Record<string, string> = {};
 
@@ -17,9 +16,6 @@ jest.mock('@/providers/theme-provider', () => ({
 }));
 jest.mock('@/hooks/use-account', () => ({
   useAccount: () => ({ data: { org_id: 'org-1' } }),
-}));
-jest.mock('@/hooks/use-mobile-feature-flag', () => ({
-  useMobileFeatureFlag: (key: string) => mockFlag(key),
 }));
 jest.mock('@/lib/api/audit', () => ({
   fetchRecordHistory: (...args: unknown[]) => mockFetch(...args),
@@ -53,7 +49,6 @@ function show() {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockFlag.mockReturnValue(true);
   mockParams = { target: 'family', id: 'f1', title: 'Rivera family' };
 });
 
@@ -82,13 +77,6 @@ it("shows a family's history, older pages on request", async () => {
 
 it('refuses a record type with no history', () => {
   mockParams = { target: 'message', id: 'm1' };
-  show();
-  expect(screen.getByText('History isn’t available here.')).toBeTruthy();
-  expect(mockFetch).not.toHaveBeenCalled();
-});
-
-it('loads nothing while the flag is off', () => {
-  mockFlag.mockReturnValue(false);
   show();
   expect(screen.getByText('History isn’t available here.')).toBeTruthy();
   expect(mockFetch).not.toHaveBeenCalled();

@@ -222,8 +222,7 @@ A parent without a child can't be given a lead. New classrooms get no lead by de
 counted on Home; see **Needs a lead** under Classrooms.
 
 The routes are `GET` and `PUT /staff-assignments/default-lead`. Changes to the setting and automatic
-assignments are in the audit log. The setting works with the flag off, so choose **Nobody** first when
-turning the feature off.
+assignments are in the audit log.
 
 ## Seeing What Is Yours
 
@@ -247,7 +246,7 @@ The API routes are `GET /staff-assignments/summary`, `/mine` and `/person`, and 
 ## Report
 
 Admin → Reports → **Dedicated staff** needs `reports.people` (Staff, Admin and Owner have it by
-default) and the flag. It names staff and families, which `reports.view` alone promises not to.
+default). It names staff and families, which `reports.view` alone promises not to.
 
 - **Today:** families with a lead who can act, families that need a lead, and for each person the
   families and classrooms they lead or are on the team of, their open questions, and when they are
@@ -424,11 +423,8 @@ Seeing teams needs `users.view`.
 Each person given a new part gets one notice (`staff.assignment.added`), except the person who made the
 change. Removing someone sends nothing.
 
-## Flag
+## No Flag
 
-`enable-dedicated-staff`, off by default. While it is off the screens (Teams included) are hidden and
-the API refuses `/staff-assignments` and `/staff-teams`. The tables and permission exist either way.
-
-Routing does not depend on the flag: it follows any assignments that exist. Turning the flag off after
-assigning people hides the screens but keeps sending work to them. It also leaves contacts set to
-`direct` open to new direct messages from the contact list, so choose **Nothing** first.
+Dedicated staff has no feature flag: the screens (Teams included), `/staff-assignments` and
+`/staff-teams` are available as soon as the API is deployed, under the permissions above. Routing
+follows any assignments that exist.

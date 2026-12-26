@@ -157,6 +157,7 @@ How it is kept whole:
 - A trigger on `learning_spaces` archives a group when a tutor in it no longer teaches anyone
   in it, and reopens it with the class. Groups of colleagues are never touched.
 - Leaving works while `enable-group-messages` is off; only starting a group needs the flag.
+  **As built (2026-12-26).** The flag was removed before release, because nothing here was live yet. Starting and leaving a group are both always available.
 
 ### 7. Direct messages follow the same reachability everywhere
 

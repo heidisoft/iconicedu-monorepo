@@ -9,16 +9,11 @@ import {
   createFakeSupabase,
   type FakeTables,
 } from '@iconicedu/api/modules/org-roles/org-roles.fake-supabase';
-import { assertCommunityEnabled } from '@iconicedu/api/lib/community/community-posts';
 import { AdminChannelWriteService } from './admin-channel-write.service';
 import { parseChannelPayload } from './admin-channels.dto';
 
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
-}));
-
-jest.mock('@iconicedu/api/lib/community/community-posts', () => ({
-  assertCommunityEnabled: jest.fn(async () => undefined),
 }));
 
 const ORG = 'org-1';
@@ -269,17 +264,11 @@ describe('AdminChannelWriteService', () => {
       expect(members(tables, channelId)).toEqual([]);
     });
 
-    it('is never opened to students, and needs the feature on', async () => {
+    it('is never opened to students', async () => {
       const tables = setup();
       await expect(
         service.create('auth-1', ORG, community(undefined, ['guardian', 'child'])),
       ).rejects.toBeInstanceOf(BadRequestException);
-      (assertCommunityEnabled as jest.Mock).mockRejectedValueOnce(
-        new ForbiddenException(),
-      );
-      await expect(service.create('auth-1', ORG, community())).rejects.toBeInstanceOf(
-        ForbiddenException,
-      );
       expect(tables.channels).toHaveLength(1);
     });
 

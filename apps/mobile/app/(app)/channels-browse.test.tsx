@@ -9,7 +9,6 @@ jest.mock('@/components/sheets/native-sheet', () => ({
 }));
 
 const mockPush = jest.fn();
-const mockFlag = jest.fn();
 const mockFetchDirectory = jest.fn();
 const mockLeave = jest.fn();
 const mockJoin = jest.fn();
@@ -24,9 +23,6 @@ jest.mock('@/hooks/use-account', () => ({
   useAccount: () => ({ data: { org_id: 'org-1' } }),
 }));
 jest.mock('@/hooks/use-profile', () => ({ useProfile: () => ({ data: { id: 'me' } }) }));
-jest.mock('@/hooks/use-mobile-feature-flag', () => ({
-  useMobileFeatureFlag: () => mockFlag(),
-}));
 jest.mock('@/lib/api/channel/directory', () => ({
   fetchChannelDirectory: (...args: unknown[]) => mockFetchDirectory(...args),
   leaveChannel: (...args: unknown[]) => mockLeave(...args),
@@ -61,16 +57,8 @@ afterEach(() => client?.clear());
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockFlag.mockReturnValue(true);
   mockFetchDirectory.mockResolvedValue([lounge]);
   mockJoin.mockResolvedValue({});
-});
-
-it('does not load the directory while the flag is off', () => {
-  mockFlag.mockReturnValue(false);
-  renderScreen();
-  expect(screen.getByText("Browsing channels isn't available yet.")).toBeTruthy();
-  expect(mockFetchDirectory).not.toHaveBeenCalled();
 });
 
 it('joins a channel and opens it', async () => {

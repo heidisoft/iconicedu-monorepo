@@ -17,7 +17,6 @@ import {
   type FamilyQuestionResponse,
 } from '@iconicedu/shared-types';
 import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
-import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
 import { MessagesService } from '@iconicedu/api/modules/messages/messages.service';
@@ -125,7 +124,6 @@ export class FamilyContactsService {
   /** The signed-in parent's own contacts; nobody else has any. */
   async mine(authUserId: string, orgIdInput: unknown): Promise<FamilyContactsResponse> {
     const orgId = uuidOf(orgIdInput, 'orgId');
-    await assertDedicatedStaffEnabled(authUserId);
     const rows = await this.prisma.$queryRaw<FamilyContactRow[]>`
       select c.staff_profile_id, p.display_name, p.first_name, p.last_name, p.avatar_url,
              c.family_id, l.title as classroom, c.messaging, c.away_until::text as away_until,
@@ -159,7 +157,6 @@ export class FamilyContactsService {
     body: unknown,
   ): Promise<FamilyQuestionResponse> {
     const input = parseFamilyQuestion(body);
-    await assertDedicatedStaffEnabled(authUserId);
     const [row] = await this.prisma.$queryRaw<
       Array<{ profile_id: string; channel_id: string | null }>
     >`
@@ -195,7 +192,6 @@ export class FamilyContactsService {
     body: unknown,
   ): Promise<{ rule: FamilyContactRule | null }> {
     const input = parseContactRule(body);
-    await assertDedicatedStaffEnabled(authUserId);
     const access = await requireOrgPermission(authUserId, input.orgId, 'staff.assign');
     const view = staffTargetViewPermission(input);
     if (!access.permissions.includes(view)) {

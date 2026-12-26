@@ -132,9 +132,6 @@ export default function ChannelConversationScreen() {
   const enableClassroomHeroHeader = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMobileClassroomHeroHeader,
   );
-  const enableAnnouncementTools = useMobileFeatureFlag(
-    mobileFeatureFlagKeys.enableAnnouncementTools,
-  );
 
   const orgId = account?.org_id ?? '';
   const accountId =
@@ -180,20 +177,15 @@ export default function ChannelConversationScreen() {
   const resolvedMessageUiThemeKey = channelMeta?.messageUiThemeKey ?? 'feed';
 
   // Announcements (ADR-028 §8): urgent posts, "I've read this", and Contact support.
-  const announcementTools =
-    enableAnnouncementTools && channelMeta?.purpose === 'announcements';
+  const announcementTools = channelMeta?.purpose === 'announcements';
   const [noticeChoice, setNoticeChoice] =
     useState<AnnouncementNoticeChoice>(NO_ANNOUNCEMENT_NOTICE);
   const chosenNotice =
     announcementTools && canPost ? noticeChoice : NO_ANNOUNCEMENT_NOTICE;
 
   // Asking support in confidence, for anyone who isn't there to answer.
-  const enableSupportQueue = useMobileFeatureFlag(
-    mobileFeatureFlagKeys.enableSupportQueue,
-  );
   const { can } = useOrgPermissions();
-  const offerConfidential =
-    enableSupportQueue && isSupportChannel && canPost && !can('support.answer');
+  const offerConfidential = isSupportChannel && canPost && !can('support.answer');
   const [confidentialChoice, setConfidentialChoice] = useState(false);
   const isConfidential = offerConfidential && confidentialChoice;
   const { data: orgChannels } = useChannels(announcementTools ? orgId : '');

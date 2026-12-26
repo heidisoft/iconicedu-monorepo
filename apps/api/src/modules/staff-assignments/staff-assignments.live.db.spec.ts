@@ -16,10 +16,9 @@ import {
 } from '../../../test/live-conversations';
 import { StaffAssignmentsService } from './staff-assignments.service';
 
-const mockFlag = jest.fn(async () => true);
 jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
-  evaluateApiBooleanFlag: () => mockFlag(),
+  evaluateApiBooleanFlag: async () => true,
 }));
 
 const describeLive = liveTestsEnabled ? describe : describe.skip;
@@ -52,7 +51,6 @@ describeLive('dedicated staff (live)', () => {
     await world?.stop();
     await elsewhere?.stop();
   }, 60_000);
-  beforeEach(() => mockFlag.mockResolvedValue(true));
 
   const list = (who: Person, target: Record<string, string> = { familyId }) =>
     service.list(who.authUserId, { orgId: world.orgId, ...target });
@@ -217,10 +215,5 @@ describeLive('dedicated staff (live)', () => {
       active: false,
       permissions: [],
     });
-  });
-
-  it('is refused while the flag is off', async () => {
-    mockFlag.mockResolvedValue(false);
-    await expect(list(owner)).rejects.toThrow(/not available/);
   });
 });

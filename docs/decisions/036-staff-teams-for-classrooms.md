@@ -76,7 +76,8 @@ permission a piece of work needs is skipped, as before.
   assignments. A handover (ADR-029) moves direct work only; the person taking over joins the teams
   themselves if they should.
 - Like ADR-029, the screens sit behind `enable-dedicated-staff`, and the API refuses `/staff-teams`
-  while it is off.
+  while it is off. **As built (2026-12-26).** The flag was removed before release, because nothing here was live yet. The screens and `/staff-teams` are always available, under
+  their permissions.
 
 ### 6. Storage
 

@@ -85,18 +85,8 @@ export type AdminMenuOptions = {
   billingOperations: boolean;
   /** Sign-up rules and the organization audit log. */
   memberPolicies?: boolean;
-  /** The screen for auditing direct messages (in Channels). */
-  conversationAudit?: boolean;
-  /** The support queue (in Channels). */
-  supportQueue?: boolean;
-  /** Reported messages (in Channels). */
-  moderation?: boolean;
-  /** Community channel moderation (in Channels). */
-  community?: boolean;
   /** The assessment platform, for its report. */
   assessments?: boolean;
-  /** Dedicated staff: the Mine and Needs a lead lists. */
-  dedicatedStaff?: boolean;
   /**
    * The Teams page: for `users.view` from the role. Someone who sees people only through
    * their teams (ADR-037) doesn't list every team.
@@ -280,7 +270,6 @@ export function buildAdminAreaGroups(
     case 'reports':
       return reportGroups(adminPermissionCheck(options.permissions), {
         assessments: options.assessments ?? false,
-        dedicatedStaff: options.dedicatedStaff ?? false,
       }).map(({ label, reports }) => ({
         label,
         items: reports.map(({ id, label: name, icon }) => ({
@@ -438,16 +427,13 @@ export function buildAdminAreaGroups(
         { label: 'Status', items: STATUS_VIEW_IDS.map(view) },
         {
           label: 'Families',
-          items: [
-            family('all'),
-            ...(options.dedicatedStaff ? [family('mine'), family('needs-lead')] : []),
-          ],
+          items: [family('all'), family('mine'), family('needs-lead')],
         },
         {
           label: 'Staffing',
-          // Staff teams (ADR-036) are part of dedicated staff.
+          // Staff teams (ADR-036).
           items:
-            options.dedicatedStaff && options.teamsPage !== false
+            options.teamsPage !== false
               ? [
                   {
                     id: 'teams',
@@ -472,7 +458,7 @@ export function buildAdminAreaGroups(
           label: 'Classrooms',
           items: [
             ...CLASSROOM_LIST_VIEW_IDS.map(view),
-            ...(options.dedicatedStaff ? CLASSROOM_STAFF_VIEW_IDS.map(view) : []),
+            ...CLASSROOM_STAFF_VIEW_IDS.map(view),
           ],
         },
         { label: 'Status', items: CLASSROOM_STATUS_VIEW_IDS.map(view) },
@@ -499,8 +485,8 @@ export function buildAdminAreaGroups(
       const can = adminPermissionCheck(options.permissions);
       const lists = can('channels.view');
       // Support, reports, community and auditing sit beside the channel lists, each behind its
-      // own flag and permission, so a moderator without channels.view still has a menu here.
-      const safety: AdminSideMenuItem[] = channelsAreaSafetyPages(can, options).map(
+      // own permission, so a moderator without channels.view still has a menu here.
+      const safety: AdminSideMenuItem[] = channelsAreaSafetyPages(can).map(
         ({ id, label, path }) => ({
           id,
           label,

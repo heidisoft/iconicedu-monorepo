@@ -9,7 +9,6 @@ import {
   joinChannelAction,
   leaveChannelAction,
 } from '@iconicedu/web/app/actions/messages';
-import { enableChannelDirectory, enableCommunityChannels } from '@iconicedu/web/flags';
 import { getChannelDirectory } from '@iconicedu/web/lib/channels/channel-directory';
 import { ChannelDirectory } from './channel-directory';
 
@@ -23,12 +22,8 @@ export default async function Page({ params }: { params: Promise<{ orgSlug: stri
   const { supabase, account } = await getDashboardAccountContext(orgSlug);
   const { profileResponse } = await getDashboardProfileContext(supabase, account.id);
   const profileId = profileResponse.data?.id ?? null;
-  if (!profileId || !(await enableChannelDirectory.run({ identify: { profileId } }))) {
-    notFound();
-  }
-  const showCommunity =
-    profileResponse.data?.kind !== 'child' &&
-    (await enableCommunityChannels.run({ identify: { profileId } }));
+  if (!profileId) notFound();
+  const showCommunity = profileResponse.data?.kind !== 'child';
   const entries = await getChannelDirectory(supabase, {
     orgId: account.org_id,
     profileId,

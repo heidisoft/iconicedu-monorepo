@@ -27,18 +27,7 @@ import {
   WEB_INCOMPLETE_ONBOARDING_REAUTH_COOKIE,
 } from '@iconicedu/web/app/(app)/[orgSlug]/layout-auth-gate';
 import { getSubjectOptionsOrDefaults } from '@iconicedu/web/lib/api/subject-catalog';
-import {
-  enableAssessments,
-  enableChannelDirectory,
-  enableSupportQueue,
-  enableMessageReports,
-  enableCommunityChannels,
-  enableConversationAudit,
-  enableTutorGifts,
-  enableDedicatedStaff,
-  enableActivityHistory,
-  enableWorkspaceCreation,
-} from '@iconicedu/web/flags';
+import { enableAssessments } from '@iconicedu/web/flags';
 
 import { reportMessageAction } from '@iconicedu/web/app/actions/messages';
 
@@ -128,12 +117,8 @@ export default async function Layout({
   const preferredCurrencyEnabled =
     Boolean(familyViewResolution.guardianProfile) &&
     !familyViewResolution.isViewingAsChild;
-  // ADR-033: gifts to tutors, behind `enable-tutor-gifts` (default off).
-  const tutorGiftsEnabled =
-    (classRequestsInBooking || teachingEnabled) &&
-    (await enableTutorGifts.run({
-      identify: { profileId: familyViewResolution.effectiveProfile.id },
-    }));
+  // ADR-033: gifts to tutors, for families who book and for tutors.
+  const tutorGiftsEnabled = classRequestsInBooking || teachingEnabled;
   const extraNav = [
     ...(billingEnabled
       ? [
@@ -180,43 +165,14 @@ export default async function Layout({
   // With the team permissions in use, which open their areas (ADR-037).
   const adminPermissions = staffAccess ? openingPermissions(staffAccess) : null;
   const memberPoliciesEnabled = isStaff;
-  const conversationAuditEnabled =
-    isStaff &&
-    (await enableConversationAudit.run({
-      identify: { profileId: familyViewResolution.effectiveProfile.id },
-    }));
   const isOwner = Boolean(
     sidebarData.user.account?.access?.userRoles?.some(
       ({ roleKey }) => roleKey === 'owner',
     ),
   );
-  // The API checks both again.
-  const canCreateWorkspace =
-    isOwner &&
-    (await enableWorkspaceCreation.run({ identify: { authUserId: authUser.id } }));
-  const channelDirectoryEnabled = await enableChannelDirectory.run({
-    identify: { profileId: familyViewResolution.effectiveProfile.id },
-  });
-  const supportQueueEnabled =
-    isStaff &&
-    (await enableSupportQueue.run({
-      identify: { profileId: familyViewResolution.effectiveProfile.id },
-    }));
-  const dedicatedStaffEnabled =
-    isStaff &&
-    (await enableDedicatedStaff.run({
-      identify: { profileId: familyViewResolution.effectiveProfile.id },
-    }));
-  const activityHistoryEnabled = await enableActivityHistory.run({
-    identify: { profileId: familyViewResolution.effectiveProfile.id },
-  });
-  const messageReportsEnabled = await enableMessageReports.run({
-    identify: { profileId: familyViewResolution.effectiveProfile.id },
-  });
-  const communityEnabled = await enableCommunityChannels.run({
-    identify: { profileId: familyViewResolution.effectiveProfile.id },
-  });
-  // A parent's contact in the sidebar (ADR-029); loadFamilyContacts checks the flag.
+  // The API checks this again.
+  const canCreateWorkspace = isOwner;
+  // A parent's contact in the sidebar (ADR-029).
   const familyContacts =
     familyViewResolution.guardianProfile && !familyViewResolution.isViewingAsChild
       ? await loadFamilyContacts(
@@ -231,12 +187,7 @@ export default async function Layout({
     payments: paymentsEnabled,
     billingOperations: billingOperationsEnabled,
     memberPolicies: memberPoliciesEnabled,
-    conversationAudit: conversationAuditEnabled,
-    supportQueue: supportQueueEnabled,
-    moderation: isStaff && messageReportsEnabled,
-    community: isStaff && communityEnabled,
     assessments: assessmentsEnabled,
-    dedicatedStaff: dedicatedStaffEnabled,
     teamsPage: !staffAccess || staffAccess.permissions.includes('users.view'),
     permissions: adminPermissions,
     rolePermissions: staffAccess?.permissions ?? null,
@@ -256,10 +207,6 @@ export default async function Layout({
           includeBillingOperations: billingOperationsEnabled,
           includePaymentSettings: paymentsEnabled,
           includeMemberPolicies: memberPoliciesEnabled,
-          includeConversationAudit: conversationAuditEnabled,
-          includeSupportQueue: supportQueueEnabled,
-          includeModeration: isStaff && messageReportsEnabled,
-          includeCommunity: isStaff && communityEnabled,
           can: adminCan,
         })}
         adminMenu={adminMenu}
@@ -267,25 +214,17 @@ export default async function Layout({
         subjectOptions={subjectOptions}
         teachingEnabled={teachingEnabled}
         preferredCurrencyEnabled={preferredCurrencyEnabled}
-        channelDirectoryEnabled={channelDirectoryEnabled}
-        activityHistoryEnabled={activityHistoryEnabled}
         familyContacts={familyContacts}
       >
         <AdminMenuProvider value={adminMenu}>
-          <MessageReportProvider
-            reportMessage={messageReportsEnabled ? reportMessageAction : undefined}
-          >
+          <MessageReportProvider reportMessage={reportMessageAction}>
             <CommunityActions
               basePath={`/${orgSlug}`}
               canBlock={
-                communityEnabled &&
                 !familyViewResolution.isViewingAsChild &&
                 familyViewResolution.effectiveProfile.kind !== 'child'
               }
-              canPublish={
-                communityEnabled &&
-                Boolean(adminPermissions?.includes('community.moderate'))
-              }
+              canPublish={Boolean(adminPermissions?.includes('community.moderate'))}
             >
               {children}
             </CommunityActions>

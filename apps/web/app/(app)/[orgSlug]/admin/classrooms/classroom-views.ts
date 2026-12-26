@@ -15,7 +15,7 @@ import {
 /**
  * Preset views of the Classrooms list, opened from dedicated Status pages.
  * A view fixes the status filter; search and the participant filter stay available.
- * `mine` and `needs-lead` follow dedicated staff (enable-dedicated-staff) and leave out
+ * `mine` and `needs-lead` follow dedicated staff (ADR-036) and leave out
  * archived classrooms.
  */
 export const CLASSROOM_VIEWS = {

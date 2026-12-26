@@ -11,10 +11,9 @@ import {
 } from '../../../test/live-conversations';
 import { StaffAssignmentsService } from './staff-assignments.service';
 
-const mockFlag = jest.fn(async (_input: { flagKey: string }) => true);
 jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
-  evaluateApiBooleanFlag: (input: { flagKey: string }) => mockFlag(input),
+  evaluateApiBooleanFlag: async () => true,
 }));
 type Published = { eventType: string; audienceRules?: Array<{ userIds?: string[] }> };
 const mockPublished: Published[] = [];
@@ -193,7 +192,6 @@ describeLive('dedicated staff hear first (live)', () => {
   }, 60_000);
   afterAll(() => world?.stop(), 60_000);
   beforeEach(async () => {
-    mockFlag.mockImplementation(async () => true);
     await setStatus(lead, 'active');
     await assign({ familyId: mumFamily }, null);
     await assign({ familyId: dadFamily }, null);
@@ -432,13 +430,6 @@ describeLive('dedicated staff hear first (live)', () => {
       messageId,
     ]);
     expect(queue).toMatchObject({ hasFamilies: true, counts: { families: 1, open: 2 } });
-    mockFlag.mockImplementation(
-      async ({ flagKey }) => flagKey !== 'enable-dedicated-staff',
-    );
-    expect(await support.queue(lead.authUserId, world.orgId, 'families')).toMatchObject({
-      requests: [],
-      hasFamilies: false,
-    });
   });
 
   describe('a disputed lesson', () => {

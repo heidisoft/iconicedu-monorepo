@@ -43,7 +43,6 @@ import {
 } from '@iconicedu/shared-types';
 import { loadOrgAccess, requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import { listOrgAdminMembers } from '@iconicedu/api/lib/org/permission-holders';
-import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import {
   publishTeamAccessNotices,
   teamAccessChanges,
@@ -328,7 +327,6 @@ export class StaffTeamsService {
     orgId: string,
     permission: OrgPermissionKey,
   ): Promise<OrgAccessVM> {
-    await assertDedicatedStaffEnabled(authUserId);
     return requireOrgPermission(authUserId, orgId, permission);
   }
 
@@ -935,7 +933,6 @@ export class StaffTeamsService {
   ): Promise<StaffTeamVM> {
     const teamId = uuidOf(teamIdInput, 'teamId');
     const input = parseStaffTeamSave(body, { update: true });
-    await assertDedicatedStaffEnabled(authUserId);
     const access = await loadOrgAccess(authUserId, input.orgId);
     // What changed decides what it needs (ADR-037 §5); one of the two to start.
     if (

@@ -13,7 +13,6 @@ import {
 } from '@iconicedu/utils';
 import {
   GIFT_CARD_DESIGNS,
-  platformFeatureFlagKeys,
   type CheckoutStateVM,
   type GiftAdminVM,
   type GiftCardDesign,
@@ -29,7 +28,6 @@ import {
   type TutorGiftVM,
   type UpdateGiftSettingsPayload,
 } from '@iconicedu/shared-types';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
@@ -157,19 +155,6 @@ function toDate(value: Date) {
   return value.toISOString().slice(0, 10);
 }
 
-/**
- * `enable-tutor-gifts` (default off) gates starting a gift and writing a thank-you
- * note. Reading cards, staff settings and passing gifts on stay open, and a gift
- * already paid still settles from Stripe's webhook, so switching it off strands nothing.
- */
-async function assertGiftsAvailable(profileId: string) {
-  const enabled = await evaluateApiBooleanFlag({
-    flagKey: platformFeatureFlagKeys.enableTutorGifts,
-    distinctId: profileId,
-  });
-  if (!enabled) throw new ForbiddenException('Gifts to tutors are not available yet.');
-}
-
 @Injectable()
 export class GiftsService {
   constructor(
@@ -184,7 +169,6 @@ export class GiftsService {
 
   async options(authUserId: string, orgId: string): Promise<GiftOptionsVM> {
     const guardian = await this.requireGuardian(authUserId, orgId);
-    await assertGiftsAvailable(guardian.profileId);
     const [settings, moment, tutors] = await Promise.all([
       this.readSettings(orgId),
       this.currentMoment(orgId),
@@ -199,7 +183,6 @@ export class GiftsService {
     input: SendTutorGiftPayload,
   ): Promise<SendTutorGiftResultVM> {
     const guardian = await this.requireGuardian(authUserId, orgId);
-    await assertGiftsAvailable(guardian.profileId);
     const settings = await this.readSettings(orgId);
     if (!settings.enabled)
       throw new ForbiddenException('Gifts are switched off at this academy');
@@ -362,7 +345,6 @@ export class GiftsService {
     note: string,
   ): Promise<TutorGiftVM> {
     const tutor = await this.requireTutor(authUserId, orgId);
-    await assertGiftsAvailable(tutor.profileId);
     const text = cleanGiftText(note, 'A thank-you note');
     if (!text) throw new BadRequestException('Write a few words of thanks');
     return this.prisma.$transaction(async (tx) => {

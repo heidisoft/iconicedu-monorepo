@@ -8,10 +8,7 @@ import {
 import { Badge } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 
-import {
-  getDashboardAccountContext,
-  getDashboardProfileContext,
-} from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
+import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import type {
   AdminUserEditorResponse,
   AdminUserFamilyResponse,
@@ -24,7 +21,6 @@ import { TutorLessonTally } from '@iconicedu/web/components/admin/tutor-lesson-t
 import { TutorEarningsAdminPanel } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/tutor-earnings-admin-panel';
 import { TutorInviteLink } from '@iconicedu/web/components/admin/tutor-invite-link';
 import { TutorOptionsGrid } from '@iconicedu/web/components/admin/tutor-options-grid';
-import { enableActivityHistory, enableDedicatedStaff } from '@iconicedu/web/flags';
 import { AuditEventList } from '@iconicedu/web/components/audit/audit-event-list';
 import { AssignedWorkLists } from '@iconicedu/web/components/admin/assigned-work-lists';
 import { MemberAccessSources } from '@iconicedu/web/components/admin/member-access-sources';
@@ -119,19 +115,10 @@ export default async function EditUserPage({
   const tutorRatesEnabled = kind === 'educator' && actions.billing.view;
 
   // What a staff member looks after; undefined leaves the tab out.
-  const loadAssignedWork = async () => {
-    const { profileResponse } = await getDashboardProfileContext(
-      sessionClient,
-      dashboardAccount.id,
-    );
-    const enabled = await enableDedicatedStaff.run({
-      identify: { profileId: profileResponse.data?.id },
-    });
-    if (!enabled) return undefined;
-    return staffAssignmentsApi
+  const loadAssignedWork = () =>
+    staffAssignmentsApi
       .person(createApiClient(sessionClient), dashboardAccount.org_id, accountId)
       .catch(() => null);
-  };
   const assignedWork = kind === 'staff' ? await loadAssignedWork() : undefined;
   // Where a staff member's permissions come from (ADR-037): only for roles.manage.
   const memberAccess =
@@ -151,12 +138,6 @@ export default async function EditUserPage({
           .tutor(createApiClient(sessionClient), orgId, profileId)
           .catch(() => null)
       : undefined;
-  const historyEnabled = await enableActivityHistory.run({
-    identify: {
-      profileId: (await getDashboardProfileContext(sessionClient, dashboardAccount.id))
-        .profileResponse.data?.id,
-    },
-  });
 
   const childExt = profile?.kind === 'child' ? profile : null;
   const educatorExt = profile?.kind === 'educator' ? profile : null;
@@ -345,14 +326,12 @@ export default async function EditUserPage({
           )
         }
         historyPanel={
-          historyEnabled ? (
-            <AuditEventList
-              path={`/audit/${encodeURIComponent(orgId)}/history/account/${encodeURIComponent(accountId)}`}
-              ariaLabel="History"
-              emptyTitle="Nothing recorded yet"
-              emptyDescription="Changes to this person, their family and their billing appear here."
-            />
-          ) : undefined
+          <AuditEventList
+            path={`/audit/${encodeURIComponent(orgId)}/history/account/${encodeURIComponent(accountId)}`}
+            ariaLabel="History"
+            emptyTitle="Nothing recorded yet"
+            emptyDescription="Changes to this person, their family and their billing appear here."
+          />
         }
         accessPanel={
           memberAccess === undefined ? undefined : memberAccess ? (

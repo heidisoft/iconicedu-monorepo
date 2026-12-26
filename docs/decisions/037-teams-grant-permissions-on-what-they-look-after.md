@@ -153,7 +153,8 @@ start kept to their team when routed. Confidential requests keep their own rule 
 
 There is no flag of its own: none of this is live yet, and the Teams pages and `/staff-teams` are
 already behind `enable-dedicated-staff`. (Proposed with an `enable-team-permissions` flag; dropped
-the day it was accepted for that reason.)
+the day it was accepted for that reason.) **As built (2026-12-26).** `enable-dedicated-staff` was
+removed before release too, for the same reason.
 
 1. `teams.manage`, kinds, the permission editor and the escalation checks (§4–§5). Grants are
    stored but not yet used.

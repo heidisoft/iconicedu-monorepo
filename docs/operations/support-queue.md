@@ -127,8 +127,8 @@ dispatcher.
   with `support.answer` see the staff queue (with Take it, Resolve and Reopen). Everyone else sees
   their own requests.
 
-All of these are behind `enable-support-queue`. Tracking, access and notifications do not depend on
-the flag, and run as soon as the migration is applied.
+None of these has a feature flag. Tracking, access and notifications run as soon as the migration is
+applied, and the screens as soon as web and mobile are deployed.
 
 ## Rollout
 

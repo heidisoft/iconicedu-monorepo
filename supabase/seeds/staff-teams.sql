@@ -11,7 +11,7 @@
 --   Priya N  iconicedudev+staff3@gmail.com  Billing team
 --   Tomas W  iconicedudev+staff4@gmail.com  Payouts team
 --
--- Teams (Admin -> Users -> Teams, behind enable-dedicated-staff):
+-- Teams (Admin -> Users -> Teams):
 --   North pod  Harold B, Grace L   Hines family and Denise R, with the two
 --              classrooms they share (ELA with Ms Denise). The Hines family's
 --              classrooms with Barbara Y are left off, so adding the family

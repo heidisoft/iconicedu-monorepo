@@ -19,7 +19,6 @@ import {
   type StaffHandoverVM,
 } from '@iconicedu/shared-types';
 import { loadOrgAccess, requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
-import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import {
   publishContactChangedNotices,
   publishStaffHandoverNotice,
@@ -146,7 +145,6 @@ export class StaffCoverService {
   ): Promise<StaffHandoverVM> {
     const orgId = uuidOf(query.orgId, 'orgId');
     const accountId = uuidOf(query.accountId, 'accountId');
-    await assertDedicatedStaffEnabled(authUserId);
     const access = await requireOrgPermission(authUserId, orgId, 'staff.assign');
     const can = (key: OrgPermissionKey) => access.permissions.includes(key);
     const [person] = await this.prisma.$queryRaw<
@@ -210,7 +208,6 @@ export class StaffCoverService {
 
   async handOver(authUserId: string, body: unknown): Promise<StaffHandoverResult> {
     const input = parseHandover(body);
-    await assertDedicatedStaffEnabled(authUserId);
     const access = await requireOrgPermission(authUserId, input.orgId, 'staff.assign');
     await this.assertMaySee(access, input);
     const [actor] = await this.prisma.$queryRaw<Array<{ id: string }>>`
@@ -287,7 +284,6 @@ export class StaffCoverService {
   }
 
   private async staffAccess(authUserId: string, orgId: string): Promise<OrgAccessVM> {
-    await assertDedicatedStaffEnabled(authUserId);
     const access = await loadOrgAccess(authUserId, orgId);
     if (
       !access.roles.some((role) =>

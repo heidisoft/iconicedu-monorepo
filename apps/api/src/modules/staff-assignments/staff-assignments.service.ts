@@ -28,7 +28,6 @@ import {
 import { requireOrgPermissionOn } from '@iconicedu/api/lib/auth/team-access';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { listOrgAdminMembers } from '@iconicedu/api/lib/org/permission-holders';
-import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import {
   publishContactChangedNotices,
   publishStaffAssignmentNotices,
@@ -188,7 +187,6 @@ export class StaffAssignmentsService {
     orgId: string,
     permission: OrgPermissionKey,
   ): Promise<OrgAccessVM> {
-    await assertDedicatedStaffEnabled(authUserId);
     return requireOrgPermission(authUserId, orgId, permission);
   }
 
@@ -198,7 +196,6 @@ export class StaffAssignmentsService {
   ): Promise<StaffAssignmentsResponse> {
     const orgId = uuidOf(query.orgId, 'orgId');
     const target = parseStaffTarget(query);
-    await assertDedicatedStaffEnabled(authUserId);
     // A team that looks after the family or classroom sees who else does (ADR-037).
     const access = await requireOrgPermissionOn(
       authUserId,

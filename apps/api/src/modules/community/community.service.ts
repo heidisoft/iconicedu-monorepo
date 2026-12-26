@@ -29,10 +29,7 @@ import {
 import { resolveActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
 import { loadAccountRoles, loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import { publishCommunityNotice } from '@iconicedu/api/lib/community/community-notices';
-import {
-  assertCommunityEnabled,
-  isCommunityEnabled,
-} from '@iconicedu/api/lib/community/community-posts';
+import {} from '@iconicedu/api/lib/community/community-posts';
 import {
   copyMessages,
   type EvidenceSource,
@@ -333,7 +330,6 @@ export class CommunityService {
     await this.me(authUserId, body.orgId, body.profileId);
     const { orgId, profileId } = body as { orgId: string; profileId: string };
     // Saying no has to work even while the feature is switched off.
-    if (body.agree) await assertCommunityEnabled(profileId);
     const { data, error } = await createSupabaseServiceClient().rpc(
       'answer_community_publication',
       {
@@ -359,7 +355,6 @@ export class CommunityService {
     body: { orgId?: unknown; profileId?: unknown; blockedProfileId?: unknown },
   ): Promise<{ blocked: true }> {
     const me = await this.me(authUserId, body?.orgId, body?.profileId);
-    await assertCommunityEnabled(me.profileId);
     const supabase = createSupabaseServiceClient();
     const orgId = body.orgId as string;
     const target = await this.blockable(supabase, orgId, me, body.blockedProfileId);
@@ -649,7 +644,6 @@ export class CommunityService {
     body: { orgId?: unknown },
   ): Promise<CommunityOverviewResponse> {
     const { access, profileId } = await this.moderator(authUserId, body?.orgId);
-    await assertCommunityEnabled(profileId);
     const orgId = body.orgId as string;
     const { rootMessageId, title, items } = parsePublication(body);
     const supabase = createSupabaseServiceClient();
@@ -737,28 +731,18 @@ export class CommunityService {
       published_at: string;
       items: CommunityPageVM['items'];
     }>;
-    const orgIds = [...new Set(rows.map((row) => row.org_id))];
-    const enabled = new Set(
-      (
-        await Promise.all(
-          orgIds.map(async (id) => ((await isCommunityEnabled(id)) ? id : null)),
-        )
-      ).filter((id) => id !== null),
-    );
-    return rows
-      .filter((row) => enabled.has(row.org_id))
-      .map((row) => ({
-        slug: row.slug,
-        title: row.title,
-        orgName: row.org_name,
-        orgSlug: row.org_slug,
-        publishedAt: row.published_at,
-        items: row.items.map(({ authorName, authorKind, body }) => ({
-          authorName,
-          authorKind,
-          body,
-        })),
-      }));
+    return rows.map((row) => ({
+      slug: row.slug,
+      title: row.title,
+      orgName: row.org_name,
+      orgSlug: row.org_slug,
+      publishedAt: row.published_at,
+      items: row.items.map(({ authorName, authorKind, body }) => ({
+        authorName,
+        authorKind,
+        body,
+      })),
+    }));
   }
 
   async page(slug: string): Promise<CommunityPageVM> {

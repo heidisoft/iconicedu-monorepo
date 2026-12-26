@@ -13,11 +13,9 @@ import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import type { StaffAssignmentRole } from '@iconicedu/shared-types';
 import { QueryError } from '@/components/errors/query-error';
-import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { TimeAwaySection } from '@/components/home/time-away-section';
 import { useMyAssignedWork } from '@/hooks/use-my-assigned-work';
 import { useOrgPermissions } from '@/hooks/use-org-permissions';
-import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import type { AppColors } from '@/lib/theme';
 import { useTheme } from '@/providers/theme-provider';
 
@@ -87,17 +85,12 @@ export default function AssignmentsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const { enabled, orgId, query } = useMyAssignedWork();
+  const { orgId, query } = useMyAssignedWork();
   const { can, canSomewhere } = useOrgPermissions();
-  const supportQueue = useMobileFeatureFlag(mobileFeatureFlagKeys.enableSupportQueue);
-  const canOpenFamily = supportQueue && can('support.answer');
-  const activityHistory = useMobileFeatureFlag(
-    mobileFeatureFlagKeys.enableActivityHistory,
-  );
+  const canOpenFamily = can('support.answer');
   // ADR-031: a family's or classroom's History, for readers who can open that record: a
   // classroom also through a team that looks after it (ADR-037), as the API checks.
   const historyOf = (target: 'family' | 'classroom', id: string, title: string) =>
-    activityHistory &&
     (target === 'family' ? can('users.view') : canSomewhere('classrooms.view'))
       ? () => router.push({ pathname: '/history', params: { target, id, title } })
       : null;
@@ -149,7 +142,6 @@ export default function AssignmentsScreen() {
   };
 
   const content = () => {
-    if (!enabled) return <Text style={s.notice}>{"This isn't available yet."}</Text>;
     if (query.isPending) {
       return <ActivityIndicator style={s.loading} color={colors.text} />;
     }

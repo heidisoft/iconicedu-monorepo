@@ -80,10 +80,9 @@ are in `apps/api/src/lib/org/rate-limit.ts`.
 
 ## Rollout
 
-`enable-message-reports` controls **Report message** and new reports. Handling existing reports,
-pauses and the sending limits do not depend on it: they run as soon as the migration and API are
-deployed. Before turning it on, check that at least two people hold `messages.moderate` and two
-hold `support.confidential`.
+**Report message**, handling reports, pauses and the sending limits have no feature flag: they run
+as soon as the migration and API are deployed. Before deploying, check that at least two people hold
+`messages.moderate` and two hold `support.confidential`.
 
 ```sql
 -- Open reports, oldest first. Do not paste evidence or notes into tickets.

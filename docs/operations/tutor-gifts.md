@@ -10,18 +10,17 @@ address is ever shared. Migration: `20261227150000_tutor_gifts.sql`. API:
 
 ## Switching It On
 
-1. Turn on the PostHog flag `enable-tutor-gifts` for the people who should see it. It defaults to off,
-   and the API refuses gift options, new gifts and thank-you notes while it is off. Web, mobile and the
-   API all read PostHog, locally too ([ADR-034](../decisions/034-one-feature-flag-mechanism-posthog-only.md));
-   to try it locally, turn it on in the PostHog Development project.
-2. The academy needs online payments set up on its own Stripe account ([ADR-030](../decisions/030-in-page-payments-on-the-academys-own-stripe.md)).
-3. In **Admin → Billing → Tutor earnings → Gifts to tutors**, check the settings (staff with
-   `billing.settings`). Gifts are on by default once the flag is on. Before turning them on, check how
-   local tax rules treat gifts paid with pay.
+Gifts have no feature flag: families who book and tutors see them as soon as web, mobile and the API
+are deployed. The academy controls them with its own setting below.
+
+1. The academy needs online payments set up on its own Stripe account ([ADR-030](../decisions/030-in-page-payments-on-the-academys-own-stripe.md)).
+2. In **Admin → Billing → Tutor earnings → Gifts to tutors**, check the settings (staff with
+   `billing.settings`). Gifts are on by default, so check how local tax rules
+   treat gifts paid with pay first, and turn **Families may send** off until that is settled.
 
 | Setting           | Default     | Notes                                                      |
 | ----------------- | ----------- | ---------------------------------------------------------- |
-| Families may send | On          | The academy's own switch, under the flag.                  |
+| Families may send | On          | The academy's own switch.                                  |
 | Suggested amounts | 10, 25, 50  | One to six amounts in the academy's billing currency.      |
 | Smallest, largest | 5 to 500    | A custom amount must fall in this range.                   |
 | Processing fee    | 2.9% + 0.30 | Added by the family, so the tutor receives the whole gift. |

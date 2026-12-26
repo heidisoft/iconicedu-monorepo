@@ -6,7 +6,6 @@ import {
 } from '@nestjs/common';
 import {
   ORG_ADMIN_ROLE_KEYS,
-  platformFeatureFlagKeys,
   type AssignedClassroomVM,
   type AssignedFamilyVM,
   type MyAssignedWorkVM,
@@ -23,8 +22,6 @@ import {
   requireOrgPermissionScope,
   supportRequestsOpenTo,
 } from '@iconicedu/api/lib/auth/team-access';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
-import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
 import { avatarOf } from '@iconicedu/api/modules/support/support.service';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
@@ -88,7 +85,6 @@ export class StaffWorkService {
     if (query.kind !== 'family' && query.kind !== 'classroom') {
       throw new BadRequestException('kind must be family or classroom');
     }
-    await assertDedicatedStaffEnabled(authUserId);
     const families = query.kind === 'family';
     // Only the families or classrooms the reader may see: all from the role, or their
     // teams' (ADR-037).
@@ -137,7 +133,6 @@ export class StaffWorkService {
   /** What the signed-in owner, admin or staff member looks after. */
   async mine(authUserId: string, orgIdInput: unknown): Promise<MyAssignedWorkVM> {
     const orgId = uuidOf(orgIdInput, 'orgId');
-    await assertDedicatedStaffEnabled(authUserId);
     const access = await loadOrgAccess(authUserId, orgId);
     if (
       !access.roles.some((role) =>
@@ -160,7 +155,6 @@ export class StaffWorkService {
   ): Promise<StaffAssignedWorkVM> {
     const orgId = uuidOf(query.orgId, 'orgId');
     const accountId = uuidOf(query.accountId, 'accountId');
-    await assertDedicatedStaffEnabled(authUserId);
     const access = await requireOrgPermission(authUserId, orgId, 'users.view');
     const [known] = await this.prisma.$queryRaw<Array<{ id: string }>>`
       select id from public.accounts
@@ -325,11 +319,6 @@ export class StaffWorkService {
   ): Promise<number | null> {
     const fromRole = access.permissions.includes('support.answer');
     if (!fromRole && !access.teamPermissions?.includes('support.answer')) return null;
-    const enabled = await evaluateApiBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableSupportQueue,
-      distinctId: authUserId,
-    });
-    if (!enabled) return null;
     const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
       select r.id
         from public.support_requests r

@@ -37,7 +37,7 @@ const PAGE_SIZE = 10;
 type FamiliesDashboardProps = {
   orgSlug: string;
   view?: FamilyViewId;
-  /** Shows each family's lead, and offers each family's dedicated staff (enable-dedicated-staff). */
+  /** Shows each family's lead, and offers each family's dedicated staff (ADR-036). */
   staffOrgId?: string;
 };
 

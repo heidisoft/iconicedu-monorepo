@@ -13,10 +13,9 @@ import {
 import { StaffAssignmentsService } from './staff-assignments.service';
 import { StaffWorkService } from './staff-work.service';
 
-const mockFlag = jest.fn(async () => true);
 jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
-  evaluateApiBooleanFlag: () => mockFlag(),
+  evaluateApiBooleanFlag: async () => true,
 }));
 
 const describeLive = liveTestsEnabled ? describe : describe.skip;
@@ -93,7 +92,6 @@ describeLive('what staff look after (live)', () => {
     await world?.stop();
     await elsewhere?.stop();
   }, 60_000);
-  beforeEach(() => mockFlag.mockResolvedValue(true));
 
   const summary = async (who: Person, kind = 'family') =>
     new Map(
@@ -280,13 +278,5 @@ describeLive('what staff look after (live)', () => {
     expect(seen.get(family)!.lead).toMatchObject({ displayName: 'Sam', active: false });
     expect(inStaffListView(seen.get(family), 'needs-lead')).toBe(true);
     expect(inStaffListView(seen.get(otherFamily), 'needs-lead')).toBe(false);
-  });
-
-  it('is refused while the flag is off', async () => {
-    mockFlag.mockResolvedValue(false);
-    await expect(work.mine(owner.authUserId, world.orgId)).rejects.toThrow(
-      /not available/,
-    );
-    await expect(summary(owner)).rejects.toThrow(/not available/);
   });
 });

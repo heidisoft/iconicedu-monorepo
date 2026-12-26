@@ -37,10 +37,13 @@ describe('evaluateApiBooleanFlag (ADR-034)', () => {
     process.env.APP_ENV = 'local';
     process.env.NODE_ENV = 'development';
     process.env.DATABASE_URL = 'postgresql://postgres@127.0.0.1:54322/postgres';
-    const fetchSpy = decide({ 'enable-tutor-gifts': false });
+    const fetchSpy = decide({ 'enable-message-pinning': false });
 
     await expect(
-      evaluateApiBooleanFlag({ flagKey: 'enable-tutor-gifts', distinctId: 'profile-1' }),
+      evaluateApiBooleanFlag({
+        flagKey: 'enable-message-pinning',
+        distinctId: 'profile-1',
+      }),
     ).resolves.toBe(false);
     const [url, init] = fetchSpy.mock.calls[0]!;
     expect(url).toBe('https://flags.example.test/decide/?v=3');
@@ -54,9 +57,12 @@ describe('evaluateApiBooleanFlag (ADR-034)', () => {
   it('is off without a PostHog key, whatever the environment', async () => {
     delete process.env.POSTHOG_KEY;
     process.env.APP_ENV = 'local';
-    const fetchSpy = decide({ 'enable-tutor-gifts': true });
+    const fetchSpy = decide({ 'enable-message-pinning': true });
     await expect(
-      evaluateApiBooleanFlag({ flagKey: 'enable-tutor-gifts', distinctId: 'profile-1' }),
+      evaluateApiBooleanFlag({
+        flagKey: 'enable-message-pinning',
+        distinctId: 'profile-1',
+      }),
     ).resolves.toBe(false);
     expect(fetchSpy).not.toHaveBeenCalled();
   });

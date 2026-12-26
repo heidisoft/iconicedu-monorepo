@@ -25,13 +25,6 @@ const { requireBillingStaff } = jest.requireMock(
   '@iconicedu/api/modules/billing/require-billing-staff',
 ) as { requireBillingStaff: jest.Mock };
 
-jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
-  evaluateApiBooleanFlag: jest.fn(),
-}));
-const { evaluateApiBooleanFlag } = jest.requireMock(
-  '@iconicedu/api/lib/flags/feature-flags',
-) as { evaluateApiBooleanFlag: jest.Mock };
-
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
 const describeDb = databaseUrl ? describe : describe.skip;
 
@@ -50,7 +43,6 @@ describeDb('tutor gifts (database)', () => {
   afterAll(() => prisma.$disconnect());
   beforeEach(() => {
     jest.clearAllMocks();
-    evaluateApiBooleanFlag.mockResolvedValue(true);
   });
 
   async function inRollback(
@@ -334,31 +326,6 @@ describeDb('tutor gifts (database)', () => {
           ...card,
         }),
       ).rejects.toThrow('Gifts are switched off');
-    }));
-
-  it('refuses new gifts and notes while enable-tutor-gifts is off', () =>
-    inRollback(async (gifts, _tx, ids, createGiftCheckoutSession) => {
-      evaluateApiBooleanFlag.mockResolvedValue(false);
-      await expect(gifts.options(ids.guardianAuth, ids.org)).rejects.toThrow(
-        'Gifts to tutors are not available yet.',
-      );
-      await expect(
-        gifts.send(ids.guardianAuth, ids.org, {
-          tutorProfileId: ids.tutor,
-          giftMinor: 1000,
-          operationKey: randomUUID(),
-          ...card,
-        }),
-      ).rejects.toThrow('Gifts to tutors are not available yet.');
-      expect(createGiftCheckoutSession).not.toHaveBeenCalled();
-      expect(evaluateApiBooleanFlag).toHaveBeenCalledWith(
-        expect.objectContaining({
-          flagKey: 'enable-tutor-gifts',
-          distinctId: ids.guardianProfile,
-        }),
-      );
-      // Cards already sent stay readable.
-      await expect(gifts.sent(ids.guardianAuth, ids.org)).resolves.toEqual([]);
     }));
 
   it('keeps a gift’s amount and card fixed once written', () =>

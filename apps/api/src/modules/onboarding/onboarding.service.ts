@@ -34,10 +34,6 @@ import {
   decideSelfSignup,
   loadOrgMemberPolicies,
 } from '@iconicedu/api/lib/org/member-policies';
-import {
-  apiFeatureFlagKeys,
-  evaluateApiBooleanFlag,
-} from '@iconicedu/api/lib/flags/feature-flags';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { BillingSettingsService } from '@iconicedu/api/modules/billing/billing-settings.service';
@@ -845,15 +841,7 @@ export class OnboardingService {
         .is('deleted_at', null)
         .limit(1);
       if (error) throw new InternalServerErrorException(error.message);
-      if (ownerRoles?.length) {
-        // Strict, so a local or preview API agrees with the web app's menu.
-        const enabled = await evaluateApiBooleanFlag({
-          flagKey: apiFeatureFlagKeys.enableWorkspaceCreation,
-          distinctId: authUserId,
-        });
-        if (enabled) return;
-        throw new ForbiddenException('Creating workspaces is not available yet.');
-      }
+      if (ownerRoles?.length) return;
     } else if (!(await this.getDefaultOrg(supabase))) {
       return;
     }

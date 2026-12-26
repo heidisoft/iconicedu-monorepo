@@ -380,7 +380,7 @@ export function SidebarLeft({
   activityContent?: React.ReactNode;
   /** Administration for the menu under the logo, and the message and classroom searches. */
   workspace?: WorkspaceNavigation;
-  /** Shows Browse channels under Channels (enable-channel-directory). */
+  /** Shows Browse channels under Channels. */
   channelDirectoryHref?: string | null;
   /** Rendered by the app above the account menu, such as a parent's contact. */
   footerContent?: React.ReactNode;

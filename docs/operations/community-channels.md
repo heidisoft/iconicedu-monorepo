@@ -105,21 +105,11 @@ daily at 03:04 UTC. Posts still waiting are kept until someone decides.
 
 ## Turning It On
 
-Three flags, on web and mobile:
-
-| Flag                        | Why                                              |
-| --------------------------- | ------------------------------------------------ |
-| `enable-community-channels` | The channel type, joining, posting, public pages |
-| `enable-channel-directory`  | People find communities in Browse channels       |
-| `enable-message-reports`    | Reporting has to work before the first post      |
-
-Public pages have no signed-in person, so the API evaluates `enable-community-channels` with the
-**organization's id** as the PostHog distinct id. A rollout by profile alone leaves public pages off.
-Add the organization's id to the flag's release conditions when pages should go live.
-
-Turning `enable-community-channels` off stops joining, posting and publishing, and hides public
-pages if the organization's id is also off. Members can still read what they joined, withdraw
-consent and leave. Moderators can still clear waiting posts.
+Community channels have no feature flag. The channel type, joining, posting, blocking, publishing
+and public pages are available as soon as the API is deployed; Browse channels and **Report
+message** come with them. Nothing happens until staff create a channel of the type **Community**,
+so the pilot below is controlled by creating those channels, and stopped by taking their public
+pages down and archiving them.
 
 ## Running The Pilot
 
@@ -132,12 +122,11 @@ consent and leave. Moderators can still clear waiting posts.
 
 **Start**
 
-1. Turn the flags on for one organization's people.
-2. Create two channels in **Admin → Channels** with the type **Community**. Choose topics parents
-   already ask about, and keep the default of 3 approved posts.
-3. Have staff post three or four real questions with answers in each, so nobody arrives at an empty
+1. In one organization, create two channels in **Admin → Channels** with the type **Community**.
+   Choose topics parents already ask about, and keep the default of 3 approved posts.
+2. Have staff post three or four real questions with answers in each, so nobody arrives at an empty
    channel. Staff questions are not counted in the measures.
-4. Tell parents and tutors where to find them.
+3. Tell parents and tutors where to find them.
 
 **Each week**, read **How it's going** and write down the hours spent moderating.
 
@@ -151,8 +140,7 @@ consent and leave. Moderators can still clear waiting posts.
 **Stop** if any of the first three fails. A child-safety incident stops the pilot at once, not at the
 end of the week. These numbers are proposals from the plan until the owner agrees them.
 
-**To stop:** take down the public pages, archive both channels, then turn off
-`enable-community-channels` for people and for the organization's id.
+**To stop:** take down the public pages, then archive both channels.
 
 ## Looking At The Data
 

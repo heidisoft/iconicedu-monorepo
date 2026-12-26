@@ -136,6 +136,8 @@ When an account is erased, `erase_account_from_audit(account_id)` sets `actor_la
 
 Writing to `audit_events` is always on, because it records changes the product already makes. The **History** tabs (web, and from My families on mobile), **Your activity** with its sign-ins (web settings and the mobile Account screen), and the retention setting are new user-facing screens, behind a catalogued flag `enable-activity-history` that defaults off; mobile reads it from PostHog with no build-time fallback. The Admin audit log is already generally available (its `enable-member-policies` flag was retired) and switches to `audit_events` without a flag.
 
+**As built (2026-12-26).** The flag was removed before release, because nothing here was live yet. The History tabs, Your activity, Sign-ins and the retention setting are always available, under their permissions.
+
 ## Alternatives considered
 
 | Option                                                                      | Why rejected                                                                                                                                                                                                                                                                            |

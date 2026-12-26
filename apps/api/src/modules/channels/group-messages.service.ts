@@ -7,7 +7,6 @@ import {
 } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import {
-  platformFeatureFlagKeys,
   type GroupMessageOptionsVM,
   type GroupMessageOriginVM,
   type GroupMessagePersonVM,
@@ -17,7 +16,6 @@ import {
   assertConversationAccess,
   resolveConversationAccess,
 } from '@iconicedu/api/lib/conversations/conversation-access';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import {
   createSupabaseServiceClient,
@@ -236,12 +234,6 @@ export class GroupMessagesService {
     channelId?: string,
   ): Promise<GroupPerson[]> {
     this.requireIds(actor, channelId);
-    const enabled = await evaluateApiBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableGroupMessages,
-      distinctId: actor.profileId,
-    });
-    if (!enabled) throw new ForbiddenException('Group messages are not available yet.');
-
     if (channelId) {
       await assertConversationAccess(
         { supabase: service, ...actor, channelId },

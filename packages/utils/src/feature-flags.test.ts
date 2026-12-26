@@ -34,11 +34,11 @@ describe('parseFeatureFlagValue', () => {
 
 describe('evaluatePosthogBooleanFlag', () => {
   it('asks PostHog with the person and the app_env property', async () => {
-    const fetch = respond({ featureFlags: { 'enable-tutor-gifts': true } });
+    const fetch = respond({ featureFlags: { 'enable-message-pinning': true } });
     await expect(
       evaluatePosthogBooleanFlag({
         config,
-        flagKey: 'enable-tutor-gifts',
+        flagKey: 'enable-message-pinning',
         distinctId: 'profile-1',
         appEnv: 'local',
         personProperties: { org_id: 'org-1', app_env: 'production' },
@@ -57,11 +57,11 @@ describe('evaluatePosthogBooleanFlag', () => {
 
   it('fails closed', async () => {
     const base = {
-      flagKey: 'enable-tutor-gifts',
+      flagKey: 'enable-message-pinning',
       distinctId: 'p',
       appEnv: 'local' as const,
     };
-    const on = { featureFlags: { 'enable-tutor-gifts': true } };
+    const on = { featureFlags: { 'enable-message-pinning': true } };
     expect(
       await evaluatePosthogBooleanFlag({
         ...base,

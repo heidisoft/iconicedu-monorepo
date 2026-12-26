@@ -18,10 +18,9 @@ import { FamilyContactsService } from './family-contacts.service';
 import { StaffAssignmentsService } from './staff-assignments.service';
 import { StaffCoverService } from './staff-cover.service';
 
-const mockFlag = jest.fn(async () => true);
 jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
-  evaluateApiBooleanFlag: () => mockFlag(),
+  evaluateApiBooleanFlag: async () => true,
 }));
 
 const describeLive = liveTestsEnabled ? describe : describe.skip;
@@ -232,9 +231,5 @@ describeLive('families see their contact (live)', () => {
       before: null,
       after: 'hidden',
     });
-    mockFlag.mockResolvedValueOnce(false);
-    await expect(contacts.mine(mum.authUserId, world.orgId)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
   });
 });

@@ -1,6 +1,6 @@
 import { House, UserCheck, UserRoundX } from 'lucide-react';
 
-/** Preset views of the Families list. The last two need enable-dedicated-staff. */
+/** Preset views of the Families list. The last two follow dedicated staff (ADR-036). */
 export const FAMILY_VIEWS = {
   all: {
     label: 'Manage families',

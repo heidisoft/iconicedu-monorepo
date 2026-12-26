@@ -5,7 +5,6 @@ import { render, waitFor } from '@testing-library/react';
 import Page from '@iconicedu/web/app/(app)/[orgSlug]/c/[channelId]/page';
 
 const messagesShellMock = vi.fn(() => null);
-const enableSupportQueueRunMock = vi.fn(async () => false);
 const enableThreadReplyFocusRunMock = vi.fn(async () => false);
 const buildChannelByIdMock = vi.fn();
 const getOrgAccessMock = vi.fn(
@@ -96,8 +95,6 @@ vi.mock('@iconicedu/web/flags', () => ({
     run: (...args: unknown[]) => enableMessageSendReliabilityRunMock(...args),
   },
   enableChannelCommunications: { run: async () => false },
-  enableAnnouncementTools: { run: async () => false },
-  enableSupportQueue: { run: () => enableSupportQueueRunMock() },
 }));
 
 describe('d/c/[channelId] page', () => {
@@ -210,15 +207,13 @@ describe('d/c/[channelId] page', () => {
   });
 
   it.each([
-    ['a parent in support', 'support', true, [], true],
-    ['staff who answer support', 'support', true, ['support.answer'], false],
-    ['another channel', 'general', true, [], false],
-    ['the flag being off', 'support', false, [], false],
+    ['a parent in support', 'support', [], true],
+    ['staff who answer support', 'support', ['support.answer'], false],
+    ['another channel', 'general', [], false],
   ])(
     'offers asking in confidence for %s: %s',
-    async (_case, purpose, flag, permissions, offerConfidential) => {
+    async (_case, purpose, permissions, offerConfidential) => {
       messagesShellMock.mockClear();
-      enableSupportQueueRunMock.mockResolvedValueOnce(flag);
       getOrgAccessMock.mockResolvedValueOnce({ permissions });
       buildChannelByIdMock.mockResolvedValueOnce({
         ids: { id: 'channel-1', orgId: 'org-1' },

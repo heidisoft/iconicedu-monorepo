@@ -7,7 +7,7 @@ import { requireTeamsPageOrg } from '@iconicedu/web/app/(app)/[orgSlug]/admin/us
 
 export const metadata: Metadata = { title: 'Admin · Teams' };
 
-/** Staff teams (ADR-036), part of dedicated staff (enable-dedicated-staff). */
+/** Staff teams (ADR-036), part of dedicated staff. */
 export default async function StaffTeamsPage({
   params,
 }: {

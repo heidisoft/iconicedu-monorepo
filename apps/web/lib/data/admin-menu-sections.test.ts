@@ -61,38 +61,22 @@ describe('buildAdminMenuSections', () => {
   });
 
   it('opens Channels on the first safety page for someone without channel lists', () => {
-    const channels = (
-      permissions: Parameters<typeof adminPermissionCheck>[0],
-      flags: Parameters<typeof buildAdminMenuSections>[1] = {},
-    ) =>
-      buildAdminMenuSections('/acme', {
-        ...flags,
-        can: adminPermissionCheck(permissions),
-      }).map(({ title, url }) => [title, url]);
-    const allOn = {
-      includeSupportQueue: true,
-      includeModeration: true,
-      includeCommunity: true,
-      includeConversationAudit: true,
-    };
-    expect(channels(['support.answer'], allOn)).toEqual([
-      ['Channels', '/acme/admin/support'],
-    ]);
+    const channels = (permissions: Parameters<typeof adminPermissionCheck>[0]) =>
+      buildAdminMenuSections('/acme', { can: adminPermissionCheck(permissions) }).map(
+        ({ title, url }) => [title, url],
+      );
+    expect(channels(['support.answer'])).toEqual([['Channels', '/acme/admin/support']]);
     for (const permission of ['messages.moderate', 'support.confidential'] as const) {
-      expect(channels([permission], allOn)).toEqual([
-        ['Channels', '/acme/admin/moderation'],
-      ]);
+      expect(channels([permission])).toEqual([['Channels', '/acme/admin/moderation']]);
     }
-    expect(channels(['community.moderate'], allOn)).toEqual([
+    expect(channels(['community.moderate'])).toEqual([
       ['Channels', '/acme/admin/community'],
     ]);
-    expect(channels(['messages.audit'], allOn)).toEqual([
+    expect(channels(['messages.audit'])).toEqual([
       ['Channels', '/acme/admin/settings/conversation-audit'],
     ]);
-    // Each page still needs its own flag.
-    expect(channels(['support.answer', 'messages.audit'])).toEqual([]);
     // With channel lists, Channels always opens on them.
-    expect(channels(['channels.view', 'support.answer'], allOn)).toEqual([
+    expect(channels(['channels.view', 'support.answer'])).toEqual([
       ['Channels', '/acme/admin/channels'],
     ]);
   });

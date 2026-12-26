@@ -84,11 +84,10 @@ describe('report URLs', () => {
 });
 
 describe('reportGroups', () => {
-  const ids = (held: string[], assessments = true, dedicatedStaff = true) =>
-    reportGroups((permission) => held.includes(permission), {
-      assessments,
-      dedicatedStaff,
-    }).flatMap(({ reports }) => reports.map(({ id }) => id));
+  const ids = (held: string[], assessments = true) =>
+    reportGroups((permission) => held.includes(permission), { assessments }).flatMap(
+      ({ reports }) => reports.map(({ id }) => id),
+    );
 
   it('lists only the reports someone may open', () => {
     expect(ids(['reports.view', 'reports.finance'])).toEqual(['overview', 'finance']);
@@ -97,15 +96,11 @@ describe('reportGroups', () => {
     expect(ids(['reports.view', 'reports.learning'], false)).toEqual(['overview']);
   });
 
-  it('shows the dedicated staff report with the people report, while its flag is on', () => {
+  it('shows the dedicated staff report with the people report', () => {
     expect(ids(['reports.view', 'reports.people'])).toEqual([
       'overview',
       'people',
       'staff',
-    ]);
-    expect(ids(['reports.view', 'reports.people'], true, false)).toEqual([
-      'overview',
-      'people',
     ]);
   });
 });

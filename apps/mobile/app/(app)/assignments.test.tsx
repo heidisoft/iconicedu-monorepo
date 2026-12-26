@@ -5,7 +5,6 @@ import { AssignedWorkRow } from '@/components/home/assigned-work-row';
 import AssignmentsScreen from './assignments';
 
 const mockPush = jest.fn();
-const mockFlag = jest.fn();
 const mockWork = jest.fn();
 const mockCan = jest.fn();
 const mockAdd = jest.fn();
@@ -28,9 +27,6 @@ jest.mock('@/providers/theme-provider', () => ({
 }));
 jest.mock('@/hooks/use-account', () => ({
   useAccount: () => ({ data: { org_id: 'org-1' } }),
-}));
-jest.mock('@/hooks/use-mobile-feature-flag', () => ({
-  useMobileFeatureFlag: (key: string) => mockFlag(key),
 }));
 jest.mock('@/hooks/use-org-permissions', () => ({
   useOrgPermissions: () => ({ can: mockCan, canSomewhere: mockCan, isReady: true }),
@@ -82,7 +78,6 @@ function show(node: React.ReactElement) {
 afterEach(() => client?.clear());
 beforeEach(() => {
   jest.clearAllMocks();
-  mockFlag.mockReturnValue(true);
   mockCan.mockReturnValue(true);
   mockWork.mockResolvedValue(work);
 });
@@ -113,13 +108,6 @@ it('opens the History of a family or classroom the reader can open', async () =>
   });
 });
 
-it('offers no History without the activity history flag', async () => {
-  mockFlag.mockImplementation((key: string) => key !== 'enable-activity-history');
-  show(<AssignmentsScreen />);
-  expect(await screen.findByText('Algebra')).toBeTruthy();
-  expect(screen.queryByText('History')).toBeNull();
-});
-
 it('lists, without opening, what the role can’t open', async () => {
   mockCan.mockReturnValue(false);
   show(<AssignmentsScreen />);
@@ -133,18 +121,6 @@ it('leaves out a list the role can’t see', async () => {
   show(<AssignmentsScreen />);
   expect(await screen.findByText('Algebra')).toBeTruthy();
   expect(screen.queryByText('Families')).toBeNull();
-});
-
-it('asks for nothing while the flag is off', () => {
-  mockFlag.mockReturnValue(false);
-  show(
-    <>
-      <AssignmentsScreen />
-      <AssignedWorkRow />
-    </>,
-  );
-  expect(screen.getByText("This isn't available yet.")).toBeTruthy();
-  expect(mockWork).not.toHaveBeenCalled();
 });
 
 it('is reached from Home by staff with something assigned', async () => {

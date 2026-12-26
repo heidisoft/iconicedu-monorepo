@@ -14,14 +14,12 @@ import { QueryError } from '@/components/errors/query-error';
 import { useAccount } from '@/hooks/use-account';
 import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { useProfile } from '@/hooks/use-profile';
-import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import {
   fetchMySupportRequests,
   fetchSupportQueue,
   reopenMySupportRequest,
   updateSupportRequest,
 } from '@/lib/api/support/requests';
-import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 
@@ -62,7 +60,6 @@ export default function SupportScreen() {
   }>();
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const enabled = useMobileFeatureFlag(mobileFeatureFlagKeys.enableSupportQueue);
   const { can, isReady } = useOrgPermissions();
   const staff = isReady && can('support.answer');
   const requester = isReady && !staff;
@@ -77,12 +74,12 @@ export default function SupportScreen() {
   const queue = useQuery({
     queryKey: ['supportQueue', orgId, view, familyId ?? null] as const,
     queryFn: () => fetchSupportQueue(orgId, view, familyId),
-    enabled: enabled && staff && !!orgId,
+    enabled: staff && !!orgId,
   });
   const mine = useQuery({
     queryKey: ['mySupportRequests', orgId, profileId] as const,
     queryFn: () => fetchMySupportRequests(orgId, profileId),
-    enabled: enabled && requester && !!profileId,
+    enabled: requester && !!profileId,
   });
 
   const openChannel = (channelId: string) => router.push(`/channel/${channelId}`);
@@ -95,7 +92,6 @@ export default function SupportScreen() {
   };
 
   const content = () => {
-    if (!enabled) return <Text style={s.empty}>{"Support isn't available yet."}</Text>;
     if (requester) {
       if (mine.isError) return <QueryError onRetry={() => void mine.refetch()} />;
       if (mine.isPending) return null;

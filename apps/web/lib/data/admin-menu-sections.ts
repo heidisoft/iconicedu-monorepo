@@ -28,14 +28,6 @@ export function buildAdminMenuSections(
     includePaymentSettings?: boolean;
     /** Sign-up rules and the organization audit log. */
     includeMemberPolicies?: boolean;
-    /** The screen for auditing direct messages (in Channels). */
-    includeConversationAudit?: boolean;
-    /** The support queue, for those who answer support (in Channels). */
-    includeSupportQueue?: boolean;
-    /** Reported messages, for those who handle them (in Channels). */
-    includeModeration?: boolean;
-    /** Community channels: waiting posts, public pages and how it is going (in Channels). */
-    includeCommunity?: boolean;
     /** The caller's permissions; areas they lack are left out. Omit to show every area. */
     can?: AdminPermissionCheck;
   } = {},
@@ -59,12 +51,7 @@ export function buildAdminMenuSections(
   const channelsUrl = can('channels.view')
     ? `${admin}/channels`
     : (() => {
-        const [first] = channelsAreaSafetyPages(can, {
-          supportQueue: options.includeSupportQueue,
-          moderation: options.includeModeration,
-          community: options.includeCommunity,
-          conversationAudit: options.includeConversationAudit,
-        });
+        const [first] = channelsAreaSafetyPages(can);
         return first ? `${admin}/${first.path}` : null;
       })();
   const sections: AdminMenuSectionVM[] = [

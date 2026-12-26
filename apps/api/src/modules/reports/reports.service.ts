@@ -16,7 +16,6 @@ import {
 } from '@iconicedu/shared-types';
 import { getLocalDate, minorToMajor } from '@iconicedu/utils';
 import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
-import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { toCsv } from '@iconicedu/api/modules/billing/billing-staff-area';
 import { BillingStaffAreaService } from '@iconicedu/api/modules/billing/billing-staff-area.service';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
@@ -76,7 +75,6 @@ export class ReportsService {
     now = new Date(),
   ): Promise<ReportVM> {
     const can = await this.authorize(authUserId, orgId, [REPORT_PERMISSIONS[report]]);
-    if (report === 'staff') await assertDedicatedStaffEnabled(authUserId);
     return this.build(orgId, report, query, can, now);
   }
 
@@ -93,7 +91,6 @@ export class ReportsService {
       REPORT_PERMISSIONS[report],
       'reports.export',
     ]);
-    if (report === 'staff') await assertDedicatedStaffEnabled(authUserId);
     const data = await this.build(orgId, report, query, can, now);
     const table = data.tables.find(({ id }) => id === tableId);
     if (!table) throw new NotFoundException('That report has no such table.');

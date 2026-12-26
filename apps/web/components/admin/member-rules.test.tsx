@@ -84,14 +84,9 @@ it('saves how long deleted messages are kept, 30 days unless changed', async () 
   });
 });
 
-it('chooses what parents see of their contacts, once dedicated staff is on', async () => {
+it('chooses what parents see of their contacts', async () => {
   const user = userEvent.setup();
-  const { unmount } = render(<MessagingRulesSection orgId="org-1" />);
-  await screen.findByRole('form', { name: 'Messaging rules' });
-  expect(screen.queryByLabelText('Parents see')).toBeNull();
-  unmount();
-
-  render(<MessagingRulesSection orgId="org-1" showFamilyContact />);
+  render(<MessagingRulesSection orgId="org-1" />);
   const sees = await screen.findByLabelText('Parents see');
   // Shown through support until the academy chooses otherwise.
   expect(sees).toHaveValue('support');

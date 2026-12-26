@@ -21,10 +21,9 @@ import { StaffAssignmentsService } from './staff-assignments.service';
 import { StaffCoverService } from './staff-cover.service';
 import { StaffWorkService } from './staff-work.service';
 
-const mockFlag = jest.fn(async () => true);
 jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
-  evaluateApiBooleanFlag: () => mockFlag(),
+  evaluateApiBooleanFlag: async () => true,
 }));
 
 const describeLive = liveTestsEnabled ? describe : describe.skip;
@@ -170,7 +169,6 @@ describeLive('cover and handover (live)', () => {
     await elsewhere?.stop();
   }, 60_000);
   beforeEach(async () => {
-    mockFlag.mockResolvedValue(true);
     await resolveAll();
     await Promise.all([lead, second].map(back));
   });

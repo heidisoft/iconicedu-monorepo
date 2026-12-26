@@ -9,9 +9,7 @@ import type {
   MessageNoticeVM,
   MessageVM,
 } from '@iconicedu/shared-types';
-import { platformFeatureFlagKeys } from '@iconicedu/shared-types';
 import { resolveActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { assertConversationAccess } from '@iconicedu/api/lib/conversations/conversation-access';
 import {
   createSupabaseServiceClient,
@@ -43,23 +41,12 @@ export function noticeProblem(input: {
   return null;
 }
 
-/**
- * Refuses an urgent or "please confirm" post while enable-announcement-tools is off.
- * What was already posted keeps working.
- */
+/** Refuses an urgent or "please confirm" post that breaks the notice rules. */
 export async function assertNoticeAllowed(
   input: Parameters<typeof noticeProblem>[0] & { profileId: string },
 ): Promise<void> {
   const problem = noticeProblem(input);
   if (problem) throw new BadRequestException(problem);
-  if (!input.urgent && !input.askAcknowledgement) return;
-  const enabled = await evaluateApiBooleanFlag({
-    flagKey: platformFeatureFlagKeys.enableAnnouncementTools,
-    distinctId: input.profileId,
-  });
-  if (!enabled) {
-    throw new ForbiddenException('Urgent announcements are not available yet.');
-  }
 }
 
 /** Fills in who confirmed, for the messages that ask. */

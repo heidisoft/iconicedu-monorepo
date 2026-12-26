@@ -10,7 +10,6 @@ import {
   permissionScope,
   type PermissionScope,
 } from '@iconicedu/api/lib/auth/team-access';
-import { isDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { BillingAdjustmentsService } from '@iconicedu/api/modules/billing/billing-adjustments.service';
 import { BillingStaffAreaService } from '@iconicedu/api/modules/billing/billing-staff-area.service';
 import { PENDING_TUTOR_RATE } from '@iconicedu/api/modules/billing/tutor-rate-approval';
@@ -78,10 +77,7 @@ export class StaffHomeService {
         kind: 'families_need_lead',
         // Seeing one takes users.view; doing something about it takes the other.
         permissions: ['users.view', 'staff.assign'],
-        count: async () =>
-          (await isDedicatedStaffEnabled(authUserId))
-            ? this.countFamiliesNeedingLead(orgId)
-            : 0,
+        count: () => this.countFamiliesNeedingLead(orgId),
       },
       {
         kind: 'invited_people',

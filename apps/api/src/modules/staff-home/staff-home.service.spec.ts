@@ -4,11 +4,6 @@ import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import { StaffHomeService } from './staff-home.service';
 
 jest.mock('@iconicedu/api/lib/auth/org-access', () => ({ loadOrgAccess: jest.fn() }));
-const mockStaffEnabled = jest.fn(async () => true);
-jest.mock('@iconicedu/api/lib/staff-assignments/dedicated-staff-flag', () => ({
-  isDedicatedStaffEnabled: () => mockStaffEnabled(),
-}));
-
 const ORG = '11111111-1111-4111-8111-111111111111';
 
 /** Answers each count by the table it reads. */
@@ -67,8 +62,6 @@ describe('StaffHomeService', () => {
     expect((await service.get('auth-1', ORG)).attention).toEqual([
       { kind: 'families_need_lead', count: 4 },
     ]);
-    mockStaffEnabled.mockResolvedValueOnce(false);
-    expect((await service.get('auth-1', ORG)).attention).toEqual([]);
     signIn(['users.view']);
     expect((await service.get('auth-1', ORG)).attention).toEqual([]);
   });

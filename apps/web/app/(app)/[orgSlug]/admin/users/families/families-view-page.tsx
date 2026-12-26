@@ -1,29 +1,19 @@
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 
 import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
 import { FamiliesDashboard } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/families-dashboard';
 import {
   FAMILY_VIEWS,
-  familyListHref,
   type FamilyViewId,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/family-views';
-import {
-  getDashboardAccountContext,
-  getDashboardProfileContext,
-} from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
-import { enableDedicatedStaff } from '@iconicedu/web/flags';
+import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 
 export async function renderFamiliesViewPage(orgSlug: string, view: FamilyViewId) {
-  const { supabase, account } = await getDashboardAccountContext(orgSlug);
+  const { supabase } = await getDashboardAccountContext(orgSlug);
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
-  const { profileResponse } = await getDashboardProfileContext(supabase, account.id);
-  const staffEnabled = await enableDedicatedStaff.run({
-    identify: { profileId: profileResponse.data?.id },
-  });
-  if (view !== 'all' && !staffEnabled) redirect(familyListHref(orgSlug, 'all'));
 
   return (
     <AdminPageShell
@@ -40,7 +30,7 @@ export async function renderFamiliesViewPage(orgSlug: string, view: FamilyViewId
         key={view}
         orgSlug={orgSlug}
         view={view}
-        staffOrgId={staffEnabled ? org.id : undefined}
+        staffOrgId={org.id}
       />
     </AdminPageShell>
   );

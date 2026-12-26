@@ -189,6 +189,7 @@ it('starts from the type and offers only what it allows', async () => {
     'Announcements',
     'General',
     'Support',
+    'Community',
   ]);
   await user.click(screen.getByRole('option', { name: 'Announcements' }));
   expect(access()).toHaveTextContent('Post announcements');
@@ -329,7 +330,7 @@ it('makes a community for adults, with its settings and nobody put in it', async
     ok: true,
     json: async () => ({ success: true, data: [] }),
   } as Response);
-  render(<ChannelForm orgSlug="iconic-academy" mode="create" communityEnabled />);
+  render(<ChannelForm orgSlug="iconic-academy" mode="create" />);
   await user.type(screen.getByLabelText(/Name/), 'Grade 6 maths');
   await user.click(screen.getByRole('combobox', { name: 'Type' }));
   await user.click(await screen.findByRole('option', { name: 'Community' }));
@@ -352,13 +353,4 @@ it('makes a community for adults, with its settings and nobody put in it', async
     community: { slowModeSeconds: 0, approvalPosts: 3 },
     participants: [],
   });
-});
-
-it('offers Community only where it is switched on', async () => {
-  const user = userEvent.setup();
-  stubParticipants();
-  render(<ChannelForm orgSlug="iconic-academy" mode="create" />);
-  await user.click(screen.getByRole('combobox', { name: 'Type' }));
-  expect(await screen.findByRole('option', { name: 'Support' })).toBeInTheDocument();
-  expect(screen.queryByRole('option', { name: 'Community' })).toBeNull();
 });

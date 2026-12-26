@@ -13,7 +13,6 @@ import {
   MESSAGE_REPORT_NOTE_MAX_LENGTH,
   isMessageReportReason,
   isPostingPauseHours,
-  platformFeatureFlagKeys,
   type MemberRestrictionVM,
   type MessageReportAction,
   type MessageReportDetailVM,
@@ -31,7 +30,6 @@ import {
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
 import { resolveActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
 import { loadAccountRoles, loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import {
   copyMessages,
   type EvidenceSource,
@@ -165,16 +163,6 @@ function raise(error: { code?: string; message: string }): never {
 export class MessageReportsService {
   private readonly logger = new Logger(MessageReportsService.name);
 
-  private async assertEnabled(distinctId: string) {
-    const enabled = await evaluateApiBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableMessageReports,
-      distinctId,
-    });
-    if (!enabled) {
-      throw new ForbiddenException('Reporting messages is not available yet.');
-    }
-  }
-
   async report(
     authUserId: string,
     accessToken: string,
@@ -194,7 +182,6 @@ export class MessageReportsService {
     const note = parseReportNote(body?.note);
     const supabase = createSupabaseServiceClient();
     const actor = await resolveActingProfile({ supabase, authUserId, orgId, profileId });
-    await this.assertEnabled(profileId);
 
     // Read as the reporter, so row-level security decides what they may report and which
     // of the messages around it may be copied.

@@ -110,15 +110,12 @@ export function reportHref(basePath: string, id: ReportId): string {
 /** The menu groups, keeping only the reports the caller may open. */
 export function reportGroups(
   can: (permission: OrgPermissionKey) => boolean,
-  { assessments, dedicatedStaff }: { assessments: boolean; dedicatedStaff: boolean },
+  { assessments }: { assessments: boolean },
 ) {
   return REPORT_GROUPS.map(({ label, reports }) => ({
     label,
     reports: reports.filter(
-      ({ id }) =>
-        can(REPORT_PERMISSIONS[id]) &&
-        (id !== 'learning' || assessments) &&
-        (id !== 'staff' || dedicatedStaff),
+      ({ id }) => can(REPORT_PERMISSIONS[id]) && (id !== 'learning' || assessments),
     ),
   })).filter(({ reports }) => reports.length > 0);
 }

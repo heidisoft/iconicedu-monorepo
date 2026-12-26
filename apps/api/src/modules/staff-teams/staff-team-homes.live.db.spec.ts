@@ -13,10 +13,9 @@ import {
 import { StaffAssignmentsService } from '../staff-assignments/staff-assignments.service';
 import { StaffTeamsService } from './staff-teams.service';
 
-const mockFlag = jest.fn(async () => true);
 jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
-  evaluateApiBooleanFlag: () => mockFlag(),
+  evaluateApiBooleanFlag: async () => true,
 }));
 type Published = {
   eventType: string;
@@ -157,7 +156,6 @@ describeLive('staff team homes and support routing (live)', () => {
     await world?.stop();
   }, 60_000);
   beforeEach(async () => {
-    mockFlag.mockResolvedValue(true);
     await assignFamilyLead(null);
     for (const row of (await teams.list(owner.authUserId, world.orgId)).teams) {
       await teams.archive(owner.authUserId, row.id, world.orgId);

@@ -12,8 +12,8 @@ const plural = (count: number, one: string, many: string) =>
 export function AssignedWorkRow() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { enabled, query } = useMyAssignedWork();
-  if (!enabled || query.isPending) return null;
+  const { query } = useMyAssignedWork();
+  if (query.isPending) return null;
   const families = query.data?.families?.length ?? 0;
   const classrooms = query.data?.classrooms?.length ?? 0;
   // After a failed load the row stays, so the screen can offer to try again.

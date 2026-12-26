@@ -35,8 +35,6 @@ import {
   enableThreadReplyFocus,
   enableMessageSendReliability,
   enableChannelCommunications,
-  enableAnnouncementTools,
-  enableSupportQueue,
 } from '@iconicedu/web/flags';
 import { resolveThreadReplyFocusParams } from '@iconicedu/web/lib/messages/thread-reply-focus';
 import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
@@ -95,8 +93,6 @@ export default async function Page({
     threadReplyFocusEnabled,
     messageSendReliabilityEnabled,
     messageAudienceEnabled,
-    announcementToolsEnabled,
-    supportQueueEnabled,
   ] = await Promise.all([
     enableMessageTypeComposer.run({ identify }),
     enableAiRefine.run({ identify }),
@@ -110,8 +106,6 @@ export default async function Page({
     enableThreadReplyFocus.run({ identify }),
     enableMessageSendReliability.run({ identify }),
     enableChannelCommunications.run({ identify }),
-    enableAnnouncementTools.run({ identify }),
-    enableSupportQueue.run({ identify }),
   ]);
 
   const threadReplyFocus = resolveThreadReplyFocusParams(
@@ -132,7 +126,6 @@ export default async function Page({
       orgSlug,
       { purpose: channel.basics.purpose },
       orgAccess ? openingPermissions(orgAccess) : [],
-      supportQueueEnabled,
     ),
   ];
   return (
@@ -172,10 +165,8 @@ export default async function Page({
         deleteMessage={deleteMessageAction}
         toggleHiddenMessage={toggleHiddenMessageAction}
         joinChannel={joinChannelAction}
-        enableAnnouncementTools={announcementToolsEnabled}
         // Staff who answer support aren't asking it anything.
         offerConfidential={
-          supportQueueEnabled &&
           channel.basics.purpose === 'support' &&
           !(orgAccess && openingPermissions(orgAccess).includes('support.answer'))
         }

@@ -12,10 +12,6 @@ jest.mock('@iconicedu/api/modules/billing/billing-staff-area.service', () => ({
   BillingStaffAreaService: class {},
 }));
 jest.mock('./report-data');
-const mockStaffFlag = jest.fn(async () => true);
-jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
-  evaluateApiBooleanFlag: () => mockStaffFlag(),
-}));
 
 const NOW = new Date('2026-12-16T15:00:00Z');
 
@@ -35,7 +31,6 @@ function setup(permissions: string[]) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockStaffFlag.mockResolvedValue(true);
   for (const load of [
     data.loadSessions,
     data.loadPeople,
@@ -91,20 +86,6 @@ describe('ReportsService', () => {
       expect(result).toMatchObject({ report, from: '2026-11-17', to: '2026-12-16' });
       expect(result.metrics.length).toBeGreaterThan(0);
     }
-  });
-
-  it('keeps the dedicated staff report behind its flag', async () => {
-    mockStaffFlag.mockResolvedValue(false);
-    const service = setup(['reports.view', 'reports.people', 'reports.export']);
-    await expect(service.get('u', 'o', 'staff', {}, NOW)).rejects.toThrow(
-      'not available',
-    );
-    await expect(service.csv('u', 'o', 'staff', 'people', {}, NOW)).rejects.toThrow(
-      'not available',
-    );
-    expect(data.loadStaffLoad).not.toHaveBeenCalled();
-    // The people report shares its permission and has no flag.
-    await expect(service.get('u', 'o', 'people', {}, NOW)).resolves.toBeTruthy();
   });
 
   it('keeps money off the overview unless the caller may see the finance report', async () => {

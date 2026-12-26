@@ -181,14 +181,13 @@ describe('announcement tools', () => {
     mocks.presenceState.mockReturnValue({});
   });
 
-  it('offers them in announcements when the flag is on', async () => {
+  it('offers them in announcements', async () => {
     render(
       <MessagesShellClient
         {...props}
         {...actions}
         channel={news}
         access={{ canPost: true } as never}
-        enableAnnouncementTools
       />,
     );
     const controls = lastAnnouncements();
@@ -204,17 +203,8 @@ describe('announcement tools', () => {
     });
   });
 
-  it('leaves them out with the flag off, and in other channels', () => {
-    const view = render(<MessagesShellClient {...props} {...actions} channel={news} />);
-    expect(lastAnnouncements()).toBeNull();
-    view.rerender(
-      <MessagesShellClient
-        {...props}
-        {...actions}
-        channel={initial}
-        enableAnnouncementTools
-      />,
-    );
+  it('leaves them out in other channels', () => {
+    render(<MessagesShellClient {...props} {...actions} channel={initial} />);
     expect(lastAnnouncements()).toBeNull();
   });
 });

@@ -501,7 +501,7 @@ describe('ChannelConversationScreen', () => {
   );
 
   describe('asking support in confidence', () => {
-    const flags = ['enable-support-queue', 'enable-message-send-reliability'];
+    const flags = ['enable-message-send-reliability'];
     const file = { uri: 'file://a', name: 'a.pdf', mimeType: 'application/pdf' };
     const input = () =>
       latestInputProps.current as unknown as {
@@ -557,13 +557,8 @@ describe('ChannelConversationScreen', () => {
       expect(mockSendFileMessage.mock.calls.map((call) => call[9])).toEqual([true, true]);
     });
 
-    it('is not offered to staff who answer support, or while the flag is off', () => {
+    it('is not offered to staff who answer support', () => {
       mockCan.mockReturnValue(true);
-      renderScreen();
-      expect(screen.queryByLabelText('Ask in confidence')).toBeNull();
-      screen.unmount();
-      mockCan.mockReturnValue(false);
-      mockUseMobileFeatureFlag.mockReturnValue(false);
       renderScreen();
       expect(screen.queryByLabelText('Ask in confidence')).toBeNull();
     });

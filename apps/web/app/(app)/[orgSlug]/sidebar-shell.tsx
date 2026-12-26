@@ -184,8 +184,6 @@ export function SidebarShell({
   subjectOptions,
   teachingEnabled = false,
   preferredCurrencyEnabled = false,
-  channelDirectoryEnabled = false,
-  activityHistoryEnabled = false,
   familyContacts = [],
 }: {
   children: ReactNode;
@@ -209,10 +207,6 @@ export function SidebarShell({
    * their family's billing currency (ADR-035). Nobody sees a converted amount.
    */
   preferredCurrencyEnabled?: boolean;
-  /** Browse channels in the sidebar (enable-channel-directory). */
-  channelDirectoryEnabled?: boolean;
-  /** Your activity in settings (enable-activity-history, ADR-031). */
-  activityHistoryEnabled?: boolean;
   /** A parent's contacts, shown above the account menu (ADR-029). */
   familyContacts?: FamilyContactVM[];
 }) {
@@ -2468,11 +2462,8 @@ export function SidebarShell({
   );
 
   const activityContent = React.useMemo(
-    () =>
-      activityHistoryEnabled && sidebarOrgId ? (
-        <YourActivity orgId={sidebarOrgId} />
-      ) : undefined,
-    [activityHistoryEnabled, sidebarOrgId],
+    () => (sidebarOrgId ? <YourActivity orgId={sidebarOrgId} /> : undefined),
+    [sidebarOrgId],
   );
 
   // Children are listed in the order the family added them.
@@ -2533,11 +2524,7 @@ export function SidebarShell({
         isPersonaSwitchEnabled={Boolean(isPersonaSwitchEnabled)}
         isPersonaAddEnabled={Boolean(isPersonaAddEnabled)}
         workspace={workspace}
-        channelDirectoryHref={
-          channelDirectoryEnabled
-            ? `${dashboardBasePath.replace(/\/$/, '')}/channels`
-            : null
-        }
+        channelDirectoryHref={`${dashboardBasePath.replace(/\/$/, '')}/channels`}
         footerContent={
           familyContacts.length ? (
             <FamilyContactChip

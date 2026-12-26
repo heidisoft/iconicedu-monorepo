@@ -2,7 +2,6 @@ import { openingPermissions } from '@iconicedu/shared-types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { StaffHomeVM, UserProfileVM } from '@iconicedu/shared-types';
 
-import { enableDedicatedStaff } from '@iconicedu/web/flags';
 import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions';
 import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
@@ -37,13 +36,7 @@ export async function StaffHomeContent({
   now = new Date(),
 }: StaffHomeContentProps) {
   const api = createApiClient(supabase);
-  const loadAssignedWork = async () => {
-    const enabled = await enableDedicatedStaff.run({
-      identify: { profileId: profile?.ids.id },
-    });
-    if (!enabled) return undefined;
-    return staffAssignmentsApi.mine(api, orgId).catch(() => null);
-  };
+  const loadAssignedWork = () => staffAssignmentsApi.mine(api, orgId).catch(() => null);
   const [home, access, assignedWork] = await Promise.all([
     // The sessions below still help when this fails, so the page says so instead of failing.
     api

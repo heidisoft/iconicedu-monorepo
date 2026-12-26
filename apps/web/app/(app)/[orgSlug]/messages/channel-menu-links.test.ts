@@ -33,18 +33,15 @@ describe('channelMenuLinks', () => {
 
 describe('supportMenuLinks', () => {
   it('links staff who answer to the queue, and everyone else to their requests', () => {
-    expect(
-      supportMenuLinks('acme', { purpose: 'support' }, ['support.answer'], true),
-    ).toEqual([
+    expect(supportMenuLinks('acme', { purpose: 'support' }, ['support.answer'])).toEqual([
       expect.objectContaining({ label: 'Support queue', href: '/acme/admin/support' }),
     ]);
-    expect(supportMenuLinks('acme', { purpose: 'support' }, [], true)).toEqual([
+    expect(supportMenuLinks('acme', { purpose: 'support' }, [])).toEqual([
       expect.objectContaining({ label: 'My requests', href: '/acme/support/requests' }),
     ]);
   });
 
-  it('adds nothing elsewhere, or while the queue is off', () => {
-    expect(supportMenuLinks('acme', { purpose: 'general' }, [], true)).toEqual([]);
-    expect(supportMenuLinks('acme', { purpose: 'support' }, [], false)).toEqual([]);
+  it('adds nothing elsewhere', () => {
+    expect(supportMenuLinks('acme', { purpose: 'general' }, [])).toEqual([]);
   });
 });

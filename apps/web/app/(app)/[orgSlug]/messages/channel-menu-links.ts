@@ -35,9 +35,8 @@ export function supportMenuLinks(
   orgSlug: string,
   channel: { purpose: string | null | undefined },
   permissions: readonly string[],
-  enabled: boolean,
 ): MessagesHeaderMenuLink[] {
-  if (!enabled || channel.purpose !== 'support') return [];
+  if (channel.purpose !== 'support') return [];
   return permissions.includes('support.answer')
     ? [
         {

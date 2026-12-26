@@ -8,10 +8,8 @@ import { ChannelDirectoryList } from '@/components/messages/channel-directory-li
 import { QueryError } from '@/components/errors/query-error';
 import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
-import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { fetchChannelDirectory, leaveChannel } from '@/lib/api/channel/directory';
 import { joinConversation } from '@/lib/api/channel/queries';
-import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 
@@ -41,7 +39,6 @@ export default function ChannelsBrowseScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const enabled = useMobileFeatureFlag(mobileFeatureFlagKeys.enableChannelDirectory);
   const { data: account } = useAccount();
   const { data: profile } = useProfile();
   const orgId = account?.org_id ?? '';
@@ -51,12 +48,10 @@ export default function ChannelsBrowseScreen() {
   const directory = useQuery({
     queryKey: ['channelDirectory', orgId, profileId] as const,
     queryFn: () => fetchChannelDirectory(orgId, profileId),
-    enabled: enabled && !!orgId && !!profileId,
+    enabled: !!orgId && !!profileId,
   });
 
-  const community =
-    useMobileFeatureFlag(mobileFeatureFlagKeys.enableCommunityChannels) &&
-    (profile as { kind?: string } | undefined)?.kind !== 'child';
+  const community = (profile as { kind?: string } | undefined)?.kind !== 'child';
 
   const openChannel = (channelId: string) => router.push(`/channel/${channelId}`);
 
@@ -75,9 +70,7 @@ export default function ChannelsBrowseScreen() {
         <Text style={s.navTitle}>Browse channels</Text>
       </View>
       <ScrollView contentContainerStyle={s.body}>
-        {!enabled ? (
-          <Text style={s.empty}>{"Browsing channels isn't available yet."}</Text>
-        ) : directory.isError ? (
+        {directory.isError ? (
           <QueryError onRetry={() => void directory.refetch()} />
         ) : directory.isPending ? null : directory.data.length === 0 ? (
           <Text style={s.empty}>There are no open channels for you to join yet.</Text>

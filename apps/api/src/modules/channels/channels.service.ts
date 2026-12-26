@@ -16,21 +16,16 @@ import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-accou
 import {
   COMMUNITY_RULES_VERSION,
   CONVERSATION_REFUSAL_MESSAGES,
-  platformFeatureFlagKeys,
   type ChannelDirectoryEntryVM,
 } from '@iconicedu/shared-types';
 import { resolveActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { audienceOf } from '@iconicedu/api/modules/channels/admin-channels.service';
 import {
   assertConversationAccess,
   resolveConversationAccess,
 } from '@iconicedu/api/lib/conversations/conversation-access';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
-import {
-  assertCommunityEnabled,
-  isBlockedPair,
-} from '@iconicedu/api/lib/community/community-posts';
+import { isBlockedPair } from '@iconicedu/api/lib/community/community-posts';
 import { enforceRateLimit } from '@iconicedu/api/lib/org/rate-limit';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
@@ -1639,7 +1634,6 @@ export class ChannelsService {
       .maybeSingle<{ purpose: string }>();
     if (error) throw new InternalServerErrorException(error.message);
     if (channel?.purpose !== 'community') return;
-    await assertCommunityEnabled(profileId);
     if (!access.needsAgreement) return;
     if (!agreed) {
       throw new ForbiddenException({
@@ -1666,7 +1660,7 @@ export class ChannelsService {
     }
   }
 
-  /** Open channels the person may find (ADR-028 §8), behind enable-channel-directory. */
+  /** Open channels the person may find (ADR-028 §8). */
   async directory(
     authUserId: string,
     input: { orgId: string; profileId: string },
@@ -1674,11 +1668,6 @@ export class ChannelsService {
     if (!input.orgId || !input.profileId) {
       throw new BadRequestException('orgId and profileId are required');
     }
-    const enabled = await evaluateApiBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableChannelDirectory,
-      distinctId: input.profileId,
-    });
-    if (!enabled) throw new ForbiddenException('Browse channels is not available yet.');
     const supabase = createSupabaseServiceClient();
     const acting = await resolveActingProfile({ supabase, authUserId, ...input });
     const { data, error } = await supabase.rpc('channel_directory', {

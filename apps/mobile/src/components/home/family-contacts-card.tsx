@@ -6,11 +6,9 @@ import type { FamilyContactVM } from '@iconicedu/shared-types';
 import { formatCalendarDay } from '@iconicedu/utils';
 import { AskQuestionSheet } from '@/components/home/ask-question-sheet';
 import { AvatarImage } from '@/components/profile/avatar-image';
-import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { useOpenSupport } from '@/hooks/use-open-support';
 import { ensureDirectMessageChannelForProfiles } from '@/lib/api/channel/queries';
 import { fetchMyContacts } from '@/lib/api/staff-assignments';
-import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { useTheme } from '@/providers/theme-provider';
 
 /** Who a parent can ask (ADR-029). Nothing at all when there is nobody to show. */
@@ -24,18 +22,17 @@ export function FamilyContactsCard({
 }) {
   const router = useRouter();
   const { colors } = useTheme();
-  const enabled = useMobileFeatureFlag(mobileFeatureFlagKeys.enableDedicatedStaff);
   const openSupport = useOpenSupport(orgId);
   const [opening, setOpening] = useState(false);
   const [asking, setAsking] = useState<FamilyContactVM | null>(null);
   const { data } = useQuery({
     queryKey: ['myContacts', orgId, profileId] as const,
     queryFn: () => fetchMyContacts(orgId),
-    enabled: enabled && Boolean(orgId && profileId),
+    enabled: Boolean(orgId && profileId),
     staleTime: 60_000,
     retry: 1,
   });
-  const contacts = enabled ? (data?.contacts ?? []) : [];
+  const contacts = data?.contacts ?? [];
   if (!contacts.length) return null;
 
   const message = async (contact: FamilyContactVM) => {

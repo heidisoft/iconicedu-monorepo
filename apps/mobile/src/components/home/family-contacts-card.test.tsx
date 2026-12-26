@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { FamilyContactsCard } from './family-contacts-card';
 
 const mockPush = jest.fn();
-const mockFlag = jest.fn();
 const mockContacts = jest.fn();
 const mockEnsure = jest.fn();
 const mockSupport = jest.fn();
@@ -15,9 +14,6 @@ jest.mock('@/providers/theme-provider', () => ({
   useTheme: () => ({ colors: require('@/lib/theme').lightColors }),
 }));
 jest.mock('@/components/profile/avatar-image', () => ({ AvatarImage: () => null }));
-jest.mock('@/hooks/use-mobile-feature-flag', () => ({
-  useMobileFeatureFlag: () => mockFlag(),
-}));
 jest.mock('@/hooks/use-support-channel', () => ({
   useSupportChannel: () => mockSupport(),
 }));
@@ -57,7 +53,6 @@ function show() {
 afterEach(() => client?.clear());
 beforeEach(() => {
   jest.clearAllMocks();
-  mockFlag.mockReturnValue(true);
   mockSupport.mockReturnValue({ data: { id: 'support-1' } });
   mockContacts.mockResolvedValue({ contacts: [lee] });
 });
@@ -116,11 +111,4 @@ it('says when they are away and who covers', async () => {
   expect(
     await screen.findByText('Away until Jan 2, 2027. Sam is covering.'),
   ).toBeTruthy();
-});
-
-it('shows nothing, and asks for nothing, while the flag is off', () => {
-  mockFlag.mockReturnValue(false);
-  show();
-  expect(screen.queryByText('Your contact')).toBeNull();
-  expect(mockContacts).not.toHaveBeenCalled();
 });

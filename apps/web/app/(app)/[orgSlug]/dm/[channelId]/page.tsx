@@ -29,7 +29,6 @@ import {
 } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import {
   enableAiRefine,
-  enableGroupMessages,
   enableAiSuggestedReplies,
   enableMessagePinning,
   enableMessageSearch,
@@ -124,7 +123,6 @@ export default async function Page({
     notificationConversationControlsEnabled,
     threadReplyFocusEnabled,
     messageSendReliabilityEnabled,
-    groupMessagesEnabled,
   ] = await Promise.all([
     enableMessageTypeComposer.run({ identify }),
     enableAiRefine.run({ identify }),
@@ -137,7 +135,6 @@ export default async function Page({
     enableNotificationConversationControls.run({ identify }),
     enableThreadReplyFocus.run({ identify }),
     enableMessageSendReliability.run({ identify }),
-    enableGroupMessages.run({ identify }),
   ]);
 
   const threadReplyFocus = resolveThreadReplyFocusParams(
@@ -163,7 +160,6 @@ export default async function Page({
         readOnly={!access}
         access={access}
         showReviewNotice={isReviewableConversation(channel.basics.kind)}
-        enableGroupMessages={groupMessagesEnabled}
         groupStartedFrom={await originRequest}
         showCreateMessageTypeButton={showCreateMessageTypeButton}
         showAiRefine={showAiRefine}

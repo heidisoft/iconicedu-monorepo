@@ -5,7 +5,6 @@ import type { AuditEventVM } from '@iconicedu/shared-types';
 import ActivityScreen from './activity';
 
 const mockBack = jest.fn();
-const mockFlag = jest.fn();
 const mockFetch = jest.fn();
 
 jest.mock('expo-router', () => ({
@@ -16,9 +15,6 @@ jest.mock('@/providers/theme-provider', () => ({
 }));
 jest.mock('@/hooks/use-account', () => ({
   useAccount: () => ({ data: { org_id: 'org-1' } }),
-}));
-jest.mock('@/hooks/use-mobile-feature-flag', () => ({
-  useMobileFeatureFlag: (key: string) => mockFlag(key),
 }));
 const mockSignIns = jest.fn();
 jest.mock('@/lib/api/audit', () => ({
@@ -59,7 +55,6 @@ function show() {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockFlag.mockReturnValue(true);
   mockSignIns.mockResolvedValue({ available: true, events: [] });
 });
 
@@ -87,13 +82,6 @@ it('lists what was done, with the reason, and loads older events', async () => {
   expect(await screen.findByText('Changed a profile')).toBeTruthy();
   expect(mockFetch).toHaveBeenLastCalledWith('org-1', 'c1');
   await waitFor(() => expect(screen.queryByText('Show older')).toBeNull());
-});
-
-it('loads nothing while the flag is off', () => {
-  mockFlag.mockReturnValue(false);
-  show();
-  expect(screen.getByText('Your activity isn’t available yet.')).toBeTruthy();
-  expect(mockFetch).not.toHaveBeenCalled();
 });
 
 it('says when there is nothing yet', async () => {

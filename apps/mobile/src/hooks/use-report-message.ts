@@ -1,10 +1,8 @@
 import { useCallback } from 'react';
 import type { MessageReportReason } from '@iconicedu/shared-types';
 import { useAccount } from '@/hooks/use-account';
-import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { useProfile } from '@/hooks/use-profile';
 import { reportMessage } from '@/lib/api/messages/reports';
-import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 
 export type ReportMessageHandler = (
   messageId: string,
@@ -14,7 +12,6 @@ export type ReportMessageHandler = (
 
 /** Sends a report as the current profile; undefined while reporting is switched off. */
 export function useReportMessage(): ReportMessageHandler | undefined {
-  const enabled = useMobileFeatureFlag(mobileFeatureFlagKeys.enableMessageReports);
   const { data: account } = useAccount();
   const { data: profile } = useProfile();
   const orgId = account?.org_id ?? '';
@@ -26,5 +23,5 @@ export function useReportMessage(): ReportMessageHandler | undefined {
     },
     [orgId, profileId],
   );
-  return enabled && orgId && profileId ? report : undefined;
+  return orgId && profileId ? report : undefined;
 }

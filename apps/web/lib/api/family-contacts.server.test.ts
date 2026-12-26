@@ -1,8 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { loadFamilyContacts } from './family-contacts.server';
 
-const { flag, get } = vi.hoisted(() => ({ flag: vi.fn(), get: vi.fn() }));
-vi.mock('@iconicedu/web/flags', () => ({ enableDedicatedStaff: { run: flag } }));
+const { get } = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('@iconicedu/web/lib/api/http-client', () => ({
   createApiClient: () => ({ get }),
 }));
@@ -12,7 +11,6 @@ const load = (kind = 'guardian') =>
 
 beforeEach(() => {
   vi.resetAllMocks();
-  flag.mockResolvedValue(true);
   get.mockResolvedValue({ contacts: [{ profileId: 'lee' }] });
 });
 
@@ -20,10 +18,8 @@ it('loads a parent’s contacts', async () => {
   expect(await load()).toEqual([{ profileId: 'lee' }]);
 });
 
-it('asks for nothing for anyone else, or while the flag is off', async () => {
+it('asks for nothing for anyone else', async () => {
   expect(await load('staff')).toEqual([]);
-  flag.mockResolvedValue(false);
-  expect(await load()).toEqual([]);
   expect(get).not.toHaveBeenCalled();
 });
 

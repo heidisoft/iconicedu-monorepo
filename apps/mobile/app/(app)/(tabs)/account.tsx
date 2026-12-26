@@ -40,8 +40,6 @@ import { useAccount } from '@/hooks/use-account';
 import { useBillingFamilies } from '@/hooks/use-billing-families';
 import { useTutorTeaching } from '@/hooks/use-tutor-teaching';
 import { useProfile } from '@/hooks/use-profile';
-import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
-import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import type { AppColors } from '@/lib/theme';
 import { createHeaderSurface } from '@/lib/header-surface';
 import { ProfileSkeleton } from '@/components/skeletons';
@@ -254,9 +252,6 @@ export default function AccountScreen() {
     refetch: refetchProfile,
   } = useProfile();
   const router = useRouter();
-  const activityHistoryEnabled = useMobileFeatureFlag(
-    mobileFeatureFlagKeys.enableActivityHistory,
-  );
 
   // ── Account tour (enable-mobile-app-tour) ──
   const isFocused = useIsFocused();
@@ -492,18 +487,16 @@ export default function AccountScreen() {
             chevronColor={colors.textFaint}
             onPress={() => router.push('/(app)/settings/privacy-data' as never)}
           />
-          {activityHistoryEnabled ? (
-            <>
-              <View style={s.divider} />
-              <SettingsRow
-                icon={<History size={20} color={colors.textMuted} />}
-                label="Your activity"
-                labelColor={colors.text}
-                chevronColor={colors.textFaint}
-                onPress={() => router.push('/(app)/settings/activity' as never)}
-              />
-            </>
-          ) : null}
+          <>
+            <View style={s.divider} />
+            <SettingsRow
+              icon={<History size={20} color={colors.textMuted} />}
+              label="Your activity"
+              labelColor={colors.text}
+              chevronColor={colors.textFaint}
+              onPress={() => router.push('/(app)/settings/activity' as never)}
+            />
+          </>
         </View>
 
         {/* Family — guardian only */}

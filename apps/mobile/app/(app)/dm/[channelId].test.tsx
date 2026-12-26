@@ -259,7 +259,6 @@ describe('DmConversationScreen — supervised read-only mode', () => {
 
     renderScreen();
 
-    expect(mockEnabledFlags.has('enable-conversation-audit')).toBe(false);
     expect(screen.getByText(/staff can review this conversation/)).toBeTruthy();
   });
 

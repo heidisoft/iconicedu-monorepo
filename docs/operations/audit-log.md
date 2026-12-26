@@ -58,8 +58,8 @@ not interfere; billing specs read them with `billingAudit(tx)` from `apps/api/te
 | Everyone                                    | **Your activity** in settings, web and mobile (`GET /audit/:orgId/me`)                                                         | What they did, and actions marked `visible_to_subjects` about them, their children or their family. Never safeguarding                          |
 | Everyone                                    | **Sign-ins** under Your activity (`GET /audit/:orgId/me/sign-ins`)                                                             | Their own last 30 sign-ins, sign-outs, password resets and session revocations, read from Supabase Auth's `auth.audit_log_entries`              |
 
-The History tabs, Your activity, Sign-ins and the retention setting are behind
-`enable-activity-history`. The organization log is not gated.
+The History tabs, Your activity, Sign-ins and the retention setting have no feature flag: they are
+available as soon as the API is deployed, under the permissions above.
 
 Sign-ins are not copied into `audit_events`: Supabase Auth already keeps them. Auth does not record
 failed password attempts there. A project that keeps Auth's audit log out of the database (a

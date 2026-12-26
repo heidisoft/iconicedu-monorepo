@@ -16,10 +16,9 @@ import { StaffAssignmentsService } from '../staff-assignments/staff-assignments.
 import { StaffWorkService } from '../staff-assignments/staff-work.service';
 import { StaffTeamsService } from './staff-teams.service';
 
-const mockFlag = jest.fn(async () => true);
 jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
-  evaluateApiBooleanFlag: () => mockFlag(),
+  evaluateApiBooleanFlag: async () => true,
 }));
 
 const describeLive = liveTestsEnabled ? describe : describe.skip;
@@ -87,7 +86,6 @@ describeLive('staff teams (live)', () => {
     await prisma?.$disconnect();
     await world?.stop();
   }, 60_000);
-  beforeEach(() => mockFlag.mockResolvedValue(true));
 
   it('makes a team’s members the team of every classroom it has', async () => {
     const team = await create([sam, rae, admin], [classroom.spaceId, other.spaceId]);
@@ -240,11 +238,6 @@ describeLive('staff teams (live)', () => {
         where: { teamId: team!.id, endedAt: null },
       }),
     ).toBe(0);
-
-    mockFlag.mockResolvedValue(false);
-    await expect(teams.list(owner.authUserId, world.orgId)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
   });
 
   it('chooses a classroom’s teams from the classroom, refusing a stale save', async () => {

@@ -23,7 +23,6 @@ import {
 } from '@iconicedu/utils';
 import { requireActiveAccount } from '@iconicedu/api/lib/actor/resolve-acting-profile';
 import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
-import { assertCommunityEnabled } from '@iconicedu/api/lib/community/community-posts';
 import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
 import {
   createSupabaseServiceClient,
@@ -104,7 +103,6 @@ export class AdminChannelWriteService {
     const membership =
       payload.membership ?? defaultMembership(type, payload.basics.visibility);
     this.assertAllowed(payload, membership);
-    if (type === 'community') await assertCommunityEnabled(actor.profileId);
     await this.assertInOrg(
       supabase,
       orgId,

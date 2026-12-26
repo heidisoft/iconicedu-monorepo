@@ -120,9 +120,6 @@ export default function DmConversationScreen() {
   const enableMessageReplyReference = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageReplyReference,
   );
-  const enableGroupMessages = useMobileFeatureFlag(
-    mobileFeatureFlagKeys.enableGroupMessages,
-  );
   const threadReplyFocus = useThreadReplyFocus();
   const { revealedThreadReply, threadReplySending, threadReplySent, threadReplyFailed } =
     useThreadReplyReveal();
@@ -437,7 +434,7 @@ export default function DmConversationScreen() {
     () => fetchGroupOptions(groupTarget),
     [groupTarget],
   );
-  const canAddPeople = enableGroupMessages && access?.canAddPeople === true;
+  const canAddPeople = access?.canAddPeople === true;
   const canLeaveGroup = isGroup && access?.isMember === true;
   const refreshConversationLists = useCallback(
     () => queryClient.invalidateQueries({ queryKey: ['directMessages', orgId] }),

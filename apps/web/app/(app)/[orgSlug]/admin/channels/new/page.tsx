@@ -4,11 +4,6 @@ import { notFound, redirect } from 'next/navigation';
 import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
 import { getActiveParticipantProfiles } from '@iconicedu/web/lib/admin/participants';
 import { getRequestOrgBySlug } from '@iconicedu/web/lib/org/request-org.server';
-import {
-  getDashboardAccountContext,
-  getDashboardProfileContext,
-} from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
-import { enableCommunityChannels } from '@iconicedu/web/flags';
 import { ChannelForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-form';
 import {
   AdminPageHeading,
@@ -37,19 +32,12 @@ export default async function NewChannelPage({
   const listHref = channelListHref(orgSlug, listView);
   const org = await getRequestOrgBySlug(orgSlug);
   if (!org) notFound();
-  const [actions, participantOptions, { profileResponse }] = await Promise.all([
+  const [actions, participantOptions] = await Promise.all([
     getAdminActions(org.id),
     getActiveParticipantProfiles(org.id),
-    getDashboardAccountContext(orgSlug).then(({ supabase, account }) =>
-      getDashboardProfileContext(supabase, account.id),
-    ),
   ]);
   // People who may only look at channels go back to the list.
   if (!actions.channels.create) redirect(listHref);
-
-  const communityEnabled = await enableCommunityChannels.run({
-    identify: { profileId: profileResponse.data?.id },
-  });
 
   return (
     <AdminPageShell
@@ -68,7 +56,6 @@ export default async function NewChannelPage({
         createDefaults={channelCreateDefaults(listView)}
         mode="create"
         participantOptions={participantOptions}
-        communityEnabled={communityEnabled}
       />
     </AdminPageShell>
   );

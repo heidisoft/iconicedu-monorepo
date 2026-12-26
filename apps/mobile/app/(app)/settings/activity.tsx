@@ -13,9 +13,7 @@ import { useRouter } from 'expo-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { AuditEventRow, auditWhen } from '@/components/audit/audit-event-row';
 import { useAccount } from '@/hooks/use-account';
-import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { fetchMyActivity, fetchMySignIns } from '@/lib/api/audit';
-import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 
@@ -73,7 +71,6 @@ export default function ActivityScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const enabled = useMobileFeatureFlag(mobileFeatureFlagKeys.enableActivityHistory);
   const { data: account } = useAccount();
   const orgId = account?.org_id ?? '';
 
@@ -82,13 +79,13 @@ export default function ActivityScreen() {
     queryFn: ({ pageParam }) => fetchMyActivity(orgId, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
-    enabled: enabled && !!orgId,
+    enabled: !!orgId,
   });
   const events = activity.data?.pages.flatMap((page) => page.events) ?? [];
   const signIns = useQuery({
     queryKey: ['mySignIns', orgId] as const,
     queryFn: () => fetchMySignIns(orgId),
-    enabled: enabled && !!orgId,
+    enabled: !!orgId,
   });
 
   return (
@@ -104,9 +101,7 @@ export default function ActivityScreen() {
         </TouchableOpacity>
         <Text style={s.navTitle}>Your activity</Text>
       </View>
-      {!enabled ? (
-        <Text style={s.empty}>Your activity isn’t available yet.</Text>
-      ) : activity.isPending ? (
+      {activity.isPending ? (
         <ActivityIndicator style={{ marginTop: 40 }} accessibilityLabel="Loading" />
       ) : activity.isError ? (
         <Text style={s.empty}>Your activity couldn’t load. Pull back and try again.</Text>
