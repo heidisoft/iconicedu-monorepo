@@ -455,6 +455,20 @@ The baseline went from 3 files to 2.
 
 The baseline went from 2 files to none.
 
+**Where 5d to 5f depart from the plan.** The plan below moved web's messages onto `GET /messages`,
+`/messages/thread` and `/messages/by-ids`, which mobile uses. Those endpoints apply the API's own
+rule for messages meant for named people and lack some kinds of message. Switching to them would
+change what people see in web, and the move was meant to change nothing. So 5d, 5e and 5f added
+endpoints that return the rows web already built its views from, one call per screen need, and
+read with the person's session as web did.
+
+That is close to the "one endpoint per table" option rejected below. The table shape is now part
+of these four endpoints' contracts, and web still turns rows into views. The boundary rule holds:
+web reads no table, and every read passes through the API. Moving the view building into the API
+and putting web on the same message endpoints as mobile is follow-up work. It should go to a
+GitHub issue, not be done silently. Until then, a change to those tables' columns also changes
+`ChannelRowsVM`, `MessageRowsVM`, `ThreadRowsVM` and `LearningSpaceRelationsVM`.
+
 **Phase 5, messages, channels and classrooms.**
 
 - Messages:
