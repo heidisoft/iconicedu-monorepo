@@ -103,6 +103,11 @@ export const API_ONLY_PATHS = new Map([
     'apps/web/app/actions/remove-family-member.ts',
     'DELETE /profiles/:id/family-child on apps/api',
   ],
+  // ADR-038 phase 3b: what people change in their own settings.
+  [
+    'apps/web/app/(app)/[orgSlug]/sidebar-shell.tsx',
+    'PUT /profiles/:id/basics, /preferences, /avatar, /staff-details, /child-details, /educator-details, PUT /accounts/:id/contacts and GET /channels/dms on apps/api',
+  ],
 ]);
 
 function apiOnlyReplacement(filePath) {

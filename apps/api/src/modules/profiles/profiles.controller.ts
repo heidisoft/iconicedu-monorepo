@@ -1,7 +1,16 @@
 import type {
+  ChildProfileSaveInput,
+  EducatorProfileSaveInput,
   ProfileSettingsInput,
   ProfileSettingsSectionInput,
+  StaffProfileSaveInput,
 } from '@iconicedu/shared-types';
+import {
+  ProfileSelfServiceService,
+  type ProfileAvatarInput,
+  type ProfileBasicsInput,
+  type ProfilePreferencesInput,
+} from './profile-self-service.service';
 import { ProfileSettingsService } from './profile-settings.service';
 import { TimezoneLocationService } from './timezone-location.service';
 import { UpdateProfileLocationDto } from './dto/update-profile-location.dto';
@@ -31,7 +40,93 @@ export class ProfilesController {
     private readonly profileSettingsService: ProfileSettingsService,
     private readonly profilesService: ProfilesService,
     private readonly timezoneLocationService: TimezoneLocationService,
+    private readonly selfService: ProfileSelfServiceService,
   ) {}
+
+  // The web sidebar's profile editors (ADR-038 phase 3b). Row-level security decides.
+  @Put(':id/basics')
+  @UseGuards(AuthGuard)
+  saveBasics(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ProfileBasicsInput,
+  ) {
+    return this.selfService.saveBasics(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  @Put(':id/preferences')
+  @UseGuards(AuthGuard)
+  savePreferences(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ProfilePreferencesInput,
+  ) {
+    return this.selfService.savePreferences(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  @Put(':id/avatar')
+  @UseGuards(AuthGuard)
+  setAvatar(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ProfileAvatarInput,
+  ) {
+    return this.selfService.setAvatar(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  @Put(':id/staff-details')
+  @UseGuards(AuthGuard)
+  saveStaffDetails(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: StaffProfileSaveInput,
+  ) {
+    return this.selfService.saveStaffDetails(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  @Put(':id/child-details')
+  @UseGuards(AuthGuard)
+  saveChildDetails(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ChildProfileSaveInput,
+  ) {
+    return this.selfService.saveChildDetails(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
+
+  @Put(':id/educator-details')
+  @UseGuards(AuthGuard)
+  saveEducatorDetails(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: EducatorProfileSaveInput,
+  ) {
+    return this.selfService.saveEducatorDetails(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
 
   @Get('location-hint')
   @UseGuards(AuthGuard)

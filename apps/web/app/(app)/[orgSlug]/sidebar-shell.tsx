@@ -1108,22 +1108,21 @@ export function SidebarShell({
     };
 
     const syncDirectMessageMemberships = async () => {
-      const { data, error } = await supabase
-        .from('channel_members')
-        .select('channel_id')
-        .eq('org_id', orgId)
-        .eq('profile_id', profileId);
-
-      if (error || !data?.length) {
+      let dmChannels: Array<{ id: string }>;
+      try {
+        dmChannels = await createApiClient(supabase).get<Array<{ id: string }>>(
+          '/channels/dms',
+          { orgId, profileId, accountId },
+        );
+      } catch {
+        return;
+      }
+      if (!dmChannels.length) {
         return;
       }
 
       const candidateChannelIds = Array.from(
-        new Set(
-          data
-            .map((row: { channel_id?: string | null }) => row.channel_id ?? null)
-            .filter((value): value is string => Boolean(value)),
-        ),
+        new Set(dmChannels.map((row) => row.id).filter(Boolean)),
       );
 
       await Promise.all(
@@ -1470,20 +1469,13 @@ export function SidebarShell({
       bio?: string | null;
     }) => {
       try {
-        const { error } = await supabase
-          .from('profiles')
-          .update({
-            display_name: input.displayName,
-            first_name: input.firstName,
-            last_name: input.lastName,
-            bio: input.bio ?? null,
-          })
-          .eq('id', input.profileId)
-          .eq('org_id', input.orgId);
-
-        if (error) {
-          throw error;
-        }
+        await createApiClient(supabase).put(`/profiles/${input.profileId}/basics`, {
+          orgId: input.orgId,
+          displayName: input.displayName,
+          firstName: input.firstName,
+          lastName: input.lastName,
+          bio: input.bio ?? null,
+        });
 
         setSidebarData((prev) => {
           const profile = prev.user.profile;
@@ -1552,17 +1544,10 @@ export function SidebarShell({
 
   const handleChildThemeSave = React.useCallback(
     async (input: { profileId: string; orgId: string; themeKey: ThemeKey }) => {
-      const { error } = await supabase
-        .from('profiles')
-        .update({
-          ui_theme_key: input.themeKey,
-        })
-        .eq('id', input.profileId)
-        .eq('org_id', input.orgId);
-
-      if (error) {
-        throw error;
-      }
+      await createApiClient(supabase).put(`/profiles/${input.profileId}/preferences`, {
+        orgId: input.orgId,
+        themeKey: input.themeKey,
+      });
 
       setSidebarData((prev) => {
         const profile = prev.user.profile;
@@ -1609,43 +1594,10 @@ export function SidebarShell({
         const specialties = normalizeList(input.specialties);
         const normalizedAvailability = input.weeklyAvailability ?? null;
 
-        const { error } = await supabase.from('staff_profiles').upsert(
-          {
-            profile_id: input.profileId,
-            org_id: input.orgId,
-            department: input.department ?? null,
-            job_title: input.jobTitle ?? null,
-            weekly_availability: normalizedAvailability,
-          },
-          { onConflict: 'profile_id' },
+        await createApiClient(supabase).put(
+          `/profiles/${input.profileId}/staff-details`,
+          input,
         );
-        if (error) {
-          throw error;
-        }
-
-        const { error: deleteSpecialtiesError } = await supabase
-          .from('staff_profile_specialties')
-          .delete()
-          .eq('profile_id', input.profileId)
-          .eq('org_id', input.orgId);
-        if (deleteSpecialtiesError) {
-          throw deleteSpecialtiesError;
-        }
-
-        if (specialties.length > 0) {
-          const { error: insertSpecialtiesError } = await supabase
-            .from('staff_profile_specialties')
-            .insert(
-              specialties.map((specialty) => ({
-                org_id: input.orgId,
-                profile_id: input.profileId,
-                specialty,
-              })),
-            );
-          if (insertSpecialtiesError) {
-            throw insertSpecialtiesError;
-          }
-        }
 
         setSidebarData((prev) => {
           const profile = prev.user.profile;
@@ -1679,47 +1631,11 @@ export function SidebarShell({
   const handleChildProfileSave = React.useCallback(
     async (input: ChildProfileSaveInput) => {
       try {
-        const childPayload = {
-          profile_id: input.profileId,
-          org_id: input.orgId,
-          birth_year: input.birthYear ?? null,
-          school_name: input.schoolName ?? null,
-          school_year: input.schoolYear ?? null,
-          confidence_level: input.confidenceLevel ?? null,
-          interests: input.interests ?? [],
-          strengths: input.strengths ?? [],
-          learning_preferences: input.learningPreferences ?? [],
-          motivation_styles: input.motivationStyles ?? [],
-          communication_styles: input.communicationStyles ?? [],
-        };
-
-        const { error: childError } = await supabase
-          .from('child_profiles')
-          .upsert(childPayload, { onConflict: 'profile_id' });
-
-        if (childError) {
-          throw childError;
-        }
-
         const gradeId = input.gradeId ?? input.gradeLabel;
-        if (!gradeId) {
-          throw new Error('Grade level is required.');
-        }
-
-        const gradePayload = {
-          profile_id: input.profileId,
-          org_id: input.orgId,
-          grade_id: gradeId,
-          grade_label: input.gradeLabel ?? gradeId,
-        };
-
-        const { error: gradeError } = await supabase
-          .from('child_profile_grade_level')
-          .upsert(gradePayload, { onConflict: 'org_id,profile_id' });
-
-        if (gradeError) {
-          throw gradeError;
-        }
+        await createApiClient(supabase).put(
+          `/profiles/${input.profileId}/child-details`,
+          input,
+        );
 
         setSidebarData((prev) => {
           const profile = prev.user.profile;
@@ -1799,109 +1715,10 @@ export function SidebarShell({
           featured_video_intro_url: input.featuredVideoIntroUrl ?? null,
         };
 
-        const { error: educatorError } = await supabase
-          .from('educator_profiles')
-          .upsert(educatorPayload, { onConflict: 'profile_id' });
-        if (educatorError) {
-          throw educatorError;
-        }
-
-        const deleteSubjects = await supabase
-          .from('educator_profile_subjects')
-          .delete()
-          .eq('org_id', input.orgId)
-          .eq('profile_id', input.profileId);
-        if (deleteSubjects.error) {
-          throw deleteSubjects.error;
-        }
-
-        if (subjects.length) {
-          const { error: insertSubjectsError } = await supabase
-            .from('educator_profile_subjects')
-            .insert(
-              subjects.map((subject) => ({
-                org_id: input.orgId,
-                profile_id: input.profileId,
-                subject,
-              })),
-            );
-          if (insertSubjectsError) {
-            throw insertSubjectsError;
-          }
-        }
-
-        const deleteGrades = await supabase
-          .from('educator_profile_grade_levels')
-          .delete()
-          .eq('org_id', input.orgId)
-          .eq('profile_id', input.profileId);
-        if (deleteGrades.error) {
-          throw deleteGrades.error;
-        }
-
-        if (uniqueGrades.length) {
-          const { error: gradeError } = await supabase
-            .from('educator_profile_grade_levels')
-            .insert(
-              uniqueGrades.map((grade) => ({
-                org_id: input.orgId,
-                profile_id: input.profileId,
-                grade_id: grade.gradeId,
-                grade_label: grade.gradeLabel,
-              })),
-            );
-          if (gradeError) {
-            throw gradeError;
-          }
-        }
-
-        const deleteCurriculum = await supabase
-          .from('educator_profile_curriculum_tags')
-          .delete()
-          .eq('org_id', input.orgId)
-          .eq('profile_id', input.profileId);
-        if (deleteCurriculum.error) {
-          throw deleteCurriculum.error;
-        }
-
-        if (curriculumTags.length) {
-          const { error: curriculumError } = await supabase
-            .from('educator_profile_curriculum_tags')
-            .insert(
-              curriculumTags.map((tag) => ({
-                org_id: input.orgId,
-                profile_id: input.profileId,
-                tag,
-              })),
-            );
-          if (curriculumError) {
-            throw curriculumError;
-          }
-        }
-
-        const deleteBadges = await supabase
-          .from('educator_profile_badges')
-          .delete()
-          .eq('org_id', input.orgId)
-          .eq('profile_id', input.profileId);
-        if (deleteBadges.error) {
-          throw deleteBadges.error;
-        }
-
-        if (badges.length) {
-          const { error: badgesError } = await supabase
-            .from('educator_profile_badges')
-            .insert(
-              badges.map((badge) => ({
-                org_id: input.orgId,
-                profile_id: input.profileId,
-                badge,
-              })),
-            );
-          if (badgesError) {
-            throw badgesError;
-          }
-        }
+        await createApiClient(supabase).put(
+          `/profiles/${input.profileId}/educator-details`,
+          { ...input, payRequest: undefined },
+        );
 
         // ADR-026 step 2c: the pay asked for at sign-up goes to staff for approval.
         if (input.payRequest) {
@@ -2111,39 +1928,13 @@ export function SidebarShell({
       preferredContactChannels?: string[] | null;
     }) => {
       try {
-        const updates: Record<string, string | boolean | string[] | null | undefined> =
-          {};
-        const now = new Date().toISOString();
-
-        if (input.phoneE164 !== undefined) {
-          updates.phone_e164 = input.phoneE164;
-        }
-        if (input.whatsappE164 !== undefined) {
-          updates.whatsapp_e164 = input.whatsappE164;
-        }
-        if (input.phoneVerified !== undefined) {
-          updates.phone_verified = input.phoneVerified;
-          updates.phone_verified_at = input.phoneVerified ? now : null;
-        }
-        if (input.whatsappVerified !== undefined) {
-          updates.whatsapp_verified = input.whatsappVerified;
-          updates.whatsapp_verified_at = input.whatsappVerified ? now : null;
-        }
-        if (input.preferredContactChannels !== undefined) {
-          updates.preferred_contact_channels = normalizeContactChannels(
-            input.preferredContactChannels,
-          );
-        }
-
-        const { error } = await supabase
-          .from('accounts')
-          .update(updates)
-          .eq('id', input.accountId)
-          .eq('org_id', input.orgId);
-
-        if (error) {
-          throw error;
-        }
+        // The API never sets the verified flags: only verification does.
+        await createApiClient(supabase).put(`/accounts/${input.accountId}/contacts`, {
+          orgId: input.orgId,
+          phoneE164: input.phoneE164,
+          whatsappE164: input.whatsappE164,
+          preferredContactChannels: input.preferredContactChannels,
+        });
 
         setSidebarData((prev) => ({
           ...prev,
@@ -2162,26 +1953,6 @@ export function SidebarShell({
                       input.whatsappE164 !== undefined
                         ? input.whatsappE164
                         : prev.user.account.contacts.whatsappE164,
-                    phoneVerified:
-                      input.phoneVerified !== undefined
-                        ? input.phoneVerified
-                        : prev.user.account.contacts.phoneVerified,
-                    phoneVerifiedAt:
-                      input.phoneVerified !== undefined
-                        ? input.phoneVerified
-                          ? now
-                          : null
-                        : prev.user.account.contacts.phoneVerifiedAt,
-                    whatsappVerified:
-                      input.whatsappVerified !== undefined
-                        ? input.whatsappVerified
-                        : prev.user.account.contacts.whatsappVerified,
-                    whatsappVerifiedAt:
-                      input.whatsappVerified !== undefined
-                        ? input.whatsappVerified
-                          ? now
-                          : null
-                        : prev.user.account.contacts.whatsappVerifiedAt,
                     preferredContactChannels:
                       input.preferredContactChannels !== undefined
                         ? normalizeContactChannels(input.preferredContactChannels)
@@ -2225,30 +1996,13 @@ export function SidebarShell({
       themeKey?: string | null;
     }) => {
       try {
-        const updates: Record<string, string | string[] | null | undefined> = {};
-
-        if (input.timezone !== undefined) {
-          updates.timezone = input.timezone;
-        }
-        if (input.locale !== undefined) {
-          updates.locale = input.locale;
-        }
-        if (input.languagesSpoken !== undefined) {
-          updates.languages_spoken = input.languagesSpoken;
-        }
-        if (input.themeKey !== undefined) {
-          updates.ui_theme_key = input.themeKey;
-        }
-
-        const { error } = await supabase
-          .from('profiles')
-          .update(updates)
-          .eq('id', input.profileId)
-          .eq('org_id', input.orgId);
-
-        if (error) {
-          throw error;
-        }
+        await createApiClient(supabase).put(`/profiles/${input.profileId}/preferences`, {
+          orgId: input.orgId,
+          timezone: input.timezone,
+          locale: input.locale,
+          languagesSpoken: input.languagesSpoken,
+          themeKey: input.themeKey,
+        });
 
         setSidebarData((prev) => ({
           ...prev,
@@ -2601,20 +2355,10 @@ export function SidebarShell({
           throw new Error('Unable to create a profile photo URL.');
         }
 
-        const updatedAt = new Date().toISOString();
-        const { error: updateError } = await supabase
-          .from('profiles')
-          .update({
-            avatar_source: 'upload',
-            avatar_url: path,
-            avatar_updated_at: updatedAt,
-          })
-          .eq('id', profileId)
-          .eq('org_id', orgId);
-
-        if (updateError) {
-          throw updateError;
-        }
+        const { updatedAt } = await createApiClient(supabase).put<{ updatedAt: string }>(
+          `/profiles/${profileId}/avatar`,
+          { orgId, path },
+        );
 
         setSidebarData((prev) => ({
           ...prev,
@@ -2647,20 +2391,9 @@ export function SidebarShell({
   const handleAvatarRemove = React.useCallback(
     async (input: { profileId: string; orgId: string }) => {
       try {
-        const now = new Date().toISOString();
-        const { error } = await supabase
-          .from('profiles')
-          .update({
-            avatar_source: 'seed',
-            avatar_url: null,
-            avatar_updated_at: now,
-          })
-          .eq('id', input.profileId)
-          .eq('org_id', input.orgId);
-
-        if (error) {
-          throw error;
-        }
+        const { updatedAt: now } = await createApiClient(supabase).put<{
+          updatedAt: string;
+        }>(`/profiles/${input.profileId}/avatar`, { orgId: input.orgId, path: null });
 
         setSidebarData((prev) => ({
           ...prev,

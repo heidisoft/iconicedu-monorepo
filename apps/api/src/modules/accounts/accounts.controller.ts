@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  Param,
+  ParseUUIDPipe,
   Post,
   Put,
   Query,
@@ -12,13 +14,35 @@ import {
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import { AccountsService } from '@iconicedu/api/modules/accounts/accounts.service';
 import {
+  ProfileSelfServiceService,
+  type AccountContactsInput,
+} from '@iconicedu/api/modules/profiles/profile-self-service.service';
+import {
   extractBearerToken,
   type AuthenticatedRequest,
 } from '@iconicedu/api/lib/http/authenticated-request';
 
 @Controller('accounts')
 export class AccountsController {
-  constructor(private readonly accountsService: AccountsService) {}
+  constructor(
+    private readonly accountsService: AccountsService,
+    private readonly selfService: ProfileSelfServiceService,
+  ) {}
+
+  /** The web sidebar's contact numbers and channels (ADR-038 phase 3b). */
+  @Put(':id/contacts')
+  @UseGuards(AuthGuard)
+  saveContacts(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: AccountContactsInput,
+  ) {
+    return this.selfService.saveContacts(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body,
+    );
+  }
 
   @Get('me')
   @UseGuards(AuthGuard)

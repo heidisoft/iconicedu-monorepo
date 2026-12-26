@@ -157,10 +157,38 @@ first and were ported to the API unchanged.
 
 The baseline went from 33 files to 29.
 
+**3b, the settings people change about themselves (built).** The sidebar's saves wrote with the
+browser's session, so the API endpoints write with the caller's session too and row-level security
+still decides. The tests were written first against the web handlers' writes, as API specs: the
+sidebar is too large to render in a unit test, and a web test that read the tables would have
+needed new baseline entries.
+
+- Name and bio → `PUT /profiles/:id/basics`. Timezone, language, locale and theme (a guardian
+  setting a child's theme too) → `PUT /profiles/:id/preferences`. The photo still uploads straight
+  to storage; the profile then points at it with `PUT /profiles/:id/avatar`, which only accepts a
+  file in that profile's own avatar folder. Removing the photo sends `null`.
+- Staff, student and tutor details → `PUT /profiles/:id/staff-details`, `/child-details` and
+  `/educator-details`. Lists are replaced as before. A tutor's pay request still goes to
+  `tutorPayRequestsApi`.
+- Phone, WhatsApp and contact channels → `PUT /accounts/:id/contacts`. It never sets the verified
+  flags, which the web handler would have written if asked.
+- Finding the person's direct messages after a reconnect → `GET /channels/dms`.
+- These endpoints are separate from `PUT /profiles/:id/settings` on purpose: that one validates
+  more strictly (a display name is required, for one), and this step changes no behaviour.
+
+Questions this step found, left open:
+
+- `accounts.phone_verified` and `whatsapp_verified` are not protected by
+  `guard_account_authority_columns`, so anyone can mark their own number verified through the Data
+  API. No screen does, but the database allows it. It needs a forward migration.
+- Changing a phone number does not reset its verification.
+- Row-level security lets a tutor set their own `educator_profile_badges`, while the admin save
+  leaves badges out. Who awards badges should be decided.
+
+The baseline went from 29 files to 28.
+
 The rest of phase 3:
 
-- The tutor and staff profile details the sidebar saves (`sidebar-shell.tsx`: subjects, grades,
-  badges, tags, specialties).
 - Mobile onboarding's child and tutor details (`lib/api/onboarding/queries.ts`).
 - The dashboard class request (`lib/dashboard/class-request.ts`), joined with
   `POST /onboarding/class-request` (moved from phase 1).
