@@ -309,13 +309,17 @@ export class AuditService {
     if (!UUID_PATTERN.test(targetId)) throw new NotFoundException('Record not found');
     const access = await loadOrgAccess(authUserId, orgId);
     const permission = HISTORY_PERMISSION[target];
-    // A classroom's, also through a team that looks after it (ADR-037).
+    // A classroom's or a family's, also through a team that looks after it (ADR-037).
     const mayOpen =
       target === 'classroom'
         ? await holdsPermissionOn(authUserId, access, permission, {
             classroomId: targetId,
           })
-        : access.permissions.includes(permission);
+        : target === 'family'
+          ? await holdsPermissionOn(authUserId, access, permission, {
+              familyId: targetId,
+            })
+          : access.permissions.includes(permission);
     if (!mayOpen) {
       throw new ForbiddenException('You cannot open this record');
     }

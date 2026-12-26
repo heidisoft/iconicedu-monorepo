@@ -6,15 +6,20 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type {
+  AdminFamilyActionsVM,
+  AdminFamilyBillingSummaryVM,
   AdminFamilyChangeResult,
+  AdminFamilyDetailVM,
   AdminFamilyParticipantVM,
   AdminFamilyRowVM,
   AdminFamilyStatus,
   FamilyLinkInviteRow,
+  FamilyRelation,
 } from '@iconicedu/shared-types';
 import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import {
   assertMayHoldSomewhere,
+  holdsPermissionOn,
   inScope,
   permissionScope,
   requireOrgPermissionOn,
@@ -44,6 +49,7 @@ type LinkData = {
   family_id: string;
   guardian_account_id: string;
   child_account_id: string;
+  relation: FamilyRelation;
 };
 type AccountData = { id: string; email: string | null };
 type ProfileData = {
@@ -128,6 +134,169 @@ function child(
 }
 
 /**
+ * The rows for these families, read with the person's session, and their links.
+ * `actionsFor` says what the reader may do to each.
+ */
+async function readRows(
+  db: SessionClient,
+  orgId: string,
+  families: FamilyData[],
+  actionsFor: (familyId: string) => AdminFamilyActionsVM,
+): Promise<{ rows: AdminFamilyRowVM[]; links: LinkData[] }> {
+  const familyIds = families.map((family) => family.id);
+
+  const [links, invites] = await Promise.all([
+    byIds<LinkData>(familyIds, (ids) =>
+      db
+        .from('family_links')
+        .select('family_id, guardian_account_id, child_account_id, relation')
+        .eq('org_id', orgId)
+        .in('family_id', ids)
+        .is('deleted_at', null),
+    ),
+    byIds<InviteData>(familyIds, (ids) =>
+      db
+        .from('family_link_invites')
+        .select(
+          'id, family_id, invited_email, invited_phone_e164, invited_role, status, created_at',
+        )
+        .eq('org_id', orgId)
+        .in('family_id', ids)
+        .is('deleted_at', null)
+        .order('created_at', { ascending: false }),
+    ),
+  ]);
+
+  const accountIds = [
+    ...new Set(
+      links.flatMap((link) => [link.guardian_account_id, link.child_account_id]),
+    ),
+  ];
+  const [accounts, profiles] = await Promise.all([
+    byIds<AccountData>(accountIds, (ids) =>
+      db
+        .from('accounts')
+        .select('id, email')
+        .eq('org_id', orgId)
+        .in('id', ids)
+        .is('deleted_at', null),
+    ),
+    byIds<ProfileData>(accountIds, (ids) =>
+      db
+        .from('profiles')
+        .select(
+          'account_id, kind, display_name, first_name, last_name, avatar_url, avatar_source, ui_theme_key',
+        )
+        .eq('org_id', orgId)
+        .in('account_id', ids)
+        .is('deleted_at', null),
+    ),
+  ]);
+
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
+  const guardianProfile = new Map<string, ProfileData>();
+  const childProfile = new Map<string, ProfileData>();
+  for (const profile of profiles) {
+    const map =
+      profile.kind === 'guardian'
+        ? guardianProfile
+        : profile.kind === 'child'
+          ? childProfile
+          : null;
+    if (map && !map.has(profile.account_id)) map.set(profile.account_id, profile);
+  }
+
+  return {
+    links,
+    rows: families.map((family) => {
+      const familyLinks = links.filter((link) => link.family_id === family.id);
+      const guardians = new Map<string, AdminFamilyParticipantVM>();
+      const children = new Map<string, AdminFamilyParticipantVM>();
+      for (const link of familyLinks) {
+        const parent = link.guardian_account_id;
+        const kid = link.child_account_id;
+        guardians.set(
+          parent,
+          guardian(parent, accountById.get(parent), guardianProfile.get(parent)),
+        );
+        children.set(kid, child(kid, accountById.get(kid), childProfile.get(kid)));
+      }
+      return {
+        familyId: family.id,
+        displayName: family.display_name,
+        guardians: [...guardians.values()],
+        children: [...children.values()],
+        pendingInvites: invites
+          .filter((invite) => invite.family_id === family.id)
+          .map((invite) => ({
+            id: invite.id,
+            invitedEmail: invite.invited_email,
+            invitedPhone: invite.invited_phone_e164,
+            invitedRole: invite.invited_role,
+            status: invite.status,
+            createdAt: invite.created_at,
+          })),
+        familyLinkCount: familyLinks.length,
+        createdAt: family.created_at,
+        updatedAt: family.updated_at ?? family.created_at,
+        archivedAt: family.archived_at,
+        actions: actionsFor(family.id),
+      };
+    }),
+  };
+}
+
+/** The family's booked classes and unpaid bills, read with the service client. */
+export async function billingSummary(
+  db: ServiceClient,
+  orgId: string,
+  familyId: string,
+): Promise<AdminFamilyBillingSummaryVM> {
+  const [enrollments, accounts] = await Promise.all([
+    db
+      .from('tutoring_enrollments')
+      .select('status')
+      .eq('org_id', orgId)
+      .eq('billing_family_id', familyId)
+      .in('status', ['active', 'paused'])
+      .returns<Array<{ status: string }>>(),
+    db
+      .from('family_billing_accounts')
+      .select('id')
+      .eq('org_id', orgId)
+      .eq('family_id', familyId)
+      .returns<Array<{ id: string }>>(),
+  ]);
+  if (enrollments.error || accounts.error) {
+    throw new InternalServerErrorException('Could not load the family’s billing');
+  }
+  const statuses = (enrollments.data ?? []).map((row) => row.status);
+  const accountIds = (accounts.data ?? []).map((account) => account.id);
+  let dueDates: Array<string | null> = [];
+  if (accountIds.length) {
+    const unpaid = await db
+      .from('billing_documents')
+      .select('due_date')
+      .eq('org_id', orgId)
+      .in('billing_account_id', accountIds)
+      .neq('kind', 'credit_note')
+      .eq('status', 'issued')
+      .returns<Array<{ due_date: string | null }>>();
+    if (unpaid.error) {
+      throw new InternalServerErrorException('Could not load the family’s billing');
+    }
+    dueDates = (unpaid.data ?? []).map((bill) => bill.due_date);
+  }
+  const dated = dueDates.filter((day): day is string => Boolean(day)).sort();
+  return {
+    activeClasses: statuses.filter((status) => status === 'active').length,
+    pausedClasses: statuses.filter((status) => status === 'paused').length,
+    unpaidBills: dueDates.length,
+    nextDueDate: dated[0] ?? null,
+  };
+}
+
+/**
  * The admin Families list (ADR-038 phase 4f), in place of the web's reads. It reads
  * with the person's session, so the database shows a team member only the families
  * their teams look after (ADR-037), and other people's accounts only to admins.
@@ -160,107 +329,56 @@ export class AdminFamiliesService {
       permissionScope(authUserId, access, 'users.update', 'family'),
       permissionScope(authUserId, access, 'users.remove', 'family'),
     ]);
-    const familyIds = families.map((family) => family.id);
+    const read = await readRows(db, orgId, families, (familyId) => ({
+      rename: inScope(renameScope, familyId),
+      archive: inScope(archiveScope, familyId),
+    }));
+    return read.rows;
+  }
 
-    const [links, invites] = await Promise.all([
-      byIds<LinkData>(familyIds, (ids) =>
-        db
-          .from('family_links')
-          .select('family_id, guardian_account_id, child_account_id')
-          .eq('org_id', orgId)
-          .in('family_id', ids)
-          .is('deleted_at', null),
-      ),
-      byIds<InviteData>(familyIds, (ids) =>
-        db
-          .from('family_link_invites')
-          .select(
-            'id, family_id, invited_email, invited_phone_e164, invited_role, status, created_at',
-          )
-          .eq('org_id', orgId)
-          .in('family_id', ids)
-          .is('deleted_at', null)
-          .order('created_at', { ascending: false }),
-      ),
+  /**
+   * `GET /admin/users/:orgId/families/:familyId`: the family page (ADR-040 §1), archived
+   * or not. Read with the person's session like the list, so a family the reader may not
+   * view is not found. The billing summary needs `billing.view` on the family.
+   */
+  async detail(
+    authUserId: string,
+    token: string,
+    orgId: string,
+    familyId: string,
+  ): Promise<AdminFamilyDetailVM> {
+    const access = await loadOrgAccess(authUserId, orgId);
+    assertMayHoldSomewhere(access, 'users.view');
+    const db: SessionClient = createSupabaseSessionClient(token);
+    const families = rows<FamilyData>(
+      await db
+        .from('families')
+        .select('id, display_name, created_at, updated_at, archived_at')
+        .eq('org_id', orgId)
+        .eq('id', familyId)
+        .is('deleted_at', null),
+    );
+    if (!families.length) throw new NotFoundException('Family not found');
+
+    const target = { familyId };
+    const [rename, archive, billing] = await Promise.all([
+      holdsPermissionOn(authUserId, access, 'users.update', target),
+      holdsPermissionOn(authUserId, access, 'users.remove', target),
+      holdsPermissionOn(authUserId, access, 'billing.view', target),
     ]);
-
-    const accountIds = [
-      ...new Set(
-        links.flatMap((link) => [link.guardian_account_id, link.child_account_id]),
-      ),
-    ];
-    const [accounts, profiles] = await Promise.all([
-      byIds<AccountData>(accountIds, (ids) =>
-        db
-          .from('accounts')
-          .select('id, email')
-          .eq('org_id', orgId)
-          .in('id', ids)
-          .is('deleted_at', null),
-      ),
-      byIds<ProfileData>(accountIds, (ids) =>
-        db
-          .from('profiles')
-          .select(
-            'account_id, kind, display_name, first_name, last_name, avatar_url, avatar_source, ui_theme_key',
-          )
-          .eq('org_id', orgId)
-          .in('account_id', ids)
-          .is('deleted_at', null),
-      ),
+    const [{ rows: found, links }, summary] = await Promise.all([
+      readRows(db, orgId, families, () => ({ rename, archive })),
+      billing ? billingSummary(createSupabaseServiceClient(), orgId, familyId) : null,
     ]);
-
-    const accountById = new Map(accounts.map((account) => [account.id, account]));
-    const guardianProfile = new Map<string, ProfileData>();
-    const childProfile = new Map<string, ProfileData>();
-    for (const profile of profiles) {
-      const map =
-        profile.kind === 'guardian'
-          ? guardianProfile
-          : profile.kind === 'child'
-            ? childProfile
-            : null;
-      if (map && !map.has(profile.account_id)) map.set(profile.account_id, profile);
-    }
-
-    return families.map((family) => {
-      const familyLinks = links.filter((link) => link.family_id === family.id);
-      const guardians = new Map<string, AdminFamilyParticipantVM>();
-      const children = new Map<string, AdminFamilyParticipantVM>();
-      for (const link of familyLinks) {
-        const parent = link.guardian_account_id;
-        const kid = link.child_account_id;
-        guardians.set(
-          parent,
-          guardian(parent, accountById.get(parent), guardianProfile.get(parent)),
-        );
-        children.set(kid, child(kid, accountById.get(kid), childProfile.get(kid)));
-      }
-      return {
-        familyId: family.id,
-        displayName: family.display_name,
-        guardians: [...guardians.values()],
-        children: [...children.values()],
-        pendingInvites: invites
-          .filter((invite) => invite.family_id === family.id)
-          .map((invite) => ({
-            id: invite.id,
-            invitedEmail: invite.invited_email,
-            invitedPhone: invite.invited_phone_e164,
-            invitedRole: invite.invited_role,
-            status: invite.status,
-            createdAt: invite.created_at,
-          })),
-        familyLinkCount: familyLinks.length,
-        createdAt: family.created_at,
-        updatedAt: family.updated_at ?? family.created_at,
-        archivedAt: family.archived_at,
-        actions: {
-          rename: inScope(renameScope, family.id),
-          archive: inScope(archiveScope, family.id),
-        },
-      };
-    });
+    return {
+      ...found[0]!,
+      links: links.map((link) => ({
+        guardianId: link.guardian_account_id,
+        childId: link.child_account_id,
+        relation: link.relation,
+      })),
+      billing: summary,
+    };
   }
 
   /** `PATCH /admin/users/:orgId/families/:familyId`: needs `users.update` on the family. */

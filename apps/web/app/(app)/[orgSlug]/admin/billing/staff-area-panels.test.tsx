@@ -283,6 +283,49 @@ it('searches families by filter and opens one family’s billing', async () => {
   expect(ops.familyDetail).toHaveBeenCalledWith('family-1');
 });
 
+it('opens the family a family page linked to, first in the list (ADR-040 §1)', async () => {
+  window.history.replaceState(null, '', '/i/admin/billing/families?family=family-2');
+  const detail = (familyId: string, familyName: string) => ({
+    familyId,
+    familyName,
+    learners: [],
+    classrooms: [],
+    optionHistory: [],
+    ledger: [],
+    documents: [],
+    payments: [],
+    refunds: [],
+    summary: { familyId, classrooms: [], accounts: [], onlinePayments: false },
+  });
+  const ops = fakeOps({
+    searchFamilies: vi.fn().mockResolvedValue({
+      families: [
+        { familyId: 'family-1', familyName: 'Adams family', learnerNames: [], flags: [] },
+        {
+          familyId: 'family-2',
+          familyName: 'Rivera family',
+          learnerNames: [],
+          flags: [],
+        },
+      ],
+    }),
+    familyDetail: vi.fn((id: string) =>
+      Promise.resolve(detail(id, id === 'family-2' ? 'Rivera family' : 'Adams family')),
+    ),
+  });
+  try {
+    render(<FamiliesPanel ops={ops} />);
+    expect(await screen.findByLabelText('Rivera family billing')).toBeInTheDocument();
+    expect(ops.familyDetail).toHaveBeenCalledWith('family-2');
+    const rows = within(screen.getByRole('table', { name: 'Families' })).getAllByRole(
+      'row',
+    );
+    expect(rows[1]).toHaveTextContent('Rivera family');
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});
+
 it('moves a family and its booked classes to another currency, and says how many moved (ADR-035)', async () => {
   const currency = {
     familyId: 'family-1',

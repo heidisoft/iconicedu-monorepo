@@ -15,6 +15,7 @@ import {
 } from '@iconicedu/ui-web';
 import { Avatar, AvatarFallback, AvatarImage } from '@iconicedu/ui-web/ui/avatar';
 import { cn } from '@iconicedu/ui-web/lib/utils';
+import Link from 'next/link';
 import { UserCheck, Users } from 'lucide-react';
 import { formatCalendarDay } from '@iconicedu/utils';
 import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
@@ -33,6 +34,8 @@ import { StaffLeadCell } from '@iconicedu/web/components/admin/staff-lead-cell';
 
 type FamiliesTableProps = {
   rows: AdminFamilyRow[];
+  /** Each family's own page (ADR-040 §1): its name links there. */
+  familyHref?: (family: AdminFamilyRow) => string;
   /** Shows each family's lead, and offers its dedicated staff in the row menu. */
   onOpenStaff?: (family: AdminFamilyRow) => void;
   /** Renames a family the reader may update (ADR-040 §1). */
@@ -59,7 +62,8 @@ function getInitials(name: string) {
   return (name.trim()[0] ?? '?').toUpperCase();
 }
 
-function Member({ participant }: { participant: AdminFamilyParticipant }) {
+/** A guardian or child: avatar and name. */
+export function FamilyMember({ participant }: { participant: AdminFamilyParticipant }) {
   const name = participant.name ?? participant.label;
   const themeClass = participant.themeKey ? `theme-${participant.themeKey}` : '';
 
@@ -83,14 +87,22 @@ function Members({ people }: { people: AdminFamilyParticipant[] }) {
   return (
     <div className="flex flex-col gap-1">
       {people.map((person) => (
-        <Member key={person.id} participant={person} />
+        <FamilyMember key={person.id} participant={person} />
       ))}
     </div>
   );
 }
 
 export function FamiliesTable(props: FamiliesTableProps) {
-  const { rows, onOpenStaff, onRename, onArchive, onRestore, pendingFamilyId } = props;
+  const {
+    rows,
+    familyHref,
+    onOpenStaff,
+    onRename,
+    onArchive,
+    onRestore,
+    pendingFamilyId,
+  } = props;
   const withActions = rows.some((row) => hasRowActions(row, props));
   if (!rows.length) {
     return (
@@ -136,7 +148,16 @@ export function FamiliesTable(props: FamiliesTableProps) {
                   <Users className="size-4" aria-hidden />
                 </div>
                 <div className="flex min-w-0 flex-col">
-                  <span className="font-medium">{row.displayName}</span>
+                  {familyHref ? (
+                    <Link
+                      href={familyHref(row)}
+                      className="font-medium underline-offset-4 hover:underline"
+                    >
+                      {row.displayName}
+                    </Link>
+                  ) : (
+                    <span className="font-medium">{row.displayName}</span>
+                  )}
                   {row.archivedAt ? (
                     <span className="text-xs text-muted-foreground">
                       Archived {formatCalendarDay(row.archivedAt.slice(0, 10))}

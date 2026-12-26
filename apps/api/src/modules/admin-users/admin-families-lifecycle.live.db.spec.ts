@@ -1,4 +1,8 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
+import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
 import {
   LiveConversations,
   liveTestsEnabled,
@@ -27,6 +31,7 @@ describeLive('family life cycle (live)', () => {
   let mum: Person, kid: Person, dad: Person, kid2: Person;
   let ours: string, theirs: string;
   const families = new AdminFamiliesService();
+  let prisma: PrismaClient;
 
   const must = <T extends { error: { message: string } | null }>(result: T) => {
     if (result.error) throw new Error(result.error.message);
@@ -45,6 +50,9 @@ describeLive('family life cycle (live)', () => {
   beforeAll(async () => {
     world = new LiveConversations();
     await world.start();
+    prisma = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
+    });
     [owner, sam, mum, kid, dad, kid2] = await Promise.all([
       world.person('staff', { role: 'owner', name: 'Olive' }),
       world.person('staff', { role: 'staff', name: 'Sam' }),
@@ -97,6 +105,7 @@ describeLive('family life cycle (live)', () => {
   }, 120_000);
 
   afterAll(async () => {
+    await prisma?.$disconnect();
     await world?.stop();
   }, 60_000);
 
@@ -150,6 +159,58 @@ describeLive('family life cycle (live)', () => {
     ).toBeInstanceOf(ForbiddenException);
     expect(
       await failure(families.archive(sam.authUserId, world.orgId, ours)),
+    ).toBeInstanceOf(ForbiddenException);
+  });
+
+  it('opens the family page for a team member, without billing they may not see', async () => {
+    const page = await families.detail(sam.authUserId, sam.token, world.orgId, ours);
+    expect(page).toMatchObject({
+      familyId: ours,
+      actions: { rename: true, archive: false },
+      billing: null,
+      links: [
+        {
+          guardianId: mum.accountId,
+          childId: kid.accountId,
+          relation: expect.any(String),
+        },
+      ],
+    });
+    expect(page.guardians.map((person) => person.id)).toEqual([mum.accountId]);
+    expect(page.children.map((person) => person.id)).toEqual([kid.accountId]);
+
+    const forOwner = await families.detail(
+      owner.authUserId,
+      owner.token,
+      world.orgId,
+      ours,
+    );
+    expect(forOwner.billing).toEqual({
+      activeClasses: 0,
+      pausedClasses: 0,
+      unpaidBills: 0,
+      nextDueDate: null,
+    });
+  });
+
+  it('does not find a family the team does not look after', async () => {
+    expect(
+      await failure(families.detail(sam.authUserId, sam.token, world.orgId, theirs)),
+    ).toBeInstanceOf(NotFoundException);
+  });
+
+  it('shows the family history to a team member who looks after it, and only them', async () => {
+    const audit = new AuditService(prisma as unknown as PrismaService);
+    const history = await audit.listHistory(
+      sam.authUserId,
+      world.orgId,
+      'family',
+      ours,
+      {},
+    );
+    expect(history.events.map((event) => event.action)).toContain('family.renamed');
+    expect(
+      await failure(audit.listHistory(sam.authUserId, world.orgId, 'family', theirs, {})),
     ).toBeInstanceOf(ForbiddenException);
   });
 

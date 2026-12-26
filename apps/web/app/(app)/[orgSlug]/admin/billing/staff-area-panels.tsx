@@ -827,7 +827,16 @@ export function FamiliesPanel({ ops }: PanelProps) {
   const [query, setQuery] = useState<{ q?: string; filter?: StaffFamilyFilter }>({});
   const [families, setFamilies] = useState<StaffFamilySearchItemVM[]>();
   const [selected, setSelected] = useState<string>();
+  // `?family=` from a family's page (ADR-040 §1) opens that family first.
+  const [linked, setLinked] = useState<string>();
   const { busy, error, notice, run } = useStaffAction();
+  useEffect(() => {
+    const familyId = new URL(window.location.href).searchParams.get('family');
+    if (familyId) {
+      setLinked(familyId);
+      setSelected(familyId);
+    }
+  }, []);
   useEffect(() => {
     void run(() => ops.searchFamilies(query), {
       fallback: 'Could not search families.',
@@ -844,6 +853,12 @@ export function FamiliesPanel({ ops }: PanelProps) {
     });
   }
   const filtered = Boolean(query.q || query.filter);
+  const listed = families?.some((family) => family.familyId === linked) ?? false;
+  const shown = listed
+    ? [...families!].sort(
+        (a, b) => Number(b.familyId === linked) - Number(a.familyId === linked),
+      )
+    : families;
   return (
     <Section id="families-heading" title="Families">
       <div className="overflow-hidden rounded-xl border bg-card">
@@ -897,6 +912,11 @@ export function FamiliesPanel({ ops }: PanelProps) {
           </form>
         </div>
         <ActionStatus error={error} notice={notice} />
+        {linked && families && !listed && selected === linked ? (
+          <div className="border-b bg-muted/20 px-6 py-4">
+            <FamilyDetail ops={ops} familyId={linked} />
+          </div>
+        ) : null}
         {families && families.length === 0 ? (
           <p className="px-6 py-10 text-center text-sm text-muted-foreground">
             No families match.
@@ -916,7 +936,7 @@ export function FamiliesPanel({ ops }: PanelProps) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {families?.map((family) => {
+              {shown?.map((family) => {
                 const open = selected === family.familyId;
                 return (
                   <Fragment key={family.familyId}>

@@ -30,6 +30,7 @@ import { useFamilyActions } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users
 
 import {
   FAMILY_VIEWS,
+  familyPageHref,
   type FamilyViewId,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/family-views';
 
@@ -169,6 +170,11 @@ export function FamiliesDashboard({
             <div className={cn(loading && ADMIN_LIST_REFRESHING_CLASS)}>
               <FamiliesTable
                 rows={rows}
+                familyHref={
+                  staffOrgId
+                    ? (row) => familyPageHref(orgSlug, row.familyId, view)
+                    : undefined
+                }
                 onOpenStaff={staffOrgId ? setStaffFamily : undefined}
                 {...(staffOrgId
                   ? {

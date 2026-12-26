@@ -1,6 +1,6 @@
 # Family Life Cycle
 
-How staff rename, archive and restore families from Users → Families
+How staff open, rename, archive and restore families from Users → Families
 ([ADR-040](../decisions/040-admin-polish-no-extra-fees-and-org-add-ons.md) §1).
 
 Migration: `20261231010000_family_archive.sql`. API: `apps/api/src/modules/admin-users/admin-families.service.ts`.
@@ -21,6 +21,26 @@ family ([ADR-037](../decisions/037-teams-grant-permissions-on-what-they-look-aft
 | Change lead and team | `staff.assign` | Opens the dedicated staff editor ([Dedicated Staff](dedicated-staff.md)). Active families only. |
 | Archive              | `users.remove` | Asks first, then moves the family to Archived.                                                  |
 | Restore              | `users.remove` | Moves an archived family back to the active lists at once.                                      |
+
+## The family page
+
+A family's name in the list opens its page, `/[org]/admin/users/families/[familyId]`. The
+back link returns to the list it was opened from (`?from=`). The API answers it at
+`GET /admin/users/:orgId/families/:familyId`, read with the person's session, so a family the
+reader's teams don't look after is not found. Archived families open too.
+
+The page has three tabs:
+
+- **Family:** the guardians, the children and how each is linked to a guardian, the invites
+  sent to join the family, and, for readers with `billing.view` on the family, a billing
+  summary: active and paused classes, unpaid bills and the next due date. **Open billing**
+  goes to Billing → Families with that family open (`?family=`).
+- **Lead and team:** the dedicated staff editor, as in the row menu. Active families only.
+- **History:** the family's audit history. A team member who looks after the family can read
+  it, as with a classroom's history.
+
+Rename, Archive and Restore sit beside the heading and follow the same rules as the row
+actions below.
 
 ## What archiving does and does not do
 

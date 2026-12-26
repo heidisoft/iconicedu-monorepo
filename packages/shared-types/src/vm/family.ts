@@ -84,3 +84,26 @@ export type AdminFamilyChangeResult = {
   /** False when the family was already in the state asked for. */
   changed: boolean;
 };
+
+/** One guardian–child link in a family, and how they are related. */
+export type AdminFamilyLinkVM = {
+  guardianId: UUID;
+  childId: UUID;
+  relation: FamilyRelationVM;
+};
+
+/** A family's classes and unpaid bills, as its page sums them up (ADR-040 §1). */
+export type AdminFamilyBillingSummaryVM = {
+  activeClasses: number;
+  pausedClasses: number;
+  unpaidBills: number;
+  /** The earliest due date among the unpaid bills, YYYY-MM-DD. */
+  nextDueDate: string | null;
+};
+
+/** `GET /admin/users/:orgId/families/:familyId`: the family page (ADR-040 §1). */
+export type AdminFamilyDetailVM = AdminFamilyRowVM & {
+  links: AdminFamilyLinkVM[];
+  /** Null unless the reader holds `billing.view` on this family. */
+  billing: AdminFamilyBillingSummaryVM | null;
+};

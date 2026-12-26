@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import {
   archiveBlocker,
+  billingSummary,
   FAMILY_NAME_MAX,
   parseFamilyName,
 } from './admin-families.service';
@@ -79,5 +80,44 @@ describe('archiveBlocker', () => {
       'tutoring_enrollments',
       'family_billing_accounts',
     ]);
+  });
+});
+
+describe('billingSummary', () => {
+  it('counts booked classes and unpaid bills, with the earliest due date', async () => {
+    const { db, calls } = fakeDb({
+      tutoring_enrollments: {
+        data: [{ status: 'active' }, { status: 'active' }, { status: 'paused' }],
+      },
+      family_billing_accounts: { data: [{ id: 'usd' }, { id: 'gbp' }] },
+      billing_documents: {
+        data: [
+          { due_date: '2027-02-01' },
+          { due_date: null },
+          { due_date: '2027-01-15' },
+        ],
+      },
+    });
+    expect(await billingSummary(db, 'org', 'family')).toEqual({
+      activeClasses: 2,
+      pausedClasses: 1,
+      unpaidBills: 3,
+      nextDueDate: '2027-01-15',
+    });
+    const bills = calls.find((call) => call.table === 'billing_documents')!;
+    expect(bills.filters).toContainEqual(['eq', 'status', 'issued']);
+    expect(bills.filters).toContainEqual(['neq', 'kind', 'credit_note']);
+    expect(bills.filters).toContainEqual(['in', 'billing_account_id', ['usd', 'gbp']]);
+  });
+
+  it('reads no bills for a family with no billing account', async () => {
+    const { db, calls } = fakeDb({ family_billing_accounts: { data: [] } });
+    expect(await billingSummary(db, 'org', 'family')).toEqual({
+      activeClasses: 0,
+      pausedClasses: 0,
+      unpaidBills: 0,
+      nextDueDate: null,
+    });
+    expect(calls.map((call) => call.table)).not.toContain('billing_documents');
   });
 });

@@ -116,3 +116,11 @@ it('shows when an archived family was archived, and offers only Restore', async 
   await user.click(screen.getByRole('menuitem', { name: 'Restore' }));
   expect(onRestore).toHaveBeenCalledWith(archived);
 });
+
+it('links each family name to its page when given one', () => {
+  render(<FamiliesTable rows={[row]} familyHref={(family) => `/f/${family.familyId}`} />);
+  expect(screen.getByRole('link', { name: 'Rivera family' })).toHaveAttribute(
+    'href',
+    '/f/family-1',
+  );
+});

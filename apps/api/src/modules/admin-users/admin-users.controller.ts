@@ -74,6 +74,22 @@ export class AdminUsersController {
     );
   }
 
+  /** The family page: its people, invites, actions and billing summary (ADR-040 §1). */
+  @Get('families/:familyId')
+  @Header('Cache-Control', 'no-store')
+  familyPage(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+  ) {
+    return this.families.detail(
+      req.user.id,
+      extractBearerToken(req.headers.authorization),
+      orgId,
+      familyId,
+    );
+  }
+
   /** Renames a family (ADR-040 §1). */
   @Patch('families/:familyId')
   renameFamily(

@@ -33,6 +33,20 @@ export const FAMILY_VIEWS = {
 
 export type FamilyViewId = keyof typeof FAMILY_VIEWS;
 
+/** The view a family page was opened from (`?from=`), for its back link and menu. */
+export function resolveFamilyView(from: string | string[] | undefined): FamilyViewId {
+  const value = Array.isArray(from) ? from[0] : from;
+  return value && Object.prototype.hasOwnProperty.call(FAMILY_VIEWS, value)
+    ? (value as FamilyViewId)
+    : 'all';
+}
+
+/** A family's own page (ADR-040 §1), remembering the list it was opened from. */
+export function familyPageHref(orgSlug: string, familyId: string, from: FamilyViewId) {
+  const base = `/${orgSlug}/admin/users/families/${encodeURIComponent(familyId)}`;
+  return from === 'all' ? base : `${base}?from=${from}`;
+}
+
 export function familyListHref(orgSlug: string, view: FamilyViewId): string {
   const base = `/${orgSlug}/admin/users/families`;
   return view === 'all' ? base : `${base}/${view}`;
