@@ -17,7 +17,12 @@ import {
   type StaffAssignmentSummaryVM,
 } from '@iconicedu/shared-types';
 import { loadOrgAccess, requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
-import { requireOrgPermissionScope } from '@iconicedu/api/lib/auth/team-access';
+import {
+  inScope,
+  permissionScope,
+  requireOrgPermissionScope,
+  supportRequestsOpenTo,
+} from '@iconicedu/api/lib/auth/team-access';
 import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
@@ -142,7 +147,7 @@ export class StaffWorkService {
       throw new ForbiddenException('Staff access required');
     }
     const [work, openRequests] = await Promise.all([
-      this.assignedWork(orgId, access.accountId, access),
+      this.assignedWork(authUserId, orgId, access.accountId, access),
       this.openRequests(authUserId, orgId, access),
     ]);
     return { ...work, openRequests };
@@ -161,19 +166,37 @@ export class StaffWorkService {
       select id from public.accounts
        where id = ${accountId}::uuid and org_id = ${orgId}::uuid`;
     if (!known) throw new NotFoundException('Person not found');
-    return this.assignedWork(orgId, accountId, access);
+    return this.assignedWork(authUserId, orgId, accountId, access);
   }
 
-  /** `reader` decides what is shown, whoever the work belongs to. */
+  /**
+   * `reader` decides what is shown, whoever the work belongs to: every family and classroom
+   * when their role grants the view, only their teams' when a team does (ADR-037), and no
+   * list at all when neither does.
+   */
   private async assignedWork(
+    authUserId: string,
     orgId: string,
     accountId: string,
     reader: OrgAccessVM,
   ): Promise<StaffAssignedWorkVM> {
+    const [familyScope, classroomScope] = await Promise.all([
+      permissionScope(authUserId, reader, 'users.view', 'family'),
+      permissionScope(authUserId, reader, 'classrooms.view', 'classroom'),
+    ]);
+    const holds = (permission: 'users.view' | 'classrooms.view') =>
+      reader.permissions.includes(permission) ||
+      !!reader.teamPermissions?.includes(permission);
     const [families, classrooms, away] = await Promise.all([
-      reader.permissions.includes('users.view') ? this.families(orgId, accountId) : null,
-      reader.permissions.includes('classrooms.view')
-        ? this.classrooms(orgId, accountId, reader)
+      holds('users.view')
+        ? this.families(orgId, accountId).then((rows) =>
+            rows.filter((row) => inScope(familyScope, row.familyId)),
+          )
+        : null,
+      holds('classrooms.view')
+        ? this.classrooms(orgId, accountId, reader).then((rows) =>
+            rows.filter((row) => inScope(classroomScope, row.learningSpaceId)),
+          )
         : null,
       listAwayPeriods(this.prisma, orgId, accountId),
     ]);
@@ -300,20 +323,28 @@ export class StaffWorkService {
     orgId: string,
     access: OrgAccessVM,
   ): Promise<number | null> {
-    if (!access.permissions.includes('support.answer')) return null;
+    const fromRole = access.permissions.includes('support.answer');
+    if (!fromRole && !access.teamPermissions?.includes('support.answer')) return null;
     const enabled = await evaluateApiBooleanFlag({
       flagKey: platformFeatureFlagKeys.enableSupportQueue,
       distinctId: authUserId,
     });
     if (!enabled) return null;
-    const [row] = await this.prisma.$queryRaw<Array<{ count: number }>>`
-      select count(*)::int as count
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      select r.id
         from public.support_requests r
         join public.profiles p on p.id = r.assignee_profile_id
        where r.org_id = ${orgId}::uuid and r.status <> 'resolved'
          and p.account_id = ${access.accountId}::uuid
          and (r.category <> 'confidential'
               or ${access.permissions.includes('support.confidential')})`;
-    return row?.count ?? 0;
+    if (fromRole) return rows.length;
+    // Through a team, only the requests the queue would show them (ADR-037 step 3).
+    const open = await supportRequestsOpenTo(
+      authUserId,
+      orgId,
+      rows.map((row) => row.id),
+    );
+    return rows.filter((row) => open.has(row.id)).length;
   }
 }

@@ -216,6 +216,61 @@ describeLive('what staff look after (live)', () => {
       .eq('org_id', world.orgId);
   });
 
+  it('shows a team’s families and classrooms when the view comes from a team', async () => {
+    // Sam's role keeps no view of people, classrooms or support; a team gives them.
+    expect(
+      (
+        await world.service.from('org_builtin_role_permissions').insert({
+          org_id: world.orgId,
+          role_key: 'staff',
+          permissions: ['sessions.host'],
+        })
+      ).error,
+    ).toBeNull();
+    const { data: team, error } = await world.service
+      .from('staff_teams')
+      .insert({
+        org_id: world.orgId,
+        name: 'Pod',
+        kind: 'home',
+        permissions: ['users.view', 'classrooms.view', 'support.answer'],
+      })
+      .select('id')
+      .single<{ id: string }>();
+    expect(error).toBeNull();
+    const looksAfter = async (table: string, row: Record<string, string>) =>
+      expect(
+        (
+          await world.service
+            .from(table)
+            .insert({ org_id: world.orgId, team_id: team!.id, ...row })
+        ).error,
+      ).toBeNull();
+    await looksAfter('staff_team_members', { staff_profile_id: staff.profileId });
+    await looksAfter('staff_team_classrooms', { learning_space_id: classroom.spaceId });
+    await looksAfter('staff_team_families', { family_id: otherFamily });
+
+    // Sam leads Pat's family, which the team doesn't look after yet.
+    let mine = await work.mine(staff.authUserId, world.orgId);
+    expect(mine.families).toEqual([]);
+    expect(mine.classrooms).toEqual([
+      expect.objectContaining({ learningSpaceId: classroom.spaceId }),
+    ]);
+    // Sam's open billing question is from Pat, outside the team too.
+    expect(mine.openRequests).toBe(0);
+
+    await looksAfter('staff_team_families', { family_id: family });
+    mine = await work.mine(staff.authUserId, world.orgId);
+    expect(mine.families).toEqual([expect.objectContaining({ familyId: family })]);
+    expect(mine.openRequests).toBe(1);
+
+    await world.service.from('staff_teams').delete().eq('id', team!.id);
+    await world.service
+      .from('org_builtin_role_permissions')
+      .delete()
+      .eq('org_id', world.orgId);
+  });
+
   it('counts a suspended lead as none', async () => {
     await world.service
       .from('accounts')

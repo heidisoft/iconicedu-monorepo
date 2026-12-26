@@ -12,6 +12,8 @@ import { BillingStaffAreaService } from './billing-staff-area.service';
 import { CreditRefundsService } from './credit-refunds.service';
 import { FamilyBillingService } from './family-billing.service';
 import { TutorEarningsService } from './tutor-earnings.service';
+import { TutorInvitesService } from '@iconicedu/api/modules/booking/tutor-invites.service';
+import { TutorOptionsService } from '@iconicedu/api/modules/tutor-options/tutor-options.service';
 
 jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
@@ -221,5 +223,27 @@ describeLive('billing by team permission (live)', () => {
     await refused(
       earnings.report(sam.authUserId, world.orgId, new Date().toISOString().slice(0, 7)),
     );
+  });
+
+  it('opens a tutor’s options and invite link to the team that looks after them', async () => {
+    const db = prisma as unknown as PrismaService;
+    const options = new TutorOptionsService(db, {} as never);
+    const invites = new TutorInvitesService(db, {} as never);
+
+    const tutorOptions = await options.getTutor(
+      sam.authUserId,
+      world.orgId,
+      tia.profileId,
+    );
+    expect(tutorOptions).toMatchObject({ tutorProfileId: tia.profileId, canEdit: false });
+    await expect(
+      invites.forStaff(sam.authUserId, world.orgId, tia.profileId),
+    ).resolves.toMatchObject({ canRevoke: false });
+
+    // Not a tutor the team looks after, nor the academy's defaults; nor for Rae.
+    await refused(options.getTutor(sam.authUserId, world.orgId, tom.profileId));
+    await refused(invites.forStaff(sam.authUserId, world.orgId, tom.profileId));
+    await refused(options.getOrg(sam.authUserId, world.orgId));
+    await refused(options.getTutor(rae.authUserId, world.orgId, tia.profileId));
   });
 });

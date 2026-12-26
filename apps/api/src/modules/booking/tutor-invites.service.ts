@@ -13,6 +13,7 @@ import {
   type TutorLinkLandingVM,
 } from '@iconicedu/shared-types';
 import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
+import { holdsPermissionOn } from '@iconicedu/api/lib/auth/team-access';
 import {
   readTutorOptionRows,
   readTutorSubjects,
@@ -122,7 +123,10 @@ export class TutorInvitesService {
     return this.mine(authUserId, orgId);
   }
 
-  /** A tutor's link on their admin page: `users.view` to look, `tutors.options` to stop it. */
+  /**
+   * A tutor's link on their admin page: `users.view` to look (the role, or a team that
+   * looks after the tutor, ADR-037), `tutors.options` to stop it.
+   */
   async forStaff(
     authUserId: string,
     orgId: string,
@@ -130,7 +134,11 @@ export class TutorInvitesService {
   ): Promise<StaffTutorInviteVM> {
     const access = await loadOrgAccess(authUserId, orgId);
     const canRevoke = access.permissions.includes('tutors.options');
-    if (!canRevoke && !access.permissions.includes('users.view'))
+    if (
+      !canRevoke &&
+      !access.permissions.includes('users.view') &&
+      !(await holdsPermissionOn(authUserId, access, 'users.view', { tutorProfileId }))
+    )
       throw new ForbiddenException('View people permission required');
     await this.requireTutor(orgId, tutorProfileId);
     const [link, familiesBooked] = await Promise.all([

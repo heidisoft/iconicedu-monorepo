@@ -19,6 +19,7 @@ import {
   type TutorOptionValueVM,
 } from '@iconicedu/shared-types';
 import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
+import { holdsPermissionOn } from '@iconicedu/api/lib/auth/team-access';
 import {
   latestRuleAtScope,
   readTutorOptionRows,
@@ -50,11 +51,20 @@ export class TutorOptionsService {
     private readonly audit: AuditService,
   ) {}
 
-  /** Looking needs `tutors.options` or `users.view`; changing needs `tutors.options`. */
-  private async access(authUserId: string, orgId: string) {
+  /**
+   * Looking needs `tutors.options` or `users.view`; changing needs `tutors.options`. One
+   * tutor's options are also open to a team that looks after them (ADR-037); the
+   * academy's defaults are not.
+   */
+  private async access(authUserId: string, orgId: string, tutorProfileId?: string) {
     const access = await loadOrgAccess(authUserId, orgId);
     const canEdit = access.permissions.includes('tutors.options');
-    if (!canEdit && !access.permissions.includes('users.view'))
+    const mayLook =
+      canEdit ||
+      access.permissions.includes('users.view') ||
+      (!!tutorProfileId &&
+        (await holdsPermissionOn(authUserId, access, 'users.view', { tutorProfileId })));
+    if (!mayLook)
       throw new ForbiddenException(
         'Choose what tutors do themselves permission required',
       );
@@ -124,7 +134,7 @@ export class TutorOptionsService {
   ): Promise<TutorOptionsTutorVM> {
     const orgId = uuidOf(rawOrgId, 'orgId');
     const tutorProfileId = uuidOf(rawTutorProfileId, 'tutorProfileId');
-    const { canEdit } = await this.access(authUserId, orgId);
+    const { canEdit } = await this.access(authUserId, orgId, tutorProfileId);
     await this.requireTutor(orgId, tutorProfileId);
     const now = this.now();
     const [subjects, rows] = await Promise.all([

@@ -364,6 +364,20 @@ the service role), so this part is the API and the web app only.
   **Deliveries** only; the overview, curriculum, item bank and tests pages need the role
   (`roleOnly` in `ADMIN_PATH_PERMISSIONS`, checked by the admin route gate).
 
+**Checking it stays that way, as built.**
+
+- `apps/api/src/lib/auth/team-permission-checks.spec.ts` finds every check of a permission in use
+  on teams that names no record: `requireOrgPermission`, `requireBillingStaff` without a family or
+  tutor, and `access.permissions.includes`. Each must be listed there with why it is role-only:
+  academy-wide money (§6), booking changes that charge a family, academy-wide settings, or a role
+  fast path that the team check follows. A new one fails the test until it checks the record or
+  is listed with its reason.
+- Writing the list found three places that refused a team on its own records, now fixed. A
+  staff member's own **My work** lists the families and classrooms their teams look after, and
+  counts the open support requests a team lets them answer. A tutor's **options** and **invite
+  link** on their person page open to a team that looks after the tutor; the academy's defaults
+  stay with the role.
+
 ## Alternatives considered
 
 | Option                                               | Why rejected                                                                                                                                    |
@@ -400,7 +414,8 @@ the service role), so this part is the API and the web app only.
   paths and tests them.
 - A permission check with a target in one place and without it in another could give a team member
   an organization-wide action. `requireOrgPermission` without a target ignores teams, and a test
-  checks that every team-grantable key is only checked with a target where teams apply.
+  checks that every team-grantable key is only checked with a target where teams apply
+  (`apps/api/src/lib/auth/team-permission-checks.spec.ts`, below).
 - Many permission-bearing teams make "why can I see this" harder. The source shown in §5 answers it.
 
 ## Settled questions
