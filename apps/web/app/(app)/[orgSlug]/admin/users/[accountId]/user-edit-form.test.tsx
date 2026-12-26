@@ -319,24 +319,25 @@ describe('UserEditForm', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('adds an Access tab for staff, only when given one (ADR-037)', () => {
+  it('adds a Teams tab for staff in place of Access, only when given one (ADR-040 §5)', () => {
     const staff = { ...initialData, kind: 'staff' as const };
     const { unmount } = render(<UserEditForm orgSlug="i" initialData={staff} />);
-    expect(screen.queryByRole('tab', { name: 'Access' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Teams' })).not.toBeInTheDocument();
     unmount();
 
     render(
       <UserEditForm
         orgSlug="i"
         initialData={staff}
-        initialTab="access"
-        accessPanel={<p>From their role: Staff</p>}
+        initialTab="teams"
+        teamsPanel={<p>North pod</p>}
       />,
     );
     expect(
-      screen.getByRole('tab', { name: 'Access', selected: true }),
+      screen.getByRole('tab', { name: 'Teams', selected: true }),
     ).toBeInTheDocument();
-    expect(screen.getByText('From their role: Staff')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Access' })).not.toBeInTheDocument();
+    expect(screen.getByText('North pod')).toBeInTheDocument();
   });
 
   it('hides the staff tab when the staff profile has not been created', () => {

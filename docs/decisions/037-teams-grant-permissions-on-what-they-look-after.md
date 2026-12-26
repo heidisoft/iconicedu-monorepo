@@ -256,7 +256,9 @@ org, key, target)` (§7's target, kept apart from `requireOrgPermission`, which 
 - People with `roles.manage` see an **Access** tab on a staff member's page
   (`GET /org-roles/:orgId/members/:accountId/access`): each permission they hold, from their role
   (everywhere) or from which teams, with what each team looks after. A permission the role gives is
-  shown as the role's, even when a team gives it too.
+  shown as the role's, even when a team gives it too. **Superseded in part (2026-12-26).** The
+  page's tab became **Teams**, the teams the person is on
+  ([ADR-040](040-admin-polish-no-extra-fees-and-org-add-ons.md) §5). The endpoint is kept.
 
 **Step 3, families and people, as built.** Step 3 is built in three parts: families and the
 people in them (`users.view`, `users.update`); support (`support.answer` and the kept-to-team

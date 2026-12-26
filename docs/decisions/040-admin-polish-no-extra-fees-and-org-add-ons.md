@@ -230,7 +230,8 @@ Each step is one change, with tests, merged on its own:
    - 1b: the family page. Built 2026-12-26.
 2. Teams sub-pages (§2). Built 2026-12-26.
 3. Family prices for staff only (§3), then the tutor page tabs (§4). Built 2026-12-26.
-4. Staff page: Teams tab and "Looks after" (§5).
+4. Staff page: Teams tab and "Looks after" (§5). Built 2026-12-26. The access endpoint
+   (`GET /org-roles/:orgId/members/:accountId/access`) is kept for Settings → Roles.
 5. No extra fees (§6).
 6. Tutor earnings sections (§7).
 7. Add-ons (§8).

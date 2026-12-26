@@ -63,7 +63,7 @@ import {
   X,
   type LucideIcon,
   UserCheck,
-  KeyRound,
+  UsersRound,
 } from 'lucide-react';
 import { currencyOptionsWith, getTimezoneOptions, isEmailShape } from '@iconicedu/utils';
 import {
@@ -180,7 +180,7 @@ export type UserEditTabId =
   | 'self-service'
   | 'staff'
   | 'assignments'
-  | 'access'
+  | 'teams'
   | 'history';
 
 type TabDef = { id: UserEditTabId; label: string; icon: LucideIcon };
@@ -203,7 +203,7 @@ export function getRoleTabs(
     hasStaffProfile = false,
     hasTutorRates = false,
     hasAssignments = false,
-    hasAccess = false,
+    hasTeams = false,
     hasSelfService = false,
   } = {},
 ): TabDef[] {
@@ -224,9 +224,7 @@ export function getRoleTabs(
         ...(hasAssignments
           ? [{ id: 'assignments' as const, label: 'Looks after', icon: UserCheck }]
           : []),
-        ...(hasAccess
-          ? [{ id: 'access' as const, label: 'Access', icon: KeyRound }]
-          : []),
+        ...(hasTeams ? [{ id: 'teams' as const, label: 'Teams', icon: UsersRound }] : []),
       ];
     case 'educator':
       return hasTutorProfile
@@ -582,7 +580,7 @@ export function UserEditForm({
   readOnly = false,
   roleLocked = false,
   assignmentsPanel,
-  accessPanel,
+  teamsPanel,
   selfServicePanel,
   historyPanel,
 }: {
@@ -602,8 +600,8 @@ export function UserEditForm({
   roleLocked?: boolean;
   /** The families and classrooms this staff member looks after. */
   assignmentsPanel?: React.ReactNode;
-  /** Where this staff member's permissions come from (ADR-037); for `roles.manage`. */
-  accessPanel?: React.ReactNode;
+  /** The teams this staff member is on (ADR-040 §5). */
+  teamsPanel?: React.ReactNode;
   /** What this tutor may do themselves (ADR-032). */
   selfServicePanel?: React.ReactNode;
   /** What was done to this person and their family (ADR-031). */
@@ -623,7 +621,7 @@ export function UserEditForm({
         hasStaffProfile: Boolean(staffProfile),
         hasTutorRates: tutorRatesEnabled && Boolean(initialData.profileId),
         hasAssignments,
-        hasAccess: Boolean(accessPanel),
+        hasTeams: Boolean(teamsPanel),
         hasSelfService: Boolean(selfServicePanel),
       }),
     [
@@ -633,7 +631,7 @@ export function UserEditForm({
       tutorRatesEnabled,
       initialData.profileId,
       hasAssignments,
-      accessPanel,
+      teamsPanel,
       selfServicePanel,
     ],
   );
@@ -1626,20 +1624,20 @@ export function UserEditForm({
             <TabsContent value="assignments">
               <AdminEditorPanel
                 title="Looks after"
-                description="The families and classrooms this person leads, or is on the team for. Change them from the family or classroom."
+                description="The families and classrooms this person leads, or is on the team for. Change who looks after one from its row, or hand everything over below."
               >
                 {assignmentsPanel}
               </AdminEditorPanel>
             </TabsContent>
           ) : null}
 
-          {kind === 'staff' && accessPanel ? (
-            <TabsContent value="access">
+          {kind === 'staff' && teamsPanel ? (
+            <TabsContent value="teams">
               <AdminEditorPanel
-                title="Access"
-                description="What this person may do, and whether it comes from their role or a team. Change roles in Settings, Roles, and teams from Teams."
+                title="Teams"
+                description="The teams this person is on and what each looks after. Change a team’s members on its page; permissions are set in Settings → Roles."
               >
-                {accessPanel}
+                {teamsPanel}
               </AdminEditorPanel>
             </TabsContent>
           ) : null}

@@ -120,9 +120,10 @@ menu or its page, after a confirmation.
   page, from a classroom, family or tutor, or as the team for new families or tutors), needs every
   permission the team gives. Only owners can give billing permissions, or add people to, take people
   off or archive a team that has them. Changes are recorded as `staff_team.permissions_changed`.
-- **Where access comes from.** People with `roles.manage` see an **Access** tab on a staff member's
-  page: what they hold from their role, which holds everywhere, and what only a team gives them, with
-  a link to each team and what it looks after.
+- **Where access comes from.** A staff member's page has a **Teams** tab: the teams they are on,
+  each with what it looks after, how many members it has and, for people who manage or assign
+  teams, a link to it. What a role gives is set in **Settings → Roles**
+  ([ADR-040](../decisions/040-admin-polish-no-extra-fees-and-org-add-ons.md) §5).
 
 ### Home teams
 
@@ -233,7 +234,7 @@ assignments are in the audit log.
 | ---------------------------- | ----------------------------------------------------------------------------------------- |
 | Families and Classrooms      | A **Lead** column, and the **Mine** and **Needs a lead** views in the side menu           |
 | Staff Home (web)             | My families and classrooms, and my open support requests. Hidden with nothing assigned    |
-| A staff member's page, Users | A **Looks after** tab, with how many families and classrooms they lead                    |
+| A staff member's page, Users | A **Looks after** table: each family and classroom, lead or team, searchable by kind      |
 | Mobile Home, for staff       | **My families and classrooms**: a classroom opens its chat, a family its support requests |
 
 - **Needs a lead** includes a family or classroom whose lead can't act now, such as someone suspended.

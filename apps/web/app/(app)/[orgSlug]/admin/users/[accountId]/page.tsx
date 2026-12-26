@@ -1,10 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
-import {
-  getAdminActions,
-  hasOrgPermission,
-} from '@iconicedu/web/lib/admin/org-access.server';
+import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
 import { Badge } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 
@@ -12,7 +9,6 @@ import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_
 import type {
   AdminUserEditorResponse,
   AdminUserFamilyResponse,
-  OrgMemberAccessResponse,
 } from '@iconicedu/shared-types';
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
@@ -20,8 +16,9 @@ import { tutorOptionsApi } from '@iconicedu/web/lib/api/tutor-options';
 import { TutorInviteLink } from '@iconicedu/web/components/admin/tutor-invite-link';
 import { TutorOptionCards } from '@iconicedu/web/components/admin/tutor-option-cards';
 import { AuditEventList } from '@iconicedu/web/components/audit/audit-event-list';
-import { AssignedWorkLists } from '@iconicedu/web/components/admin/assigned-work-lists';
-import { MemberAccessSources } from '@iconicedu/web/components/admin/member-access-sources';
+import { LooksAfterTable } from '@iconicedu/web/components/admin/looks-after-table';
+import { StaffMemberTeams } from '@iconicedu/web/components/admin/staff-member-teams';
+import { staffTeamsApi } from '@iconicedu/web/lib/api/staff-teams';
 import { StaffAwayEditor } from '@iconicedu/web/components/admin/staff-away-editor';
 import { StaffHandover } from '@iconicedu/web/components/admin/staff-handover';
 import { UserEditForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/user-edit-form';
@@ -118,16 +115,10 @@ export default async function EditUserPage({
       .person(createApiClient(sessionClient), dashboardAccount.org_id, accountId)
       .catch(() => null);
   const assignedWork = kind === 'staff' ? await loadAssignedWork() : undefined;
-  // Where a staff member's permissions come from (ADR-037): only for roles.manage.
-  const memberAccess =
-    kind === 'staff' && (await hasOrgPermission(dashboardAccount.org_id, 'roles.manage'))
-      ? await createApiClient(sessionClient)
-          .get<OrgMemberAccessResponse>(
-            `/org-roles/${encodeURIComponent(orgId)}/members/${encodeURIComponent(accountId)}/access`,
-            undefined,
-            { cache: 'no-store' },
-          )
-          .catch(() => null)
+  // The teams a staff member is on (ADR-040 §5); null when they couldn't be read.
+  const staffTeams =
+    kind === 'staff'
+      ? await staffTeamsApi.list(createApiClient(sessionClient), orgId).catch(() => null)
       : undefined;
   // What this tutor may do themselves (ADR-032); null when it couldn't be read.
   const tutorOptions =
@@ -309,9 +300,15 @@ export default async function EditUserPage({
             emptyDescription="Changes to this person, their family and their billing appear here."
           />
         }
-        accessPanel={
-          memberAccess === undefined ? undefined : memberAccess ? (
-            <MemberAccessSources access={memberAccess} orgSlug={orgSlug} />
+        teamsPanel={
+          staffTeams === undefined ? undefined : staffTeams ? (
+            <StaffMemberTeams
+              teams={staffTeams.teams.filter((team) =>
+                team.members.some((member) => member.profileId === profileId),
+              )}
+              orgSlug={orgSlug}
+              canOpen={staffTeams.canManage || staffTeams.canAssign}
+            />
           ) : (
             <p role="status" className="text-sm text-muted-foreground">
               This could not be loaded. Reload the page to try again.
@@ -321,7 +318,7 @@ export default async function EditUserPage({
         assignmentsPanel={
           assignedWork === undefined ? undefined : assignedWork ? (
             <div className="flex flex-col gap-6">
-              <AssignedWorkLists work={assignedWork} orgSlug={orgSlug} />
+              <LooksAfterTable work={assignedWork} orgId={orgId} orgSlug={orgSlug} />
               {assignedWork.canAssign ? (
                 <>
                   <StaffHandover orgId={orgId} accountId={accountId} />
