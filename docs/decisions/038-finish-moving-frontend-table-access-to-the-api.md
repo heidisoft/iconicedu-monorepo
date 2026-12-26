@@ -203,10 +203,34 @@ specs pin the rows each endpoint writes.
 
 The baseline went from 28 files to 27.
 
+**3d, one class request for web and mobile (built).** The web's request (its route and
+`lib/dashboard/class-request.ts`, which wrote the channel with the service role) and the mobile one
+are now both `POST /onboarding/class-request`. The web sends the workspace and the profile the
+person is acting as, because only the web knows the family-view choice; the API checks that the
+profile is the caller's own or a linked child's. Without them the caller's account and profile
+decide, as mobile did. Specs ported both sets of tests, and a live test runs it against the
+database.
+
+Where the two differed, the joined request takes the better of each, so behaviour changes:
+
+- Mobile now reuses the family's open request channel instead of opening a new one each time, and
+  the channel hides its members tab as the web's did.
+- Staff are found by staff profile, by role and by primary role (the web's rule; mobile used only
+  the last two).
+- Subjects are checked against the org's catalog plus the standard list and "Other" (mobile
+  allowed only the standard list).
+- The request is posted through the messages service, so it notifies like any message. Mobile
+  wrote the message rows itself.
+- The message names the requested tutor, or asks staff to suggest one, on both apps. A custom
+  subject replaces "Other" in the subject list.
+- The person's account must be active, as for any message.
+- Booking's class request now sends its workspace too, so a person in two workspaces gets the
+  request in the one they are booking in.
+
+The baseline went from 27 files to 26.
+
 The rest of phase 3:
 
-- The dashboard class request (`lib/dashboard/class-request.ts`), joined with
-  `POST /onboarding/class-request` (moved from phase 1).
 - `lib/profile/queries/roles.query.ts` and `educator.query.ts`, reads and writes together, and
   the write half of `profiles.query.ts` and `accounts.query.ts`.
 

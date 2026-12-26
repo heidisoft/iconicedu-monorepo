@@ -5,6 +5,10 @@ import {
   type AuthenticatedRequest,
 } from '@iconicedu/api/lib/http/authenticated-request';
 import { parseCreateWorkspaceInput } from '@iconicedu/api/modules/onboarding/create-workspace.dto';
+import {
+  ClassRequestService,
+  type ClassRequestBody,
+} from '@iconicedu/api/modules/onboarding/class-request.service';
 import { OnboardingService } from '@iconicedu/api/modules/onboarding/onboarding.service';
 import {
   ProfileOnboardingStatusService,
@@ -16,6 +20,7 @@ export class OnboardingController {
   constructor(
     private readonly onboardingService: OnboardingService,
     private readonly profileOnboardingStatus: ProfileOnboardingStatusService,
+    private readonly classRequests: ClassRequestService,
   ) {}
 
   @Get('onboarding/status')
@@ -90,23 +95,12 @@ export class OnboardingController {
     );
   }
 
+  /** Web and mobile class requests (ADR-038 phase 3d). */
   @Post('onboarding/class-request')
   @UseGuards(AuthGuard)
-  classRequest(
-    @Req() req: AuthenticatedRequest,
-    @Body()
-    body: {
-      requestIntent?: unknown;
-      studentProfileIds?: unknown;
-      subjects?: unknown;
-      otherSubject?: unknown;
-      learningGoals?: unknown;
-      specialRequirements?: unknown;
-      preferredTutorName?: unknown;
-      tutorReferredBy?: unknown;
-    },
-  ) {
-    return this.onboardingService.submitClassRequest(
+  classRequest(@Req() req: AuthenticatedRequest, @Body() body: ClassRequestBody) {
+    return this.classRequests.submit(
+      req.user.id,
       extractBearerToken(req.headers.authorization),
       body,
     );

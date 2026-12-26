@@ -7,5 +7,6 @@ import { SubjectCatalogService } from '@iconicedu/api/modules/subject-catalog/su
   imports: [AuthModule],
   controllers: [SubjectCatalogController],
   providers: [SubjectCatalogService],
+  exports: [SubjectCatalogService],
 })
 export class SubjectCatalogModule {}

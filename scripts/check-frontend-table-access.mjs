@@ -113,6 +113,12 @@ export const API_ONLY_PATHS = new Map([
     'apps/mobile/src/lib/api/onboarding/',
     'PUT /accounts/:id/contacts, POST /accounts/:id/onboarding-complete, PUT /profiles/:id/onboarding/student, /onboarding/teaching and /educator-availability on apps/api',
   ],
+  // ADR-038 phase 3d: the dashboard class request.
+  ['apps/web/lib/dashboard/class-request', 'POST /onboarding/class-request on apps/api'],
+  [
+    'apps/web/app/api/dashboard/class-requests/',
+    'POST /onboarding/class-request on apps/api',
+  ],
 ]);
 
 function apiOnlyReplacement(filePath) {

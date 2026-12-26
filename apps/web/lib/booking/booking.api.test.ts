@@ -53,4 +53,19 @@ describe('bookingApi', () => {
       { termsVersion: 'v2' },
     );
   });
+
+  it('sends a class request for the workspace being booked in', async () => {
+    const api = { get: vi.fn(), post: vi.fn(), put: vi.fn() };
+    const request = {
+      requestIntent: 'ongoing-tutoring' as const,
+      studentProfileIds: ['learner-1'],
+      subjects: ['Math'],
+      learningGoals: '',
+    };
+    await bookingApi(api, 'org-1').requestClass(request);
+    expect(api.post).toHaveBeenCalledWith('/onboarding/class-request', {
+      ...request,
+      orgId: 'org-1',
+    });
+  });
 });

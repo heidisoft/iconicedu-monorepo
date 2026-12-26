@@ -1,25 +1,23 @@
 import { NextResponse } from 'next/server';
-import { sendTextMessageAction } from '@iconicedu/web/app/actions/messages';
 
+import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { requireAuthedUser } from '@iconicedu/web/lib/auth/requireAuthedUser';
-import {
-  buildDashboardClassRequestMessage,
-  createPrivateClassRequestChannel,
-  listClassRequestRecipientProfiles,
-  type DashboardClassRequestPayload,
-} from '@iconicedu/web/lib/dashboard/class-request';
 import { resolveEffectiveProfileForAuthUserInOrg } from '@iconicedu/web/lib/family-view/effective-profile';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
-import { buildUserProfileById } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
-import { getProfilesByIds } from '@iconicedu/web/lib/profile/queries/profiles.query';
-import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-import { getSubjectOptions } from '@iconicedu/web/lib/api/subject-catalog';
-import { isClassRequestIntent, OTHER_SUBJECT_OPTION } from '@iconicedu/shared-types';
+import { isClassRequestIntent, type ClassRequestIntent } from '@iconicedu/shared-types';
 
-const OTHER_SUBJECT = OTHER_SUBJECT_OPTION;
+type ClassRequestRoutePayload = {
+  orgSlug: string;
+  requestIntent: ClassRequestIntent;
+  studentProfileIds: string[];
+  subjects: string[];
+  otherSubject?: string | null;
+  learningGoals?: string;
+  specialRequirements?: string | null;
+};
 
-function parsePayload(body: unknown): DashboardClassRequestPayload | null {
+function parsePayload(body: unknown): ClassRequestRoutePayload | null {
   if (!body || typeof body !== 'object') {
     return null;
   }
@@ -34,7 +32,7 @@ function parsePayload(body: unknown): DashboardClassRequestPayload | null {
     ? payload.subjects.filter((subject): subject is string => typeof subject === 'string')
     : [];
   const otherSubject =
-    typeof payload.otherSubject === 'string' ? payload.otherSubject.trim() : null;
+    typeof payload.otherSubject === 'string' ? payload.otherSubject.trim() || null : null;
   const learningGoals =
     typeof payload.learningGoals === 'string' ? payload.learningGoals.trim() : '';
   const specialRequirements =
@@ -62,9 +60,13 @@ function parsePayload(body: unknown): DashboardClassRequestPayload | null {
   };
 }
 
+/**
+ * The dashboard's class request. apps/api checks it and opens the request
+ * channel (ADR-038 phase 3d); this route only adds the workspace and the
+ * profile the person is acting as, which the family-view cookie decides.
+ */
 export async function POST(request: Request) {
-  const payload = parsePayload(await request.json());
-
+  const payload = parsePayload(await request.json().catch(() => null));
   if (!payload) {
     return NextResponse.json(
       { success: false, message: 'Invalid request payload.' },
@@ -74,10 +76,8 @@ export async function POST(request: Request) {
 
   try {
     const supabase = await createSupabaseServerClient();
-    const serviceSupabase = createSupabaseServiceClient();
     const authUser = await requireAuthedUser(supabase);
     const org = await buildOrgBySlug(supabase, payload.orgSlug);
-
     if (!org) {
       return NextResponse.json(
         { success: false, message: 'Organization not found.' },
@@ -85,149 +85,31 @@ export async function POST(request: Request) {
       );
     }
 
-    // The same list the request form offers, so every option it shows is
-    // accepted here.
-    let subjectOptions: string[];
-    try {
-      subjectOptions = await getSubjectOptions(supabase, org.id);
-    } catch (error) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: error instanceof Error ? error.message : 'Failed to load subjects.',
-        },
-        { status: 500 },
-      );
-    }
-
-    const allowedSubjects = new Set([...subjectOptions, OTHER_SUBJECT]);
-    if (payload.subjects.some((subject) => !allowedSubjects.has(subject))) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Invalid subject selection.',
-        },
-        { status: 400 },
-      );
-    }
-
-    if (payload.subjects.includes(OTHER_SUBJECT) && !payload.otherSubject?.length) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Other subject is required when selecting Other.',
-        },
-        { status: 400 },
-      );
-    }
-
-    const resolution = await resolveEffectiveProfileForAuthUserInOrg(supabase, {
+    const { effectiveProfile } = await resolveEffectiveProfileForAuthUserInOrg(supabase, {
       authUserId: authUser.id,
       orgId: org.id,
     });
-    const requesterProfile = resolution.effectiveProfile;
-    if (requesterProfile.kind !== 'guardian' && requesterProfile.kind !== 'child') {
-      return NextResponse.json(
-        { success: false, message: 'Only parents and students can submit requests.' },
-        { status: 403 },
-      );
-    }
-
-    const requesterVM = await buildUserProfileById(supabase, requesterProfile.id);
-    if (!requesterVM) {
-      return NextResponse.json(
-        { success: false, message: 'Unable to load profile.' },
-        { status: 404 },
-      );
-    }
-
-    const allowedStudentIds =
-      requesterVM.kind === 'child'
-        ? new Set([requesterVM.ids.id])
-        : requesterVM.kind === 'guardian'
-          ? new Set((requesterVM.children?.items ?? []).map((child) => child.ids.id))
-          : new Set<string>();
-
-    const selectedStudentIds = Array.from(
-      new Set(payload.studentProfileIds.filter((id) => allowedStudentIds.has(id))),
-    );
-
-    if (!selectedStudentIds.length) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Select at least one valid student.',
-        },
-        { status: 400 },
-      );
-    }
-
-    const selectedStudentsResponse = await getProfilesByIds(
-      supabase,
-      org.id,
-      selectedStudentIds,
-    );
-
-    const selectedStudents = selectedStudentsResponse.data ?? [];
-    if (!selectedStudents.length) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Unable to resolve selected students.',
-        },
-        { status: 400 },
-      );
-    }
-
-    const staffProfiles = await listClassRequestRecipientProfiles({
-      supabase: serviceSupabase,
+    const result = await createApiClient(supabase).post<{
+      success: boolean;
+      channelId: string;
+    }>('/onboarding/class-request', {
       orgId: org.id,
-    });
-
-    const now = new Date();
-    const nowIso = now.toISOString();
-    const requesterName = requesterProfile.display_name?.trim() || 'Requester';
-    const topic = `Class Requests · ${requesterName}`;
-
-    const { channelId } = await createPrivateClassRequestChannel({
-      supabase: serviceSupabase,
-      orgId: org.id,
-      requesterProfile,
-      staffProfiles,
-      topic,
-      nowIso,
-    });
-
-    const messageText = buildDashboardClassRequestMessage({
-      requesterName: requesterProfile.display_name?.trim() || 'Unknown requester',
+      requesterProfileId: effectiveProfile.id,
       requestIntent: payload.requestIntent,
-      studentNames: selectedStudents
-        .map((student) => student.display_name?.trim())
-        .filter((name): name is string => Boolean(name)),
+      studentProfileIds: payload.studentProfileIds,
       subjects: payload.subjects,
       otherSubject: payload.otherSubject,
       learningGoals: payload.learningGoals,
       specialRequirements: payload.specialRequirements,
     });
-
-    await sendTextMessageAction({
-      orgId: org.id,
-      channelId,
-      senderProfileId: requesterProfile.id,
-      content: messageText,
-    });
-
-    return NextResponse.json({
-      success: true,
-      channelId,
-    });
+    return NextResponse.json(result);
   } catch (error) {
     return NextResponse.json(
       {
         success: false,
         message: error instanceof Error ? error.message : 'Unknown error',
       },
-      { status: 500 },
+      { status: error instanceof ApiHttpError ? error.status : 500 },
     );
   }
 }

@@ -34,10 +34,10 @@ export function bookingApi(api: ApiClient, orgId: string) {
      * `onboarding/class-request`); returns the request conversation.
      */
     requestClass: (input: ClassRequestPayload) =>
-      api.post<{ success: boolean; channelId: string }>(
-        '/onboarding/class-request',
-        input,
-      ),
+      api.post<{ success: boolean; channelId: string }>('/onboarding/class-request', {
+        ...input,
+        orgId,
+      }),
     /** REQ-001: sets a learner's missing grade; returns the refreshed options. */
     setLearnerGrade: (learnerProfileId: string, gradeLevel: string) =>
       api.put<BookingOptionsVM>(

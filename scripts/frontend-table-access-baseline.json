@@ -29,13 +29,6 @@
       "channel_read_state",
       "channels"
     ],
-    "apps/web/lib/dashboard/class-request.ts": [
-      "accounts",
-      "channel_members",
-      "channels",
-      "profiles",
-      "user_roles"
-    ],
     "apps/web/lib/family/queries/families.query.ts": [
       "families",
       "family_link_invites",
