@@ -229,19 +229,14 @@ Where the two differed, the joined request takes the better of each, so behaviou
 
 The baseline went from 27 files to 26.
 
-**3e, the remaining writes (in progress).** A tutor saving their availability in the sidebar now
+**3e, a tutor's availability (built).** A tutor saving their availability in the sidebar now
 calls `PUT /profiles/:id/educator-availability` (from 3c), which returns what was saved. The web
 action checked the org against the person's first account; the endpoint uses the caller's session
 instead, so row-level security decides, as it did for mobile.
 
-Still to move in phase 3:
-
-- The writes made while signing in and choosing a profile: `getOrCreateAccount` and
-  `api/accounts/activate` (create and link the account, set its status), `add-persona` and
-  `switch-active-persona` (create a profile, set the active one), and the profile and avatar
-  repairs `buildSidebarUser` makes while it renders.
-- `roles.query.ts` (`getUserRoles`, read by the admin guards, the home page and the builders) and
-  the reads left in `educator.query.ts`.
+Phase 3 ends here. The writes left were the ones made while signing in and choosing a profile, and
+the helpers phase 4 replaces rather than ports, so they moved to phase 4: porting them now would
+mean changing the riskiest path twice.
 
 **Phase 4, one endpoint for the signed-in user.**
 
@@ -252,7 +247,13 @@ Still to move in phase 3:
 - It replaces the helpers behind `lib/sidebar/user/buildSidebarUser.ts`, so they are not ported
   one by one: `accounts.query.ts`, `profiles.query.ts`, `active-profile.query.ts`,
   `child.query.ts`, `guardian.query.ts`, `staff.query.ts`, `presence.query.ts` and
-  `org.query.ts` (the role and tutor helpers go in phase 3, with their writes).
+  `org.query.ts`, with `roles.query.ts` (`getUserRoles`, also read by the admin guards and the
+  home page) and the reads left in `educator.query.ts`.
+- The writes made while signing in and choosing a profile move with it: `getOrCreateAccount` and
+  `api/accounts/activate` (create and link the account, set its status), `add-persona` and
+  `switch-active-persona` (create a profile, set the active one), and the profile and avatar
+  repairs `buildSidebarUser` makes while it renders. These become API calls made once, at sign-in
+  or on the person's choice, not side effects of rendering the sidebar.
 - The family reads moved from phase 2 go with it: `families.query.ts`,
   `family-link-invites.query.ts` and what is left of `invite.query.ts`.
 - The remaining importers of `accounts.query.ts` and `profiles.query.ts` then move to existing
