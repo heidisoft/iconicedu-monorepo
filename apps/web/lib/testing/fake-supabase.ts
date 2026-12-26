@@ -141,6 +141,30 @@ export function createFakeSupabase(seed: Record<string, Row[]> = {}): FakeSupaba
         filters.push((row) => (row[key] ?? null) === value),
         query
       ),
+      match: (subset: Row) => (
+        filters.push((row) => Object.entries(subset).every(([k, v]) => row[k] === v)),
+        query
+      ),
+      // Only `not(key, 'is', null)`, the form this codebase uses.
+      not: (key: string, operator: string, value: unknown) => {
+        if (operator !== 'is' || value !== null) {
+          throw new Error(`fake-supabase: not(${key}, ${operator}) is not supported`);
+        }
+        filters.push((row) => (row[key] ?? null) !== null);
+        return query;
+      },
+      // Only `a.eq.x,b.eq.y` (any of the equalities).
+      or: (expression: string) => {
+        const terms = expression.split(',').map((term) => {
+          const [key, operator, ...rest] = term.split('.');
+          if (operator !== 'eq') {
+            throw new Error(`fake-supabase: or(${term}) is not supported`);
+          }
+          return { key: key!, value: rest.join('.') };
+        });
+        filters.push((row) => terms.some(({ key, value }) => String(row[key]) === value));
+        return query;
+      },
       in: (key: string, list: unknown[]) => (
         filters.push((row) => list.includes(row[key])),
         query
