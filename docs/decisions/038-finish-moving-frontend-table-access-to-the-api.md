@@ -127,12 +127,13 @@ Changes to the original list:
 - `families.query.ts` and `family-link-invites.query.ts` read with the session, for the sidebar
   and the admin screens, so they moved to phase 4. `invite.query.ts` keeps only two session
   helpers (finding the invite for an account, and its mapper), which phase 4 also takes.
-- Step 2b, not yet built: the sign-in flow uses the service role through helpers the baseline
-  cannot see, because the table call sits in a shared query file. That covers
+- Step 2b: the sign-in flow used the service role through helpers the baseline could not see,
+  because the table call sat in a shared query file. That covered
   `app/api/accounts/login-eligibility` and `…/activate`, the `[orgSlug]/login` and
   `get-started` pages, and the organization and account lookups in
-  `lib/auth/requireAuthedUser.ts`. `lib/admin/participants.ts` also defaults to the service
-  client.
+  `lib/auth/requireAuthedUser.ts`. `lib/admin/participants.ts` also defaulted to the service
+  client. Phase 4 moved all of it (see 4e): those routes and pages now call the API, and
+  `requireAuthedUser.ts` only asks `supabase.auth` who is signed in.
 
 The phase 2 paths are API-only paths in the guard. The baseline went from 42 files to 33.
 
@@ -463,7 +464,9 @@ endpoints that return the rows web already built its views from, one call per sc
 read with the person's session as web did.
 
 That is close to the "one endpoint per table" option rejected below. The table shape is now part
-of these four endpoints' contracts, and web still turns rows into views. The boundary rule holds:
+of these six endpoints' contracts (`GET /spaces/relations`, `/spaces/by-channel/:channelId`,
+`/channels/rows`, `/channels/read-states`, `/messages/rows` and `/messages/thread-rows`), and web
+still turns rows into views. The boundary rule holds:
 web reads no table, and every read passes through the API. Moving the view building into the API
 and putting web on the same message endpoints as mobile is follow-up work. It should go to a
 GitHub issue, not be done silently. Until then, a change to those tables' columns also changes
@@ -522,6 +525,12 @@ Web uses the service role in 17 files, some of them for auth administration and 
 than tables. Phase 2 removes it from table access only. Taking `SUPABASE_SERVICE_ROLE_KEY` out of
 web's environment needs those other uses moved too. That is decided separately once phase 2 is
 done.
+
+On 2026-12-26 no web code calls the service-role client any more: `lib/supabase/service.ts` is
+referenced only by three tests that still mock it. The key is still listed for web, though: in
+the `vercel` target of `ops/env/production.env.json`, as a placeholder in the build jobs' env in
+`ci.yml`, and in `apps/web/.env.local.example`. Removing it is the separate decision this section
+names.
 
 ## Alternatives considered
 
