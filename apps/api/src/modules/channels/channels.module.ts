@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@iconicedu/api/modules/auth/auth.module';
 import { ChannelsService } from '@iconicedu/api/modules/channels/channels.service';
+import { ChannelFilesService } from '@iconicedu/api/modules/channels/channel-files.service';
 import { ChannelsController } from '@iconicedu/api/modules/channels/channels.controller';
 import { AdminChannelsController } from '@iconicedu/api/modules/channels/admin-channels.controller';
 import { AdminChannelsService } from '@iconicedu/api/modules/channels/admin-channels.service';
@@ -14,6 +15,7 @@ import { SpacesModule } from '@iconicedu/api/modules/spaces/spaces.module';
   imports: [AuthModule, ThreadsModule, SpacesModule],
   providers: [
     ChannelsService,
+    ChannelFilesService,
     GroupMessagesService,
     AdminChannelsService,
     AdminChannelWriteService,

@@ -364,6 +364,25 @@ deleted. The baseline is unchanged at 16 files: what is left of `accounts.query.
 from 16 files to 12. Two reads in `profiles.query.ts` remain, used by the message reactions and the
 live-session attendance; they move with those in phase 5.
 
+Phase 5 is built in steps too, each committed on its own.
+
+**5a, a channel's files, and the last reads in mobile (built).**
+
+- `GET /channels/:channelId/files` returns the channel's files and pictures with signed links,
+  and the pictures alone for the media panel. The person's session reads them, so the database
+  already shows a file only to those who may read its message; the API then applies the message
+  list's own rule for messages meant for named people, so files and messages agree. The web
+  channel builder, the web files route and the mobile info sheet all use it. The web route's own
+  copy of the visibility rule was removed.
+- The web download route asks `GET /channels/:channelId/membership` before signing a link.
+- `GET /channels/:channelId/meta` now returns the channel's stored display settings, so the mobile
+  info sheet knows which tabs to hide without reading `channels`.
+- `GET /accounts/:id/family-links` returns the children linked to the person's own account, for
+  the mobile family view.
+
+Mobile no longer reads any table directly, so all of `apps/mobile/` is now API-only in the
+guard. The baseline went from 12 files to 8.
+
 **Phase 5, messages, channels and classrooms.**
 
 - Messages:

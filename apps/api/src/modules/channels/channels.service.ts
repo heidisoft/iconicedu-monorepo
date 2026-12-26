@@ -71,6 +71,8 @@ type ChannelListItem = {
   icon_key?: string | null;
   themeKey?: string | null;
   messageUiThemeKey?: 'classic' | 'feed' | null;
+  /** The channel's display settings as stored, such as the info sheet's hidden tabs. */
+  ui_defaults?: unknown;
   purpose?: string | null;
   participants?: DmParticipant[];
   is_supervised?: boolean;
@@ -1501,6 +1503,7 @@ export class ChannelsService {
       icon_key: space?.icon_key ?? channel.icon_key ?? null,
       themeKey: channel.ui_theme_key ?? null,
       messageUiThemeKey: resolveMessageUiThemeKey(channel.ui_defaults) ?? 'feed',
+      ui_defaults: channel.ui_defaults ?? null,
       is_learning_space: Boolean(space),
       is_support: channel.purpose === 'support',
       student_profiles: studentProfiles,

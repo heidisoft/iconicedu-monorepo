@@ -36,6 +36,7 @@ import {
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 import type {
+  ChannelFileItemVM,
   ChannelUiTabKeyVM,
   MessageVM,
   TextMessageVM,
@@ -64,7 +65,9 @@ import {
 } from '@/lib/messages/live-session-join';
 import {
   ensureDirectMessageChannelForProfiles,
+  fetchChannelAttachments,
   fetchChannelMembers,
+  fetchChannelMetaByChannelId,
   queryKeys,
 } from '@/lib/api/queries';
 import { profileAvatarColors, profileAvatarBg } from '@/lib/profile-avatar-colors';
@@ -128,6 +131,20 @@ type FileItem = {
   createdAt: string;
   kind: 'image' | 'file';
 };
+
+/** The files apps/api lists for the channel, pictures shown as images (ADR-038 5a). */
+function toFileItems(files: ChannelFileItemVM[]): FileItem[] {
+  return files.map((file) => ({
+    id: file.ids.id,
+    name: file.name,
+    url: file.url,
+    storagePath: file.storagePath,
+    mimeType: file.mimeType ?? undefined,
+    size: file.size ?? undefined,
+    createdAt: file.createdAt,
+    kind: file.mimeType?.startsWith('image/') ? 'image' : 'file',
+  }));
+}
 
 function formatFileSize(bytes?: number): string {
   if (!bytes) return '';
@@ -1306,6 +1323,7 @@ export function ChannelInfoSheet({
   const joinLiveSession = useJoinLiveSession();
   const s = useMemo(() => makeStyles(colors), [colors]);
   const orgId = account?.org_id ?? '';
+  const accountId = account?.id ?? '';
   const currentProfileId =
     ((profile as Record<string, unknown> | undefined)?.id as string | undefined) ?? '';
 
@@ -1467,60 +1485,20 @@ export function ChannelInfoSheet({
 
     (async () => {
       try {
-        const [filesResult, mediaResult] = await Promise.all([
-          supabase
-            .from('channel_files')
-            .select('id, url, name, mime_type, size, created_at')
-            .eq('channel_id', channelId)
-            .is('deleted_at', null)
-            .order('created_at', { ascending: false })
-            .limit(100),
-          supabase
-            .from('channel_media')
-            .select('id, url, name, created_at')
-            .eq('channel_id', channelId)
-            .is('deleted_at', null)
-            .order('created_at', { ascending: false })
-            .limit(100),
-        ]);
-
-        const items: FileItem[] = [];
-
-        for (const f of filesResult.data ?? []) {
-          items.push({
-            id: String(f.id),
-            name: String(f.name ?? 'file'),
-            url: String(f.url),
-            storagePath: String(f.url), // url IS the storage path in this table
-            mimeType: f.mime_type ? String(f.mime_type) : undefined,
-            size: f.size ? Number(f.size) : undefined,
-            createdAt: String(f.created_at),
-            kind: 'file',
-          });
-        }
-
-        for (const m of mediaResult.data ?? []) {
-          items.push({
-            id: String(m.id),
-            name: String(m.name ?? 'image'),
-            url: String(m.url),
-            storagePath: String(m.url), // url IS the storage path in this table
-            createdAt: String(m.created_at),
-            kind: 'image',
-          });
-        }
-
-        items.sort(
-          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        // apps/api leaves out files of messages the person may not read.
+        const { files } = await fetchChannelAttachments(
+          orgId,
+          channelId,
+          currentProfileId,
         );
-        setFileItems(items);
+        setFileItems(toFileItems(files));
       } catch {
         // silently fail — empty files tab
       } finally {
         setFilesLoading(false);
       }
     })();
-  }, [visible, channelId, isDm]);
+  }, [visible, channelId, isDm, orgId, currentProfileId]);
 
   useEffect(() => {
     if (!visible || !channelId || isDm) return;
@@ -1567,23 +1545,14 @@ export function ChannelInfoSheet({
 
     (async () => {
       try {
-        const { data, error } = await supabase
-          .from('channels')
-          .select('ui_defaults')
-          .eq('id', channelId)
-          .is('deleted_at', null)
-          .maybeSingle();
-
-        if (error) {
-          throw error;
-        }
-
-        setChannelUiDefaults(parseChannelUiDefaults(data?.ui_defaults));
+        // The channel's settings come with its details from apps/api.
+        const meta = await fetchChannelMetaByChannelId(orgId, accountId, channelId);
+        setChannelUiDefaults(parseChannelUiDefaults(meta?.ui_defaults));
       } catch {
         setChannelUiDefaults({ disabledTabs: [] });
       }
     })();
-  }, [channelId, isDm, visible]);
+  }, [accountId, channelId, isDm, orgId, visible]);
 
   // Derived data for saved/members tabs (from messages prop)
   const savedItems = useMemo(() => extractSaved(messages), [messages]);
@@ -1863,6 +1832,7 @@ export function ChannelInfoSheet({
 }
 
 export const __test__ = {
+  toFileItems,
   getVisibleChannelInfoTabs,
   parseChannelUiDefaults,
   resolveNotificationControlsVisibility,

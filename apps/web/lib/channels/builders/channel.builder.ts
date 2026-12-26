@@ -17,8 +17,7 @@ import {
   getChannelsByOrg,
 } from '@iconicedu/web/lib/channels/queries/channels.query';
 import {
-  buildChannelFiles,
-  buildChannelMedia,
+  buildChannelAttachments,
   buildChannelMessages,
 } from '@iconicedu/web/lib/messages/builders/channel-messages.builder';
 import { buildThreadsByChannelId } from '@iconicedu/web/lib/messages/builders/thread.builder';
@@ -176,10 +175,12 @@ async function buildChannelsFromRows(
         limit: options.messagesLimit,
         profileId: options.profileId ?? undefined,
       });
-      const [media, files] = await Promise.all([
-        buildChannelMedia(supabase, orgId, row.id),
-        buildChannelFiles(supabase, orgId, row.id),
-      ]);
+      const { media, files } = await buildChannelAttachments(
+        supabase,
+        orgId,
+        row.id,
+        options.profileId,
+      );
       const capabilities = (capabilitiesByChannel.get(row.id) ?? []).map(
         mapChannelCapabilityRow,
       );
@@ -233,10 +234,12 @@ async function buildChannelFromRow(
     limit: options.messagesLimit,
     profileId: options.profileId ?? undefined,
   });
-  const [media, files] = await Promise.all([
-    buildChannelMedia(supabase, orgId, row.id),
-    buildChannelFiles(supabase, orgId, row.id),
-  ]);
+  const { media, files } = await buildChannelAttachments(
+    supabase,
+    orgId,
+    row.id,
+    options.profileId,
+  );
   const capabilities = (capabilitiesResponse.data ?? []).map(mapChannelCapabilityRow);
   const readStateRow = (readStatesResponse.data ?? []).find(
     (readState) => readState.channel_id === row.id,

@@ -1,7 +1,10 @@
-import type { ConversationAccessVM, DirectMessageContact } from '@iconicedu/shared-types';
+import type {
+  ChannelAttachmentsVM,
+  ConversationAccessVM,
+  DirectMessageContact,
+} from '@iconicedu/shared-types';
 import { apiGet, apiPost, apiPatch } from '@/lib/api/http-client';
 import type { NotificationConversationMode } from '@iconicedu/shared-types';
-import { supabase } from '@/lib/supabase/client';
 import type { ChannelListItem } from '@/lib/api/types';
 
 export type DirectMessageChannelOpenResult = {
@@ -216,15 +219,24 @@ export async function setConversationNotificationMode(input: {
   await apiPost('/notification-preferences/conversation-mode', input);
 }
 
-export async function fetchFamilyLinks(orgId: string, guardianAccountId: string) {
-  const { data, error } = await supabase
-    .from('family_links')
-    .select('*')
-    .eq('org_id', orgId)
-    .eq('guardian_account_id', guardianAccountId)
-    .is('deleted_at', null);
-  if (error) throw error;
-  return data ?? [];
+/** The children linked to the person's own account, from apps/api (ADR-038 5a). */
+export async function fetchFamilyLinks(_orgId: string, guardianAccountId: string) {
+  return apiGet<Array<Record<string, unknown>>>(
+    `/accounts/${guardianAccountId}/family-links`,
+  );
+}
+
+/** A channel's files and pictures the person may see (ADR-038 5a). */
+export async function fetchChannelAttachments(
+  orgId: string,
+  channelId: string,
+  profileId: string,
+): Promise<ChannelAttachmentsVM> {
+  if (!orgId || !channelId) return { files: [], media: [] };
+  return apiGet<ChannelAttachmentsVM>(`/channels/${channelId}/files`, {
+    orgId,
+    ...(profileId ? { profileId } : {}),
+  });
 }
 
 export async function fetchProfilesByAccountIds(orgId: string, accountIds: string[]) {

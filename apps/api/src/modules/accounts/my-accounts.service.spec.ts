@@ -167,3 +167,14 @@ it('refuses someone else’s account, and one with no profile', async () => {
     status: 404,
   });
 });
+
+it('lists a parent’s family links, and only on their own account (ADR-038 5a)', async () => {
+  const links = await service.familyLinks(me, 'token', 'acct-1');
+  expect(links.map((link) => link.child_account_id).sort()).toEqual([
+    'kid-acct',
+    'kid-acct-2',
+  ]);
+  await expect(service.familyLinks(me, 'token', 'other')).rejects.toMatchObject({
+    status: 403,
+  });
+});

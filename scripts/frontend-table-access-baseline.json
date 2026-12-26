@@ -1,13 +1,5 @@
 {
   "files": {
-    "apps/mobile/src/components/messages/channel-info-sheet.tsx": [
-      "channel_files",
-      "channel_media",
-      "channels"
-    ],
-    "apps/mobile/src/lib/api/channel/queries.ts": ["family_links"],
-    "apps/web/app/api/messages/channel-files/route.ts": ["messages"],
-    "apps/web/app/api/messages/file-download/route.ts": ["channel_members"],
     "apps/web/lib/admin/learning-space-update.ts": [
       "learning_space_channels",
       "learning_spaces"
@@ -27,8 +19,6 @@
       "channels"
     ],
     "apps/web/lib/messages/queries/messages.query.ts": [
-      "channel_files",
-      "channel_media",
       "channel_read_state",
       "message_audio_recording",
       "message_design_file_update",

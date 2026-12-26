@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type {
   AccountRow,
+  FamilyLinkRow,
   MyAccountVM,
   MyFamilyViewVM,
   ProfileRow,
@@ -81,6 +82,59 @@ export class MyAccountsService {
   }
 
   /** `POST /accounts/:id/family-view`: the profiles the person can be in this workspace. */
+  /**
+   * `GET /accounts/:id/family-links`: the children linked to the person's own account,
+   * read with their session (ADR-038 phase 5a), for the mobile family view.
+   */
+  async familyLinks(
+    user: { id: string },
+    token: string,
+    accountId: string,
+  ): Promise<
+    Array<
+      Pick<
+        FamilyLinkRow,
+        | 'id'
+        | 'org_id'
+        | 'family_id'
+        | 'guardian_account_id'
+        | 'child_account_id'
+        | 'relation'
+      >
+    >
+  > {
+    const supabase = createSupabaseSessionClient(token);
+    const account = check(
+      await supabase
+        .from('accounts')
+        .select('id, org_id, auth_user_id')
+        .eq('id', accountId)
+        .is('deleted_at', null)
+        .maybeSingle(),
+    ) as Pick<AccountRow, 'id' | 'org_id' | 'auth_user_id'> | null;
+    if (!account || account.auth_user_id !== user.id) {
+      throw new ForbiddenException('Not your account');
+    }
+    return (check(
+      await supabase
+        .from('family_links')
+        .select('id, org_id, family_id, guardian_account_id, child_account_id, relation')
+        .eq('org_id', account.org_id)
+        .eq('guardian_account_id', account.id)
+        .is('deleted_at', null),
+    ) ?? []) as Array<
+      Pick<
+        FamilyLinkRow,
+        | 'id'
+        | 'org_id'
+        | 'family_id'
+        | 'guardian_account_id'
+        | 'child_account_id'
+        | 'relation'
+      >
+    >;
+  }
+
   async familyView(
     user: { id: string },
     token: string,

@@ -744,7 +744,8 @@ export function groupThreadPreviewRows(input: {
  * only the requester and those who answer support now (ADR-028 §9), so the staff list
  * saved when a message was sent mustn't hide it from staff who joined since.
  */
-async function visibleMessageRows<T extends RawMessageRow>(
+/** The rows the person may read; also used for a channel's files. */
+export async function visibleMessageRows<T extends RawMessageRow>(
   rows: T[],
   profileId: string,
   options: { includeRestricted?: boolean } = {},
@@ -764,7 +765,7 @@ async function visibleMessageRows<T extends RawMessageRow>(
   });
 }
 
-async function canReviewRestrictedMessages(input: {
+export async function canReviewRestrictedMessages(input: {
   orgId: string;
   profileId: string;
 }): Promise<boolean> {

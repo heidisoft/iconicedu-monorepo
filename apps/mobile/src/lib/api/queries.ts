@@ -16,6 +16,7 @@ export {
 export {
   archiveChannel,
   fetchChannels,
+  fetchChannelAttachments,
   fetchChannelMembers,
   fetchChannelMetaByChannelId,
   fetchDirectMessageChannelMetaByChannelId,

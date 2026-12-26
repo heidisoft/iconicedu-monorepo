@@ -120,6 +120,18 @@ export class AccountsController {
    * Who the person can be in this workspace: the active profile (repaired when the
    * stored one is gone), their guardian profile and linked children (ADR-038 phase 4d).
    */
+  /** The children linked to the person's own account (ADR-038 phase 5a). */
+  @Get(':id/family-links')
+  @UseGuards(AuthGuard)
+  @Header('Cache-Control', 'no-store')
+  familyLinks(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.myAccounts.familyLinks(
+      req.user,
+      extractBearerToken(req.headers.authorization),
+      id,
+    );
+  }
+
   @Post(':id/family-view')
   @UseGuards(AuthGuard)
   @Header('Cache-Control', 'no-store')

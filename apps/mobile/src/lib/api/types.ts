@@ -37,6 +37,8 @@ export type ChannelListItem = {
   icon_key?: string | null;
   themeKey?: string | null;
   messageUiThemeKey?: 'classic' | 'feed' | null;
+  /** The channel's display settings as stored, such as the info sheet's hidden tabs. */
+  ui_defaults?: unknown;
   liveSession?: {
     enabled: boolean;
     provider: 'daily' | 'zoom' | 'jitsi' | 'custom';

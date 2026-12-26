@@ -110,6 +110,16 @@ export interface ChannelMediaItemVM {
 
 export type ChannelFileKind = 'file' | 'design-file';
 
+/**
+ * `GET /channels/:channelId/files` (ADR-038 phase 5a): the files the person may see,
+ * pictures included, newest first with signed links; and the pictures alone, with their
+ * storage paths, for the media panel.
+ */
+export interface ChannelAttachmentsVM {
+  files: ChannelFileItemVM[];
+  media: ChannelMediaItemVM[];
+}
+
 export interface ChannelFileItemVM {
   ids: Omit<IdsBaseVM, 'channelId'> & {
     channelId: UUID;

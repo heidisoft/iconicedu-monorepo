@@ -157,6 +157,20 @@ export const API_ONLY_PATHS = new Map([
     'apps/web/app/actions/switch-active-persona',
     'PUT /accounts/:id/active-profile on apps/api',
   ],
+  // ADR-038 phase 5a: channel files, and the last direct reads in mobile.
+  ['apps/mobile/', 'the typed helpers in apps/mobile/src/lib/api'],
+  [
+    'apps/web/app/api/messages/channel-files/',
+    'GET /channels/:channelId/files on apps/api',
+  ],
+  [
+    'apps/web/app/api/messages/file-download/',
+    'GET /channels/:channelId/membership on apps/api',
+  ],
+  [
+    'apps/web/lib/messages/builders/channel-messages.builder',
+    'GET /channels/:channelId/files on apps/api',
+  ],
   // ADR-038 phase 4f: the admin pages' people and families.
   ['apps/web/lib/accounts/', 'GET /accounts/mine and POST /accounts/sign-in on apps/api'],
   ['apps/web/lib/family/', 'GET /admin/users/:orgId/families on apps/api'],

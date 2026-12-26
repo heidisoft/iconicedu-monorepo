@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ChannelsService } from '@iconicedu/api/modules/channels/channels.service';
+import { ChannelFilesService } from '@iconicedu/api/modules/channels/channel-files.service';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import {
   extractBearerToken,
@@ -18,7 +19,10 @@ import {
 
 @Controller('channels')
 export class ChannelsController {
-  constructor(private readonly channelsService: ChannelsService) {}
+  constructor(
+    private readonly channelsService: ChannelsService,
+    private readonly channelFiles: ChannelFilesService,
+  ) {}
 
   @Get('dm-contacts')
   @UseGuards(AuthGuard)
@@ -189,6 +193,22 @@ export class ChannelsController {
       extractBearerToken(req.headers.authorization),
       { orgId, channelId, profileId },
     );
+  }
+
+  /** The channel's files and pictures the person may see (ADR-038 phase 5a). */
+  @Get(':channelId/files')
+  @UseGuards(AuthGuard)
+  files(
+    @Req() req: AuthenticatedRequest,
+    @Param('channelId') channelId: string,
+    @Query('orgId') orgId: string,
+    @Query('profileId') profileId: string,
+  ) {
+    return this.channelFiles.list(extractBearerToken(req.headers.authorization), {
+      orgId,
+      channelId,
+      profileId,
+    });
   }
 
   @Get(':channelId/members')

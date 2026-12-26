@@ -6,8 +6,6 @@ import type {
   MessageReactionRow,
   MessageReactionCountRow,
   MessageSaveRow,
-  ChannelFileRow,
-  ChannelMediaRow,
   ThreadParticipantRow,
   MessageTextRow,
   MessageImageRow,
@@ -50,8 +48,6 @@ import {
   MESSAGE_LINK_PREVIEW_SELECT,
   MESSAGE_AUDIO_RECORDING_SELECT,
   MESSAGE_LIVE_SESSION_STARTED_SELECT,
-  CHANNEL_FILE_SELECT,
-  CHANNEL_MEDIA_SELECT,
 } from '@iconicedu/web/lib/messages/constants/selects';
 import { CHANNEL_READ_STATE_SELECT } from '@iconicedu/web/lib/channels/constants/selects';
 
@@ -586,40 +582,4 @@ export async function getMessageLiveSessionStartedByMessageIds(
     .in('message_id', messageIds)
     .is('deleted_at', null)
     .returns<MessageLiveSessionStartedRow[]>();
-}
-
-export async function getChannelFilesByChannelIds(
-  supabase: SupabaseClient,
-  orgId: string,
-  channelIds: string[],
-) {
-  if (!channelIds.length) {
-    return { data: [] as ChannelFileRow[] };
-  }
-
-  return supabase
-    .from('channel_files')
-    .select(CHANNEL_FILE_SELECT)
-    .eq('org_id', orgId)
-    .in('channel_id', channelIds)
-    .is('deleted_at', null)
-    .returns<ChannelFileRow[]>();
-}
-
-export async function getChannelMediaByChannelIds(
-  supabase: SupabaseClient,
-  orgId: string,
-  channelIds: string[],
-) {
-  if (!channelIds.length) {
-    return { data: [] as ChannelMediaRow[] };
-  }
-
-  return supabase
-    .from('channel_media')
-    .select(CHANNEL_MEDIA_SELECT)
-    .eq('org_id', orgId)
-    .in('channel_id', channelIds)
-    .is('deleted_at', null)
-    .returns<ChannelMediaRow[]>();
 }

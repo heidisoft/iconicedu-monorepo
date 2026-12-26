@@ -21,8 +21,7 @@ vi.mock('@iconicedu/web/lib/channels/queries/channels.query', () => ({
 
 vi.mock('@iconicedu/web/lib/messages/builders/channel-messages.builder', () => ({
   buildChannelMessages: vi.fn(async () => []),
-  buildChannelMedia: vi.fn(async () => []),
-  buildChannelFiles: vi.fn(async () => []),
+  buildChannelAttachments: vi.fn(async () => ({ files: [], media: [] })),
 }));
 
 vi.mock('@iconicedu/web/lib/messages/builders/thread.builder', () => ({
