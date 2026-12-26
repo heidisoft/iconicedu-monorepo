@@ -39,6 +39,7 @@ import {
 } from '@iconicedu/shared-types';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
+import { AddOnGuard, RequiresAddOn } from '@iconicedu/api/lib/org/add-ons';
 import { GiftsService } from './gifts.service';
 
 class SendTutorGiftDto implements SendTutorGiftPayload {
@@ -84,9 +85,13 @@ class MarkGiftsPassedOnDto implements MarkGiftsPassedOnPayload {
   @IsOptional() @IsString() @Length(0, 500) note?: string;
 }
 
-/** ADR-033: families send tutors gifts; tutors thank them; staff pass gifts on with pay. */
+/**
+ * ADR-033: families send tutors gifts; tutors thank them; staff pass gifts on with pay.
+ * The Tutor gifts add-on (ADR-040 §8): every route answers 404 while it is off.
+ */
 @Controller('gifts/:orgId')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, AddOnGuard)
+@RequiresAddOn('tutor_gifts')
 export class GiftsController {
   constructor(private readonly gifts: GiftsService) {}
 

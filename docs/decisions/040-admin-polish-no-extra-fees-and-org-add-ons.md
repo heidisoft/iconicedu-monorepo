@@ -238,6 +238,10 @@ Each step is one change, with tests, merged on its own:
 6. Tutor earnings sections (§7). Built 2026-12-26: Tutor earnings, Cover-ups owed, Tutor
    payouts (with gifts owed) and Margin are separate pages in the billing menu.
 7. Add-ons (§8).
+   - 7a. Built 2026-12-26 (`20261231030000_org_add_ons.sql`): the table, Settings → Add-ons
+     (owners switch, audited), `addOns` on `/org-access/.../me`, the `AddOnGuard`, and Tutor
+     gifts enforced end to end. See [Organization Add-ons](../operations/org-add-ons.md).
+   - 7b. Dedicated staff & teams, Assessments, Community channels and Parent referrals.
 8. Tutor options layout, academy currency, tutors per currency (§9).
 9. Booking starts on a student, and the parent's mobile home (§9).
 

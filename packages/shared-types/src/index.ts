@@ -54,6 +54,7 @@ export * from './vm/lesson-changes';
 export * from './vm/lesson-tally';
 export * from './shared/offer-copy';
 export * from './vm/org-ai-settings';
+export * from './vm/org-add-ons';
 export * from './rows';
 export * from './shared/grades';
 export * from './payloads/learning-space';

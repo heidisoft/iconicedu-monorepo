@@ -225,7 +225,9 @@ it('keeps only the settings pages the person may use', () => {
       'settings.activity',
       'settings.tools',
     ]),
-  ).toEqual([['Organization', ['general', 'subjects', 'classrooms', 'messaging']]]);
+  ).toEqual([
+    ['Organization', ['general', 'add-ons', 'subjects', 'classrooms', 'messaging']],
+  ]);
   // Each settings page has its own permission.
   expect(ids(['settings.subjects', 'settings.tools'])).toEqual([
     ['Organization', ['subjects']],

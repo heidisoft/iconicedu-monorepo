@@ -5,6 +5,8 @@ import {
   POSTING_PAUSE_OPTIONS,
   TUTOR_OPTIONS,
   isTutorOptionKey,
+  isOrgAddOnKey,
+  ORG_ADD_ON_DETAILS,
   type AuditChangeVM,
   type RoleKey,
 } from '@iconicedu/shared-types';
@@ -188,6 +190,11 @@ export function describeAuditEvent(
     }
     case 'classroom_defaults.updated':
       return 'Changed the classroom defaults';
+    case 'org_add_on.changed': {
+      const addOn = String(details.addOn);
+      const label = isOrgAddOnKey(addOn) ? ORG_ADD_ON_DETAILS[addOn].label : 'an add-on';
+      return `${details.after ? 'Turned on' : 'Turned off'} ${label}`;
+    }
     case 'tutor_options.updated': {
       const option = String(details.option);
       const label = isTutorOptionKey(option)

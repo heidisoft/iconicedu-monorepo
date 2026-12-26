@@ -124,6 +124,23 @@ describe('describing other events', () => {
     expect(describeOne('profile.created', { table: 'families' })).toBe('Added a family');
   });
 
+  it('describes an add-on being switched', () => {
+    expect(
+      describeOne('org_add_on.changed', {
+        addOn: 'tutor_gifts',
+        before: false,
+        after: true,
+      }),
+    ).toBe('Turned on Tutor gifts');
+    expect(
+      describeOne('org_add_on.changed', {
+        addOn: 'assessments',
+        before: true,
+        after: false,
+      }),
+    ).toBe('Turned off Assessments');
+  });
+
   it('describes live session actions', () => {
     expect(
       describeOne('live_session.mute_participant', { targetDisplayName: 'Ana' }),

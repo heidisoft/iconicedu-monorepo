@@ -357,6 +357,15 @@ describe('OrgRolesService access by workspace slug', () => {
     expect(staff.permissions).not.toContain('roles.manage');
   });
 
+  it('says which add-ons the workspace has on (ADR-040 §8)', async () => {
+    tables.org_add_ons = [
+      { org_id: ORG, add_on: 'tutor_gifts', enabled: true },
+      { org_id: ORG, add_on: 'assessments', enabled: false },
+    ];
+    const staff = await service.meBySlug('auth-staff', 'acme');
+    expect(staff.addOns).toEqual(['tutor_gifts']);
+  });
+
   it('refuses people outside the workspace and unknown workspaces', async () => {
     await expect(service.meBySlug('auth-stranger', 'acme')).rejects.toBeInstanceOf(
       ForbiddenException,

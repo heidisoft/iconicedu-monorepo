@@ -1,4 +1,5 @@
 import type { RoleKey } from '../vm/roles';
+import type { OrgAddOnKey } from '../vm/org-add-ons';
 
 /**
  * Organization roles and permissions, modelled on Slack's owner/admin/member tiers and
@@ -794,6 +795,11 @@ export type OrgAccessVM = {
    * They open an area; the API decides record by record. Never part of `permissions`.
    */
   teamPermissions?: OrgPermissionKey[];
+  /**
+   * ADR-040 §8: the organization's add-ons that are on. Only the caller's own access
+   * (`/org-access/:orgId/me`) carries it; read it with `hasAddOn`.
+   */
+  addOns?: OrgAddOnKey[];
 };
 
 export type OrgCustomRoleVM = {

@@ -79,6 +79,7 @@ export const API_AUDIT_ACTIONS = [
   'family.renamed',
   'family.archived',
   'family.restored',
+  'org_add_on.changed',
 ] as const;
 
 export type ApiAuditAction = (typeof API_AUDIT_ACTIONS)[number];

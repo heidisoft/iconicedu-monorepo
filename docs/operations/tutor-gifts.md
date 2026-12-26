@@ -10,17 +10,19 @@ address is ever shared. Migration: `20261227150000_tutor_gifts.sql`. API:
 
 ## Switching It On
 
-Gifts have no feature flag: families who book and tutors see them as soon as web, mobile and the API
-are deployed. The academy controls them with its own setting below.
+Gifts are the **Tutor gifts** add-on ([Organization Add-ons](org-add-ons.md)): they are off until an
+owner switches them on in **Admin → Settings → Add-ons**. While it is off, the Gifts page and the
+staff panel are hidden and the gift endpoints answer 404. Payments already taken are still recorded.
 
-1. The academy needs online payments set up on its own Stripe account ([ADR-030](../decisions/030-in-page-payments-on-the-academys-own-stripe.md)).
-2. In **Admin → Billing → Tutor payouts → Gifts to tutors**, check the settings (staff with
+1. An owner switches on **Tutor gifts** in **Admin → Settings → Add-ons**.
+2. The academy needs online payments set up on its own Stripe account ([ADR-030](../decisions/030-in-page-payments-on-the-academys-own-stripe.md)).
+3. In **Admin → Billing → Tutor payouts → Gifts to tutors**, check the settings (staff with
    `billing.settings`). Gifts are on by default, so check how local tax rules
    treat gifts paid with pay first, and turn **Families may send** off until that is settled.
 
 | Setting           | Default    | Notes                                                 |
 | ----------------- | ---------- | ----------------------------------------------------- |
-| Families may send | On         | The academy's own switch.                             |
+| Families may send | On         | Within the add-on, whether families may send now.     |
 | Suggested amounts | 10, 25, 50 | One to six amounts in the academy's billing currency. |
 | Smallest, largest | 5 to 500   | A custom amount must fall in this range.              |
 

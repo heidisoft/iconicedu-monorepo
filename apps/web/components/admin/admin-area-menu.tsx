@@ -18,6 +18,7 @@ import {
   ListTree,
   MessageSquare,
   MessagesSquare,
+  Puzzle,
   Rss,
   School,
   SlidersHorizontal,
@@ -165,6 +166,12 @@ export function buildAdminAreaGroups(
                 label: 'General',
                 href: `${admin}/settings/general`,
                 icon: Settings,
+              },
+              {
+                id: 'add-ons',
+                label: 'Add-ons',
+                href: `${admin}/settings/add-ons`,
+                icon: Puzzle,
               },
             ]
           : []),

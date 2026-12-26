@@ -236,6 +236,8 @@ The student is Noah H, a Grade 5 child in guardian1's (Lura H's) family, with on
 | Completed assessment | student1                       | Noah's submitted Grade 4 check-in, scored 7 of 9                                                                                                                                                                                                                                   |
 | Family currencies    | owner, staff1, guardian2       | AUD and LKR enabled for families (GBP switched off) under Settings → Payments → Currencies. Jessica K's family is billed in AUD, so her booking quotes are in AUD. Rules in AUD and LKR on Family pricing, Math and Barbara Y's rates, and this month's AUD rate locked at US$0.65 |
 
+[`supabase/seeds/org-add-ons.sql`](../../supabase/seeds/org-add-ons.sql) switches every [add-on](../operations/org-add-ons.md) on for the local academy. Switch one off in **Admin → Settings → Add-ons** to see it hidden.
+
 Add new scenario data to `supabase/seeds/` rather than to the `seed.sql` dump. Use fixed ids and `ON CONFLICT DO NOTHING`, so a file can run twice without errors.
 
 For OTP, magic-link, invite, and password-reset testing:

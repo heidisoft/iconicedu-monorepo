@@ -199,7 +199,10 @@ describe('org layout persona flags', () => {
     buildAdminMenuSectionsMock.mockReturnValue([]);
     enableAssessmentsRunMock.mockResolvedValue(false);
     getOrgAccessMock.mockReset();
-    getOrgAccessMock.mockResolvedValue({ permissions: ['settings.signup'] });
+    getOrgAccessMock.mockResolvedValue({
+      permissions: ['settings.signup'],
+      addOns: ['tutor_gifts'],
+    });
     resolveOrgDashboardPathMock.mockResolvedValue('/iconic-academy');
   });
 
@@ -341,12 +344,49 @@ describe('org layout persona flags', () => {
     ).toMatchObject({ memberPolicies: true, permissions: ['settings.signup'] });
   });
 
-  it('does not load admin permissions for someone who is not staff', async () => {
-    await Layout({
+  it('gives no admin permissions to someone who is not staff', async () => {
+    const element = await Layout({
       children: null,
       params: Promise.resolve({ orgSlug: 'iconic-academy' }),
     });
-    expect(getOrgAccessMock).not.toHaveBeenCalled();
+    const shell = (element as React.ReactElement<{ children: React.ReactElement }>).props
+      .children;
+    const provider = (shell as React.ReactElement<{ children: React.ReactElement }>).props
+      .children;
+    expect(
+      (provider as React.ReactElement<{ value: { permissions: unknown } }>).props.value
+        .permissions,
+    ).toBeNull();
+  });
+
+  it('leaves Gifts out when the organization has the Tutor gifts add-on off', async () => {
+    resolveEffectiveProfileForAccountInOrgMock.mockResolvedValue({
+      effectiveProfile: { id: 'profile-1', account_id: 'account-1', org_id: 'org-1' },
+      guardianProfile: { id: 'profile-1' },
+      familySwitchOptions: [],
+      isViewingAsChild: false,
+      viewingAsProfileId: null,
+    });
+    loadSidebarContextMock.mockResolvedValue({
+      sidebarData: {
+        user: { profile: { ids: { id: 'profile-1', orgId: 'org-1' } } },
+        navigation: {
+          navMain: [{ title: 'Home', url: '/iconic-academy', icon: 'home' }],
+        },
+      },
+      onboardingStatus: null,
+    });
+    getOrgAccessMock.mockResolvedValue({ permissions: [], addOns: [] });
+    const element = await Layout({
+      children: null,
+      params: Promise.resolve({ orgSlug: 'iconic-academy' }),
+    });
+    const shell = (element as { props?: { children?: { props?: { data?: unknown } } } })
+      .props?.children;
+    const titles = (
+      shell?.props?.data as { navigation: { navMain: Array<{ title: string }> } }
+    ).navigation.navMain.map(({ title }) => title);
+    expect(titles).toEqual(['Home', 'Book a class', 'Billing']);
   });
 
   it('moves a student’s class requests to booking', async () => {

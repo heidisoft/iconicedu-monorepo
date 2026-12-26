@@ -65,6 +65,7 @@ Internal engineers, operators, and AI assistants.
 - [Message Reports And Moderation](operations/message-reports.md)
 - [Community Channels](operations/community-channels.md)
 - [Gifts To Tutors](operations/tutor-gifts.md)
+- [Organization Add-ons](operations/org-add-ons.md)
 - [Local Event Pipeline Testing](operations/local-event-pipeline-testing.md)
 
 ### AI Agent

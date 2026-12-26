@@ -35,6 +35,7 @@ import {
   requireOrgPermission,
   resolveAccountAccess,
 } from '@iconicedu/api/lib/auth/org-access';
+import { loadEnabledAddOns } from '@iconicedu/api/lib/org/add-ons';
 import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
@@ -131,8 +132,13 @@ function toBuiltinRoles(overrides: BuiltinRoleOverrides): OrgBuiltinRoleVM[] {
  */
 @Injectable()
 export class OrgRolesService {
-  me(authUserId: string, orgId: string) {
-    return loadOrgAccess(authUserId, orgId);
+  /** The caller's access, with the organization's add-ons that are on (ADR-040 §8). */
+  async me(authUserId: string, orgId: string): Promise<OrgAccessVM> {
+    const access = await loadOrgAccess(authUserId, orgId);
+    return {
+      ...access,
+      addOns: await loadEnabledAddOns(createSupabaseServiceClient(), orgId),
+    };
   }
 
   /**
@@ -148,7 +154,7 @@ export class OrgRolesService {
       .maybeSingle<{ id: string }>();
     if (error) fail('Could not load the organization');
     if (!data) throw new NotFoundException('Organization not found');
-    return loadOrgAccess(authUserId, data.id);
+    return this.me(authUserId, data.id);
   }
 
   async overview(authUserId: string, orgId: string): Promise<OrgRolesOverviewResponse> {

@@ -1,4 +1,4 @@
-import { openingPermissions } from '@iconicedu/shared-types';
+import { hasAddOn, openingPermissions } from '@iconicedu/shared-types';
 import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
@@ -117,8 +117,12 @@ export default async function Layout({
   const preferredCurrencyEnabled =
     Boolean(familyViewResolution.guardianProfile) &&
     !familyViewResolution.isViewingAsChild;
-  // ADR-033: gifts to tutors, for families who book and for tutors.
-  const tutorGiftsEnabled = classRequestsInBooking || teachingEnabled;
+  // The person's access and the organization's add-ons (ADR-040 §8), asked once.
+  const orgAccess = await getOrgAccess(account.org_id);
+  // ADR-033: gifts to tutors, for families who book and for tutors, when the
+  // organization has the Tutor gifts add-on on.
+  const tutorGiftsEnabled =
+    hasAddOn(orgAccess, 'tutor_gifts') && (classRequestsInBooking || teachingEnabled);
   const extraNav = [
     ...(billingEnabled
       ? [
@@ -138,7 +142,7 @@ export default async function Layout({
         ]
       : []),
     // ADR-033: families send cards and gifts, tutors read them and thank them.
-    // The academy's own switch lives in its gift settings; the page says when it is off.
+    // Within the add-on, the gift settings switch sending on or off; the page says so.
     ...(tutorGiftsEnabled
       ? [
           {
@@ -161,7 +165,7 @@ export default async function Layout({
   // Admin menus follow the person's role permissions (Settings → Roles & permissions).
   // The sidebar shows admin links to staff profiles only, so only they need asking.
   const isStaff = familyViewResolution.effectiveProfile.kind === 'staff';
-  const staffAccess = isStaff ? await getOrgAccess(account.org_id) : null;
+  const staffAccess = isStaff ? orgAccess : null;
   // With the team permissions in use, which open their areas (ADR-037).
   const adminPermissions = staffAccess ? openingPermissions(staffAccess) : null;
   const memberPoliciesEnabled = isStaff;
