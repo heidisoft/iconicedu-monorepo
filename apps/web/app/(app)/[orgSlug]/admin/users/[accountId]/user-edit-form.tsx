@@ -64,6 +64,7 @@ import {
   X,
   type LucideIcon,
   UserCheck,
+  Wallet,
   KeyRound,
 } from 'lucide-react';
 import { currencyOptionsWith, getTimezoneOptions, isEmailShape } from '@iconicedu/utils';
@@ -180,6 +181,7 @@ export type UserEditTabId =
   | 'rates'
   | 'self-service'
   | 'lessons'
+  | 'earnings'
   | 'staff'
   | 'assignments'
   | 'access'
@@ -208,6 +210,7 @@ export function getRoleTabs(
     hasAccess = false,
     hasSelfService = false,
     hasLessons = false,
+    hasEarnings = false,
   } = {},
 ): TabDef[] {
   switch (kind) {
@@ -244,6 +247,9 @@ export function getRoleTabs(
               : []),
             ...(hasLessons
               ? [{ id: 'lessons' as const, label: 'Lessons', icon: ListChecks }]
+              : []),
+            ...(hasEarnings
+              ? [{ id: 'earnings' as const, label: 'Earnings', icon: Wallet }]
               : []),
           ]
         : [];
@@ -591,6 +597,7 @@ export function UserEditForm({
   accessPanel,
   selfServicePanel,
   lessonsPanel,
+  earningsPanel,
   historyPanel,
 }: {
   orgSlug: string;
@@ -615,6 +622,8 @@ export function UserEditForm({
   selfServicePanel?: React.ReactNode;
   /** This tutor's lesson counts (ADR-032). */
   lessonsPanel?: React.ReactNode;
+  /** This tutor's pay, cover-ups and payouts (ADR-037: the role, or a team with the tutor). */
+  earningsPanel?: React.ReactNode;
   /** What was done to this person and their family (ADR-031). */
   historyPanel?: React.ReactNode;
 }) {
@@ -635,6 +644,7 @@ export function UserEditForm({
         hasAccess: Boolean(accessPanel),
         hasSelfService: Boolean(selfServicePanel),
         hasLessons: Boolean(lessonsPanel),
+        hasEarnings: Boolean(earningsPanel),
       }),
     [
       kind,
@@ -646,6 +656,7 @@ export function UserEditForm({
       accessPanel,
       selfServicePanel,
       lessonsPanel,
+      earningsPanel,
     ],
   );
   const historyTabs = React.useMemo<TabDef[]>(
@@ -1635,6 +1646,17 @@ export function UserEditForm({
 
           {kind === 'educator' && lessonsPanel ? (
             <TabsContent value="lessons">{lessonsPanel}</TabsContent>
+          ) : null}
+
+          {kind === 'educator' && earningsPanel ? (
+            <TabsContent value="earnings">
+              <AdminEditorPanel
+                title="Earnings"
+                description="Their estimated pay this month and next, cover-ups they owe and payouts recorded."
+              >
+                {earningsPanel}
+              </AdminEditorPanel>
+            </TabsContent>
           ) : null}
 
           {kind === 'staff' && assignmentsPanel ? (

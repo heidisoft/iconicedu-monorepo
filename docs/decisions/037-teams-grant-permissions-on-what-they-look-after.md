@@ -328,11 +328,14 @@ the service role), so this part is the API and the web app only.
   payment, a document's PDF and resending it, the family's currency, starting a refund, approving or
   rejecting one, recording a manual payout, and the refunds list (only the team's families). The
   family is looked up from the document, payment or refund when the call names only that.
-- Per tutor: the tutor’s rates (`GET .../tutors/:tutorProfileId/rates`), shown on their page.
+- Per tutor: the tutor’s rates (`GET .../tutors/:tutorProfileId/rates`), shown on their page,
+  and their earnings (`GET .../tutor-earnings/tutors/:tutorProfileId`, the **Earnings** tab on
+  their page, added 2026-12-25): pay, cover-ups owed and payouts. A team sees them without family
+  prices, which give away the margin; only the role sees those.
 - Organization-wide billing stays with the role: the overview, exception queue, past due, bills and
   top-ups, payments received, month end, payouts, reports, classroom activation and tools, rate
-  approvals, tutor earnings and offers, and settings. Tutor earnings stays with the role because its
-  section also loads the organization's margins and cover-ups.
+  approvals, tutor earnings and offers, and settings. The Tutor earnings section stays with the role
+  because it also loads the organization's margins and cover-ups; a team uses the tutor's page.
 - On the web, `billing.view`, `billing.operate` and `billing.refund` from a team open Billing
   (`STAFF_TEAM_ACTIVE_PERMISSION_KEYS`), but only its **Families** and **Refunds** sections (`team`
   in `billing-sections.ts`). Someone with billing only from a team starts on Families.

@@ -10,6 +10,7 @@ import type {
   TutorEarningStatus,
   TutorEarningsExportVM,
   TutorEarningsReportVM,
+  StaffTutorEarningsVM,
   TutorEarningsVM,
   TutorPayoutMethod,
   TutorPayoutVM,
@@ -49,6 +50,13 @@ export type TutorEarningsApi = ReturnType<typeof tutorEarningsApi>;
 export function staffTutorEarningsApi(api: ApiClient, orgId: string) {
   const base = `/billing/${id(orgId)}/tutor-earnings`;
   return {
+    /** One tutor's earnings, for the role or a team that looks after them (ADR-037). */
+    tutor: (tutorProfileId: string, month?: string) =>
+      api.get<StaffTutorEarningsVM>(
+        `${base}/tutors/${id(tutorProfileId)}`,
+        month ? { month } : {},
+        NO_STORE,
+      ),
     report: (month: string) =>
       api.get<TutorEarningsReportVM>(`${base}/report`, { month }, NO_STORE),
     exportPayroll: (month: string) =>

@@ -147,6 +147,18 @@ export class StaffTutorEarningsController {
     return this.earnings.report(req.user.id, orgId, query.month);
   }
 
+  /** One tutor's earnings, for the role or a team that looks after the tutor (ADR-037). */
+  @Get('tutors/:tutorProfileId')
+  @Header('Cache-Control', 'no-store')
+  tutor(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('tutorProfileId', ParseUUIDPipe) tutorProfileId: string,
+    @Query() query: OptionalMonthQuery,
+  ) {
+    return this.earnings.tutorEarnings(req.user.id, orgId, tutorProfileId, query.month);
+  }
+
   @Get('report/export')
   @Header('Cache-Control', 'no-store')
   exportPayroll(

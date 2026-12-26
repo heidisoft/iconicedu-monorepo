@@ -24,11 +24,13 @@ import type {
   TutorPayoutVM,
   TutorPayTimingOverrideVM,
   VoidTutorPayoutPayload,
+  StaffTutorEarningsVM,
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { postLedgerOperation } from './credit-ledger.repository';
 import { listScheduledOccurrences, type OccurrenceLister } from './lesson-charge.reader';
 import { requireBillingStaff } from './require-billing-staff';
+import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import {
   buildTutorEarningsPeriods,
   coverUpAmounts,
@@ -191,6 +193,43 @@ export class TutorEarningsService {
       tutorProfileId,
       // ADR-026: tutors never see what families pay; only staff do.
       periods: build(tutorProfileId, false),
+      coverUpsOwed: coverUpsOwedBy(tutorProfileId, facts.coverUps, today),
+      payouts: await this.readPayouts(orgId, { tutorProfileId }),
+    };
+  }
+
+  /**
+   * Staff: one tutor's estimated pay for the current and next month (or one month), with
+   * their cover-ups and payouts. `billing.view` from the role or from a team that looks after
+   * the tutor (ADR-037). Only the role sees family prices, which give away the margin.
+   */
+  async tutorEarnings(
+    authUserId: string,
+    orgId: string,
+    tutorProfileId: string,
+    month?: string,
+    now = new Date(),
+  ): Promise<StaffTutorEarningsVM> {
+    await requireBillingStaff(authUserId, orgId, 'billing.view', { tutorProfileId });
+    await this.requireEducatorProfile(orgId, tutorProfileId);
+    const showsFamilyPrice = (
+      await loadOrgAccess(authUserId, orgId)
+    ).permissions.includes('billing.view');
+    const { today: localToday } = await this.today(orgId, now);
+    const current = localToday.slice(0, 7);
+    const months = month
+      ? [requireMonth(month)]
+      : [current, monthStartDate(current, 1).slice(0, 7)];
+    const { today, facts, build } = await this.periodsFor(
+      orgId,
+      months,
+      tutorProfileId,
+      now,
+    );
+    return {
+      tutorProfileId,
+      showsFamilyPrice,
+      periods: build(tutorProfileId, showsFamilyPrice, showsFamilyPrice),
       coverUpsOwed: coverUpsOwedBy(tutorProfileId, facts.coverUps, today),
       payouts: await this.readPayouts(orgId, { tutorProfileId }),
     };

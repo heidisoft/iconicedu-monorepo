@@ -124,6 +124,18 @@ export interface TutorEarningsVM {
   payouts: TutorPayoutVM[];
 }
 
+/**
+ * Staff: one tutor's earnings (`GET /billing/:orgId/tutor-earnings/tutors/:tutorProfileId`),
+ * for `billing.view` from the role or from a team that looks after the tutor (ADR-037).
+ */
+export interface StaffTutorEarningsVM extends TutorEarningsVM {
+  /**
+   * Whether the periods show what families pay. Only with `billing.view` from the role:
+   * family prices give away the academy's margin, which stays with the role.
+   */
+  showsFamilyPrice: boolean;
+}
+
 /** Staff: one row per tutor and pay currency for a month. */
 export interface TutorEarningsReportRowVM {
   tutorProfileId: string;

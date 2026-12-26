@@ -11,6 +11,7 @@ import { BillingPricingService } from './billing-pricing.service';
 import { BillingStaffAreaService } from './billing-staff-area.service';
 import { CreditRefundsService } from './credit-refunds.service';
 import { FamilyBillingService } from './family-billing.service';
+import { TutorEarningsService } from './tutor-earnings.service';
 
 jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
@@ -36,6 +37,7 @@ describeLive('billing by team permission (live)', () => {
   let family: FamilyBillingService;
   let refunds: CreditRefundsService;
   let pricing: BillingPricingService;
+  let earnings: TutorEarningsService;
 
   const must = <T extends { error: { message: string } | null }>(result: T) => {
     if (result.error) throw new Error(result.error.message);
@@ -64,6 +66,7 @@ describeLive('billing by team permission (live)', () => {
     area = new BillingStaffAreaService(db, {} as never, family);
     refunds = new CreditRefundsService(db, {} as never, {} as never);
     pricing = new BillingPricingService(db);
+    earnings = new TutorEarningsService(db);
     [owner, sam, rae, tia, tom, mum, kid, dad, kid2] = await Promise.all([
       world.person('staff', { role: 'owner', name: 'Olive' }),
       world.person('staff', { role: 'staff', name: 'Sam' }),
@@ -188,6 +191,35 @@ describeLive('billing by team permission (live)', () => {
     ).resolves.toBeTruthy();
     await refused(
       pricing.listTutorRates(sam.authUserId, world.orgId, tom.profileId, 'USD', asOf),
+    );
+  });
+
+  it('shows a tutor’s earnings to the team that looks after them, without family prices', async () => {
+    const forTeam = await earnings.tutorEarnings(
+      sam.authUserId,
+      world.orgId,
+      tia.profileId,
+    );
+    expect(forTeam).toMatchObject({
+      tutorProfileId: tia.profileId,
+      showsFamilyPrice: false,
+    });
+    expect(
+      forTeam.periods.flatMap((period) =>
+        [...period.payable, ...period.waitingForFamilyPayment, ...period.other].map(
+          (lesson) => lesson.familyPriceMinor,
+        ),
+      ),
+    ).toEqual(expect.not.arrayContaining([expect.any(Number)]));
+    await refused(earnings.tutorEarnings(sam.authUserId, world.orgId, tom.profileId));
+    await refused(earnings.tutorEarnings(rae.authUserId, world.orgId, tia.profileId));
+    // The role sees family prices, for every tutor.
+    await expect(
+      earnings.tutorEarnings(owner.authUserId, world.orgId, tom.profileId),
+    ).resolves.toMatchObject({ tutorProfileId: tom.profileId, showsFamilyPrice: true });
+    // The organization-wide report stays with the role.
+    await refused(
+      earnings.report(sam.authUserId, world.orgId, new Date().toISOString().slice(0, 7)),
     );
   });
 });

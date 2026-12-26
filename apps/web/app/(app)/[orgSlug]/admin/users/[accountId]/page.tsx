@@ -21,6 +21,7 @@ import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-clien
 import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
 import { tutorOptionsApi } from '@iconicedu/web/lib/api/tutor-options';
 import { TutorLessonTally } from '@iconicedu/web/components/admin/tutor-lesson-tally';
+import { TutorEarningsAdminPanel } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/tutor-earnings-admin-panel';
 import { TutorInviteLink } from '@iconicedu/web/components/admin/tutor-invite-link';
 import { TutorOptionsGrid } from '@iconicedu/web/components/admin/tutor-options-grid';
 import { enableActivityHistory, enableDedicatedStaff } from '@iconicedu/web/flags';
@@ -300,6 +301,11 @@ export default async function EditUserPage({
         lessonsPanel={
           kind === 'educator' && profileId && actions.tutors.lessons ? (
             <TutorLessonTally orgId={orgId} tutorProfileId={profileId} />
+          ) : undefined
+        }
+        earningsPanel={
+          tutorRatesEnabled && profileId ? (
+            <TutorEarningsAdminPanel orgId={orgId} tutorProfileId={profileId} />
           ) : undefined
         }
         selfServicePanel={
