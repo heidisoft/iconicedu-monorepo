@@ -63,7 +63,7 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [036](036-staff-teams-for-classrooms.md)                      | Staff teams that look after classrooms                                                           | Accepted |
 | [037](037-teams-grant-permissions-on-what-they-look-after.md) | Teams grant permissions on what they look after                                                  | Accepted |
 | [038](038-finish-moving-frontend-table-access-to-the-api.md)  | Finish moving frontend table access to apps/api, in phases                                       | Accepted |
-| [039](039-remove-the-service-role-key-from-web.md)            | Remove the service-role key from web                                                             | Proposed |
+| [039](039-remove-the-service-role-key-from-web.md)            | Remove the service-role key from web                                                             | Accepted |
 
 ## Creating a new ADR
 

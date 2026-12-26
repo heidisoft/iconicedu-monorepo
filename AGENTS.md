@@ -46,6 +46,8 @@ Everything else goes through `apps/api`:
 
 `pnpm guard:frontend-table-access` fails on any `supabase.from(...)` in either frontend. There is no baseline and no exception list: a new read needs an `apps/api` endpoint.
 
+The frontends never hold the Supabase service-role key. `pnpm guard:frontend-service-role` fails when web or mobile app code names the key or imports a `supabase/service` client; privileged work belongs in `apps/api` ([ADR-039](docs/decisions/039-remove-the-service-role-key-from-web.md)). End-to-end harnesses and local scripts may use the local stack's key.
+
 ### API Clients
 
 - Web calls `apps/api` with `createApiClient` from `apps/web/lib/api/http-client.ts`.

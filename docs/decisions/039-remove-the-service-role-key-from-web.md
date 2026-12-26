@@ -1,7 +1,7 @@
 # ADR-039 — Remove the service-role key from web
 
 **Date:** 2026-12-26
-**Status:** Proposed
+**Status:** Accepted 2026-12-26; step 1 built
 
 Makes the decision [ADR-038](038-finish-moving-frontend-table-access-to-the-api.md) §4 left
 for later. It changes none of [ADR-004](004-api-first-frontend-boundary.md)'s rules; it removes
@@ -66,15 +66,22 @@ functions and local test harnesses.
 
 - Delete `apps/web/lib/supabase/service.ts`, `getServiceWebEnv` and `getServiceRoleKey` from
   `env.ts`, with their tests in `env.test.ts`.
-- Remove the stale `vi.mock('@iconicedu/web/lib/supabase/service', …)` calls from the three
-  tests that still have them.
-- Add a guard, `pnpm guard:frontend-service-role`, run in `prepush:check` and CI with its own
-  tests. It fails when app code in `apps/web` or `apps/mobile` names `SUPABASE_SERVICE_ROLE_KEY`
-  or `SERVICE_ROLE_KEY`, or imports a module whose path ends in `supabase/service`. It skips
-  `e2e/`, `scripts/` and test files, which use the local key on purpose. Like the table guard,
-  it has no baseline and no exception list.
+- Remove the stale `vi.mock('@iconicedu/web/lib/supabase/service', …)` calls from the tests
+  that still have them.
+- Add a guard, `pnpm guard:frontend-service-role`, run in `prepush:check`, `pnpm ci` and CI with
+  its own tests. It fails when app code in `apps/web` or `apps/mobile` names the key in an
+  identifier or string (`SUPABASE_SERVICE_ROLE_KEY`, `SERVICE_ROLE_KEY`, `serviceRoleKey`; any
+  case, with or without underscores), or imports, re-exports, `import()`s or `require`s a module
+  whose path ends in `supabase/service`. It reads `.ts`, `.tsx` and JavaScript files, ignores
+  comments, and skips `e2e/`, `scripts/` and test files, which use the local key on purpose.
+  Like the table guard, it has no baseline and no exception list.
 
-### 2. Stop sending it (same change)
+Built on 2026-12-26. The guard's tests were written first and failed against the tree: the guard
+found `getServiceRoleKey` and the key's name in `env.ts`, and the client in `service.ts`. Both
+are deleted, with the two stale mocks, and the tree test now passes. The test that checks the
+classroom save never touches the service client was kept: it still says something true.
+
+### 2. Stop sending it (the next change)
 
 - Remove `SUPABASE_SERVICE_ROLE_KEY` from the `vercel` target of
   `ops/env/production.env.json`.

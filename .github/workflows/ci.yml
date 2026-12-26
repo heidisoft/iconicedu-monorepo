@@ -145,10 +145,13 @@ jobs:
       - name: Guard Supabase access control
         run: pnpm guard:supabase-access-control
 
-      # Ratchets direct Supabase table reads in apps/web + apps/mobile toward zero
-      # (issue #248): new reads fail, migrated paths stay API-only.
+      # apps/web and apps/mobile read no table directly (ADR-004, ADR-038).
       - name: Guard frontend table access
         run: pnpm guard:frontend-table-access
+
+      # apps/web and apps/mobile never hold the service-role key (ADR-039).
+      - name: Guard frontend service role
+        run: pnpm guard:frontend-service-role
 
       # Temporarily disabled in GitHub Actions. Keep the local script in package.json
       # so the guard can be re-enabled here without reintroducing the implementation.
@@ -215,6 +218,7 @@ jobs:
           pnpm test:commitlint
           pnpm test:guard:supabase-access-control
           pnpm test:guard:frontend-table-access
+          pnpm test:guard:frontend-service-role
 
       # PRs: only affected packages. Push to main: all packages.
       - name: Test

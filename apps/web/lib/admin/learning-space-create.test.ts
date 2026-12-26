@@ -2,13 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
   createSupabaseServerClientMock,
-  createSupabaseServiceClientMock,
   apiPostMock,
   requireAdminAuthContextMock,
   getAccountByAuthUserIdMock,
 } = vi.hoisted(() => ({
   createSupabaseServerClientMock: vi.fn(),
-  createSupabaseServiceClientMock: vi.fn(),
   apiPostMock: vi.fn(),
   requireAdminAuthContextMock: vi.fn(),
   getAccountByAuthUserIdMock: vi.fn(),
@@ -16,10 +14,6 @@ const {
 
 vi.mock('@iconicedu/web/lib/supabase/server', () => ({
   createSupabaseServerClient: createSupabaseServerClientMock,
-}));
-
-vi.mock('@iconicedu/web/lib/supabase/service', () => ({
-  createSupabaseServiceClient: createSupabaseServiceClientMock,
 }));
 
 vi.mock('@iconicedu/web/lib/api/http-client', () => ({
@@ -49,7 +43,6 @@ describe('createLearningSpaceFromPayload', () => {
       })),
     };
     createSupabaseServerClientMock.mockResolvedValue(serverClient);
-    createSupabaseServiceClientMock.mockReturnValue({});
     apiPostMock.mockResolvedValue({
       learningSpaceId: 'space-1',
       channelId: 'channel-1',
