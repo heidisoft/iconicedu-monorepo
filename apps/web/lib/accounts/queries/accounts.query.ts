@@ -1,28 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import type { AccountRow, AccountStatus, MyAccountVM } from '@iconicedu/shared-types';
+import type { AccountRow, MyAccountVM } from '@iconicedu/shared-types';
 
-import { ACCOUNT_SELECT } from '@iconicedu/web/lib/accounts/constants/selects';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { getRequestWorkspaceSlug } from '@iconicedu/web/lib/org/request-workspace';
-
-export async function getAccountsByOrgId(
-  supabase: SupabaseClient,
-  orgId: string,
-  options?: { status?: AccountStatus },
-) {
-  const query = supabase
-    .from('accounts')
-    .select(ACCOUNT_SELECT)
-    .eq('org_id', orgId)
-    .is('deleted_at', null);
-
-  if (options?.status) {
-    query.eq('status', options.status);
-  }
-
-  return query.returns<AccountRow[]>();
-}
 
 type Lookup<T> = { data: T; error: { message: string } | null };
 
@@ -80,21 +61,4 @@ export async function getAccountByAuthUserIdInOrg(
     data: data?.find((item) => item.account.org_id === orgId)?.account ?? null,
     error,
   };
-}
-
-export async function getAccountsByIds(
-  supabase: SupabaseClient,
-  orgId: string,
-  accountIds: string[],
-) {
-  if (!accountIds.length) {
-    return { data: [] as AccountRow[] };
-  }
-  return supabase
-    .from('accounts')
-    .select(ACCOUNT_SELECT)
-    .eq('org_id', orgId)
-    .in('id', accountIds)
-    .is('deleted_at', null)
-    .returns<AccountRow[]>();
 }

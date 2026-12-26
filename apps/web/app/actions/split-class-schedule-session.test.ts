@@ -5,7 +5,6 @@ import { toOccurrenceKeyInTimezone } from '@iconicedu/web/lib/admin/learning-spa
 const createSupabaseServerClientMock = vi.fn();
 const buildOrgBySlugMock = vi.fn();
 const getAccountByAuthUserIdInOrgMock = vi.fn();
-const getProfileByAccountIdMock = vi.fn();
 const getLearningSpaceDetailMock = vi.fn();
 const getClassScheduleSessionContextMock = vi.fn();
 const apiPostMock = vi.fn();
@@ -28,10 +27,6 @@ vi.mock('@iconicedu/web/lib/org/builders/org.builder', () => ({
 vi.mock('@iconicedu/web/lib/accounts/queries/accounts.query', () => ({
   getAccountByAuthUserIdInOrg: (...args: unknown[]) =>
     getAccountByAuthUserIdInOrgMock(...args),
-}));
-
-vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
-  getProfileByAccountId: (...args: unknown[]) => getProfileByAccountIdMock(...args),
 }));
 
 vi.mock('@iconicedu/web/lib/admin/learning-space-detail', async () => {
@@ -130,7 +125,6 @@ describe('splitClassScheduleSessionAction', () => {
     getClassScheduleSessionContextMock.mockReset();
     buildOrgBySlugMock.mockReset();
     getAccountByAuthUserIdInOrgMock.mockReset();
-    getProfileByAccountIdMock.mockReset();
     getLearningSpaceDetailMock.mockReset();
     apiPostMock.mockReset();
     revalidatePathMock.mockReset();
@@ -141,7 +135,6 @@ describe('splitClassScheduleSessionAction', () => {
     getAccountByAuthUserIdInOrgMock.mockResolvedValue({
       data: { id: 'account-1', org_id: 'org-1', primary_role: 'staff' },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-1' } });
     getLearningSpaceDetailMock.mockResolvedValue(createLearningSpaceDetail());
     apiPostMock.mockResolvedValue({
       success: true,

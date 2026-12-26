@@ -157,6 +157,17 @@ export const API_ONLY_PATHS = new Map([
     'apps/web/app/actions/switch-active-persona',
     'PUT /accounts/:id/active-profile on apps/api',
   ],
+  // ADR-038 phase 4f: the admin pages' people and families.
+  ['apps/web/lib/accounts/', 'GET /accounts/mine and POST /accounts/sign-in on apps/api'],
+  ['apps/web/lib/family/', 'GET /admin/users/:orgId/families on apps/api'],
+  ['apps/web/lib/admin/families', 'GET /admin/users/:orgId/families on apps/api'],
+  ['apps/web/lib/admin/participants', 'GET /admin/users/:orgId/participants on apps/api'],
+  ['apps/web/lib/admin/learning-spaces.ts', 'GET /admin/learning-spaces on apps/api'],
+  [
+    'apps/web/app/(app)/[orgSlug]/admin/classrooms/',
+    'GET /admin/users/:orgId/participants and POST /accounts/:id/family-view on apps/api',
+  ],
+  ['apps/web/app/(app)/[orgSlug]/dm/', 'POST /profiles/views on apps/api'],
   // ADR-038 phase 4c: anyone's profile as the app shows it.
   ['apps/web/lib/profile/builders/', 'POST /profiles/views on apps/api'],
   ...[

@@ -6,14 +6,12 @@ const {
   apiPostMock,
   requireAdminAuthContextMock,
   getAccountByAuthUserIdMock,
-  getProfileByAccountIdMock,
 } = vi.hoisted(() => ({
   createSupabaseServerClientMock: vi.fn(),
   createSupabaseServiceClientMock: vi.fn(),
   apiPostMock: vi.fn(),
   requireAdminAuthContextMock: vi.fn(),
   getAccountByAuthUserIdMock: vi.fn(),
-  getProfileByAccountIdMock: vi.fn(),
 }));
 
 vi.mock('@iconicedu/web/lib/supabase/server', () => ({
@@ -34,10 +32,6 @@ vi.mock('@iconicedu/web/lib/admin/_auth-context', () => ({
 
 vi.mock('@iconicedu/web/lib/accounts/queries/accounts.query', () => ({
   getAccountByAuthUserId: getAccountByAuthUserIdMock,
-}));
-
-vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
-  getProfileByAccountId: getProfileByAccountIdMock,
 }));
 
 import { createLearningSpaceFromPayload } from '@iconicedu/web/lib/admin/learning-space-create';
@@ -63,10 +57,6 @@ describe('createLearningSpaceFromPayload', () => {
     });
     getAccountByAuthUserIdMock.mockResolvedValue({
       data: { id: 'account-1', org_id: 'org-1' },
-      error: null,
-    });
-    getProfileByAccountIdMock.mockResolvedValue({
-      data: { id: 'profile-1' },
       error: null,
     });
     requireAdminAuthContextMock.mockResolvedValue({

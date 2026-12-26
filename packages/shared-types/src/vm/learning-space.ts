@@ -129,9 +129,22 @@ export interface AdminClassroomScheduleVM {
  * A row of the admin classroom list. ADR-037: the API returns only the classrooms the
  * person may see, through their role or the teams that look after them.
  */
+/** Someone in a classroom, as the admin Classrooms list names them. */
+export interface AdminClassroomPersonVM {
+  id: UUID;
+  displayName: string;
+  kind: string;
+  avatarUrl: string | null;
+  uiThemeKey: string | null;
+}
+
 export interface AdminClassroomListItemVM {
   classroom: LearningSpaceRow;
   participantProfileIds: UUID[];
+  /** The participants whose profiles still exist, in the order of `participantProfileIds`. */
+  participants: AdminClassroomPersonVM[];
+  /** The name of the profile that last changed it, when that is a profile. */
+  updatedByName: string | null;
   primaryChannelId: UUID | null;
   channelThemeKey: string | null;
   schedules: AdminClassroomScheduleVM[];

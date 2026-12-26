@@ -24,6 +24,8 @@ import {
 } from './admin-users.dto';
 import { AdminUsersService } from './admin-users.service';
 import { AdminUserDirectoryService } from './admin-user-directory.service';
+import { AdminFamiliesService } from './admin-families.service';
+import { AdminParticipantsService } from './admin-participants.service';
 import {
   AdminUserLifecycleService,
   type AdminAccountInviteInput,
@@ -37,7 +39,33 @@ export class AdminUsersController {
     private readonly adminUsers: AdminUsersService,
     private readonly directory: AdminUserDirectoryService,
     private readonly lifecycle: AdminUserLifecycleService,
+    private readonly families: AdminFamiliesService,
+    private readonly participants: AdminParticipantsService,
   ) {}
+
+  /** The people an admin may add to a classroom or a channel (ADR-038 phase 4f). */
+  @Get('participants')
+  @Header('Cache-Control', 'no-store')
+  listParticipants(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ) {
+    return this.participants.list(req.user.id, orgId);
+  }
+
+  /** The admin Families list: the families the reader may view (ADR-038 phase 4f). */
+  @Get('families')
+  @Header('Cache-Control', 'no-store')
+  listFamilies(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ) {
+    return this.families.list(
+      req.user.id,
+      extractBearerToken(req.headers.authorization),
+      orgId,
+    );
+  }
 
   /** Invites someone by email, or sends them a login link. */
   @Post('invites')

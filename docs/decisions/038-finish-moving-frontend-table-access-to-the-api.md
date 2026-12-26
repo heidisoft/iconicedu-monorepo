@@ -345,6 +345,25 @@ now use the person's session. The account and profile queries only the moved cod
 deleted. The baseline is unchanged at 16 files: what is left of `accounts.query.ts` and
 `profiles.query.ts` moves in 4f.
 
+**4f, the admin pages' people and families (built).**
+
+- `GET /admin/users/:orgId/participants` returns the people an admin may add to a classroom or
+  a channel: every profile of an active account, a child with their guardians' names. It needs
+  `classrooms.view` or `channels.view` from the role or a team. The web read them with the
+  service role and checked nothing itself, so the new-classroom and new-channel pages now ask
+  apps/api, which checks; someone who may pick nobody is offered nobody.
+- `GET /admin/users/:orgId/families` returns the admin Families list with the person's session,
+  as the web did, so a team member still sees only the families their teams look after.
+- `GET /admin/learning-spaces` now returns each classroom's participants' names and photos and
+  who last changed it, so the Classrooms list reads no profiles.
+- The DM pages look up the person to message with `POST /profiles/views`; the classroom pages
+  take the person's timezone from their family view. The class-schedule actions no longer check
+  that the person has a profile: nothing used it, and apps/api finds the actor itself.
+
+`families.query.ts` was deleted, and `accounts.query.ts` now only asks apps/api. The baseline went
+from 16 files to 12. Two reads in `profiles.query.ts` remain, used by the message reactions and the
+live-session attendance; they move with those in phase 5.
+
 **Phase 5, messages, channels and classrooms.**
 
 - Messages:

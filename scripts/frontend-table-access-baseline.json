@@ -6,11 +6,8 @@
       "channels"
     ],
     "apps/mobile/src/lib/api/channel/queries.ts": ["family_links"],
-    "apps/web/app/(app)/[orgSlug]/admin/classrooms/[classroomId]/page.tsx": ["profiles"],
-    "apps/web/app/(app)/[orgSlug]/admin/classrooms/new/page.tsx": ["profiles"],
     "apps/web/app/api/messages/channel-files/route.ts": ["messages"],
     "apps/web/app/api/messages/file-download/route.ts": ["channel_members"],
-    "apps/web/lib/accounts/queries/accounts.query.ts": ["accounts"],
     "apps/web/lib/admin/learning-space-update.ts": [
       "learning_space_channels",
       "learning_spaces"
@@ -28,11 +25,6 @@
       "channel_members",
       "channel_read_state",
       "channels"
-    ],
-    "apps/web/lib/family/queries/families.query.ts": [
-      "families",
-      "family_link_invites",
-      "family_links"
     ],
     "apps/web/lib/messages/queries/messages.query.ts": [
       "channel_files",
@@ -61,7 +53,7 @@
       "thread_participants",
       "threads"
     ],
-    "apps/web/lib/profile/queries/profiles.query.ts": ["accounts", "profiles"],
+    "apps/web/lib/profile/queries/profiles.query.ts": ["profiles"],
     "apps/web/lib/spaces/builders/learning-space.builder.ts": ["class_schedules"],
     "apps/web/lib/spaces/queries/learning-space-relations.query.ts": [
       "learning_space_channels",

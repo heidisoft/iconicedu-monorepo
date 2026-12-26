@@ -211,6 +211,13 @@ describeLive('classroom access (live)', () => {
     expect(item!.participantProfileIds.sort()).toEqual(
       [mum.profileId, child.profileId, tutor.profileId].sort(),
     );
+    // Names and photos come with the list (ADR-038 4f), so the web reads no profiles.
+    expect(item!.participants.map((person) => person.id).sort()).toEqual(
+      [mum.profileId, child.profileId, tutor.profileId].sort(),
+    );
+    expect(
+      item!.participants.find((person) => person.id === tutor.profileId),
+    ).toMatchObject({ displayName: 'Tia', kind: 'educator' });
 
     const detail = await reads.detail(
       sam.authUserId,

@@ -7,16 +7,12 @@ import {
 } from '@iconicedu/web/lib/admin/learning-spaces';
 
 const get = vi.fn();
-const getProfilesByIds = vi.fn();
 
 vi.mock('@iconicedu/web/lib/supabase/server', () => ({
   createSupabaseServerClient: async () => ({ id: 'supabase' }),
 }));
 vi.mock('@iconicedu/web/lib/api/http-client', () => ({
   createApiClient: () => ({ get: (...args: unknown[]) => get(...args) }),
-}));
-vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
-  getProfilesByIds: (...args: unknown[]) => getProfilesByIds(...args),
 }));
 
 const item = (
@@ -33,6 +29,10 @@ const item = (
     updated_by: 'staff-1',
   },
   participantProfileIds: ['kid-1'],
+  participants: [
+    { id: 'kid-1', displayName: 'Ava', kind: 'child', avatarUrl: null, uiThemeKey: null },
+  ],
+  updatedByName: 'Sam L.',
   primaryChannelId: 'channel-1',
   channelThemeKey: null,
   schedules: [
@@ -57,12 +57,6 @@ const item = (
 describe('getAdminLearningSpaceRows', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getProfilesByIds.mockResolvedValue({
-      data: [
-        { id: 'kid-1', display_name: 'Ava', kind: 'child' },
-        { id: 'staff-1', first_name: 'Sam', last_name: 'Lee', kind: 'staff' },
-      ],
-    });
   });
 
   it('reads the classrooms from apps/api, which limits them to what the person may see', async () => {
@@ -85,10 +79,18 @@ describe('getAdminLearningSpaceRows', () => {
     expect(row!.scheduleItems?.map((entry) => entry.kind)).toEqual(['weekly', 'none']);
   });
 
-  it('asks for no names when there are no classrooms', async () => {
+  it('takes the names from apps/api, reading no profiles itself', async () => {
+    get.mockResolvedValue([item()]);
+    const [row] = await getAdminLearningSpaceRows('org-1');
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(row!.participantDetails).toEqual([
+      { id: 'kid-1', displayName: 'Ava', kind: 'child', avatarUrl: null, themeKey: null },
+    ]);
+  });
+
+  it('returns nothing when there are no classrooms', async () => {
     get.mockResolvedValue([]);
     expect(await getAdminLearningSpaceRows('org-1')).toEqual([]);
-    expect(getProfilesByIds).not.toHaveBeenCalled();
   });
 });
 

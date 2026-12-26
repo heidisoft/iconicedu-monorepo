@@ -38,6 +38,7 @@ export function createFakeSupabase(seed: Record<string, Row[]> = {}): FakeSupaba
     let values: Row | Row[] | null = null;
     let conflict: string[] = [];
     let limit: number | null = null;
+    let offset = 0;
     const orders: Array<{ key: string; ascending: boolean }> = [];
     let returning = false;
     let mode: 'many' | 'single' | 'maybeSingle' = 'many';
@@ -90,7 +91,8 @@ export function createFakeSupabase(seed: Record<string, Row[]> = {}): FakeSupaba
           return 0;
         });
       }
-      if (limit !== null) touched = touched.slice(0, limit);
+      if (offset || limit !== null)
+        touched = touched.slice(offset, limit === null ? undefined : offset + limit);
       const data =
         op === 'select' || returning ? touched.map((row) => ({ ...row })) : null;
       if (mode === 'many') return { data, error: null };
@@ -186,6 +188,11 @@ export function createFakeSupabase(seed: Record<string, Row[]> = {}): FakeSupaba
         query
       ),
       limit: (count: number) => ((limit = count), query),
+      range: (from: number, to: number) => (
+        (offset = from),
+        (limit = to - from + 1),
+        query
+      ),
       returns: () => query,
       single: () => ((mode = 'single'), query),
       maybeSingle: () => ((mode = 'maybeSingle'), query),

@@ -45,9 +45,16 @@ vi.mock('@iconicedu/web/lib/accounts/getOrCreateAccount', () => ({
   })),
 }));
 
-vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
-  getProfileByAccountId: vi.fn(async () => ({ data: { id: 'profile-1' } })),
-  getProfileById: vi.fn(async () => ({ data: { id: 'profile-2', org_id: 'org-1' } })),
+// The person to message comes from apps/api's profile views (ADR-038 4f), in the workspace.
+vi.mock('@iconicedu/web/lib/profile/builders/user-profile.builder', () => ({
+  buildUserProfilesByIds: vi.fn(
+    async (_supabase: unknown, orgId: string, ids: string[]) =>
+      new Map(
+        orgId === 'org-1' && ids.includes('profile-2')
+          ? [['profile-2', { ids: { id: 'profile-2', orgId: 'org-1' } }]]
+          : [],
+      ),
+  ),
 }));
 
 vi.mock('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth', () => ({

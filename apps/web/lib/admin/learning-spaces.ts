@@ -3,12 +3,10 @@ import type {
   AdminClassroomScheduleVM,
   StaffAssignmentSummaryVM,
   LearningSpaceRow,
-  ProfileRow,
   ThemeKey,
 } from '@iconicedu/shared-types';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { resolveThemeKey } from '@iconicedu/web/lib/profile/derive';
-import { getProfilesByIds } from '@iconicedu/web/lib/profile/queries/profiles.query';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 
 export type AdminLearningSpaceRow = LearningSpaceRow & {
@@ -34,23 +32,10 @@ export type AdminLearningSpaceScheduleItem = {
   summary: string;
 };
 
-function getProfileDisplayName(profile: ProfileRow) {
-  const display = profile.display_name?.trim() ?? '';
-  if (display) return display;
-  const first = profile.first_name?.trim() ?? '';
-  const last = profile.last_name?.trim() ?? '';
-  if (first && last) {
-    return `${first} ${last.charAt(0).toUpperCase()}.`;
-  }
-  if (first) {
-    return first;
-  }
-  return 'Unknown';
-}
-
 /**
  * The admin Classrooms list. apps/api returns only the classrooms the person may see,
- * through their role or their teams (ADR-037); this adds names and schedule summaries.
+ * through their role or their teams (ADR-037), with the participants' names (ADR-038
+ * 4f); this adds the schedule summaries.
  */
 export async function getAdminLearningSpaceRows(
   orgId: string,
@@ -69,55 +54,35 @@ export async function getAdminLearningSpaceRows(
     return [];
   }
 
-  const profileIds = Array.from(
-    new Set([
-      ...items.flatMap((item) => item.participantProfileIds),
-      ...items
-        .map((item) => item.classroom.updated_by)
-        .filter(
-          (value): value is string => typeof value === 'string' && value.length > 0,
-        ),
-    ]),
-  );
-  const { data: profiles } = await getProfilesByIds(supabase, orgId, profileIds);
-  const profilesById = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
-
   return items.map(
     ({
       classroom,
-      participantProfileIds,
+      participants,
+      updatedByName,
       primaryChannelId,
       channelThemeKey,
       schedules,
     }) => {
-      const people = participantProfileIds
-        .map((id) => profilesById.get(id))
-        .filter((profile): profile is ProfileRow => Boolean(profile));
-      const updatedByProfile = classroom.updated_by
-        ? profilesById.get(classroom.updated_by)
-        : null;
       const ordered = [...schedules].sort(
         (a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime(),
       );
       return {
         ...classroom,
         themeKey: channelThemeKey ? resolveThemeKey(channelThemeKey) : null,
-        participantNames: people.map(getProfileDisplayName),
-        participantDetails: people.map((profile) => ({
-          id: profile.id,
-          displayName: getProfileDisplayName(profile),
-          kind: profile.kind,
-          avatarUrl: profile.avatar_url ?? null,
-          themeKey: resolveThemeKey(profile.ui_theme_key ?? null),
+        participantNames: participants.map((person) => person.displayName),
+        participantDetails: participants.map((person) => ({
+          id: person.id,
+          displayName: person.displayName,
+          kind: person.kind,
+          avatarUrl: person.avatarUrl,
+          themeKey: resolveThemeKey(person.uiThemeKey),
         })),
         primaryChannelId,
         scheduleSummary: ordered.length
           ? formatScheduleHeadline(ordered[0]!.recurrence)
           : null,
         scheduleItems: ordered.length ? ordered.map(formatScheduleItem) : null,
-        updatedByDisplayName: updatedByProfile
-          ? getProfileDisplayName(updatedByProfile)
-          : null,
+        updatedByDisplayName: updatedByName,
       };
     },
   );

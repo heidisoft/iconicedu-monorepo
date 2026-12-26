@@ -3,7 +3,6 @@
 import { revalidatePath } from 'next/cache';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { getAccountByAuthUserIdInOrg } from '@iconicedu/web/lib/accounts/queries/accounts.query';
-import { getProfileByAccountId } from '@iconicedu/web/lib/profile/queries/profiles.query';
 import { getLearningSpaceDetail } from '@iconicedu/web/lib/admin/learning-space-detail';
 import {
   toOccurrenceKeyInTimezone,
@@ -89,11 +88,6 @@ export async function splitClassScheduleSessionAction(
   // The class-schedule permission, as the API checks it again.
   if ((await mayUseOnSomeRecord(org.id, 'classrooms.schedule')) === false) {
     throw new Error('Your role can’t edit class sessions.');
-  }
-
-  const profileResponse = await getProfileByAccountId(supabase, account.id);
-  if (!profileResponse.data) {
-    throw new Error('Profile record not found');
   }
 
   const sessionContext = await getClassScheduleSessionContext(supabase, {

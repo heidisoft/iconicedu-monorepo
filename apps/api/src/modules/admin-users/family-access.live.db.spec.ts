@@ -13,6 +13,7 @@ import {
 import { AdminUserDirectoryService } from './admin-user-directory.service';
 import { parseAdminAccountUpdate } from './admin-users.dto';
 import { AdminUsersService } from './admin-users.service';
+import { AdminFamiliesService } from './admin-families.service';
 
 jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
@@ -37,6 +38,7 @@ describeLive('family and people access (live)', () => {
   let ours: string, theirs: string;
   const directory = new AdminUserDirectoryService();
   const users = new AdminUsersService();
+  const families = new AdminFamiliesService();
 
   const as = (person: Person): SupabaseClient =>
     createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, {
@@ -253,6 +255,27 @@ describeLive('family and people access (live)', () => {
     expect(await seen(kid2, 'family_links', 'family_id')).toEqual([theirs]);
     expect(await seen(rae, 'families', 'id')).toEqual([]);
     expect(await seen(tia, 'families', 'id')).toEqual([]);
+  });
+
+  it('lists in the admin Families page only the families the reader may view', async () => {
+    const list = async (person: Person) =>
+      (await families.list(person.authUserId, person.token, world.orgId))
+        .map((row) => row.familyId)
+        .sort();
+    expect(await list(owner)).toEqual([ours, theirs].sort());
+    expect(await list(sam)).toEqual([ours]);
+    await refused(list(rae));
+
+    const [row] = await families.list(sam.authUserId, sam.token, world.orgId);
+    expect(row!.guardians.map((person) => person.id)).toEqual([mum.accountId]);
+    // Named from their profile (an earlier test renames Mum), not by account id.
+    const { data: named } = await world.service
+      .from('profiles')
+      .select('display_name')
+      .eq('id', mum.profileId)
+      .single<{ display_name: string }>();
+    expect(row!.guardians[0]!.name).toBe(named!.display_name);
+    expect(row!.children.map((person) => person.label)).toEqual(['Kid']);
   });
 
   it('shows a member who looks after their families, and leads only theirs', async () => {

@@ -4,7 +4,6 @@ const {
   createSupabaseServerClientMock,
   requireAdminAuthContextMock,
   getAccountByAuthUserIdMock,
-  getProfileByAccountIdMock,
   publishActivityEventMock,
   apiPostMock,
   apiPutMock,
@@ -13,7 +12,6 @@ const {
   createSupabaseServerClientMock: vi.fn(),
   requireAdminAuthContextMock: vi.fn(),
   getAccountByAuthUserIdMock: vi.fn(),
-  getProfileByAccountIdMock: vi.fn(),
   publishActivityEventMock: vi.fn(),
   apiPostMock: vi.fn(),
   apiPutMock: vi.fn(),
@@ -30,10 +28,6 @@ vi.mock('@iconicedu/web/lib/admin/_auth-context', () => ({
 
 vi.mock('@iconicedu/web/lib/accounts/queries/accounts.query', () => ({
   getAccountByAuthUserId: getAccountByAuthUserIdMock,
-}));
-
-vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
-  getProfileByAccountId: getProfileByAccountIdMock,
 }));
 
 vi.mock('@iconicedu/web/lib/activity-feed/publisher/activity-publisher', () => ({
@@ -313,7 +307,6 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
         org_id: 'org-1',
       },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-actor-1' } });
 
     await updateLearningSpaceFromPayload('space-1', payload);
 
@@ -440,7 +433,6 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
         org_id: 'org-1',
       },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-actor-1' } });
     publishActivityEventMock.mockResolvedValue({ id: 'activity-1' });
 
     await updateLearningSpaceFromPayload('space-1', payload);
@@ -584,7 +576,6 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
         org_id: 'org-1',
       },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-actor-1' } });
     publishActivityEventMock.mockResolvedValue({ id: 'activity-1' });
 
     await updateLearningSpaceFromPayload('space-1', payload);
@@ -844,7 +835,6 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
         org_id: 'org-1',
       },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-actor-1' } });
     publishActivityEventMock.mockResolvedValue({ id: 'activity-1' });
 
     await updateLearningSpaceFromPayload('space-1', payload);
@@ -994,7 +984,6 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
         org_id: 'org-1',
       },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-actor-1' } });
     publishActivityEventMock.mockResolvedValue({ id: 'activity-1' });
 
     await updateLearningSpaceFromPayload('space-1', payload);
@@ -1175,7 +1164,6 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
         org_id: 'org-1',
       },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-actor-1' } });
 
     await updateLearningSpaceFromPayload('space-1', payload);
 
@@ -1348,7 +1336,6 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
         org_id: 'org-1',
       },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-actor-1' } });
 
     await updateLearningSpaceFromPayload('space-1', payload);
 

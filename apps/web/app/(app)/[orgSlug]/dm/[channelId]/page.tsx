@@ -14,7 +14,7 @@ import {
 } from '@iconicedu/web/app/actions/messages';
 import { MessagesShellClient } from '@iconicedu/web/app/(app)/[orgSlug]/messages/messages-shell-client';
 
-import { getProfileById } from '@iconicedu/web/lib/profile/queries/profiles.query';
+import { buildUserProfilesByIds } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
 import { ensureDirectMessage } from '@iconicedu/web/lib/channels/ensure-direct-message';
 import { CannotMessage } from '@iconicedu/web/app/(app)/[orgSlug]/dm/cannot-message';
 import {
@@ -79,13 +79,15 @@ export default async function Page({
     }));
 
   if (!channel && currentProfileId) {
-    const profileByIdResponse = await getProfileById(supabase, channelId);
-    const dmProfile = profileByIdResponse.data;
-    if (dmProfile && dmProfile.org_id === account.org_id) {
+    // Someone in this workspace, from apps/api (ADR-038 4f).
+    const dmProfile = (
+      await buildUserProfilesByIds(supabase, account.org_id, [channelId])
+    ).get(channelId);
+    if (dmProfile) {
       const opened = await ensureDirectMessage(supabase, {
         orgId: account.org_id,
         profileId: currentProfileId,
-        otherProfileId: dmProfile.id,
+        otherProfileId: dmProfile.ids.id,
       });
       if (!opened) return <CannotMessage homePath={dashboardPath} />;
       redirect(`${dashboardPath}/dm/${opened.channelId}`);

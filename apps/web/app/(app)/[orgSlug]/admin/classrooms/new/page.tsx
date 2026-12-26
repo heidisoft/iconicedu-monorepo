@@ -1,7 +1,10 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 
-import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
+import {
+  getDashboardAccountContext,
+  getDashboardProfileContext,
+} from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { getClassroomActions } from '@iconicedu/web/lib/admin/org-access.server';
 import { loadClassroomDefaults } from '@iconicedu/web/lib/admin/classroom-defaults.server';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
@@ -39,17 +42,12 @@ export default async function NewClassroomPage({
   // People who may only look at classrooms go back to the list.
   if (!actions.create) redirect(listHref);
 
-  const [participantOptions, subjectOptions, profileResponse, classroomDefaults] =
+  const [participantOptions, subjectOptions, { profileResponse }, classroomDefaults] =
     await Promise.all([
       getActiveParticipantProfiles(org.id),
       getSubjectOptionsOrDefaults(supabase, org.id),
-      supabase
-        .from('profiles')
-        .select('timezone')
-        .eq('account_id', account.id)
-        .is('deleted_at', null)
-        .limit(1)
-        .maybeSingle<{ timezone: string | null }>(),
+      // The person's own profile, from apps/api (ADR-038 4f).
+      getDashboardProfileContext(supabase, account.id),
       loadClassroomDefaults(org.id),
     ]);
 

@@ -3,7 +3,10 @@ import { notFound, redirect } from 'next/navigation';
 import { Pencil } from 'lucide-react';
 import { Badge } from '@iconicedu/ui-web';
 
-import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
+import {
+  getDashboardAccountContext,
+  getDashboardProfileContext,
+} from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import {
   getClassroomActions,
   getOrgAccess,
@@ -54,20 +57,15 @@ export default async function EditClassroomPage({
     detail,
     participantOptions,
     subjectOptions,
-    profileResponse,
+    { profileResponse },
     classroomDefaults,
     orgAccess,
   ] = await Promise.all([
     getLearningSpaceDetail(classroomId).catch(() => null),
     getActiveParticipantProfiles(org.id),
     getSubjectOptionsOrDefaults(supabase, org.id),
-    supabase
-      .from('profiles')
-      .select('id, timezone')
-      .eq('account_id', account.id)
-      .is('deleted_at', null)
-      .limit(1)
-      .maybeSingle<{ id: string; timezone: string | null }>(),
+    // The person's own profile, from apps/api (ADR-038 4f).
+    getDashboardProfileContext(supabase, account.id),
     loadClassroomDefaults(org.id),
     getOrgAccess(org.id),
   ]);
