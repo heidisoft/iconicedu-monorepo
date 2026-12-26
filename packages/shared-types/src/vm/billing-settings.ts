@@ -1,4 +1,3 @@
-import type { CardFeeSettingRowVM } from './card-fee';
 import type { FamilyCurrenciesVM } from './family-currency';
 /** Staff billing settings screen (TASK-027): what is in effect now and what is scheduled. */
 
@@ -254,8 +253,6 @@ export interface BillingSettingsOverviewVM {
   automaticOffers?: AutomaticOfferRowVM[];
   offerCombinations?: OfferCombinationRowVM[];
   taxRates: TaxRateRowVM[];
-  /** ADR-035 phase 2: card fee settings. */
-  cardFees: CardFeeSettingRowVM[];
   /** ADR-035 phase 3: currencies families may pay in; absent until billing has a currency. */
   familyCurrencies?: FamilyCurrenciesVM;
   receiptIdentities: ReceiptIdentityRowVM[];

@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import {
   AUTOPAY_CONSENT_TEXT,
-  cardFeeChargedTodayLabel,
   classRequestSubjectFields,
   isTutorLinkCode,
   LATE_CANCEL_ALLOWANCE_COPY,
@@ -2203,11 +2202,7 @@ function HoldStep({
               <span className="text-xs text-muted-foreground">
                 {selected.chargeTodayMinor === 0
                   ? `Nothing to pay today: ${money(selected.availableCreditAppliedMinor)} of your credit covers these lessons.`
-                  : cardFeeChargedTodayLabel(
-                      selected.chargeTodayMinor,
-                      hold.cardFee,
-                      money,
-                    )}
+                  : `Charged today: ${money(selected.chargeTodayMinor)}`}
               </span>
             </div>
           ) : null}

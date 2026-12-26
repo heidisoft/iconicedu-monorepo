@@ -232,7 +232,9 @@ Each step is one change, with tests, merged on its own:
 3. Family prices for staff only (§3), then the tutor page tabs (§4). Built 2026-12-26.
 4. Staff page: Teams tab and "Looks after" (§5). Built 2026-12-26. The access endpoint
    (`GET /org-roles/:orgId/members/:accountId/access`) is kept for Settings → Roles.
-5. No extra fees (§6).
+5. No extra fees (§6). Built 2026-12-26 (`20261231020000_no_extra_fees.sql`). The payouts
+   report already showed the provider's real fees from reconciliation; it now labels them
+   **Stripe's fees**.
 6. Tutor earnings sections (§7).
 7. Add-ons (§8).
 8. Tutor options layout, academy currency, tutors per currency (§9).

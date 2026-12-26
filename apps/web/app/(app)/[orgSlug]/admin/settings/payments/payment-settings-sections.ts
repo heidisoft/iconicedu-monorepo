@@ -1,13 +1,4 @@
-import {
-  BookOpen,
-  Coins,
-  CreditCard,
-  Globe,
-  Palette,
-  Percent,
-  Receipt,
-  Scale,
-} from 'lucide-react';
+import { BookOpen, Coins, Globe, Palette, Percent, Receipt, Scale } from 'lucide-react';
 
 export const BILLING_SECTIONS = [
   { id: 'billing', label: 'Billing rules', icon: Scale },
@@ -15,7 +6,6 @@ export const BILLING_SECTIONS = [
   { id: 'rates', label: 'Family pricing', icon: Coins },
   { id: 'discounts', label: 'Discounts', icon: Percent },
   { id: 'tax', label: 'Tax', icon: Receipt },
-  { id: 'card-fees', label: 'Card fees', icon: CreditCard },
   { id: 'currencies', label: 'Currencies', icon: Globe },
   { id: 'receipts', label: 'Receipts and branding', icon: Palette },
 ] as const;

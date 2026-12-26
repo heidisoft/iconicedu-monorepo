@@ -49,13 +49,12 @@ describe('gift checkout (ADR-033)', () => {
     expect(tutorGiftEvent(completed({}, 'checkout.session.expired'))).toBeUndefined();
   });
 
-  it('shows the gift and the fee as separate lines', () => {
+  it('charges the gift alone, with nothing added (ADR-040 §6)', () => {
     const lines = giftCheckoutLines({
       giftId: GIFT_ID,
       accountId: 'acct_1',
       currency: 'USD',
       giftMinor: 2500,
-      feeMinor: 103,
       tutorName: 'Ms Barbara',
       successUrl: 'https://app.test/ok',
       cancelUrl: 'https://app.test/back',
@@ -65,22 +64,7 @@ describe('gift checkout (ADR-033)', () => {
         line.price_data.product_data.name,
         line.price_data.unit_amount,
       ]),
-    ).toEqual([
-      ['Gift for Ms Barbara', 2500],
-      ['Processing fee, so your tutor receives the whole gift', 103],
-    ]);
-    expect(
-      giftCheckoutLines({
-        giftId: GIFT_ID,
-        accountId: 'acct_1',
-        currency: 'USD',
-        giftMinor: 2500,
-        feeMinor: 0,
-        tutorName: 'Ms Barbara',
-        successUrl: 'https://app.test/ok',
-        cancelUrl: 'https://app.test/back',
-      }),
-    ).toHaveLength(1);
+    ).toEqual([['Gift for Ms Barbara', 2500]]);
   });
 });
 
@@ -90,8 +74,6 @@ describe('gift rules (ADR-033)', () => {
     presetAmountsMinor: [5000, 1000, 1000],
     minAmountMinor: 500,
     maxAmountMinor: 50000,
-    feeBasisPoints: 290,
-    feeFixedMinor: 30,
   };
 
   it('sorts and de-duplicates suggested amounts, and keeps them in range', () => {
@@ -99,9 +81,6 @@ describe('gift rules (ADR-033)', () => {
     expect(() =>
       validateGiftSettings({ ...settings, presetAmountsMinor: [100] }),
     ).toThrow('within the smallest and largest');
-    expect(() => validateGiftSettings({ ...settings, feeBasisPoints: 1500 })).toThrow(
-      'between 0% and 10%',
-    );
     expect(() => validateGiftSettings({ ...settings, maxAmountMinor: 100 })).toThrow(
       'at least the smallest',
     );

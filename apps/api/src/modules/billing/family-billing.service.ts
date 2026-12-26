@@ -15,7 +15,6 @@ import type { Prisma } from '@prisma/client';
 import { getLocalDate } from '@iconicedu/utils';
 import type {
   BillingDocumentVM,
-  CardFeePolicyVM,
   CheckoutStartVM,
   CheckoutStateVM,
   CheckoutUi,
@@ -78,13 +77,6 @@ import {
 } from './family-credit.repository';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 import { inBatches, SWEEP_BATCH } from './sweep-batches';
-import {
-  cardFeeColumns,
-  cardFeeLines,
-  cardFeeOn,
-  chargedMinor,
-  readCardFeePolicy,
-} from './card-fee';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -120,9 +112,6 @@ function monthLabel(periodMonth: Date) {
 }
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
-/** ADR-035: the part of a quote version that covers a card fee; empty without one. */
-const feeVersion = (chargeMinor: number) =>
-  chargeMinor > 0 ? `:card_fee:${chargeMinor}` : '';
 
 function withQuery(url: string, params: Record<string, string>) {
   const next = new URL(url);
@@ -257,8 +246,7 @@ export class FamilyBillingService implements OnModuleInit {
   ): Promise<FamilyPaymentQuoteVM> {
     await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
     const account = await this.account(orgId, familyId, input.currency);
-    const cardFee = await readCardFeePolicy(this.prisma, orgId, account.currency);
-    return this.quoteFor(this.prisma, account, input.selection, cardFee);
+    return this.quoteFor(this.prisma, account, input.selection);
   }
 
   /** Opens Stripe Checkout for the quoted total; a repeat returns the same page. */
@@ -288,11 +276,10 @@ export class FamilyBillingService implements OnModuleInit {
     if (!returnUrl)
       throw new BadRequestException('Return path must be a path on the web app');
     const account = await this.account(orgId, familyId, input.currency);
-    const cardFee = await readCardFeePolicy(this.prisma, orgId, account.currency);
 
     const payment = await this.prisma.$transaction(async (tx) => {
       await this.lockAccount(tx, account);
-      const quote = await this.quoteFor(tx, account, input.selection, cardFee);
+      const quote = await this.quoteFor(tx, account, input.selection);
       if (quote.quoteVersion !== input.quoteVersion)
         throw new ConflictException({
           code: 'stale_quote',
@@ -321,7 +308,6 @@ export class FamilyBillingService implements OnModuleInit {
           origin: 'checkout',
           quoteVersion: quote.quoteVersion,
           amountMinor: BigInt(quote.totalMinor),
-          ...cardFeeColumns(cardFeeOn(quote.totalMinor, cardFee)),
           stripeAccountId,
         },
       });
@@ -343,7 +329,6 @@ export class FamilyBillingService implements OnModuleInit {
           name: item.description,
           amountMinor: item.outstandingMinor,
         })) ?? [],
-      taxLabel: cardFee?.taxLabel ?? null,
       retry: () => this.startPayment(authUserId, orgId, familyId, input),
     });
   }
@@ -377,11 +362,7 @@ export class FamilyBillingService implements OnModuleInit {
     if (!returnUrl)
       throw new BadRequestException('Return path must be a path on the web app');
     const account = await this.account(orgId, familyId, input.currency);
-    const cardFee = await readCardFeePolicy(this.prisma, orgId, account.currency);
-    const fee = cardFeeOn(input.amountMinor, cardFee);
-    const quoteVersion = sha256(
-      `credit:${account.id}:${input.amountMinor}${feeVersion(fee.chargeMinor)}`,
-    );
+    const quoteVersion = sha256(`credit:${account.id}:${input.amountMinor}`);
 
     const payment = await this.prisma.$transaction(async (tx) => {
       await this.lockAccount(tx, account);
@@ -407,7 +388,6 @@ export class FamilyBillingService implements OnModuleInit {
           origin: 'checkout',
           quoteVersion,
           amountMinor: BigInt(input.amountMinor),
-          ...cardFeeColumns(fee),
           stripeAccountId,
         },
       });
@@ -422,7 +402,6 @@ export class FamilyBillingService implements OnModuleInit {
       ui: input.ui,
       description: 'Account credit',
       lines: [{ name: 'Account credit', amountMinor: input.amountMinor }],
-      taxLabel: cardFee?.taxLabel ?? null,
       retry: () => this.addCredit(authUserId, orgId, familyId, input),
     });
   }
@@ -442,8 +421,6 @@ export class FamilyBillingService implements OnModuleInit {
       amountMinor: number;
       /** Ties the payment to what it pays for, so a repeat finds the same one. */
       purpose: string;
-      /** ADR-035: the card fee policy, read before the caller's transaction. */
-      cardFee?: CardFeePolicyVM | null;
     },
   ) {
     const stripeAccountId = await this.payments.requireStripeCheckoutAccount(input.orgId);
@@ -459,7 +436,6 @@ export class FamilyBillingService implements OnModuleInit {
       where: { id: billingAccountId },
     });
     await this.lockAccount(tx, account);
-    const fee = cardFeeOn(input.amountMinor, input.cardFee ?? null);
     const created = await tx.familyPayment.create({
       data: {
         orgId: input.orgId,
@@ -468,11 +444,8 @@ export class FamilyBillingService implements OnModuleInit {
         payerAccountId: input.payerAccountId,
         provider: 'stripe',
         origin: 'checkout',
-        quoteVersion: sha256(
-          `${input.purpose}:${account.id}:${input.amountMinor}${feeVersion(fee.chargeMinor)}`,
-        ),
+        quoteVersion: sha256(`${input.purpose}:${account.id}:${input.amountMinor}`),
         amountMinor: BigInt(input.amountMinor),
-        ...cardFeeColumns(fee),
         stripeAccountId,
       },
     });
@@ -514,9 +487,6 @@ export class FamilyBillingService implements OnModuleInit {
         ui: input.ui,
         description: input.description,
         lines: [{ name: input.description, amountMinor }],
-        taxLabel:
-          (await readCardFeePolicy(this.prisma, account.orgId, account.currency))
-            ?.taxLabel ?? null,
         // A page that can't be reopened leaves the payment expired; the caller starts again.
         retry: async () => {
           throw new ConflictException({
@@ -537,12 +507,7 @@ export class FamilyBillingService implements OnModuleInit {
       | { reuse: { id: string; stripeSessionId: string | null }; created: null }
       | {
           reuse: null;
-          created: {
-            id: string;
-            amountMinor: bigint;
-            cardFeeMinor?: bigint;
-            cardFeeTaxMinor?: bigint;
-          };
+          created: { id: string; amountMinor: bigint };
         },
     input: {
       stripeAccountId: string;
@@ -551,8 +516,6 @@ export class FamilyBillingService implements OnModuleInit {
       ui: CheckoutUi | undefined;
       description: string;
       lines: Array<{ name: string; amountMinor: number }>;
-      /** The tax's name on the card fee line, from the fee policy. */
-      taxLabel?: string | null;
       retry: () => Promise<CheckoutStartVM>;
     },
   ): Promise<CheckoutStartVM> {
@@ -596,7 +559,6 @@ export class FamilyBillingService implements OnModuleInit {
       currency: input.account.currency,
       description: input.description,
       lines: input.lines,
-      cardFeeLines: cardFeeLines(payment.created, input.taxLabel ?? null),
       successUrl: withQuery(input.returnUrl, { payment: 'success' }),
       cancelUrl: withQuery(input.returnUrl, { payment: 'cancelled' }),
       ui,
@@ -1377,15 +1339,12 @@ export class FamilyBillingService implements OnModuleInit {
         status: string;
         settledAt: Date | null;
         amountMinor: bigint;
-        cardFeeMinor: bigint;
-        cardFeeTaxMinor: bigint;
         externalRef: string | null;
         origin: string;
       }>
     >`
       select id, org_id as "orgId", billing_account_id as "billingAccountId", status, origin,
              settled_at as "settledAt", amount_minor as "amountMinor",
-             card_fee_minor as "cardFeeMinor", card_fee_tax_minor as "cardFeeTaxMinor",
              coalesce(stripe_payment_intent_id, external_reference) as "externalRef"
         from public.family_payments where id = ${paymentId}::uuid for update
     `;
@@ -1524,8 +1483,7 @@ export class FamilyBillingService implements OnModuleInit {
       familyId: account.familyId,
       verb: 'billing.payment.received',
       dedupeKey: `billing_notice:${payment.id}:received`,
-      // What the card was charged, card fee and tax included (ADR-035).
-      amountMinor: chargedMinor(payment),
+      amountMinor: Number(payment.amountMinor),
       currency: account.currency,
       paymentId: payment.id,
     });
@@ -1659,12 +1617,6 @@ export class FamilyBillingService implements OnModuleInit {
     const today =
       getLocalDate(now.toISOString(), settings?.billingTimezone ?? 'UTC') ??
       now.toISOString().slice(0, 10);
-    const cardFee = await readCardFeePolicy(
-      this.prisma,
-      account.orgId,
-      account.currency,
-      now,
-    );
     const created = await this.prisma.$transaction(async (tx) => {
       await this.lockAccount(tx, account);
       // Under the account lock: an overlapping sweep that already created this
@@ -1705,7 +1657,6 @@ export class FamilyBillingService implements OnModuleInit {
           createdAt: now,
           quoteVersion: quote.version,
           amountMinor: BigInt(quote.totalMinor),
-          ...cardFeeColumns(cardFeeOn(quote.totalMinor, cardFee)),
           stripeAccountId: method.stripeAccountId,
           stripeCustomerId: method.stripeCustomerId,
         },
@@ -1731,8 +1682,6 @@ export class FamilyBillingService implements OnModuleInit {
     created: {
       id: string;
       amountMinor: bigint;
-      cardFeeMinor?: bigint;
-      cardFeeTaxMinor?: bigint;
       currency: string;
     },
     method: {
@@ -1748,8 +1697,7 @@ export class FamilyBillingService implements OnModuleInit {
       accountId: method.stripeAccountId,
       customerId: method.stripeCustomerId,
       paymentMethodId: method.stripePaymentMethodId!,
-      // ADR-035: the card is charged the payment plus its card fee and tax.
-      amountMinor: chargedMinor(created),
+      amountMinor: Number(created.amountMinor),
       currency: created.currency,
     });
     const intentId = result.id || null;
@@ -1768,7 +1716,7 @@ export class FamilyBillingService implements OnModuleInit {
             orgId: account.orgId,
             familyId: account.familyId,
             paymentId: created.id,
-            amountMinor: chargedMinor(created),
+            amountMinor: Number(created.amountMinor),
             currency: created.currency,
           });
       });
@@ -1836,12 +1784,6 @@ export class FamilyBillingService implements OnModuleInit {
     });
     if (!method) return null;
     const bounds = await readCreditBounds(this.prisma, account.orgId, now);
-    const cardFee = await readCardFeePolicy(
-      this.prisma,
-      account.orgId,
-      account.currency,
-      now,
-    );
     const created = await this.prisma.$transaction(async (tx) => {
       // Locked, so two sweeps cannot both see room under the weekly maximum.
       await this.lockAccount(tx, account);
@@ -1878,7 +1820,6 @@ export class FamilyBillingService implements OnModuleInit {
           createdAt: now,
           quoteVersion: sha256(`auto_reload:${account.id}:${now.toISOString()}`),
           amountMinor: BigInt(decision.amountMinor),
-          ...cardFeeColumns(cardFeeOn(decision.amountMinor, cardFee)),
           stripeAccountId: method.stripeAccountId,
           stripeCustomerId: method.stripeCustomerId,
         },
@@ -1912,16 +1853,11 @@ export class FamilyBillingService implements OnModuleInit {
 
   // --------------------------------------------------------------- helpers
 
-  /**
-   * What a payment of the selection costs. With a card fee policy (ADR-035) the
-   * quote carries the fee and its version covers it, so a fee change is a stale
-   * quote and an open page with the old fee isn't reused.
-   */
+  /** What a payment of the selection costs: exactly the amount due (ADR-040 §6). */
   private async quoteFor(
     db: Db,
     account: Account,
     selection: FamilyPaymentSelection,
-    cardFee: CardFeePolicyVM | null = null,
   ): Promise<FamilyPaymentQuoteVM> {
     const quote = quoteFamilyPayment(
       await readOpenItems(db, account),
@@ -1929,16 +1865,11 @@ export class FamilyBillingService implements OnModuleInit {
         ? { payAll: true }
         : { itemIds: 'itemIds' in selection ? selection.itemIds : [] },
     );
-    const fee =
-      cardFee && quote.totalMinor > 0 ? cardFeeOn(quote.totalMinor, cardFee) : null;
     return {
       currency: account.currency,
       items: quote.items,
       totalMinor: quote.totalMinor,
-      quoteVersion: fee?.chargeMinor
-        ? sha256(`${quote.version}${feeVersion(fee.chargeMinor)}`)
-        : quote.version,
-      ...(cardFee ? { cardFee: fee } : {}),
+      quoteVersion: quote.version,
     };
   }
 
@@ -2080,31 +2011,16 @@ export class FamilyBillingService implements OnModuleInit {
       openMinor: Number(open),
     }));
     const offers = await this.familyOffers(orgId, classrooms, accounts);
-    const cardFees = await this.cardFeesFor(orgId, accounts);
     return {
       familyId,
       classrooms,
       ...(offers ? { offers } : {}),
-      ...(cardFees ? { cardFees } : {}),
       onlinePayments:
         Boolean(this.stripe.gateway) &&
         provider?.status === 'active' &&
         Boolean(provider.chargesEnabled),
       accounts: await Promise.all(accounts.map((account) => this.accountVM(account))),
     };
-  }
-
-  /** ADR-035: the card fee in force per account currency; null when none applies. */
-  private async cardFeesFor(
-    orgId: string,
-    accounts: Account[],
-  ): Promise<FamilyBillingSummaryVM['cardFees'] | null> {
-    const policies: NonNullable<FamilyBillingSummaryVM['cardFees']> = {};
-    for (const currency of new Set(accounts.map((account) => account.currency))) {
-      const policy = await readCardFeePolicy(this.prisma, orgId, currency);
-      if (policy) policies[policy.currency] = policy;
-    }
-    return Object.keys(policies).length ? policies : null;
   }
 
   /** ADR-024: monthly progress per child and the top-up bonus, when they are on. */
@@ -2266,8 +2182,6 @@ export class FamilyBillingService implements OnModuleInit {
           status: row.status as FamilyPaymentVM['status'],
           currency: row.currency,
           amountMinor: Number(row.amountMinor),
-          cardFeeMinor: Number(row.cardFeeMinor),
-          cardFeeTaxMinor: Number(row.cardFeeTaxMinor),
           unappliedMinor: Number(row.unappliedMinor),
           failureReason: row.failureReason,
           createdAt: row.createdAt.toISOString(),

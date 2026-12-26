@@ -36,8 +36,8 @@ const toMinor = (value: FormDataEntryValue | null) =>
   Math.round(Number(String(value ?? '').trim()) * 100);
 
 /**
- * ADR-033 for staff: whether families may send gifts, the amounts and the fee
- * they add, seasonal moments, and gifts owed to tutors, marked passed on once
+ * ADR-033 for staff: whether families may send gifts, the amounts they may
+ * choose from, seasonal moments, and gifts owed to tutors, marked passed on once
  * they went out with pay.
  */
 export function GiftsAdminPanel({
@@ -93,8 +93,6 @@ export function GiftsAdminPanel({
           presetAmountsMinor: presets,
           minAmountMinor: toMinor(form.get('min')),
           maxAmountMinor: toMinor(form.get('max')),
-          feeBasisPoints: Math.round(Number(form.get('feePercent')) * 100),
-          feeFixedMinor: toMinor(form.get('feeFixed')),
         }),
       { fallback: 'Could not save gift settings.', done: 'Gift settings saved.' },
     );
@@ -160,10 +158,10 @@ export function GiftsAdminPanel({
           Gifts to tutors
         </h2>
         <p className="text-sm text-muted-foreground">
-          Families pay a gift and its processing fee on the academy&apos;s Stripe. Pass
-          each gift on in full with the tutor&apos;s next pay, then mark it here. Gifts
-          are not lesson income. Check how local tax rules treat gifts paid with pay
-          before turning gifts on.
+          Families pay a gift, with nothing added, on the academy&apos;s Stripe. Pass each
+          gift on in full with the tutor&apos;s next pay, then mark it here. Gifts are not
+          lesson income. Check how local tax rules treat gifts paid with pay before
+          turning gifts on.
         </p>
       </div>
       <ActionStatus error={error} notice={notice} />
@@ -210,30 +208,6 @@ export function GiftsAdminPanel({
                 name="max"
                 inputMode="decimal"
                 defaultValue={toMajor(settings.maxAmountMinor)}
-                disabled={!canSettings}
-              />
-            </AdminField>
-          </div>
-          <div className={adminFieldRowClass}>
-            <AdminField
-              id="gift-fee-percent"
-              label="Processing fee (%)"
-              description="Families add this so the tutor receives the whole gift."
-            >
-              <Input
-                id="gift-fee-percent"
-                name="feePercent"
-                inputMode="decimal"
-                defaultValue={(settings.feeBasisPoints / 100).toString()}
-                disabled={!canSettings}
-              />
-            </AdminField>
-            <AdminField id="gift-fee-fixed" label="Plus a fixed fee">
-              <Input
-                id="gift-fee-fixed"
-                name="feeFixed"
-                inputMode="decimal"
-                defaultValue={toMajor(settings.feeFixedMinor)}
                 disabled={!canSettings}
               />
             </AdminField>

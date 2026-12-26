@@ -190,8 +190,6 @@ it('lists payments with their split and refunds unused credit from one', async (
     currency: 'USD',
     amountMinor: 2_000,
     reason: 'Lesson cancelled',
-    // ADR-035: the card fee goes back too unless staff untick it.
-    includeCardFee: true,
   });
 });
 

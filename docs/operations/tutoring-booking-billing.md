@@ -300,48 +300,18 @@ The mobile app asks for `in_page` for booking payment, the card offered after bo
 
 Guardians ask for a refund of unused paid credit at `billing/:orgId/families/:familyId/refund-requests`, and billing staff approve or reject at `billing/:orgId/refunds`. Approval posts the ledger refund at once, so the credit can't be spent twice. Each original purchase drawn on (newest first) gets a Stripe refund against its payment, or a manual payout that staff record (`POST /billing/:orgId/refunds/portions/:portionId/manual-payout`) when Stripe can't refund it. Refund status follows the webhook and a polling sweep. A checkout payment kept as credit because its booking lapsed, and still unused after 7 days, is refunded automatically (`refunds` in the dispatch response).
 
-## Card Processing Fee (ADR-035 Phase 2)
+## No Extra Fees (ADR-040 §6)
 
-An organization can pass its card processing cost on to families. Nothing is charged until
-staff publish a card fee for a currency.
+Families pay exactly the amount due. Booking checkout, bill payments, Add credit, tutor-proposal
+payments, autopay, auto-reload and gifts charge that amount and nothing more, and a refund
+returns what the payment bought. Stripe's fee comes out of the academy's payout. **Admin →
+Billing → Payouts** shows it as **Stripe's fees**, read from the balance transactions payout
+reconciliation imports. It is never a line on what a family pays.
 
-- **Setting.** Settings → Payments → **Card fees** publishes a dated `family_card_fee_settings`
-  row per currency: on or off, a rate (at most 10%) and a fixed amount per payment. It is
-  audited as `billing.card_fee_published`. The page reminds staff to check local surcharging
-  rules first.
-- **Which payments.** Every card payment carries the fee:
-  - booking checkout;
-  - bill payments;
-  - Add credit;
-  - tutor-proposal payments;
-  - autopay;
-  - auto-reload.
-
-  Manually recorded payments don't.
-
-- **How it is worked out.** `round(amount × rate) + fixed`, on the payment total including its
-  tax. The fee is then taxed at the organization's tax rate. With inclusive tax, the tax is
-  split out of the fee. `cardFeeFor` in `packages/shared-types/src/vm/card-fee.ts` is the one
-  implementation.
-- **Where it is stored.**
-  - Each payment and checkout attempt keeps `card_fee_minor` and `card_fee_tax_minor`, fixed
-    when it is created.
-  - Stripe is charged `amount + fee + fee tax`, and Checkout shows the fee and its tax as their
-    own lines.
-  - The fee never enters the credit ledger. Credit, settlement, offers, margin and tutor pay
-    use `amount_minor` only.
-  - Webhook verification and provider reconciliation compare Stripe's amount with the full
-    charge.
-- **What families see.**
-  - Billing, Add credit, Automatic payments and booking review name the fee and the total, on
-    web and mobile, in the same words (`cardFeeSentence` in `packages/shared-types`).
-  - Receipts and failure notices give the charged total.
-  - Turning on autopay accepts the fee in its consent text.
-- **Refunds.** The refund portion that brings a card payment's refunded amount up to everything
-  it bought also returns its fee and tax (`card_fee_refund_minor`), unless staff untick
-  **Return the card fee** (`include_card_fee` on `POST /billing/:orgId/refunds`). Guardian
-  requests always include it. Earlier, smaller portions keep the fee. A fee goes back at most
-  once per payment (ADR-035 phase 2b).
+The card fee that ADR-035 phase 2 added, and the gift processing fee from ADR-033, were removed
+before they shipped. Migration `20261231020000_no_extra_fees.sql` drops
+`family_card_fee_settings`, the `card_fee_*` columns on payments, checkout attempts and refunds,
+and the gift fee columns.
 
 ## Family Currencies (ADR-035 Phase 3)
 
@@ -870,7 +840,7 @@ The database-backed Jest specs skip unless `LEDGER_TEST_DATABASE_URL` is set. Th
   - Student: `iconicedudev+student1@gmail.com` (Noah H, guardian1's child).
   - Every seed user's password is `Seed123!`.
 - **A booked classroom** (from `supabase/seeds/basic-scenarios.sql`): Noah's weekly pay-after English Language Arts class with Barbara Y, already provisioned. Use it to test classroom, lesson-change and billing views without booking first.
-- **Card fee and family currencies** (also from `basic-scenarios.sql`): a 2.9% + $0.30 card fee on USD card payments; AUD and LKR enabled for families; guardian2's family billed in AUD; family pricing rules in AUD (academy), LKR (Math) and AUD (Barbara Y's English); this month's AUD rate locked at US$0.65 per A$.
+- **Family currencies** (also from `basic-scenarios.sql`): AUD and LKR enabled for families; guardian2's family billed in AUD; family pricing rules in AUD (academy), LKR (Math) and AUD (Barbara Y's English); this month's AUD rate locked at US$0.65 per A$.
 
 `supabase db reset` reloads the seed and **erases all local data**.
 

@@ -26,7 +26,7 @@ export async function recordTutorGiftPayment(
       from target
      where gift.id = target.id
        and gift.stripe_account_id = ${accountId}
-       and gift.gift_minor + gift.fee_minor = ${event.amountMinor}::bigint
+       and gift.gift_minor = ${event.amountMinor}::bigint
        and gift.currency = ${event.currency}
        and (gift.stripe_payment_intent_id is null
             or gift.stripe_payment_intent_id = ${event.paymentIntentId})

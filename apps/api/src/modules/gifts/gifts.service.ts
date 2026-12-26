@@ -6,11 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import {
-  CONTACT_DETAILS_MESSAGE,
-  findContactDetails,
-  giftProcessingFeeMinor,
-} from '@iconicedu/utils';
+import { CONTACT_DETAILS_MESSAGE, findContactDetails } from '@iconicedu/utils';
 import {
   GIFT_CARD_DESIGNS,
   type CheckoutStateVM,
@@ -49,8 +45,6 @@ export const DEFAULT_GIFT_SETTINGS = {
   presetAmountsMinor: [1000, 2500, 5000],
   minAmountMinor: 500,
   maxAmountMinor: 50000,
-  feeBasisPoints: 290,
-  feeFixedMinor: 30,
 } as const;
 
 type Db = Pick<Prisma.TransactionClient, '$queryRaw'>;
@@ -67,7 +61,6 @@ interface GiftRow {
   status: TutorGiftVM['status'];
   currency: string;
   giftMinor: bigint;
-  feeMinor: bigint;
   cardDesign: GiftCardDesign;
   message: string | null;
   fromName: string | null;
@@ -96,7 +89,7 @@ export function cleanGiftText(value: string | undefined | null, label: string) {
   return text;
 }
 
-/** Checks staff's gift settings: amounts the form can offer and a fee within reason. */
+/** Checks staff's gift settings: the amounts the form can offer. */
 export function validateGiftSettings(input: UpdateGiftSettingsPayload) {
   const whole = (value: number) => Number.isSafeInteger(value) && value > 0;
   if (!whole(input.minAmountMinor) || !whole(input.maxAmountMinor))
@@ -115,18 +108,6 @@ export function validateGiftSettings(input: UpdateGiftSettingsPayload) {
     throw new BadRequestException(
       'Each suggested amount must be within the smallest and largest gift',
     );
-  if (
-    !Number.isInteger(input.feeBasisPoints) ||
-    input.feeBasisPoints < 0 ||
-    input.feeBasisPoints > 1000
-  )
-    throw new BadRequestException('The processing fee rate is between 0% and 10%');
-  if (
-    !Number.isSafeInteger(input.feeFixedMinor) ||
-    input.feeFixedMinor < 0 ||
-    input.feeFixedMinor > 10000
-  )
-    throw new BadRequestException('The fixed processing fee is out of range');
   return { ...input, presetAmountsMinor: presets };
 }
 
@@ -212,7 +193,6 @@ export class GiftsService {
       tutor.tutorProfileId,
       input.learnerProfileId,
     );
-    const feeMinor = giftProcessingFeeMinor(giftMinor, settings);
 
     const existing = await this.prisma.tutorGift.findUnique({
       where: { orgId_operationKey: { orgId, operationKey } },
@@ -243,7 +223,6 @@ export class GiftsService {
         learnerProfileId: input.learnerProfileId ?? null,
         currency: settings.currency,
         giftMinor: BigInt(giftMinor),
-        feeMinor: BigInt(feeMinor),
         cardDesign: input.cardDesign,
         message,
         momentId: moment?.id ?? null,
@@ -265,7 +244,6 @@ export class GiftsService {
       accountId: stripeAccountId,
       currency: settings.currency,
       giftMinor,
-      feeMinor,
       tutorName: tutor.displayName,
       customerEmail: guardian.email ?? undefined,
       successUrl: withQuery(returnUrl, { gift: gift.id, payment: 'success' }),
@@ -279,8 +257,6 @@ export class GiftsService {
     return {
       giftId: gift.id,
       giftMinor,
-      feeMinor,
-      totalMinor: giftMinor + feeMinor,
       currency: settings.currency,
       checkout: toCheckoutStart(session, client),
     };
@@ -323,7 +299,7 @@ export class GiftsService {
       familyIds,
       learnerProfileId: me.kind === 'child' ? me.profileId : null,
     });
-    return rows.map((row) => toVM(row, { showFee: Boolean(guardian) }));
+    return rows.map((row) => toVM(row));
   }
 
   // ---------------------------------------------------------------------------
@@ -335,7 +311,7 @@ export class GiftsService {
     const rows = await this.readGifts(this.prisma, orgId, {
       tutorProfileId: tutor.profileId,
     });
-    return rows.map((row) => toVM(row, { showFee: false }));
+    return rows.map((row) => toVM(row));
   }
 
   async thank(
@@ -365,7 +341,7 @@ export class GiftsService {
       }
       await notifyGiftThanked(tx, orgId, giftId);
       const [row] = await this.readGifts(tx, orgId, { giftId });
-      return toVM(row!, { showFee: false });
+      return toVM(row!);
     });
   }
 
@@ -400,8 +376,6 @@ export class GiftsService {
         presetAmountsMinor: next.presetAmountsMinor.map(BigInt),
         minAmountMinor: BigInt(next.minAmountMinor),
         maxAmountMinor: BigInt(next.maxAmountMinor),
-        feeBasisPoints: next.feeBasisPoints,
-        feeFixedMinor: BigInt(next.feeFixedMinor),
         updatedByAccountId: accountId,
         updatedAt: new Date(),
       };
@@ -476,7 +450,7 @@ export class GiftsService {
         owedMinor: Number(row.owedMinor),
         giftCount: Number(row.giftCount),
       })),
-      gifts: rows.map((row) => toVM(row, { showFee: true })),
+      gifts: rows.map((row) => toVM(row)),
     };
   }
 
@@ -574,8 +548,6 @@ export class GiftsService {
       presetAmountsMinor: row.presetAmountsMinor.map(Number),
       minAmountMinor: Number(row.minAmountMinor),
       maxAmountMinor: Number(row.maxAmountMinor),
-      feeBasisPoints: row.feeBasisPoints,
-      feeFixedMinor: Number(row.feeFixedMinor),
     };
   }
 
@@ -716,7 +688,7 @@ export class GiftsService {
     const byFamily = filter.familyIds !== undefined;
     return db.$queryRaw<GiftRow[]>`
       select gift.id, gift.status, gift.currency, gift.gift_minor as "giftMinor",
-             gift.fee_minor as "feeMinor", gift.card_design as "cardDesign", gift.message,
+             gift.card_design as "cardDesign", gift.message,
              coalesce(learner.display_name, giver.display_name) as "fromName",
              giver.display_name as "giverName", gift.tutor_profile_id as "tutorProfileId",
              tutor.display_name as "tutorName", moment.title as "momentTitle",
@@ -841,13 +813,12 @@ function toMomentVM(row: {
   };
 }
 
-export function toVM(row: GiftRow, options: { showFee: boolean }): TutorGiftVM {
+export function toVM(row: GiftRow): TutorGiftVM {
   return {
     id: row.id,
     status: row.status,
     currency: row.currency,
     giftMinor: Number(row.giftMinor),
-    feeMinor: options.showFee ? Number(row.feeMinor) : null,
     cardDesign: row.cardDesign,
     message: row.message,
     fromName: row.fromName ?? 'A family',

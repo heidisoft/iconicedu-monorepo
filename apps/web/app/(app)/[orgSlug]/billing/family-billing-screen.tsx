@@ -41,7 +41,6 @@ import {
 import { FamilyBillingSkeleton } from './billing-skeleton';
 import { CreditHistoryCard } from './credit-history-card';
 import { AutomaticPaymentsCard } from './automatic-payments-card';
-import { CardFeeNote } from './card-fee-note';
 import { FamilyCurrencyCard } from './family-currency-card';
 import { AddCreditCard } from './family-credit-cards';
 import { MonthlyOffersCard } from './family-offers-card';
@@ -538,8 +537,6 @@ function AccountSection({
   onRefund: (amountMinor: number, reason: string) => void;
 }) {
   const money = (minor: number) => formatMinor(minor, account.currency);
-  // ADR-035: present only while the academy passes a card fee on.
-  const cardFee = summary.cardFees?.[account.currency] ?? null;
   const preselected = account.openItems.filter((item) =>
     preselectedItemIds.includes(item.id),
   );
@@ -658,7 +655,6 @@ function AccountSection({
           onRemoveCard={onRemoveCard}
           onAutopay={onAutopay}
           onAutoReload={onAutoReload}
-          cardFee={cardFee}
         />
       ) : null}
 
@@ -673,13 +669,6 @@ function AccountSection({
                   <CardDescription>
                     Amounts owed for lessons already taken are paid first.
                   </CardDescription>
-                  {summary.onlinePayments ? (
-                    <CardFeeNote
-                      policy={cardFee}
-                      amountMinor={account.totalDueMinor}
-                      what="Paying all due by card"
-                    />
-                  ) : null}
                 </div>
                 {summary.onlinePayments ? (
                   <Button
@@ -851,7 +840,6 @@ function AccountSection({
               busy={busy}
               onAddCredit={onAddCredit}
               bonus={summary.offers?.topUpBonus}
-              cardFee={cardFee}
             />
           ) : null}
 

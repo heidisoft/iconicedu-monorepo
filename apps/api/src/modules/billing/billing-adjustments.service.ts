@@ -1,9 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import {
-  MAX_CARD_FEE_RATE_BASIS_POINTS,
-  type PublishCardFeeSettingPayload,
-} from '@iconicedu/shared-types';
 import type {
   BillingSettingsOverviewVM,
   DiscountScopeVM,
@@ -241,63 +237,6 @@ export class BillingAdjustmentsService {
     }
   }
 
-  /**
-   * ADR-035 phase 2: the card processing fee passed on to families in a
-   * currency, from a date. A rate above 10% is refused: the fee only recovers
-   * what the processor charges.
-   */
-  async publishCardFee(
-    authUserId: string,
-    orgId: string,
-    input: PublishCardFeeSettingPayload,
-  ) {
-    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.settings');
-    const effectiveFrom = requireDate(input.effectiveFrom);
-    if (
-      input.rateBasisPoints < 0 ||
-      input.rateBasisPoints > MAX_CARD_FEE_RATE_BASIS_POINTS
-    )
-      throw new BadRequestException('The card fee rate must be between 0% and 10%');
-    if (input.fixedMinor < 0 || input.fixedMinor > 100_000)
-      throw new BadRequestException('The fixed card fee is out of range');
-    if (input.enabled && input.rateBasisPoints === 0 && input.fixedMinor === 0)
-      throw new BadRequestException(
-        'Set a rate or a fixed amount, or switch the fee off',
-      );
-    return this.prisma.$transaction(async (tx) => {
-      const setting = await tx.familyCardFeeSetting.create({
-        data: {
-          orgId,
-          currency: input.currency.toUpperCase(),
-          enabled: input.enabled,
-          rateBasisPoints: input.rateBasisPoints,
-          fixedMinor: BigInt(input.fixedMinor),
-          effectiveFrom,
-          createdByAccountId: actorId,
-        },
-        select: { id: true },
-      });
-      await recordBillingAudit(tx, {
-        orgId,
-        actorId,
-        actorKind: 'staff',
-        action: 'card_fee_published',
-        targetId: setting.id,
-        reason: input.reason.trim(),
-        requestSource: 'billing-api',
-        beforeValues: {},
-        afterValues: {
-          currency: input.currency,
-          enabled: input.enabled,
-          rateBasisPoints: input.rateBasisPoints,
-          fixedMinor: input.fixedMinor,
-          effectiveFrom: input.effectiveFrom,
-        },
-      });
-      return setting;
-    });
-  }
-
   async publishReceiptIdentity(
     authUserId: string,
     orgId: string,
@@ -355,7 +294,6 @@ export class BillingAdjustmentsService {
       families,
       issuerDefaults,
       classroomDefaults,
-      cardFees,
       familyCurrencies,
     ] = await Promise.all([
       this.prisma.orgBillingSetting.findMany({ where: { orgId } }),
@@ -408,8 +346,6 @@ export class BillingAdjustmentsService {
         where: { orgId },
         select: { meetingProvider: true },
       }),
-      // ADR-035 phase 2: the card fee settings.
-      this.prisma.familyCardFeeSetting.findMany({ where: { orgId } }),
       // ADR-035 phase 3: the currencies families may pay in, once billing has a currency.
       academyCurrencyOf(this.prisma, orgId, now).then((academy) =>
         academy ? readFamilyCurrenciesVM(this.prisma, orgId, academy) : null,
@@ -553,20 +489,6 @@ export class BillingAdjustmentsService {
         today,
       ),
       ...(familyCurrencies ? { familyCurrencies } : {}),
-      cardFees: currentAndScheduled(
-        cardFees
-          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-          .map((row) => ({
-            id: row.id,
-            effectiveFrom: isoDate(row.effectiveFrom),
-            currency: row.currency,
-            enabled: row.enabled,
-            rateBasisPoints: row.rateBasisPoints,
-            fixedMinor: Number(row.fixedMinor),
-          })),
-        (row) => row.currency,
-        today,
-      ),
       receiptDefaults: issuerDefaults[0] ?? null,
       receiptIdentities: currentAndScheduled(
         identities.map((row) => ({

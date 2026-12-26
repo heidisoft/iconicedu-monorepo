@@ -1179,23 +1179,12 @@ describeDb('family billing (database)', () => {
       });
     }));
 
-  it('adds the card fee and its tax to a card payment, outside the credit it buys (ADR-035)', () =>
+  it('charges a card exactly the amount, with nothing added, even with a tax rate (ADR-040 §6)', () =>
     inRollback('lesson_credit', async ({ billing }, tx, ids) => {
       const account = await ensureBillingAccount(tx, {
         orgId: ids.org,
         familyId: ids.family,
         currency: 'USD',
-      });
-      await tx.familyCardFeeSetting.create({
-        data: {
-          orgId: ids.org,
-          currency: 'USD',
-          enabled: true,
-          rateBasisPoints: 290,
-          fixedMinor: 30n,
-          effectiveFrom: new Date('2026-01-01'),
-          createdByAccountId: ids.staff,
-        },
       });
       await tx.tutoringPricingSetting.create({
         data: {
@@ -1219,38 +1208,28 @@ describeDb('family billing (database)', () => {
           returnPath: '/i/billing',
         });
 
-      // 2.9% of 30.00 is 0.87, plus 0.30, and 10% GST on that fee.
       await addCredit();
       const charged = await tx.familyPayment.findFirstOrThrow({
         where: { billingAccountId: account.id, status: 'open' },
       });
-      expect(charged).toMatchObject({
-        amountMinor: 3_000n,
-        cardFeeMinor: 117n,
-        cardFeeTaxMinor: 12n,
-      });
+      expect(charged).toMatchObject({ amountMinor: 3_000n });
+      expect(charged).not.toHaveProperty('cardFeeMinor');
       expect(gateway.createFamilyCheckoutSession).toHaveBeenLastCalledWith(
         expect.objectContaining({
           amountMinor: 3_000,
-          cardFeeLines: [
-            { name: 'Card processing fee', amountMinor: 117 },
-            { name: 'GST on card processing fee', amountMinor: 12 },
-          ],
+          lines: [{ name: 'Account credit', amountMinor: 3_000 }],
         }),
       );
       const summary = await billing.summary(ids.guardianAuth, ids.org, ids.family);
-      expect(summary.cardFees?.USD).toMatchObject({
-        rateBasisPoints: 290,
-        fixedMinor: 30,
-      });
+      expect(summary).not.toHaveProperty('cardFees');
 
-      // Stripe must report the charged total; the credit bought is the amount alone.
+      // Stripe must report the amount itself; anything more is refused.
       await expect(
         recordFamilyPaymentResult(tx, 'acct_org', {
           outcome: 'paid',
           paymentId: charged.id,
           paymentIntentId: 'pi_fee',
-          amountMinor: 3_000,
+          amountMinor: 3_129,
           currency: 'USD',
           customerId: 'cus_1',
         }),
@@ -1259,7 +1238,7 @@ describeDb('family billing (database)', () => {
         outcome: 'paid',
         paymentId: charged.id,
         paymentIntentId: 'pi_fee',
-        amountMinor: 3_129,
+        amountMinor: 3_000,
         currency: 'USD',
         customerId: 'cus_1',
       });

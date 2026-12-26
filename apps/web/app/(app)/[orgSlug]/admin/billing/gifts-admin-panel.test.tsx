@@ -18,8 +18,6 @@ const admin: GiftAdminVM = {
     presetAmountsMinor: [1000, 2500],
     minAmountMinor: 500,
     maxAmountMinor: 50000,
-    feeBasisPoints: 290,
-    feeFixedMinor: 30,
   },
   moments: [],
 };
@@ -29,7 +27,6 @@ const gift: TutorGiftVM = {
   status: 'paid',
   currency: 'USD',
   giftMinor: 2500,
-  feeMinor: 103,
   cardDesign: 'festive',
   message: 'Thank you!',
   fromName: 'Nethmi',
@@ -65,22 +62,21 @@ function api(overrides: Partial<StaffGiftsApi> = {}): StaffGiftsApi {
 }
 
 describe('GiftsAdminPanel', () => {
-  it('saves amounts and the fee in minor units', async () => {
+  it('saves amounts in minor units, with no processing fee (ADR-040 §6)', async () => {
     const user = userEvent.setup();
     const staff = api();
     render(<GiftsAdminPanel orgId="org-1" canSettings canClose giftsApi={staff} />);
-    const fee = await screen.findByLabelText('Processing fee (%)');
-    await user.clear(fee);
-    await user.type(fee, '3.5');
+    const largest = await screen.findByLabelText('Largest gift');
+    await user.clear(largest);
+    await user.type(largest, '400');
+    expect(screen.queryByLabelText('Processing fee (%)')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Save gift settings' }));
     await waitFor(() =>
       expect(staff.updateSettings).toHaveBeenCalledWith({
         enabled: true,
         presetAmountsMinor: [1000, 2500],
         minAmountMinor: 500,
-        maxAmountMinor: 50000,
-        feeBasisPoints: 350,
-        feeFixedMinor: 30,
+        maxAmountMinor: 40000,
       }),
     );
   });

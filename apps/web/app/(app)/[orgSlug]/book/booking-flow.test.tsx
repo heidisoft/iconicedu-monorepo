@@ -853,29 +853,12 @@ describe('BookingFlow', () => {
     ).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('names the card fee in what is charged today (ADR-035)', async () => {
-    const api = fakeApi({
-      createHold: vi.fn().mockResolvedValue(
-        creditHold({
-          cardFee: {
-            currency: 'USD',
-            rateBasisPoints: 290,
-            fixedMinor: 30,
-            taxBasisPoints: 0,
-            taxInclusive: false,
-            taxLabel: null,
-          },
-        }),
-      ),
-    });
+  it('charges today exactly the credit added, with nothing on top (ADR-040 §6)', async () => {
+    const api = fakeApi({ createHold: vi.fn().mockResolvedValue(creditHold()) });
     await chooseTime(api);
     await screen.findByRole('button', { name: 'Add $45.00 credit and book' });
-    // 2.9% of $45.00 is $1.31 (rounded), plus $0.30.
-    expect(
-      screen.getByText(
-        'Charged today: $46.61, including a $1.61 card processing fee. $45.00 becomes credit.',
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText('Charged today: $45.00')).toBeTruthy();
+    expect(screen.queryByText(/card processing fee/)).toBeNull();
   });
 
   it('hides the teacher choice when only one teacher teaches the subject', async () => {

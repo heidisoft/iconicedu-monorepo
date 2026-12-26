@@ -188,10 +188,9 @@ export class ProviderReconciliationService {
       .filter((p) => p.objectKind === 'payment')
       .map((p) => p.id);
     const refundIds = provider.filter((p) => p.objectKind === 'refund').map((p) => p.id);
-    // ADR-035: Stripe moved the amount plus any card fee and its tax.
     const rows = await tx.$queryRaw<LedgerRow[]>`
       select 'payment' as object_kind, fp.stripe_payment_intent_id as id,
-        fp.amount_minor + fp.card_fee_minor + fp.card_fee_tax_minor as amount_minor,
+        fp.amount_minor,
         fp.currency, fp.paid_at as occurred_at
       from public.family_payments fp
       where fp.org_id = ${orgId}::uuid and fp.stripe_account_id = ${accountId}
@@ -200,7 +199,7 @@ export class ProviderReconciliationService {
           or fp.stripe_payment_intent_id = any(${paymentIds}::text[]))
       union all
       select 'payment', a.stripe_payment_intent_id,
-        a.amount_minor + a.card_fee_minor + a.card_fee_tax_minor, a.currency,
+        a.amount_minor, a.currency,
         a.payment_verified_at
       from public.booking_checkout_attempts a
       where a.org_id = ${orgId}::uuid and a.stripe_account_id = ${accountId}
@@ -208,7 +207,7 @@ export class ProviderReconciliationService {
         and ((a.payment_verified_at >= ${windowFrom} and a.payment_verified_at < ${windowTo})
           or a.stripe_payment_intent_id = any(${paymentIds}::text[]))
       union all
-      select 'refund', p.provider_refund_id, p.amount_minor + p.card_fee_refund_minor,
+      select 'refund', p.provider_refund_id, p.amount_minor,
         b.currency, p.updated_at
       from public.credit_refund_portions p
       join public.family_billing_accounts b on b.id = p.billing_account_id

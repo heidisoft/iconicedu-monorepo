@@ -57,10 +57,8 @@ import {
 } from '@iconicedu/ui-web';
 import {
   AdminField,
-  AdminNativeCheckbox,
   AdminNativeSelect,
   AdminSubmitButton,
-  AdminToggleField,
   adminFieldRowClass,
 } from '@iconicedu/web/components/admin/admin-form';
 import { operationKey } from '@iconicedu/web/lib/billing/billing-operations.api';
@@ -216,7 +214,6 @@ function RefundForm({
     const data = new FormData(event.currentTarget);
     const amountMinor = parseMajorToMinor(String(data.get('amount') ?? ''), currency);
     const reason = String(data.get('reason') ?? '').trim();
-    const includeCardFee = data.get('includeCardFee') === 'true';
     const result = await run(
       async () => {
         if (!amountMinor) throw new Error('invalid');
@@ -225,7 +222,6 @@ function RefundForm({
           currency,
           amountMinor,
           reason,
-          includeCardFee,
         });
       },
       {
@@ -254,18 +250,6 @@ function RefundForm({
           maxLength={1000}
         />
       </AdminField>
-      <AdminToggleField
-        id={`${fid}-card-fee`}
-        label="Return the card fee"
-        description="When this refund finishes returning everything a card payment bought, its card processing fee and tax go back too."
-      >
-        <AdminNativeCheckbox
-          id={`${fid}-card-fee`}
-          name="includeCardFee"
-          value="true"
-          defaultChecked
-        />
-      </AdminToggleField>
       <AdminSubmitButton pending={busy} size="sm">
         Refund
       </AdminSubmitButton>
@@ -542,7 +526,7 @@ export function PayoutsPanel({ ops }: PanelProps) {
                 </TableCell>
                 <TableCell>
                   Payments {formatMinor(payout.paymentsMinor, payout.currency)} · Refunds{' '}
-                  {formatMinor(payout.refundsMinor, payout.currency)} · Fees{' '}
+                  {formatMinor(payout.refundsMinor, payout.currency)} · Stripe’s fees{' '}
                   {formatMinor(payout.feesMinor, payout.currency)}
                   {payout.otherMinor !== 0 &&
                     ` · Other ${formatMinor(payout.otherMinor, payout.currency)}`}

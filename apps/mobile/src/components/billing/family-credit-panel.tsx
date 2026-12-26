@@ -4,12 +4,10 @@ import {
   autoReloadConsentText,
   OFFER_COPY,
   type AutoReloadHoldReason,
-  type CardFeePolicyVM,
   type FamilyBillingAccountVM,
   type FamilyOffersVM,
   type SetAutoReloadPayload,
 } from '@iconicedu/shared-types';
-import { CardFeeNote } from '@/components/billing/card-fee-note';
 import { formatMinor, parseMajorToMinor } from '@/lib/billing/billing-format';
 import type { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
 
@@ -36,12 +34,9 @@ export function FamilyCreditPanel({
   onSaveAutoReload,
   onSaveCardOnWeb,
   bonus,
-  cardFee = null,
   s,
 }: {
   account: FamilyBillingAccountVM;
-  /** ADR-035: the card fee a top-up or reload adds. */
-  cardFee?: CardFeePolicyVM | null;
   /** ADR-024: extra credit on a large enough top-up, once a month. */
   bonus?: FamilyOffersVM['topUpBonus'];
   busy: boolean;
@@ -125,7 +120,6 @@ export function FamilyCreditPanel({
             {OFFER_COPY.topUpBonus(bonus, selected, money)}
           </Text>
         ) : null}
-        <CardFeeNote policy={cardFee} amountMinor={selected} style={s.muted} />
         {selected !== null && (
           <TouchableOpacity
             accessibilityRole="button"
@@ -141,14 +135,6 @@ export function FamilyCreditPanel({
 
       <View style={s.card}>
         <Text style={s.title}>Auto-reload</Text>
-        {account.savedCard ? (
-          <CardFeeNote
-            policy={cardFee}
-            amountMinor={isOn && current ? current.reloadMinor : null}
-            what="Each reload"
-            style={s.muted}
-          />
-        ) : null}
         {!account.savedCard ? (
           <TouchableOpacity
             accessibilityRole="button"

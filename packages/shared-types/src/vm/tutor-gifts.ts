@@ -1,9 +1,9 @@
 import type { CheckoutStartVM, CheckoutUi } from './payment-providers';
 
 /**
- * ADR-033: gifts from families to tutors. The family pays the gift plus a
- * processing fee on the academy's Stripe; the tutor receives the whole gift
- * with their next payout, and answers the card with a thank-you note.
+ * ADR-033: gifts from families to tutors. The family pays the gift on the
+ * academy's Stripe, with nothing added (ADR-040 §6); the tutor receives the
+ * whole gift with their next payout, and answers the card with a thank-you note.
  */
 
 export const GIFT_CARD_DESIGNS = [
@@ -34,9 +34,6 @@ export interface GiftSettingsVM {
   presetAmountsMinor: number[];
   minAmountMinor: number;
   maxAmountMinor: number;
-  /** The fee the family adds: `round(gift × basisPoints / 10000) + fixed`. */
-  feeBasisPoints: number;
-  feeFixedMinor: number;
 }
 
 /** A tutor a family may send a gift to: one who teaches one of their children. */
@@ -75,8 +72,6 @@ export interface SendTutorGiftPayload {
 export interface SendTutorGiftResultVM {
   giftId: string;
   giftMinor: number;
-  feeMinor: number;
-  totalMinor: number;
   currency: string;
   checkout: CheckoutStartVM;
 }
@@ -87,8 +82,6 @@ export interface TutorGiftVM {
   status: TutorGiftStatus;
   currency: string;
   giftMinor: number;
-  /** Family and staff only; the tutor sees the gift, not the fee. */
-  feeMinor: number | null;
   cardDesign: GiftCardDesign;
   message: string | null;
   /** Who the card is from: the child when named, else the parent. */
@@ -134,8 +127,6 @@ export interface UpdateGiftSettingsPayload {
   presetAmountsMinor: number[];
   minAmountMinor: number;
   maxAmountMinor: number;
-  feeBasisPoints: number;
-  feeFixedMinor: number;
 }
 
 export interface SaveGiftMomentPayload {

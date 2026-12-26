@@ -29,8 +29,6 @@ const options: GiftOptionsVM = {
     presetAmountsMinor: [1000, 2500, 5000],
     minAmountMinor: 500,
     maxAmountMinor: 50000,
-    feeBasisPoints: 290,
-    feeFixedMinor: 30,
   },
   moment: {
     id: 'moment-1',
@@ -56,7 +54,6 @@ function gift(overrides: Partial<TutorGiftVM> = {}): TutorGiftVM {
     status: 'paid',
     currency: 'USD',
     giftMinor: 2500,
-    feeMinor: 103,
     cardDesign: 'festive',
     message: 'Thank you for helping Nethmi love reading.',
     fromName: 'Nethmi',
@@ -91,14 +88,12 @@ describe('GiftsScreen', () => {
     replaceMock.mockReset();
   });
 
-  it('sends a card with the fee shown, and opens Stripe’s page when the API redirects', async () => {
+  it('sends a card for the gift alone, and opens Stripe’s page when the API redirects', async () => {
     const user = userEvent.setup();
     const navigate = vi.fn();
     const send = vi.fn().mockResolvedValue({
       giftId: 'gift-9',
       giftMinor: 2500,
-      feeMinor: 103,
-      totalMinor: 2603,
       currency: 'USD',
       checkout: { kind: 'redirect', url: 'https://checkout.stripe.test/s' },
     });
@@ -116,10 +111,10 @@ describe('GiftsScreen', () => {
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /send a gift/i }));
     await user.click(screen.getByRole('button', { name: 'Nethmi' }));
-    // $25.00 is suggested; 2.9% + 30¢ is $1.03.
-    expect(screen.getByText('$1.03')).toBeInTheDocument();
+    // $25.00 is suggested, and nothing is added to it (ADR-040 §6).
+    expect(screen.queryByText('Processing fee')).not.toBeInTheDocument();
     await user.type(screen.getByLabelText('Your message'), 'Merry Christmas, Ms Kumari!');
-    await user.click(screen.getByRole('button', { name: 'Send gift · $26.03' }));
+    await user.click(screen.getByRole('button', { name: 'Send gift · $25.00' }));
 
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(send.mock.calls[0]![0]).toMatchObject({
@@ -153,7 +148,6 @@ describe('GiftsScreen', () => {
           options: vi.fn().mockRejectedValue(new ApiHttpError(403, 'Only parents')),
           sent: vi.fn().mockResolvedValue([
             gift({
-              feeMinor: null,
               thankYouNote: 'Nethmi, you made my year.',
               thankedAt: '2026-12-21T09:00:00Z',
             }),
@@ -167,12 +161,11 @@ describe('GiftsScreen', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('lets a tutor write back once, without the fee', async () => {
+  it('lets a tutor write back once', async () => {
     searchParams.value = new URLSearchParams('tab=received');
     const user = userEvent.setup();
     const thank = vi.fn().mockResolvedValue(
       gift({
-        feeMinor: null,
         thankYouNote: 'Thank you, Nethmi!',
         thankedAt: '2026-12-21T09:00:00Z',
       }),
@@ -182,13 +175,12 @@ describe('GiftsScreen', () => {
         orgId="org-1"
         orgSlug="academy"
         api={api({
-          received: vi.fn().mockResolvedValue([gift({ feeMinor: null })]),
+          received: vi.fn().mockResolvedValue([gift()]),
           thank,
         })}
       />,
     );
     expect(await screen.findByText(/will come with your next pay/)).toBeInTheDocument();
-    expect(screen.queryByText(/processing\./)).not.toBeInTheDocument();
     await user.type(screen.getByLabelText('Write back to Nethmi'), 'Thank you, Nethmi!');
     await user.click(screen.getByRole('button', { name: 'Send thank-you note' }));
     await waitFor(() =>

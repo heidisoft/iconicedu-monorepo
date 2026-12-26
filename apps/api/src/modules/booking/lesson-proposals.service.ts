@@ -52,7 +52,6 @@ import { ExtraLessonsService } from './extra-lessons.service';
 import { readClassroomContext, type ClassroomContext } from './lesson-change-context';
 import { moveNoticeHours } from './lesson-changes.service';
 import { requireTutorAccount } from './tutor-account';
-import { chargedMinor, readCardFeePolicy } from '@iconicedu/api/modules/billing/card-fee';
 
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, '$queryRaw'>;
@@ -483,13 +482,12 @@ export class LessonProposalsService implements OnModuleInit {
       });
     const payment = await this.prisma.familyPayment.findUniqueOrThrow({
       where: { id: outcome.paymentId },
-      select: { amountMinor: true, cardFeeMinor: true, cardFeeTaxMinor: true },
+      select: { amountMinor: true },
     });
     return {
       outcome: 'payment_required',
       proposal: await this.familyVM(orgId, proposalId),
-      // What the card is charged, card fee and tax included.
-      amountMinor: chargedMinor(payment),
+      amountMinor: Number(payment.amountMinor),
       checkout,
     };
   }
@@ -616,7 +614,6 @@ export class LessonProposalsService implements OnModuleInit {
         currency: context.currency,
         payerAccountId: guardianId,
         amountMinor: todayMinor,
-        cardFee: await readCardFeePolicy(tx, proposal.orgId, context.currency, now),
         // Each payment for the proposal is its own: a replacement follows the last.
         purpose: `lesson-proposal:${proposal.proposalId}:${proposal.paymentId ?? 'first'}`,
       });

@@ -21,8 +21,7 @@
 --      Harold B (staff1).
 --   6. A pending child invitation sent by Jessica K that expires in 7 days.
 --   7. A completed assessment: Noah's attempt at the Grade 4 check-in.
---   8. Card fees and family currencies (ADR-035): a 2.9% + $0.30 card fee,
---      AUD and LKR enabled for families (GBP switched off), Jessica K's
+--   8. Family currencies (ADR-035): AUD and LKR enabled for families (GBP switched off), Jessica K's
 --      family billed in AUD, rules set in AUD and LKR, and this month's AUD
 --      rate locked.
 --
@@ -485,17 +484,8 @@ INSERT INTO public.assessment_results (
 ON CONFLICT DO NOTHING;
 
 -- ===========================================================================
--- 8. Card fees and family currencies (ADR-035)
+-- 8. Family currencies (ADR-035)
 -- ===========================================================================
--- Settings -> Payments -> Card fees: card payments in USD add 2.9% + $0.30,
--- with tax at the academy's rate. Bank transfers and credit never do.
-INSERT INTO public.family_card_fee_settings (
-  id, org_id, currency, enabled, rate_basis_points, fixed_minor, effective_from, created_by_account_id
-) VALUES
-  ('d8000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'USD', true, 290, 30,
-   '2026-01-01', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
-ON CONFLICT DO NOTHING;
-
 -- Settings -> Payments -> Currencies: families may pay in USD (the academy
 -- currency), AUD (rounded up to the built-in A$0.50) or LKR (rounded up to
 -- LKR 100, set by staff). GBP was enabled once and is switched off again.

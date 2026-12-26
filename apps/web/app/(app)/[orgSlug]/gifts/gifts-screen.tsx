@@ -175,7 +175,7 @@ function SentGifts({
       checkout.open(result.checkout, {
         purpose: 'payment',
         title: `Gift for ${options?.tutors.find((t) => t.tutorProfileId === draft.tutorProfileId)?.displayName ?? 'your tutor'}`,
-        submitLabel: `Pay ${formatMinor(result.totalMinor, result.currency)}`,
+        submitLabel: `Pay ${formatMinor(result.giftMinor, result.currency)}`,
         // Stripe's own page is a new attempt; the one left open simply lapses.
         hosted: async () =>
           (
@@ -289,12 +289,6 @@ function SentGifts({
                       here.
                     </p>
                   ) : null}
-                  {gift.feeMinor !== null && gift.status === 'paid' ? (
-                    <p className="text-xs text-muted-foreground">
-                      Paid {formatMinor(gift.giftMinor + gift.feeMinor, gift.currency)},
-                      including {formatMinor(gift.feeMinor, gift.currency)} processing.
-                    </p>
-                  ) : null}
                 </div>
               </li>
             ))}
@@ -390,8 +384,8 @@ function ReceivedGifts({ api, highlight }: { api: GiftsApi; highlight: string | 
     <div className="flex flex-col gap-6">
       {owedMinor > 0 ? (
         <p className="rounded-2xl bg-primary-subtle p-4 text-sm">
-          {formatMinor(owedMinor, currency)} in gifts will come with your next pay.
-          Families paid the processing fee, so you receive every gift in full.
+          {formatMinor(owedMinor, currency)} in gifts will come with your next pay. You
+          receive every gift in full.
         </p>
       ) : null}
       <ul className="flex flex-col gap-6">

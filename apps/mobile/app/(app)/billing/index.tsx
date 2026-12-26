@@ -9,7 +9,6 @@ import {
   AUTOPAY_CONSENT_TEXT,
   LESSON_CREDIT_EXPLAINER,
   LESSON_CREDIT_SAFETY_COPY,
-  type CardFeePolicyVM,
   type FamilyBillingAccountVM,
   type FamilyBillingSummaryVM,
   type SetAutoReloadPayload,
@@ -17,7 +16,6 @@ import {
 import { LessonTallySection } from '@/components/lessons/lesson-tally-section';
 import { BillingSkeleton } from '@/components/skeletons';
 import { AutopayCard } from '@/components/billing/autopay-card';
-import { CardFeeNote } from '@/components/billing/card-fee-note';
 import { FamilyCurrencyCard } from '@/components/billing/family-currency-card';
 import { FamilyCreditPanel } from '@/components/billing/family-credit-panel';
 import { MonthlyOffersCard } from '@/components/billing/monthly-offers-card';
@@ -60,12 +58,9 @@ function AccountCard({
   onPay,
   onRequestRefund,
   averageLessonMinor,
-  cardFee = null,
   s,
 }: {
   account: FamilyBillingAccountVM;
-  /** ADR-035: the card fee the academy passes on in this currency. */
-  cardFee?: CardFeePolicyVM | null;
   canPay: boolean;
   busy: boolean;
   onPay: () => void;
@@ -126,14 +121,6 @@ function AccountCard({
           </Text>
         </View>
       ))}
-      {account.totalDueMinor > 0 && canPay && (
-        <CardFeeNote
-          policy={cardFee}
-          amountMinor={account.totalDueMinor}
-          what="Paying all due by card"
-          style={s.muted}
-        />
-      )}
       {account.totalDueMinor > 0 && canPay && (
         <TouchableOpacity
           accessibilityRole="button"
@@ -397,7 +384,6 @@ export default function BillingScreen() {
               data.onlinePayments && orgSlug && selectedFamily?.canManageBilling,
             )}
             busy={busy}
-            cardFee={data.cardFees?.[acct.currency] ?? null}
             onPay={() => void pay(acct.currency)}
             onRequestRefund={
               orgSlug && selectedFamily?.canManageBilling ? openWebBilling : undefined
@@ -429,12 +415,10 @@ export default function BillingScreen() {
                 busy={busy}
                 onSetAutopay={(enabled) => void saveAutopay(acct.currency, enabled)}
                 onSaveCardOnWeb={openWebBilling}
-                cardFee={data.cardFees?.[acct.currency] ?? null}
                 s={s}
               />
               <FamilyCreditPanel
                 account={acct}
-                cardFee={data.cardFees?.[acct.currency] ?? null}
                 busy={busy}
                 onAddCredit={(amountMinor) => void addCredit(acct.currency, amountMinor)}
                 onSaveAutoReload={(input) => void saveAutoReload(input)}
@@ -474,11 +458,6 @@ export default function BillingScreen() {
               <Text style={s.secondaryButtonText}>
                 Pay the items from your notice · {formatMinor(total, acct.currency)}
               </Text>
-              <CardFeeNote
-                policy={data.cardFees?.[acct.currency]}
-                amountMinor={total}
-                style={s.muted}
-              />
             </TouchableOpacity>
           );
         })}

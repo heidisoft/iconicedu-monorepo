@@ -91,7 +91,7 @@ Mobile conversation screens are `apps/mobile/app/(app)/channel/[channelId].tsx`,
 
 ### Tutoring enrollment and billing exemption
 
-flag-exempt: Tutoring booking, introductory offers, lesson-credit protections, family billing, the card fee and family currencies (ADR-035), payment provider settings, Stripe Tax, member policies, and admin reports are generally available under their organization permissions and configuration checks.
+flag-exempt: Tutoring booking, introductory offers, lesson-credit protections, family billing, family currencies (ADR-035), payment provider settings, Stripe Tax, member policies, and admin reports are generally available under their organization permissions and configuration checks.
 
 ### Messaging, safety, staff and gifts exemption
 

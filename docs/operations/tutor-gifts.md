@@ -1,6 +1,6 @@
 # Gifts To Tutors
 
-**Last Updated:** 2026-12-24
+**Last Updated:** 2026-12-26
 
 Families send a tutor a card and a gift through the academy, and the tutor writes back with a thank-you
 note ([ADR-033](../decisions/033-gifts-to-tutors-through-the-academy.md)). No one's phone number or
@@ -18,12 +18,15 @@ are deployed. The academy controls them with its own setting below.
    `billing.settings`). Gifts are on by default, so check how local tax rules
    treat gifts paid with pay first, and turn **Families may send** off until that is settled.
 
-| Setting           | Default     | Notes                                                      |
-| ----------------- | ----------- | ---------------------------------------------------------- |
-| Families may send | On          | The academy's own switch.                                  |
-| Suggested amounts | 10, 25, 50  | One to six amounts in the academy's billing currency.      |
-| Smallest, largest | 5 to 500    | A custom amount must fall in this range.                   |
-| Processing fee    | 2.9% + 0.30 | Added by the family, so the tutor receives the whole gift. |
+| Setting           | Default    | Notes                                                 |
+| ----------------- | ---------- | ----------------------------------------------------- |
+| Families may send | On         | The academy's own switch.                             |
+| Suggested amounts | 10, 25, 50 | One to six amounts in the academy's billing currency. |
+| Smallest, largest | 5 to 500   | A custom amount must fall in this range.              |
+
+Families pay the gift and nothing more. Stripe's fee comes out of the academy's payout, as it does
+on lesson payments, and the tutor still receives the whole gift
+([ADR-040](../decisions/040-admin-polish-no-extra-fees-and-org-add-ons.md) §6).
 
 ## Moments
 
@@ -35,10 +38,10 @@ Dates are in the academy's billing time zone.
 ## What Families And Tutors See
 
 - **Parents** (`/{org}/gifts`) see the tutors who teach their children in an active classroom. They pick
-  an amount, a card and who it is from (the family or one child), write a message, and pay the gift plus
-  the fee in the in-page checkout. They see their cards and the tutors' notes.
+  an amount, a card and who it is from (the family or one child), write a message, and pay the gift in
+  the in-page checkout. They see their cards and the tutors' notes.
 - **Children** see the cards sent in their name and the notes that come back, without a send option.
-- **Tutors** (`/{org}/gifts?tab=received`) see paid cards and the gift amount, never the fee. They reply
+- **Tutors** (`/{org}/gifts?tab=received`) see paid cards and the gift amount. They reply
   once with a thank-you note. They're told when gifts go out with their pay.
 - Cards and notes with an email, a phone number, a social handle or a messaging app name are refused, and
   the form says so as the person types.
@@ -56,7 +59,7 @@ log (`gifts_passed_on`). Gifts never appear in tutor earnings, margins or the le
 ## Checking A Gift
 
 ```sql
-select id, status, gift_minor, fee_minor, stripe_session_id, paid_at, thanked_at, passed_on_at
+select id, status, gift_minor, stripe_session_id, paid_at, thanked_at, passed_on_at
 from public.tutor_gifts
 where org_id = '<org id>'
 order by created_at desc

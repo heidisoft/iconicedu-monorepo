@@ -65,8 +65,6 @@ class UpdateGiftSettingsDto implements UpdateGiftSettingsPayload {
   presetAmountsMinor!: number[];
   @IsInt() @Min(1) minAmountMinor!: number;
   @IsInt() @Min(1) maxAmountMinor!: number;
-  @IsInt() @Min(0) @Max(1000) feeBasisPoints!: number;
-  @IsInt() @Min(0) @Max(10000) feeFixedMinor!: number;
 }
 
 class SaveGiftMomentDto implements SaveGiftMomentPayload {

@@ -884,8 +884,6 @@ model BookingCheckoutAttempt {
   settlementAttempts    Int       @default(0) @map("settlement_attempts")
   settlementLastError   String?   @map("settlement_last_error")
   applicationFeeMinor   BigInt    @default(0) @map("application_fee_minor")
-  cardFeeMinor          BigInt    @default(0) @map("card_fee_minor")
-  cardFeeTaxMinor       BigInt    @default(0) @map("card_fee_tax_minor")
   createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@unique([orgId, holdId])
@@ -1334,7 +1332,6 @@ model CreditRefundRequest {
   requestedByAccountId     String?   @map("requested_by_account_id") @db.Uuid
   requestReason            String?   @map("request_reason")
   bookingCheckoutAttemptId String?   @unique @map("booking_checkout_attempt_id") @db.Uuid
-  includeCardFee           Boolean   @default(true) @map("include_card_fee")
   decidedByKind            String?   @map("decided_by_kind")
   decidedByAccountId       String?   @map("decided_by_account_id") @db.Uuid
   decidedAt                DateTime? @map("decided_at") @db.Timestamptz(6)
@@ -1356,7 +1353,6 @@ model CreditRefundPortion {
   sourcePostingId    String    @map("source_posting_id") @db.Uuid
   ledgerPostingId    String    @map("ledger_posting_id") @db.Uuid
   amountMinor        BigInt    @map("amount_minor")
-  cardFeeRefundMinor BigInt    @default(0) @map("card_fee_refund_minor")
   method             String
   stripeAccountId    String?   @map("stripe_account_id")
   paymentIntentId    String?   @map("payment_intent_id")
@@ -1440,8 +1436,6 @@ model FamilyPayment {
   quoteVersion          String    @map("quote_version")
   amountMinor           BigInt    @map("amount_minor")
   applicationFeeMinor   BigInt    @default(0) @map("application_fee_minor")
-  cardFeeMinor          BigInt    @default(0) @map("card_fee_minor")
-  cardFeeTaxMinor       BigInt    @default(0) @map("card_fee_tax_minor")
   status                String    @default("open")
   stripeAccountId       String?   @map("stripe_account_id")
   stripeSessionId       String?   @map("stripe_session_id")
@@ -1466,22 +1460,6 @@ model FamilyPayment {
   @@unique([stripeAccountId, stripeSessionId])
   @@unique([stripeAccountId, stripePaymentIntentId])
   @@map("family_payments")
-}
-
-/// ADR-035 phase 2: the card processing fee passed on to families, per currency, from a date.
-model FamilyCardFeeSetting {
-  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId              String   @map("org_id") @db.Uuid
-  currency           String
-  enabled            Boolean
-  rateBasisPoints    Int      @map("rate_basis_points")
-  fixedMinor         BigInt   @map("fixed_minor")
-  effectiveFrom      DateTime @map("effective_from") @db.Date
-  createdByAccountId String   @map("created_by_account_id") @db.Uuid
-  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-
-  @@index([orgId, currency, effectiveFrom(sort: Desc), createdAt(sort: Desc)], map: "family_card_fee_settings_effective")
-  @@map("family_card_fee_settings")
 }
 
 /// ADR-035: currencies families may pay in and their rounding step. Newest row per currency wins.
@@ -1860,8 +1838,6 @@ model OrgGiftSetting {
   presetAmountsMinor BigInt[] @default([1000, 2500, 5000]) @map("preset_amounts_minor")
   minAmountMinor     BigInt   @default(500) @map("min_amount_minor")
   maxAmountMinor     BigInt   @default(50000) @map("max_amount_minor")
-  feeBasisPoints     Int      @default(290) @map("fee_basis_points")
-  feeFixedMinor      BigInt   @default(30) @map("fee_fixed_minor")
   updatedByAccountId String?  @map("updated_by_account_id") @db.Uuid
   updatedAt          DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
@@ -1895,7 +1871,6 @@ model TutorGift {
   learnerProfileId      String?   @map("learner_profile_id") @db.Uuid
   currency              String
   giftMinor             BigInt    @map("gift_minor")
-  feeMinor              BigInt    @map("fee_minor")
   cardDesign            String    @map("card_design")
   message               String?
   momentId              String?   @map("moment_id") @db.Uuid

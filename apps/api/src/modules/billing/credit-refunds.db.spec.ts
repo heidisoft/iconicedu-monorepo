@@ -229,88 +229,7 @@ describeDb('credit refunds (database)', () => {
       );
     }));
 
-  it('returns the card fee with a whole payment’s refund unless staff keep it (ADR-035)', () =>
-    inRollback(async (service, tx, ids) => {
-      const account = await ensureBillingAccount(tx, {
-        orgId: ids.org,
-        familyId: ids.family,
-        currency: 'USD',
-      });
-      for (const [intent, paidAt, version] of [
-        ['pi_older', '2027-01-03T10:00:00Z', 'c'],
-        ['pi_newer', '2027-01-04T10:00:00Z', 'd'],
-      ] as const) {
-        const posted = await postLedgerOperation(tx, {
-          orgId: ids.org,
-          billingAccountId: account.id,
-          operationKey: `purchase:${intent}`,
-          operation: { type: 'purchase', amountMinor: 3000 },
-          actor: { kind: 'stripe', id: null },
-          externalReference: intent,
-        });
-        await tx.familyPayment.create({
-          data: {
-            orgId: ids.org,
-            billingAccountId: account.id,
-            currency: 'USD',
-            provider: 'stripe',
-            origin: 'checkout',
-            status: 'paid',
-            quoteVersion: version.repeat(64),
-            amountMinor: 3000n,
-            cardFeeMinor: 117n,
-            cardFeeTaxMinor: 12n,
-            stripeAccountId: 'acct_org',
-            stripePaymentIntentId: intent,
-            paidAt: new Date(paidAt),
-            settledAt: new Date(paidAt),
-            purchasePostingId: posted.postingId,
-          },
-        });
-      }
-      gateway.createRefund
-        .mockResolvedValueOnce({ id: 're_kept', status: 'pending', failureReason: null })
-        .mockResolvedValueOnce({
-          id: 're_whole',
-          status: 'pending',
-          failureReason: null,
-        });
-
-      // Staff keep the fee: only what the newer payment bought goes back.
-      const kept = await service.refundByStaff('auth', ids.org, {
-        familyId: ids.family,
-        currency: 'USD',
-        amountMinor: 3000,
-        reason: 'Family withdrew',
-        includeCardFee: false,
-      });
-      expect(kept.portions).toEqual([
-        expect.objectContaining({ amountMinor: 3000, cardFeeRefundMinor: 0 }),
-      ]);
-      expect(gateway.createRefund).toHaveBeenLastCalledWith(
-        expect.objectContaining({ paymentIntentId: 'pi_newer', amountMinor: 3000 }),
-      );
-
-      // By default the whole older payment goes back with its fee and tax.
-      const whole = await service.refundByStaff('auth', ids.org, {
-        familyId: ids.family,
-        currency: 'USD',
-        amountMinor: 3000,
-        reason: 'Family withdrew',
-      });
-      expect(whole.portions).toEqual([
-        expect.objectContaining({ amountMinor: 3000, cardFeeRefundMinor: 129 }),
-      ]);
-      expect(gateway.createRefund).toHaveBeenLastCalledWith(
-        expect.objectContaining({ paymentIntentId: 'pi_older', amountMinor: 3129 }),
-      );
-      // The fee never entered the credit, so none is left.
-      await expect(readBalances(tx, account.id)).resolves.toMatchObject({
-        paid_available: 0,
-      });
-    }));
-
-  it('returns the card fee with the portion that finishes a payment refunded in parts (ADR-035 phase 2b)', () =>
+  it('refunds exactly what a card payment bought, in parts, with nothing added (ADR-040 §6)', () =>
     inRollback(async (service, tx, ids) => {
       const account = await ensureBillingAccount(tx, {
         orgId: ids.org,
@@ -335,8 +254,6 @@ describeDb('credit refunds (database)', () => {
           status: 'paid',
           quoteVersion: 'e'.repeat(64),
           amountMinor: 3000n,
-          cardFeeMinor: 117n,
-          cardFeeTaxMinor: 12n,
           stripeAccountId: 'acct_org',
           stripePaymentIntentId: 'pi_parts',
           paidAt: new Date('2027-01-03T10:00:00Z'),
@@ -356,32 +273,28 @@ describeDb('credit refunds (database)', () => {
           failureReason: null,
         });
 
-      // The first part keeps the fee.
       const first = await service.refundByStaff('auth', ids.org, {
         familyId: ids.family,
         currency: 'USD',
         amountMinor: 1000,
         reason: 'Fewer lessons',
       });
-      expect(first.portions).toEqual([
-        expect.objectContaining({ amountMinor: 1000, cardFeeRefundMinor: 0 }),
-      ]);
+      expect(first.portions).toEqual([expect.objectContaining({ amountMinor: 1000 })]);
+      expect(first.portions[0]).not.toHaveProperty('cardFeeRefundMinor');
       expect(gateway.createRefund).toHaveBeenLastCalledWith(
         expect.objectContaining({ paymentIntentId: 'pi_parts', amountMinor: 1000 }),
       );
 
-      // The part that finishes the payment returns its fee and tax, once.
+      // The part that finishes the payment returns only what is left of it.
       const last = await service.refundByStaff('auth', ids.org, {
         familyId: ids.family,
         currency: 'USD',
         amountMinor: 2000,
         reason: 'Family withdrew',
       });
-      expect(last.portions).toEqual([
-        expect.objectContaining({ amountMinor: 2000, cardFeeRefundMinor: 129 }),
-      ]);
+      expect(last.portions).toEqual([expect.objectContaining({ amountMinor: 2000 })]);
       expect(gateway.createRefund).toHaveBeenLastCalledWith(
-        expect.objectContaining({ paymentIntentId: 'pi_parts', amountMinor: 2129 }),
+        expect.objectContaining({ paymentIntentId: 'pi_parts', amountMinor: 2000 }),
       );
     }));
 

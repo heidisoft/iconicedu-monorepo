@@ -10,11 +10,7 @@ import {
 import { Button, Input, Label, Textarea } from '@iconicedu/ui-web';
 import { ResponsiveDialog } from '@iconicedu/ui-web/components/shared/responsive-dialog';
 import { cn } from '@iconicedu/ui-web/lib/utils';
-import {
-  CONTACT_DETAILS_MESSAGE,
-  findContactDetails,
-  giftProcessingFeeMinor,
-} from '@iconicedu/utils';
+import { CONTACT_DETAILS_MESSAGE, findContactDetails } from '@iconicedu/utils';
 import { GiftCard } from '@iconicedu/web/components/gifts/gift-card';
 import {
   formatMinor,
@@ -38,8 +34,8 @@ function suggestedDesign(momentTitle: string | undefined): GiftCardDesign {
 
 /**
  * ADR-033: a family chooses a tutor, who the card is from, an amount and a
- * card, then writes a message. The processing fee is shown before paying, and
- * the tutor receives the whole gift.
+ * card, then writes a message. The family pays the gift with nothing added,
+ * and the tutor receives the whole gift.
  */
 export function SendGiftDialog({
   open,
@@ -87,7 +83,6 @@ export function SendGiftDialog({
     giftMinor !== null &&
     giftMinor >= settings.minAmountMinor &&
     giftMinor <= settings.maxAmountMinor;
-  const feeMinor = inRange ? giftProcessingFeeMinor(giftMinor, settings) : 0;
   const contactKinds = findContactDetails(message);
   const fromName =
     tutor?.learners.find((learner) => learner.profileId === from)?.displayName ??
@@ -256,25 +251,20 @@ export function SendGiftDialog({
             />
           ) : null}
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-muted-foreground">Gift</dt>
-            <dd>{inRange ? formatMinor(giftMinor, currency) : '—'}</dd>
-            <dt className="text-muted-foreground">Processing fee</dt>
-            <dd>{inRange ? formatMinor(feeMinor, currency) : '—'}</dd>
             <dt className="font-medium">You pay</dt>
             <dd className="font-medium">
-              {inRange ? formatMinor(giftMinor + feeMinor, currency) : '—'}
+              {inRange ? formatMinor(giftMinor, currency) : '—'}
             </dd>
           </dl>
           <p className="text-xs text-muted-foreground">
-            The fee covers card processing, so {tutor?.displayName ?? 'your tutor'}{' '}
-            receives the whole gift. A gift is a thank-you, not lesson payment, and never
-            becomes lesson credit.
+            {tutor?.displayName ?? 'Your tutor'} receives the whole gift. A gift is a
+            thank-you, not lesson payment, and never becomes lesson credit.
           </p>
           <Button type="submit" disabled={!canSend}>
             {busy
               ? 'Opening payment…'
               : inRange
-                ? `Send gift · ${formatMinor(giftMinor + feeMinor, currency)}`
+                ? `Send gift · ${formatMinor(giftMinor, currency)}`
                 : 'Send gift'}
           </Button>
         </aside>

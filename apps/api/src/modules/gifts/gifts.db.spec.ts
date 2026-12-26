@@ -99,8 +99,8 @@ describeDb('tutor gifts (database)', () => {
       expect(options.settings).toMatchObject({
         enabled: true,
         currency: 'USD',
-        feeBasisPoints: 290,
       });
+      expect(options.settings).not.toHaveProperty('feeBasisPoints');
       expect(options.tutors).toEqual([
         expect.objectContaining({
           tutorProfileId: ids.tutor,
@@ -119,7 +119,7 @@ describeDb('tutor gifts (database)', () => {
       ).rejects.toThrow('You can send a gift to a tutor who teaches your child');
     }));
 
-  it('charges the gift plus its fee, records it once from the webhook, and tells the tutor', () =>
+  it('charges the gift with nothing added, records it once from the webhook, and tells the tutor', () =>
     inRollback(async (gifts, tx, ids, createGiftCheckoutSession) => {
       const sent = await gifts.send(ids.guardianAuth, ids.org, {
         tutorProfileId: ids.tutor,
@@ -129,13 +129,9 @@ describeDb('tutor gifts (database)', () => {
         returnUrl: '/gifts-org/gifts',
         ...card,
       });
-      // 2.9% of $25.00 is 72.5 cents, rounded to 73, plus 30 cents.
-      expect(sent).toMatchObject({
-        giftMinor: 2500,
-        feeMinor: 103,
-        totalMinor: 2603,
-        currency: 'USD',
-      });
+      // ADR-040 §6: the family pays the gift, and nothing more.
+      expect(sent).toMatchObject({ giftMinor: 2500, currency: 'USD' });
+      expect(sent).not.toHaveProperty('feeMinor');
       expect(sent.checkout).toEqual({
         kind: 'redirect',
         url: 'https://checkout.stripe.test/session',
@@ -143,7 +139,6 @@ describeDb('tutor gifts (database)', () => {
       expect(createGiftCheckoutSession).toHaveBeenCalledWith(
         expect.objectContaining({
           giftMinor: 2500,
-          feeMinor: 103,
           tutorName: 'Ms Kumari',
           accountId: 'acct_gifts',
         }),
@@ -162,7 +157,7 @@ describeDb('tutor gifts (database)', () => {
         recordTutorGiftPayment(tx, 'acct_gifts', {
           giftId: sent.giftId,
           paymentIntentId: 'pi_gift',
-          amountMinor: 2500,
+          amountMinor: 2603,
           currency: 'USD',
         }),
       ).rejects.toThrow('does not match a gift');
@@ -170,7 +165,7 @@ describeDb('tutor gifts (database)', () => {
       const paid = {
         giftId: sent.giftId,
         paymentIntentId: 'pi_gift',
-        amountMinor: 2603,
+        amountMinor: 2500,
         currency: 'USD',
       };
       await recordTutorGiftPayment(tx, 'acct_gifts', paid);
@@ -191,13 +186,12 @@ describeDb('tutor gifts (database)', () => {
         }),
       ]);
 
-      // The tutor sees the gift and the card, never the fee.
+      // The tutor sees the gift and the card.
       const [received] = await gifts.received(ids.tutorAuth, ids.org);
       expect(received).toMatchObject({
         id: sent.giftId,
         status: 'paid',
         giftMinor: 2500,
-        feeMinor: null,
         fromName: 'Nethmi',
         message: 'Merry Christmas, Ms Kumari!',
         cardDesign: 'festive',
@@ -244,13 +238,11 @@ describeDb('tutor gifts (database)', () => {
       const [sent] = await gifts.sent(ids.guardianAuth, ids.org);
       expect(sent).toMatchObject({
         id: giftId,
-        feeMinor: 103,
         thankYouNote: expect.stringContaining('lantern'),
       });
       const [fromChild] = await gifts.sent(ids.learnerAuth, ids.org);
       expect(fromChild).toMatchObject({
         id: giftId,
-        feeMinor: null,
         thankYouNote: expect.any(String),
       });
     }));
@@ -315,8 +307,6 @@ describeDb('tutor gifts (database)', () => {
         presetAmountsMinor: [1000],
         minAmountMinor: 500,
         maxAmountMinor: 10000,
-        feeBasisPoints: 0,
-        feeFixedMinor: 0,
       });
       await expect(
         gifts.send(ids.guardianAuth, ids.org, {
@@ -349,7 +339,7 @@ async function paidGift(gifts: GiftsService, tx: Prisma.TransactionClient, ids: 
   await recordTutorGiftPayment(tx, 'acct_gifts', {
     giftId: sent.giftId,
     paymentIntentId: `pi_${sent.giftId}`,
-    amountMinor: sent.totalMinor,
+    amountMinor: sent.giftMinor,
     currency: 'USD',
   });
   return sent.giftId;

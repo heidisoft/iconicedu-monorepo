@@ -43,7 +43,6 @@ export * from './vm/family-billing';
 export * from './vm/family-billing-notices';
 export * from './vm/billing-operations';
 export * from './vm/billing-settings';
-export * from './vm/card-fee';
 export * from './vm/family-currency';
 export * from './vm/classroom-defaults';
 export * from './vm/tutor-earnings';

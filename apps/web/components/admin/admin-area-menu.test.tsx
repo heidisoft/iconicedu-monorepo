@@ -183,11 +183,8 @@ it('folds payment settings into the Settings menu and follows the flags', () => 
   });
   expect(withoutBooking[1]!.items.map(({ id }) => id)).toEqual(['methods', 'audit']);
 
-  // ADR-035: the Card fees and Currencies pages.
-  expect(payments.find(({ id }) => id === 'card-fees')).toMatchObject({
-    label: 'Card fees',
-    href: '/i/admin/settings/payments/card-fees',
-  });
+  // ADR-040 §6: no Card fees page; ADR-035: the Currencies page.
+  expect(payments.find(({ id }) => id === 'card-fees')).toBeUndefined();
   expect(payments.find(({ id }) => id === 'currencies')).toMatchObject({
     label: 'Currencies',
     href: '/i/admin/settings/payments/currencies',
