@@ -3,6 +3,8 @@
 **Date:** 2026-12-24
 **Status:** Proposed
 
+**Superseded in part (2026-12-26).** [ADR-040](040-admin-polish-no-extra-fees-and-org-add-ons.md) §6 removes the gift processing fee: a family pays the gift amount, the tutor is owed all of it, and the academy bears the provider's fee. §8 makes gifts an add-on an organization switches on.
+
 Builds on [ADR-030](030-in-page-payments-on-the-academys-own-stripe.md) (families pay on the academy's
 own Stripe account) and [ADR-006](006-private-message-safeguarding.md) (safeguarding in private
 messages). Runbook: [Gifts To Tutors](../operations/tutor-gifts.md).

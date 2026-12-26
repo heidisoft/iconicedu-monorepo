@@ -3,6 +3,8 @@
 **Date:** 2026-12-24
 **Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24; phase 2b built 2026-12-25; phase 3a, 3a-2 and 3b built 2026-12-25; the phase 2 and 3 flags removed 2026-12-25, so card fees and family currencies are on for every organization; familiar prices in every currency and no "≈" estimates for families, 2026-12-25; open items closed and regional currencies built 2026-12-25; no "≈" estimates for anyone, and a parent's preferred currency starts the family's, 2026-12-25)
 
+**Superseded in part (2026-12-26).** [ADR-040](040-admin-polish-no-extra-fees-and-org-add-ons.md) §6 removes the card fee: families pay exactly the amount due, and the provider's fee comes out of the academy's payout.
+
 This supersedes:
 
 - ADR-026 step 1, items 1, 3 and 6 (five levels, and the separate screens for family prices);
