@@ -40,7 +40,7 @@ import {
   createSupabaseServiceClient,
   type SupabaseServiceClient,
 } from '@iconicedu/api/lib/supabase/service';
-import { addOnEnabled } from '@iconicedu/api/lib/org/add-ons';
+import { addOnEnabled, requireAddOn } from '@iconicedu/api/lib/org/add-ons';
 import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
 
 const QUEUE_LIMIT = 200;
@@ -330,7 +330,9 @@ export class CommunityService {
     }
     await this.me(authUserId, body.orgId, body.profileId);
     const { orgId, profileId } = body as { orgId: string; profileId: string };
-    // Saying no has to work even while the feature is switched off.
+    // Saying no has to work even while the feature is switched off (ADR-028 §10);
+    // saying yes needs Community channels on (ADR-040 §8).
+    if (body.agree) await requireAddOn(orgId, 'community_channels');
     const { data, error } = await createSupabaseServiceClient().rpc(
       'answer_community_publication',
       {

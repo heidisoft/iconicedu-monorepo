@@ -279,6 +279,20 @@ describeLive('community channels (live)', () => {
 
     await answer(tutor, false);
     await expect(community.page(page.slug)).rejects.toBeInstanceOf(NotFoundException);
+
+    // ADR-028 §10 with ADR-040 §8: while Community channels is off, a person can still
+    // see what they shared and take back a yes, but can't give one.
+    await world.setAddOn('community_channels', false);
+    try {
+      await expect(answer(tutor, true)).rejects.toBeInstanceOf(NotFoundException);
+      await expect(
+        community.mine(asker.authUserId, world.orgId, asker.profileId),
+      ).resolves.toMatchObject({ publicationRequests: [{ consent: 'agreed' }] });
+      // Taking it back works, and it leaves their list.
+      expect((await answer(asker, false)).publicationRequests).toEqual([]);
+    } finally {
+      await world.setAddOn('community_channels', true);
+    }
   });
 
   it('hides a blocked person, and closes messages between the two', async () => {

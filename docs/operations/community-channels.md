@@ -96,7 +96,7 @@ opened.
    who haven't agreed are left out.
 
 Pages are at `/community/<slug>` and in the sitemap. They hold a reviewed copy, so later edits in the
-channel don't change them. An author's words come down when they withdraw under **Your community**,
+channel don't change them. An author's words come down when they withdraw under **Your community** (which stays open, for taking things back only, while the Community channels add-on is off; see [Organization Add-ons](org-add-ons.md)),
 when the message is deleted, or when their account is no longer active. If that leaves no question or
 no replies, the page disappears. Search engines may keep their own copy for some time.
 

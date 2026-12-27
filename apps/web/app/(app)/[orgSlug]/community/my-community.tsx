@@ -37,7 +37,16 @@ function Section({
 }
 
 /** A person's own side of the community (ADR-028 §10). */
-export function MyCommunity({ orgId, profileId }: { orgId: string; profileId: string }) {
+export function MyCommunity({
+  orgId,
+  profileId,
+  communityOn = true,
+}: {
+  orgId: string;
+  profileId: string;
+  /** ADR-040 §8: with Community channels off, only taking things back still works. */
+  communityOn?: boolean;
+}) {
   const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
   const [mine, setMine] = React.useState<MyCommunityResponse | null>(null);
   const [error, setError] = React.useState('');
@@ -129,9 +138,11 @@ export function MyCommunity({ orgId, profileId }: { orgId: string; profileId: st
         <div className="flex flex-wrap items-center gap-2">
           {page.consent === 'pending' ? (
             <>
-              <Button size="sm" disabled={busy} onClick={() => answer(true)}>
-                Yes, publish it
-              </Button>
+              {communityOn ? (
+                <Button size="sm" disabled={busy} onClick={() => answer(true)}>
+                  Yes, publish it
+                </Button>
+              ) : null}
               <Button
                 size="sm"
                 variant="outline"
@@ -188,6 +199,12 @@ export function MyCommunity({ orgId, profileId }: { orgId: string; profileId: st
 
   return (
     <div className="mt-6 flex flex-col gap-8">
+      {communityOn ? null : (
+        <p role="note" className="text-sm text-muted-foreground">
+          Your academy has switched the community off. You can still take back what you
+          shared and unblock people.
+        </p>
+      )}
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {error}

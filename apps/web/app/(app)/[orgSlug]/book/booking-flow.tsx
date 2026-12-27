@@ -161,6 +161,9 @@ export function BookingFlow({
   const [optionsError, setOptionsError] = React.useState(false);
   const [optionsRetry, setOptionsRetry] = React.useState(0);
   const [learnerId, setLearnerId] = React.useState('');
+  // The learner as of the last render, for the options load (it runs once).
+  const learnerIdRef = React.useRef(learnerId);
+  learnerIdRef.current = learnerId;
   const [subjectId, setSubjectId] = React.useState('');
   // The first day of the 7 days searched: today, then a week later for each step on.
   const [weekStart, setWeekStart] = React.useState(() =>
@@ -242,10 +245,17 @@ export function BookingFlow({
       .then((value) => {
         if (!active) return;
         setOptions(value);
-        const first =
-          value.learners.find((row) => row.learnerProfileId === firstLearnerId) ??
-          (value.learners.length === 1 ? value.learners[0] : undefined);
-        if (first) setLearnerId((current) => current || first.learnerProfileId);
+        // ADR-040 §9: booking starts on a student. The one asked for, or an only
+        // child, settles the step; with several, the first is selected and the
+        // step stays open for the family to confirm or change.
+        const asked = value.learners.find(
+          (row) => row.learnerProfileId === firstLearnerId,
+        );
+        const first = asked ?? value.learners[0];
+        if (first && !learnerIdRef.current) {
+          setLearnerId(first.learnerProfileId);
+          if (!asked && value.learners.length > 1) setEditing('student');
+        }
         if (
           requestedSubjectId &&
           value.subjects.some((row) => row.subjectId === requestedSubjectId)

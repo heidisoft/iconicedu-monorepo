@@ -255,6 +255,10 @@ Each step is one change, with tests, merged on its own:
    booking selects the only child (settled, with **Change**) or the first of several; the
    parent's mobile Home keeps the contact card until lessons are coming, then shows the contact
    as "Ask …" in the Support button's place. Every step of this ADR is built.
+   - Follow-up, 2026-12-26: web booking with several children now starts on the first,
+     with the step open to confirm, as mobile does. While Community channels is off, a
+     person's own **Your community** stays open for taking things back (ADR-028 §10); 7b
+     had closed it with the rest of the community endpoints.
 
 ## Alternatives considered
 

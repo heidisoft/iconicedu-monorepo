@@ -6,6 +6,7 @@ import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { QueryError } from '@/components/errors/query-error';
 import { useAccount } from '@/hooks/use-account';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { useProfile } from '@/hooks/use-profile';
 import {
   answerPublication,
@@ -71,6 +72,9 @@ export default function CommunityScreen() {
   const person = profile as { id?: string; kind?: string } | null | undefined;
   const me = { orgId: account?.org_id ?? '', profileId: person?.id ?? '' };
   const isStudent = person?.kind === 'child';
+  // ADR-040 §8: with Community channels off, only taking things back still works.
+  const { hasAddOn, isReady } = useOrgPermissions();
+  const communityOff = isReady && !hasAddOn('community_channels');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -128,6 +132,12 @@ export default function CommunityScreen() {
     const { publicationRequests, heldPosts, blocked } = mine.data;
     return (
       <>
+        {communityOff ? (
+          <Text accessibilityRole="text" style={s.muted}>
+            Your academy has switched the community off. You can still take back what you
+            shared and unblock people.
+          </Text>
+        ) : null}
         {error ? (
           <Text accessibilityRole="alert" style={s.error}>
             {error}
@@ -154,11 +164,13 @@ export default function CommunityScreen() {
               <View style={s.actions}>
                 {page.consent === 'pending' ? (
                   <>
-                    {button(
-                      'Yes, publish it',
-                      () => answerPublication(me, page.publicationId, true),
-                      { primary: true },
-                    )}
+                    {communityOff
+                      ? null
+                      : button(
+                          'Yes, publish it',
+                          () => answerPublication(me, page.publicationId, true),
+                          { primary: true },
+                        )}
                     {button('No', () => answerPublication(me, page.publicationId, false))}
                   </>
                 ) : (

@@ -6,6 +6,15 @@ import CommunityScreen from './community';
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 let mockKind = 'guardian';
+let mockCommunityOn = true;
+jest.mock('@/hooks/use-org-permissions', () => ({
+  useOrgPermissions: () => ({
+    can: () => false,
+    canSomewhere: () => false,
+    hasAddOn: () => mockCommunityOn,
+    isReady: true,
+  }),
+}));
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ back: jest.fn() }) }));
 jest.mock('@/providers/theme-provider', () => ({
@@ -62,10 +71,28 @@ function renderScreen() {
 
 beforeEach(() => {
   mockKind = 'guardian';
+  mockCommunityOn = true;
   mockGet.mockReset().mockResolvedValue(mine);
   mockPost.mockReset().mockResolvedValue({});
 });
 afterEach(() => client?.clear());
+
+it('lets people take things back, but not say yes, while the community is off (ADR-040 §8)', async () => {
+  mockCommunityOn = false;
+  renderScreen();
+  expect(await screen.findByText('Twenty minutes a day')).toBeTruthy();
+  expect(screen.getByText(/switched the community off/)).toBeTruthy();
+  expect(screen.queryByLabelText('Yes, publish it')).toBeNull();
+  fireEvent.press(screen.getByLabelText('No'));
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith('/community/publications/p1/answer', {
+      ...me,
+      agree: false,
+    }),
+  );
+  expect(screen.getByLabelText('Take back')).toBeTruthy();
+  expect(screen.getByLabelText('Unblock Rude Person')).toBeTruthy();
+});
 
 it('shows exactly what would be public, and sends the answer', async () => {
   renderScreen();

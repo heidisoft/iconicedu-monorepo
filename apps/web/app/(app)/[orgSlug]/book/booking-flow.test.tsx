@@ -736,6 +736,29 @@ describe('BookingFlow', () => {
     );
   });
 
+  it('starts on the first of several students, with the step open to confirm (ADR-040 §9)', async () => {
+    const api = fakeApi({
+      options: vi.fn().mockResolvedValue({
+        learners: [
+          { learnerProfileId: 'maya', displayName: 'Maya', gradeRequired: false },
+          { learnerProfileId: 'leo', displayName: 'Leo', gradeRequired: false },
+        ],
+        currency: 'USD',
+        subjects: [
+          { subjectId: 'algebra', name: 'Algebra', paymentOption: 'lesson_credit' },
+        ],
+        requestableSubjects: [],
+      }),
+    });
+    render(<BookingFlow orgId="org-1" orgSlug="iconic" api={api} timezone="UTC" />);
+    expect(await screen.findByRole('radio', { name: 'Maya' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Leo' })).not.toBeChecked();
+    // Choosing another student moves on with them.
+    await userEvent.click(screen.getByRole('radio', { name: 'Leo' }));
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Subject' })).toBeTruthy();
+  });
+
   it('opens family settings to add a student', async () => {
     const openFamily = vi.fn();
     window.addEventListener('iconicedu:open-user-settings', openFamily);

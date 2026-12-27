@@ -19,11 +19,13 @@ import { CommunityService } from './community.service';
 /**
  * A person's own side of the community, and the moderators' side, which needs
  * `community.moderate`.
+ *
+ * ADR-040 §8: everything that adds to the community 404s while the organization has
+ * Community channels off. A person's own side stays open (ADR-028 §10): they can still
+ * see what they shared, take back a yes, withdraw a held post and unblock someone.
  */
 @Controller('community')
-// ADR-040 §8: 404 while the organization has Community channels off.
-@UseGuards(AuthGuard, AddOnGuard)
-@RequiresAddOn('community_channels')
+@UseGuards(AuthGuard)
 export class CommunityController {
   constructor(private readonly community: CommunityService) {}
 
@@ -58,6 +60,8 @@ export class CommunityController {
   }
 
   @Post('blocks')
+  @UseGuards(AddOnGuard)
+  @RequiresAddOn('community_channels')
   @HttpCode(200)
   block(@Req() req: AuthenticatedRequest, @Body() body: Record<string, unknown>) {
     return this.community.block(req.user.id, body);
@@ -70,12 +74,16 @@ export class CommunityController {
   }
 
   @Get('admin')
+  @UseGuards(AddOnGuard)
+  @RequiresAddOn('community_channels')
   @Header('Cache-Control', 'no-store')
   overview(@Req() req: AuthenticatedRequest, @Query('orgId') orgId: string) {
     return this.community.overview(req.user.id, orgId);
   }
 
   @Post('admin/held-posts/:id')
+  @UseGuards(AddOnGuard)
+  @RequiresAddOn('community_channels')
   @HttpCode(200)
   decide(
     @Req() req: AuthenticatedRequest,
@@ -86,6 +94,8 @@ export class CommunityController {
   }
 
   @Get('admin/threads/:messageId')
+  @UseGuards(AddOnGuard)
+  @RequiresAddOn('community_channels')
   @Header('Cache-Control', 'no-store')
   draft(
     @Req() req: AuthenticatedRequest,
@@ -96,12 +106,16 @@ export class CommunityController {
   }
 
   @Post('admin/publications')
+  @UseGuards(AddOnGuard)
+  @RequiresAddOn('community_channels')
   @HttpCode(200)
   publish(@Req() req: AuthenticatedRequest, @Body() body: Record<string, unknown>) {
     return this.community.publish(req.user.id, body);
   }
 
   @Post('admin/publications/:id/withdraw')
+  @UseGuards(AddOnGuard)
+  @RequiresAddOn('community_channels')
   @HttpCode(200)
   unpublish(
     @Req() req: AuthenticatedRequest,

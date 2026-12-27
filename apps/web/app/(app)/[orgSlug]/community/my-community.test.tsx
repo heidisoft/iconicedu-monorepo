@@ -104,3 +104,17 @@ it('says when it was too late, and shows how things are now', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('already decided');
   expect(get).toHaveBeenCalledTimes(2);
 });
+
+it('offers only taking things back while the community is off (ADR-040 §8)', async () => {
+  const user = userEvent.setup();
+  render(<MyCommunity {...me} communityOn={false} />);
+  const asked = await screen.findByRole('listitem', { name: 'How much practice?' });
+  expect(screen.getByRole('note')).toHaveTextContent('switched the community off');
+  expect(within(asked).queryByRole('button', { name: 'Yes, publish it' })).toBeNull();
+  await user.click(within(asked).getByRole('button', { name: 'No' }));
+  expect(post).toHaveBeenCalledWith('/community/publications/p1/answer', {
+    ...me,
+    agree: false,
+  });
+  expect(screen.getByRole('button', { name: 'Unblock Rude Person' })).toBeInTheDocument();
+});
