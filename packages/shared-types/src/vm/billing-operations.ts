@@ -81,6 +81,19 @@ export type ClassroomActivationIssue =
   | 'not_offered'
   | 'no_rate';
 
+/** What staff read for each issue: in the activation list and when activating is refused. */
+export const ACTIVATION_ISSUE_LABELS: Record<ClassroomActivationIssue, string> = {
+  group_classroom: 'Group classroom (booking billing is one-to-one)',
+  no_learner: 'No learner',
+  no_tutor: 'No tutor',
+  no_billing_family: 'No family with a billing guardian',
+  multiple_billing_families: 'Several billing families: choose the payer',
+  no_schedule: 'No schedule',
+  subject_not_in_catalog: 'Subject not in the catalog',
+  not_offered: 'Subject not offered for booking',
+  no_rate: 'No rate in effect',
+};
+
 export interface ClassroomActivationPreviewVM {
   learningSpaceId: string;
   title: string;

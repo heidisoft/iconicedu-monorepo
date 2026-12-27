@@ -1,4 +1,5 @@
 import {
+  activationBlockedMessage,
   activationBlockers,
   classroomActivationIssues,
   projectedFirstDocument,
@@ -111,5 +112,15 @@ describe('activation choices', () => {
       issueDate: '2027-02-04',
       dueDate: '2027-02-14',
     });
+  });
+});
+
+describe('activationBlockedMessage', () => {
+  it('names each reason once', () => {
+    expect(
+      activationBlockedMessage(['no_billing_family', 'no_rate', 'no_billing_family']),
+    ).toBe(
+      'This classroom can’t be activated yet: No family with a billing guardian; No rate in effect.',
+    );
   });
 });

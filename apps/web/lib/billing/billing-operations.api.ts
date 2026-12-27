@@ -313,18 +313,6 @@ export const REVIEW_FLAG_LABELS = {
   large_change: 'Much larger than last month',
 } as const;
 
-export const ACTIVATION_ISSUE_LABELS = {
-  group_classroom: 'Group classroom (booking billing is one-to-one)',
-  no_learner: 'No learner',
-  no_tutor: 'No tutor',
-  no_billing_family: 'No family with a billing guardian',
-  multiple_billing_families: 'Several billing families: choose the payer',
-  no_schedule: 'No schedule',
-  subject_not_in_catalog: 'Subject not in the catalog',
-  not_offered: 'Subject not offered for booking',
-  no_rate: 'No rate in effect',
-} as const;
-
 /** A fresh idempotency key for one staff action. */
 export function operationKey(prefix: string) {
   return `${prefix}:${crypto.randomUUID()}`;

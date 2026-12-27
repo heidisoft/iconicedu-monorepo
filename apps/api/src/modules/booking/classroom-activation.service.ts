@@ -30,6 +30,7 @@ import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-bill
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { policySnapshotOf, readBookingConfiguration } from './booking-configuration';
 import {
+  activationBlockedMessage,
   activationBlockers,
   classroomActivationIssues,
   projectedFirstDocument,
@@ -265,7 +266,7 @@ export class ClassroomActivationService {
     if (blockers.length)
       throw new ConflictException({
         code: 'activation_blocked',
-        message: 'Resolve the classroom’s issues before activating it.',
+        message: activationBlockedMessage(blockers),
         issues: blockers,
       });
     const config = (await readBookingConfiguration(this.prisma, {

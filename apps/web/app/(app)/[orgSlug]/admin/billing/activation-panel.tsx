@@ -46,10 +46,7 @@ import {
   AdminSubmitButton,
   AdminToggleField,
 } from '@iconicedu/web/components/admin/admin-form';
-import {
-  ACTIVATION_ISSUE_LABELS,
-  type BillingOperationsApi,
-} from '@iconicedu/web/lib/billing/billing-operations.api';
+import type { BillingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
 import {
   formatMinor,
   parseMajorToMinor,
@@ -60,8 +57,16 @@ import {
   lookupOptions,
   useBillingLookups,
 } from '@iconicedu/web/components/admin/lookup-select';
-import type { BillingLookupsVM } from '@iconicedu/shared-types';
+import { ACTIVATION_ISSUE_LABELS, type BillingLookupsVM } from '@iconicedu/shared-types';
 import { ActionStatus, useStaffAction } from './use-staff-action';
+
+/** Staff choose the payer in the dialog; every other issue must be fixed first. */
+function canActivate(classroom: ClassroomActivationPreviewVM) {
+  return (
+    classroom.billingFamilyIds.length > 0 &&
+    classroom.issues.every((issue) => issue === 'multiple_billing_families')
+  );
+}
 
 function ActivateForm({
   classroom,
@@ -376,7 +381,7 @@ export function ActivationPanel({ ops }: { ops: BillingOperationsApi }) {
                         type="button"
                         size="sm"
                         variant="outline"
-                        disabled={!classroom.billingFamilyIds.length}
+                        disabled={!canActivate(classroom)}
                         aria-label={`Activate ${classroom.title}`}
                         onClick={() => setActivating(classroom)}
                       >

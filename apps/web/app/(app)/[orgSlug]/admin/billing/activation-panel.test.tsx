@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { BillingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
+import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
 import { ActivationPanel } from './activation-panel';
 
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
@@ -114,5 +115,56 @@ it('blocks activation until staff confirm the legacy collection is closed', asyn
   );
   expect(
     await screen.findByText('Every classroom is already on monthly billing'),
+  ).toBeTruthy();
+});
+
+it('only offers activation when no issue has to be fixed first', async () => {
+  const ops = fakeOps({
+    activationDryRun: vi.fn().mockResolvedValue(
+      dryRun([
+        { ...classroom, issues: ['no_rate'], ready: false },
+        {
+          ...classroom,
+          learningSpaceId: 'space-b',
+          title: 'ELA with Sam',
+          billingFamilyIds: ['family-a', 'family-b'],
+          issues: ['multiple_billing_families'],
+          ready: false,
+        },
+      ]),
+    ),
+  });
+  render(<ActivationPanel ops={ops} />);
+  expect(
+    await screen.findByRole('button', { name: 'Activate Maths with Sam' }),
+  ).toBeDisabled();
+  expect(screen.getByText('No rate in effect')).toBeTruthy();
+  // Staff choose the payer in the dialog.
+  expect(screen.getByRole('button', { name: 'Activate ELA with Sam' })).toBeEnabled();
+});
+
+it('names the issue when the API blocks activation', async () => {
+  const ops = fakeOps({
+    activationDryRun: vi.fn().mockResolvedValue(dryRun([classroom])),
+    activateClassroom: vi
+      .fn()
+      .mockRejectedValue(
+        new ApiHttpError(
+          409,
+          'This classroom can’t be activated yet: No rate in effect.',
+        ),
+      ),
+  });
+  const user = userEvent.setup();
+  render(<ActivationPanel ops={ops} />);
+  await user.click(
+    await screen.findByRole('button', { name: 'Activate Maths with Sam' }),
+  );
+  const dialog = within(await screen.findByRole('dialog'));
+  await user.type(dialog.getByLabelText('Reason'), 'Moving to monthly billing');
+  await user.click(dialog.getByLabelText(/legacy payment link and balance are closed/));
+  await user.click(dialog.getByRole('button', { name: 'Start monthly billing' }));
+  expect(
+    await dialog.findByText('This classroom can’t be activated yet: No rate in effect.'),
   ).toBeTruthy();
 });

@@ -172,7 +172,7 @@ Classrooms created before booking existed are moved onto monthly billing one at 
    - `legacyCollectionClosed: true`;
    - a `reason`.
 
-   It records a staff-confirmed booking and an enrollment (`confirmation_method = 'staff_activation'`) for the classroom as it is, with no new schedule. Guardian sync only adds guardians to an activated classroom; guardians staff added before billing are never removed automatically. It posts any opening credit as paid credit and writes a `classroom_billing_activated` audit event, all in one transaction. The classroom then drops out of the dry run, so activating twice returns 404; two staff racing get `409 already_activated`.
+   It records a staff-confirmed booking and an enrollment (`confirmation_method = 'staff_activation'`) for the classroom as it is, with no new schedule. Guardian sync only adds guardians to an activated classroom; guardians staff added before billing are never removed automatically. It posts any opening credit as paid credit and writes a `classroom_billing_activated` audit event, all in one transaction. The classroom then drops out of the dry run, so activating twice returns 404; two staff racing get `409 already_activated`. A classroom with an issue other than several billing families gets a 409 whose message names each issue, and **Activate…** is disabled for it in the list.
 
 Legacy balances and payment links live outside the app. Staff must close them first and confirm it with `legacyCollectionClosed`, or the family could be charged twice.
 

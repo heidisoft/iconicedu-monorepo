@@ -1,3 +1,4 @@
+import { ACTIVATION_ISSUE_LABELS } from '@iconicedu/shared-types';
 import { getLocalDate } from '@iconicedu/utils';
 
 /**
@@ -95,6 +96,15 @@ export function activationBlockers(
   if (!choice.billingFamilyIds.includes(choice.billingFamilyId))
     blockers.push('no_billing_family');
   return blockers;
+}
+
+/**
+ * Why activation was refused, in words. The reasons are in the message because
+ * the global exception filter sends clients nothing else from an exception.
+ */
+export function activationBlockedMessage(blockers: readonly ClassroomActivationIssue[]) {
+  const reasons = [...new Set(blockers)].map((issue) => ACTIVATION_ISSUE_LABELS[issue]);
+  return `This classroom can’t be activated yet: ${reasons.join('; ')}.`;
 }
 
 /**

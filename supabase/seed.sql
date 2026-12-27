@@ -1419,11 +1419,13 @@ ON CONFLICT DO NOTHING;
 
 -- Tutor rates (approved) and the academy's pricing for each tutor.
 INSERT INTO public.tutoring_pricing_settings (id, org_id, subject_id, tutor_profile_id, kind, currency, effective_from, amount, margin_unit, approved_at, created_at) VALUES
-  -- Denise: LKR 2,000 an hour for Math and LKR 3,000 for Science.
+  -- Denise: LKR 2,000 an hour for Math, LKR 3,000 for Science and LKR 2,500 for English.
   ('b4000000-0000-0000-0000-000000000011', '6d121c93-6deb-4130-8fb0-fb449999d21b', '391c8024-5fd4-41ce-afd2-8b2cd90cf22e', '20153b53-c8b9-4558-8472-146bedb9f76b',
    'tutor_rate', 'LKR', '2026-01-01', 200000, NULL, '2026-01-01', '2026-01-01'),
   ('b4000000-0000-0000-0000-000000000012', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'dd461b96-6bb0-4cba-9447-dd940745677e', '20153b53-c8b9-4558-8472-146bedb9f76b',
    'tutor_rate', 'LKR', '2026-01-01', 300000, NULL, '2026-01-01', '2026-01-01'),
+  ('b4000000-0000-0000-0000-000000000017', '6d121c93-6deb-4130-8fb0-fb449999d21b', '3d320137-d9a4-4242-b007-250508d6253c', '20153b53-c8b9-4558-8472-146bedb9f76b',
+   'tutor_rate', 'LKR', '2026-01-01', 250000, NULL, '2026-01-01', '2026-01-01'),
   -- Families pay $15 an hour for Math with Denise, whatever the exchange rate.
   ('b4000000-0000-0000-0000-000000000013', '6d121c93-6deb-4130-8fb0-fb449999d21b', '391c8024-5fd4-41ce-afd2-8b2cd90cf22e', '20153b53-c8b9-4558-8472-146bedb9f76b',
    'tutor_subject_family_price', 'USD', '2026-01-01', 1500, NULL, NULL, '2026-01-01'),
