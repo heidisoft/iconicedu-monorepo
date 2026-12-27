@@ -238,6 +238,8 @@ The student is Noah H, a Grade 5 child in guardian1's (Lura H's) family, with on
 
 [`supabase/seeds/org-add-ons.sql`](../../supabase/seeds/org-add-ons.sql) switches every [add-on](../operations/org-add-ons.md) on for the local academy. Switch one off in **Admin → Settings → Add-ons** to see it hidden.
 
+[`supabase/seeds/tutoring-admin-polish.sql`](../../supabase/seeds/tutoring-admin-polish.sql) adds data for [ADR-040](../decisions/040-admin-polish-no-extra-fees-and-org-add-ons.md): an archived family (Patel's) under **Families → Archived**, Barbara Y paid in GBP so **Currencies** shows a currency only tutors are paid in, and a community question from Lura H with an answer from Denise R, both waiting under **Your community**. The local academy's currency is locked by its booking holds; create a second workspace to change one.
+
 Add new scenario data to `supabase/seeds/` rather than to the `seed.sql` dump. Use fixed ids and `ON CONFLICT DO NOTHING`, so a file can run twice without errors.
 
 For OTP, magic-link, invite, and password-reset testing:
