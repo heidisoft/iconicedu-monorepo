@@ -56,8 +56,10 @@ Reschedule, Cancel, **Book an extra lesson** and choosing a make-up time are in 
 
 1. **Do I owe anything?** One card says "You're all paid up" or the amount and when it is due, with
    one button to pay it. What makes up the amount is listed under it.
-2. **What credit do I have?** The balance, one sentence on what credit is, and adding more. The
-   details (set aside, promotional, refunds) open when asked for.
+2. **What credit do I have?** The balance, one sentence on what credit is, and adding more. Money
+   set aside for booked lessons and promotional credit show whenever there is any, so a family
+   never thinks it is missing. On the web, how credit works and asking for a refund open when
+   asked for.
 3. **How do I pay?** The saved card, autopay and auto-reload.
 
 Everything looked up occasionally (bills, payments, refunds, what paid each lesson, monthly
@@ -68,8 +70,10 @@ Removed: Upcoming lessons, the Lessons counts, and the cards per tutor and class
 counts stay on a tutor's Teaching page. A link from a classroom to Billing (`?classroom=`) still
 shows what that classroom costs and lets the family pay its bills, for that classroom only.
 
-Mobile Billing loses the same lesson actions, counts and classroom cards, and opens with the same
-plain sentence about what is owed.
+Mobile Billing loses the same lesson actions, counts and classroom cards, and follows the same
+order: anything that needs an answer, the same plain sentence about what is owed, credit, how to pay,
+then **History** with tabs for bills, payments and lessons paid. Refunds and monthly statements stay
+on the web, which mobile links to.
 
 ## Alternatives considered
 

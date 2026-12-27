@@ -206,7 +206,7 @@ Before monthly billing, families paid through Stripe Payment Links that staff se
   - a lesson-credit lesson is traced through the ledger allocations of its use, net of any reversal, to a payment, a legacy payment, carried-over opening credit, promotional credit or a staff adjustment;
   - a pay-after lesson is traced to the bill that charged it.
 
-  Web and mobile **Billing** show it as **Lesson credit history** and **Earlier payment link payments**.
+  Web and mobile **Billing** show it under **History → Lessons paid**, with **Earlier payment link payments** below the lessons.
 
 ## Lesson Outcomes On The Ledger (TASK-005)
 

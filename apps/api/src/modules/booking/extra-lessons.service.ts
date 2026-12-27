@@ -44,7 +44,7 @@ const REQUEST_SOURCE = 'extra-lessons';
 export const STAFF_EXTRA_LESSON_LEAD_HOURS = 1;
 
 /**
- * Who is booking: the family from Billing, staff for them (ADR-025), or a tutor's
+ * Who is booking: the family from the classroom (ADR-041), staff for them (ADR-025), or a tutor's
  * proposal the family accepted (ADR-032), booked by `bookAccepted`.
  */
 type Booker =

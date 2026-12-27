@@ -224,7 +224,13 @@ it('ends a class after its free lesson only once the guardian confirms', async (
     refundRequested: true,
   });
   renderWithQuery(<BillingScreen />);
-  fireEvent.press(await screen.findByRole('button', { name: 'End this class' }));
+  const end = await screen.findByRole('button', { name: 'End this class' });
+  // What needs an answer comes before what is owed (ADR-041).
+  const shown = screen
+    .getAllByText(/^(End this class|You’re all paid up|History)$/)
+    .map((node) => node.props.children);
+  expect(shown).toEqual(['End this class', BILLING_COPY.paidUp, 'History']);
+  fireEvent.press(end);
   expect(mockApi.confirmIntroductoryGuarantee).not.toHaveBeenCalled();
   fireEvent.press(screen.getByRole('button', { name: 'Yes, end this class' }));
   expect(await screen.findByText(/refund request was sent/)).toBeTruthy();
@@ -466,8 +472,9 @@ it('shows which payment paid each lesson and earlier payment link payments (TASK
   });
 
   renderWithQuery(<BillingScreen />);
-  expect(await screen.findByText('Lesson credit history')).toBeTruthy();
-  expect(screen.getByText('Earlier payment link (pi_1): $45.00')).toBeTruthy();
+  fireEvent.press(await screen.findByRole('tab', { name: 'Lessons paid' }));
+  expect(await screen.findByText('Earlier payment link (pi_1): $45.00')).toBeTruthy();
+  expect(screen.getByText('Earlier payment link payments')).toBeTruthy();
   expect(
     screen.getByText('$90.00 kept as credit · $90.00 paid earlier lessons'),
   ).toBeTruthy();

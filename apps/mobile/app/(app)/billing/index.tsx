@@ -17,6 +17,7 @@ import {
 } from '@iconicedu/shared-types';
 import { BillingSkeleton } from '@/components/skeletons';
 import { AutopayCard } from '@/components/billing/autopay-card';
+import { BillingHistoryCard } from '@/components/billing/billing-history-card';
 import { FamilyCurrencyCard } from '@/components/billing/family-currency-card';
 import { FamilyCreditPanel } from '@/components/billing/family-credit-panel';
 import { MonthlyOffersCard } from '@/components/billing/monthly-offers-card';
@@ -26,7 +27,6 @@ import { IntroductoryGuarantee } from '@/components/billing/introductory-guarant
 import { useBillingFamilies } from '@/hooks/use-billing-families';
 import {
   fetchFamilyBillingSummary,
-  fetchFamilyCreditHistory,
   quoteFamilyItems,
   quoteFamilyPayAll,
   setFamilyAutopay,
@@ -42,13 +42,6 @@ import { openCheckout } from '@/lib/billing/open-checkout';
 import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
 import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
-
-const DOCUMENT_LABELS = {
-  credit_top_up: 'Top-up',
-  catch_up_top_up: 'Catch-up top-up',
-  lessons_bill: 'Lessons bill',
-  credit_note: 'Credit note',
-} as const;
 
 const localToday = () => new Date().toLocaleDateString('en-CA');
 
@@ -161,8 +154,8 @@ function CreditCard({
 }
 
 /**
- * Family Billing (TASK-020 on mobile): what is owed, credit, bills and
- * payments, adding credit, autopay and auto-reload. Lessons are counted and
+ * Family Billing (TASK-020 on mobile): anything waiting for an answer, what is owed,
+ * credit, how paying works, then History (ADR-041). Lessons are counted and
  * changed in their classroom, not here (ADR-041). Paying and adding credit
  * open Stripe Checkout in the browser (DEP-005); saving a card and refunds are
  * managed on the web Billing page.
@@ -201,12 +194,6 @@ export default function BillingScreen() {
     queryKey: ['family-billing-summary', orgId, familyId],
     enabled: Boolean(orgId && familyId),
     queryFn: () => fetchFamilyBillingSummary(orgId, familyId!),
-  });
-
-  const creditHistory = useQuery({
-    queryKey: ['family-billing-summary', orgId, familyId, 'credit-history'],
-    enabled: Boolean(orgId && familyId && selectedFamily?.canManageBilling),
-    queryFn: () => fetchFamilyCreditHistory(orgId, familyId!),
   });
 
   // An in-page payment the API already reports as not taken (ADR-030).
@@ -335,10 +322,6 @@ export default function BillingScreen() {
   }, [familyId, orgSlug]);
 
   const data = summary.data;
-  const documents = (data?.accounts ?? [])
-    .flatMap((acct) => acct.documents)
-    .filter((document) => document.status !== 'draft')
-    .slice(0, 12);
   const canManage = Boolean(selectedFamily?.canManageBilling);
   const canPay = Boolean(data?.onlinePayments && orgSlug && canManage);
   const owing = (data?.accounts ?? []).filter((acct) => acct.totalDueMinor > 0);
@@ -350,7 +333,6 @@ export default function BillingScreen() {
     .flatMap((acct) => acct.openItems)
     .filter((item) => linkedClassroom?.openDocumentIds?.includes(item.id))
     .map((item) => item.id);
-  const payments = (data?.accounts ?? []).flatMap((acct) => acct.payments).slice(0, 8);
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
@@ -409,6 +391,44 @@ export default function BillingScreen() {
             {problem}
           </Text>
         ) : null}
+        {/* Only what still needs the family's answer; empty most of the time. */}
+        {orgId && familyId && selectedFamily?.canManageBilling ? (
+          <FamilyClassOffers
+            key={`class-offers:${familyId}`}
+            orgId={orgId}
+            familyId={familyId}
+            openBooking={(holdId) =>
+              router.push({ pathname: '/(app)/billing/book', params: { hold: holdId } })
+            }
+            s={s}
+          />
+        ) : null}
+        {orgId && familyId && orgSlug && selectedFamily?.canManageBilling ? (
+          <FamilyLessonProposals
+            key={`proposals:${familyId}`}
+            orgId={orgId}
+            familyId={familyId}
+            returnPath={webReturnPath(orgSlug, 'billing')}
+            pay={async (start) => reportCheckout(await openCheckout(orgId, start))}
+            refreshBilling={refresh}
+            s={s}
+          />
+        ) : null}
+        {orgId && familyId && canManage
+          ? data?.classrooms.map((classroom) =>
+              classroom.enrollmentId ? (
+                <IntroductoryGuarantee
+                  key={`guarantee:${familyId}:${classroom.enrollmentId}`}
+                  orgId={orgId}
+                  familyId={familyId}
+                  enrollmentId={classroom.enrollmentId}
+                  refreshBilling={summary.refetch}
+                  title={classTitle(classroom)}
+                  s={s}
+                />
+              ) : null,
+            )
+          : null}
         {linkedClassroom ? (
           <View
             testID={`billing-classroom-${linkedClassroom.enrollmentId}`}
@@ -488,43 +508,6 @@ export default function BillingScreen() {
             </TouchableOpacity>
           );
         })}
-        {orgId && familyId && selectedFamily?.canManageBilling ? (
-          <FamilyClassOffers
-            key={`class-offers:${familyId}`}
-            orgId={orgId}
-            familyId={familyId}
-            openBooking={(holdId) =>
-              router.push({ pathname: '/(app)/billing/book', params: { hold: holdId } })
-            }
-            s={s}
-          />
-        ) : null}
-        {orgId && familyId && orgSlug && selectedFamily?.canManageBilling ? (
-          <FamilyLessonProposals
-            key={`proposals:${familyId}`}
-            orgId={orgId}
-            familyId={familyId}
-            returnPath={webReturnPath(orgSlug, 'billing')}
-            pay={async (start) => reportCheckout(await openCheckout(orgId, start))}
-            refreshBilling={refresh}
-            s={s}
-          />
-        ) : null}
-        {orgId && familyId && canManage
-          ? data?.classrooms.map((classroom) =>
-              classroom.enrollmentId ? (
-                <IntroductoryGuarantee
-                  key={`guarantee:${familyId}:${classroom.enrollmentId}`}
-                  orgId={orgId}
-                  familyId={familyId}
-                  enrollmentId={classroom.enrollmentId}
-                  refreshBilling={summary.refetch}
-                  title={classTitle(classroom)}
-                  s={s}
-                />
-              ) : null,
-            )
-          : null}
         {data?.accounts.map((acct) => (
           <CreditCard
             key={`balance-${acct.currency}`}
@@ -592,103 +575,16 @@ export default function BillingScreen() {
             ))}
           </View>
         )}
-        {documents.length > 0 && <Text style={s.sectionLabel}>Bills and top-ups</Text>}
-        {documents.map((document) => (
-          <View key={document.id} style={s.card}>
-            <View style={s.row}>
-              <Text style={s.title}>
-                {DOCUMENT_LABELS[document.kind]}
-                {document.number !== null ? ` #${document.number}` : ''}
-              </Text>
-              <Text style={s.body}>
-                {formatMinor(document.totalDueMinor, document.currency)}
-              </Text>
-            </View>
-            <Text style={s.muted}>
-              {document.periodMonth} · {document.status}
-              {document.dueDate && document.status === 'issued'
-                ? ` · due ${document.dueDate}`
-                : ''}
-            </Text>
-          </View>
-        ))}
-        {payments.length > 0 && <Text style={s.sectionLabel}>Payments</Text>}
-        {payments.map((payment) => (
-          <View key={payment.id} style={[s.card, s.row]}>
-            <Text style={s.body}>
-              {(payment.paidAt ?? payment.createdAt).slice(0, 10)}
-            </Text>
-            <Text style={s.body}>
-              {formatMinor(payment.amountMinor, payment.currency)} ·{' '}
-              {payment.status === 'paid'
-                ? 'Paid'
-                : payment.status === 'failed'
-                  ? 'Failed'
-                  : payment.status === 'open'
-                    ? 'Processing'
-                    : 'Not completed'}
-            </Text>
-          </View>
-        ))}
-        {(creditHistory.data?.lessons.length ?? 0) > 0 && (
-          <Text style={s.sectionLabel}>Lesson credit history</Text>
-        )}
-        {creditHistory.data?.lessons.map((lesson) => (
-          <View key={`${lesson.enrollmentId}:${lesson.occurrenceKey}`} style={s.card}>
-            <View style={s.row}>
-              <Text style={s.title}>
-                {lesson.learnerName ? `${lesson.learnerName}: ` : ''}
-                {lesson.lessonDate}
-              </Text>
-              <Text style={s.body}>
-                {formatMinor(lesson.amountMinor, creditHistory.data!.currency)} ·{' '}
-                {lesson.status === 'paid' ? 'Paid' : 'Not paid yet'}
-              </Text>
-            </View>
-            <Text style={s.muted}>
-              {lesson.sources
-                .map(
-                  (source) =>
-                    `${source.label}${source.reference ? ` (${source.reference})` : ''}: ${formatMinor(
-                      source.amountMinor,
-                      creditHistory.data!.currency,
-                    )}`,
-                )
-                .join(' · ')}
-            </Text>
-          </View>
-        ))}
-        {(creditHistory.data?.legacyPayments.length ?? 0) > 0 && (
-          <Text style={s.sectionLabel}>Earlier payment link payments</Text>
-        )}
-        {creditHistory.data?.legacyPayments.map((payment) => (
-          <View key={payment.id} style={s.card}>
-            <View style={s.row}>
-              <Text style={s.body}>{payment.paidOn}</Text>
-              <Text style={s.body}>
-                {formatMinor(payment.amountMinor, payment.currency)}
-              </Text>
-            </View>
-            <Text style={s.muted}>
-              {[
-                payment.creditMinor
-                  ? `${formatMinor(payment.creditMinor, payment.currency)} kept as credit`
-                  : '',
-                payment.billAppliedMinor
-                  ? `${formatMinor(payment.billAppliedMinor, payment.currency)} paid a bill`
-                  : '',
-                payment.historicalMinor
-                  ? `${formatMinor(payment.historicalMinor, payment.currency)} paid earlier lessons`
-                  : '',
-                payment.refundedMinor
-                  ? `${formatMinor(payment.refundedMinor, payment.currency)} refunded`
-                  : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </Text>
-          </View>
-        ))}
+        {data && familyId ? (
+          <BillingHistoryCard
+            key={`history:${familyId}`}
+            orgId={orgId}
+            familyId={familyId}
+            accounts={data.accounts}
+            canManage={canManage}
+            s={s}
+          />
+        ) : null}
         {orgSlug && selectedFamily?.canManageBilling && (
           <TouchableOpacity
             accessibilityRole="button"

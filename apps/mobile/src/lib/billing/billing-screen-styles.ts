@@ -46,6 +46,12 @@ export function makeBillingStyles(C: AppColors) {
       justifyContent: 'space-between',
       gap: 8,
     },
+    historyRow: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: C.border,
+      paddingTop: 10,
+      gap: 4,
+    },
     title: { fontSize: 16, fontWeight: '700', color: C.text },
     body: { fontSize: 15, color: C.text },
     muted: { fontSize: 14, color: C.textMuted },
