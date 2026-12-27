@@ -7,22 +7,21 @@ import * as WebBrowser from 'expo-web-browser';
 import { ChevronLeft } from 'lucide-react-native';
 import {
   AUTOPAY_CONSENT_TEXT,
+  BILLING_COPY,
+  formatCalendarDate,
   LESSON_CREDIT_EXPLAINER,
   LESSON_CREDIT_SAFETY_COPY,
   type FamilyBillingAccountVM,
   type FamilyBillingSummaryVM,
   type SetAutoReloadPayload,
 } from '@iconicedu/shared-types';
-import { LessonTallySection } from '@/components/lessons/lesson-tally-section';
 import { BillingSkeleton } from '@/components/skeletons';
 import { AutopayCard } from '@/components/billing/autopay-card';
 import { FamilyCurrencyCard } from '@/components/billing/family-currency-card';
 import { FamilyCreditPanel } from '@/components/billing/family-credit-panel';
 import { MonthlyOffersCard } from '@/components/billing/monthly-offers-card';
-import { FamilyExtraLesson } from '@/components/billing/family-extra-lesson';
 import { FamilyClassOffers } from '@/components/billing/family-class-offers';
 import { FamilyLessonProposals } from '@/components/billing/family-lesson-proposals';
-import { FamilyLessonSkip } from '@/components/billing/family-lesson-skip';
 import { IntroductoryGuarantee } from '@/components/billing/introductory-guarantee';
 import { useBillingFamilies } from '@/hooks/use-billing-families';
 import {
@@ -51,59 +50,103 @@ const DOCUMENT_LABELS = {
   credit_note: 'Credit note',
 } as const;
 
-function AccountCard({
+const localToday = () => new Date().toLocaleDateString('en-CA');
+
+const classTitle = (classroom: FamilyBillingSummaryVM['classrooms'][number]) =>
+  `${classroom.classroomTitle ?? 'Classroom'}${
+    classroom.learnerName ? ` · ${classroom.learnerName}` : ''
+  }`;
+
+/** The first thing on Billing (ADR-041): what is owed, by when, and what it is for. */
+function OwedCard({
   account,
   canPay,
   busy,
   onPay,
-  onRequestRefund,
-  averageLessonMinor,
   s,
 }: {
   account: FamilyBillingAccountVM;
   canPay: boolean;
   busy: boolean;
   onPay: () => void;
+  s: ReturnType<typeof makeBillingStyles>;
+}) {
+  const total = formatMinor(account.totalDueMinor, account.currency);
+  const due = account.openItems.map((item) => item.dueDate).sort()[0];
+  return (
+    <View style={s.card}>
+      <Text accessibilityRole="header" style={s.headline}>
+        {BILLING_COPY.toPay(total)}
+      </Text>
+      {due ? (
+        <Text style={s.muted}>
+          {BILLING_COPY.due(formatCalendarDate(due), due < localToday())}
+        </Text>
+      ) : null}
+      {canPay ? (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityState={{ disabled: busy }}
+          disabled={busy}
+          onPress={onPay}
+          style={[s.button, busy && s.disabled]}
+        >
+          <Text style={s.buttonText}>Pay {total}</Text>
+        </TouchableOpacity>
+      ) : null}
+      {account.openItems.length > 0 ? (
+        <Text style={s.muted}>What this is for</Text>
+      ) : null}
+      {account.openItems.map((item) => (
+        <View key={item.id} style={s.row}>
+          <Text style={[s.body, { flex: 1 }]}>{item.description}</Text>
+          <Text style={s.body}>
+            {formatMinor(item.outstandingMinor, account.currency)}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Money already on the account, and what it can and can't do. */
+function CreditCard({
+  account,
+  onRequestRefund,
+  averageLessonMinor,
+  s,
+}: {
+  account: FamilyBillingAccountVM;
   onRequestRefund?: () => void;
   averageLessonMinor: number;
   s: ReturnType<typeof makeBillingStyles>;
 }) {
+  const money = (minor: number) => formatMinor(minor, account.currency);
+  const available = account.availableCreditMinor + account.promoCreditMinor;
   return (
     <View style={s.card}>
-      <Text style={s.muted}>Owed now</Text>
-      <Text style={s.amount}>{formatMinor(account.totalDueMinor, account.currency)}</Text>
-      <Text style={s.muted}>
-        Credit available{' '}
-        {formatMinor(
-          account.availableCreditMinor + account.promoCreditMinor,
-          account.currency,
-        )}
-        {account.reservedCreditMinor > 0
-          ? ` · ${formatMinor(account.reservedCreditMinor, account.currency)} set aside for booked lessons`
-          : ''}
-      </Text>
-      {averageLessonMinor > 0 && (
-        <Text style={s.muted}>
-          ≈{' '}
-          {Math.floor(
-            (account.availableCreditMinor + account.promoCreditMinor) /
-              averageLessonMinor,
-          )}{' '}
-          lessons at your current average scheduled rate. Actual lesson prices may differ.
+      <Text style={s.title}>Lesson credit</Text>
+      <Text style={s.amount}>{money(available)}</Text>
+      {averageLessonMinor > 0 && available >= averageLessonMinor && (
+        <Text style={s.body}>
+          Enough for about {Math.floor(available / averageLessonMinor)} more lessons
         </Text>
       )}
-      <Text style={s.muted}>
-        Paid credit {formatMinor(account.availableCreditMinor, account.currency)} ·
-        refundable while unused and available
-      </Text>
+      <Text style={s.muted}>{BILLING_COPY.credit}</Text>
+      {account.reservedCreditMinor > 0 && (
+        <Text style={s.muted}>
+          Another {money(account.reservedCreditMinor)} is set aside for booked lessons.
+        </Text>
+      )}
       {account.promoCreditMinor > 0 && (
         <Text style={s.muted}>
-          Promotional credit {formatMinor(account.promoCreditMinor, account.currency)} ·
-          not refundable
+          {money(account.promoCreditMinor)} of this is promotional credit, which is not
+          refundable.
         </Text>
       )}
-      <Text style={s.muted}>{LESSON_CREDIT_SAFETY_COPY.available}</Text>
-      <Text style={s.muted}>{LESSON_CREDIT_SAFETY_COPY.neverExpires}</Text>
+      <Text style={s.muted}>
+        {LESSON_CREDIT_SAFETY_COPY.neverExpires} {LESSON_CREDIT_SAFETY_COPY.refund}
+      </Text>
       {account.availableCreditMinor > 0 && onRequestRefund && (
         <TouchableOpacity
           accessibilityRole="button"
@@ -113,34 +156,14 @@ function AccountCard({
           <Text style={s.secondaryButtonText}>Request refund on web</Text>
         </TouchableOpacity>
       )}
-      {account.openItems.map((item) => (
-        <View key={item.id} style={s.row}>
-          <Text style={[s.body, { flex: 1 }]}>{item.description}</Text>
-          <Text style={s.body}>
-            {formatMinor(item.outstandingMinor, account.currency)}
-          </Text>
-        </View>
-      ))}
-      {account.totalDueMinor > 0 && canPay && (
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityState={{ disabled: busy }}
-          disabled={busy}
-          onPress={onPay}
-          style={[s.button, busy && s.disabled]}
-        >
-          <Text style={s.buttonText}>
-            Pay {formatMinor(account.totalDueMinor, account.currency)}
-          </Text>
-        </TouchableOpacity>
-      )}
     </View>
   );
 }
 
 /**
  * Family Billing (TASK-020 on mobile): what is owed, credit, bills and
- * payments, adding credit, autopay and auto-reload. Paying and adding credit
+ * payments, adding credit, autopay and auto-reload. Lessons are counted and
+ * changed in their classroom, not here (ADR-041). Paying and adding credit
  * open Stripe Checkout in the browser (DEP-005); saving a card and refunds are
  * managed on the web Billing page.
  */
@@ -316,6 +339,17 @@ export default function BillingScreen() {
     .flatMap((acct) => acct.documents)
     .filter((document) => document.status !== 'draft')
     .slice(0, 12);
+  const canManage = Boolean(selectedFamily?.canManageBilling);
+  const canPay = Boolean(data?.onlinePayments && orgSlug && canManage);
+  const owing = (data?.accounts ?? []).filter((acct) => acct.totalDueMinor > 0);
+  const linkedClassroom = params.classroom
+    ? data?.classrooms.find((row) => row.classroomId === params.classroom)
+    : undefined;
+  const linkedBillIds = (data?.accounts ?? [])
+    .filter((acct) => acct.currency === linkedClassroom?.currency)
+    .flatMap((acct) => acct.openItems)
+    .filter((item) => linkedClassroom?.openDocumentIds?.includes(item.id))
+    .map((item) => item.id);
   const payments = (data?.accounts ?? []).flatMap((acct) => acct.payments).slice(0, 8);
 
   return (
@@ -375,19 +409,127 @@ export default function BillingScreen() {
             {problem}
           </Text>
         ) : null}
-        <MonthlyOffersCard offers={data?.offers} s={s} />
-        {data?.accounts.map((acct) => (
-          <AccountCard
+        {linkedClassroom ? (
+          <View
+            testID={`billing-classroom-${linkedClassroom.enrollmentId}`}
+            style={[s.card, s.chipSelected]}
+          >
+            <Text style={s.title}>{classTitle(linkedClassroom)}</Text>
+            <Text style={s.muted}>
+              {classroomCostLine(linkedClassroom)}
+              {linkedClassroom.status === 'paused' ? ' · Paused' : ''}
+            </Text>
+            {linkedBillIds.length > 0 && canPay ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy }}
+                disabled={busy}
+                onPress={() => void pay(linkedClassroom.currency, linkedBillIds)}
+                style={[s.secondaryButton, busy && s.disabled]}
+              >
+                <Text style={s.secondaryButtonText}>Pay for this classroom</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
+        {data && owing.length === 0 ? (
+          <View style={s.offerNote}>
+            <Text accessibilityRole="header" style={s.headline}>
+              {BILLING_COPY.paidUp}
+            </Text>
+            <Text style={s.body}>{BILLING_COPY.paidUpNote}</Text>
+          </View>
+        ) : null}
+        {owing.map((acct) => (
+          <OwedCard
             key={acct.currency}
             account={acct}
-            canPay={Boolean(
-              data.onlinePayments && orgSlug && selectedFamily?.canManageBilling,
-            )}
+            canPay={canPay}
             busy={busy}
             onPay={() => void pay(acct.currency)}
-            onRequestRefund={
-              orgSlug && selectedFamily?.canManageBilling ? openWebBilling : undefined
+            s={s}
+          />
+        ))}
+        {data && !data.onlinePayments && (
+          <Text style={s.muted}>
+            Your organization takes payment another way. Check your bill for how to pay.
+          </Text>
+        )}
+        {data?.accounts.map((acct) => {
+          const noticeItems = acct.openItems.filter((item) =>
+            linkedItems.includes(item.id),
+          );
+          if (
+            !noticeItems.length ||
+            noticeItems.length === acct.openItems.length ||
+            !data.onlinePayments ||
+            !orgSlug ||
+            !selectedFamily?.canManageBilling
+          )
+            return null;
+          const total = noticeItems.reduce((sum, item) => sum + item.outstandingMinor, 0);
+          return (
+            <TouchableOpacity
+              key={`notice-${acct.currency}`}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy }}
+              disabled={busy}
+              onPress={() =>
+                void pay(
+                  acct.currency,
+                  noticeItems.map((item) => item.id),
+                )
+              }
+              style={[s.secondaryButton, busy && s.disabled]}
+            >
+              <Text style={s.secondaryButtonText}>
+                Pay the items from your notice · {formatMinor(total, acct.currency)}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+        {orgId && familyId && selectedFamily?.canManageBilling ? (
+          <FamilyClassOffers
+            key={`class-offers:${familyId}`}
+            orgId={orgId}
+            familyId={familyId}
+            openBooking={(holdId) =>
+              router.push({ pathname: '/(app)/billing/book', params: { hold: holdId } })
             }
+            s={s}
+          />
+        ) : null}
+        {orgId && familyId && orgSlug && selectedFamily?.canManageBilling ? (
+          <FamilyLessonProposals
+            key={`proposals:${familyId}`}
+            orgId={orgId}
+            familyId={familyId}
+            returnPath={webReturnPath(orgSlug, 'billing')}
+            pay={async (start) => reportCheckout(await openCheckout(orgId, start))}
+            refreshBilling={refresh}
+            s={s}
+          />
+        ) : null}
+        {orgId && familyId && canManage
+          ? data?.classrooms.map((classroom) =>
+              classroom.enrollmentId ? (
+                <IntroductoryGuarantee
+                  key={`guarantee:${familyId}:${classroom.enrollmentId}`}
+                  orgId={orgId}
+                  familyId={familyId}
+                  enrollmentId={classroom.enrollmentId}
+                  refreshBilling={summary.refetch}
+                  title={classTitle(classroom)}
+                  s={s}
+                />
+              ) : null,
+            )
+          : null}
+        {data?.accounts.map((acct) => (
+          <CreditCard
+            key={`balance-${acct.currency}`}
+            account={acct}
+            onRequestRefund={orgSlug && canManage ? openWebBilling : undefined}
             averageLessonMinor={(() => {
               const prices = data.classrooms
                 .filter(
@@ -428,39 +570,7 @@ export default function BillingScreen() {
               />
             </React.Fragment>
           ))}
-        {data?.accounts.map((acct) => {
-          const noticeItems = acct.openItems.filter((item) =>
-            linkedItems.includes(item.id),
-          );
-          if (
-            !noticeItems.length ||
-            noticeItems.length === acct.openItems.length ||
-            !data.onlinePayments ||
-            !orgSlug ||
-            !selectedFamily?.canManageBilling
-          )
-            return null;
-          const total = noticeItems.reduce((sum, item) => sum + item.outstandingMinor, 0);
-          return (
-            <TouchableOpacity
-              key={`notice-${acct.currency}`}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy }}
-              disabled={busy}
-              onPress={() =>
-                void pay(
-                  acct.currency,
-                  noticeItems.map((item) => item.id),
-                )
-              }
-              style={[s.secondaryButton, busy && s.disabled]}
-            >
-              <Text style={s.secondaryButtonText}>
-                Pay the items from your notice · {formatMinor(total, acct.currency)}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
+        <MonthlyOffersCard offers={data?.offers} s={s} />
         {orgId && familyId && selectedFamily?.canManageBilling ? (
           <FamilyCurrencyCard
             key={`currency:${familyId}`}
@@ -470,118 +580,6 @@ export default function BillingScreen() {
             s={s}
           />
         ) : null}
-        {orgId && familyId && selectedFamily?.canManageBilling ? (
-          <FamilyClassOffers
-            key={`class-offers:${familyId}`}
-            orgId={orgId}
-            familyId={familyId}
-            openBooking={(holdId) =>
-              router.push({ pathname: '/(app)/billing/book', params: { hold: holdId } })
-            }
-            s={s}
-          />
-        ) : null}
-        {orgId && familyId && orgSlug && selectedFamily?.canManageBilling ? (
-          <FamilyLessonProposals
-            key={`proposals:${familyId}`}
-            orgId={orgId}
-            familyId={familyId}
-            returnPath={webReturnPath(orgSlug, 'billing')}
-            pay={async (start) => reportCheckout(await openCheckout(orgId, start))}
-            refreshBilling={refresh}
-            s={s}
-          />
-        ) : null}
-        {data && data.classrooms.length > 0 && (
-          <Text style={s.sectionLabel}>Classrooms</Text>
-        )}
-        {data?.classrooms.map((classroom) => {
-          const highlighted = Boolean(
-            params.classroom && classroom.classroomId === params.classroom,
-          );
-          const acct = data.accounts.find((row) => row.currency === classroom.currency);
-          const openIds = (acct?.openItems ?? [])
-            .filter((item) => classroom.openDocumentIds?.includes(item.id))
-            .map((item) => item.id);
-          return (
-            <View
-              key={classroom.enrollmentId}
-              testID={`billing-classroom-${classroom.enrollmentId}`}
-              accessibilityState={{ selected: highlighted }}
-              style={[s.card, highlighted && s.chipSelected]}
-            >
-              <Text style={s.title}>
-                {classroom.classroomTitle ?? 'Classroom'}
-                {classroom.learnerName ? ` · ${classroom.learnerName}` : ''}
-              </Text>
-              <Text style={s.muted}>
-                {classroomCostLine(classroom)}
-                {classroom.status === 'paused' ? ' · Paused' : ''}
-              </Text>
-              {familyId && selectedFamily?.canManageBilling && classroom.enrollmentId ? (
-                <IntroductoryGuarantee
-                  key={`guarantee:${familyId}`}
-                  orgId={orgId}
-                  familyId={familyId}
-                  enrollmentId={classroom.enrollmentId}
-                  refreshBilling={summary.refetch}
-                  s={s}
-                />
-              ) : null}
-              {familyId && selectedFamily?.canManageBilling && classroom.enrollmentId ? (
-                <FamilyLessonSkip
-                  key={familyId}
-                  orgId={orgId}
-                  familyId={familyId}
-                  enrollmentId={classroom.enrollmentId}
-                  refreshBilling={summary.refetch}
-                  s={s}
-                />
-              ) : null}
-              {familyId && selectedFamily?.canManageBilling && classroom.enrollmentId ? (
-                <FamilyExtraLesson
-                  key={`extra:${familyId}`}
-                  orgId={orgId}
-                  familyId={familyId}
-                  enrollmentId={classroom.enrollmentId}
-                  refreshBilling={summary.refetch}
-                  s={s}
-                />
-              ) : null}
-              {openIds.length > 0 &&
-                data.onlinePayments &&
-                orgSlug &&
-                selectedFamily?.canManageBilling && (
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: busy }}
-                    disabled={busy}
-                    onPress={() => void pay(classroom.currency, openIds)}
-                    style={[s.secondaryButton, busy && s.disabled]}
-                  >
-                    <Text style={s.secondaryButtonText}>Pay for this classroom</Text>
-                  </TouchableOpacity>
-                )}
-            </View>
-          );
-        })}
-        {orgId && familyId && data && data.classrooms.length > 0 ? (
-          <>
-            <Text style={s.sectionLabel}>Lessons</Text>
-            <LessonTallySection
-              orgId={orgId}
-              s={s}
-              include={(classroom) =>
-                classroom.role === 'family' && classroom.familyId === familyId
-              }
-            />
-          </>
-        ) : null}
-        {data && !data.onlinePayments && (
-          <Text style={s.muted}>
-            Your organization takes payment another way. Check your bill for how to pay.
-          </Text>
-        )}
         {data?.classrooms.some(
           (classroom) => classroom.paymentOption === 'lesson_credit',
         ) && (

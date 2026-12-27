@@ -72,6 +72,7 @@ describe('family lesson routes (#366)', () => {
       operationKey: 'skip-key-1',
       expectedBillable: false,
       expectedUsesAllowance: true,
+      reason: 'Family trip',
     };
     await expect(
       validate(ConfirmFamilySkipDto, { ...body, actorAccountId: 'someone-else' }),

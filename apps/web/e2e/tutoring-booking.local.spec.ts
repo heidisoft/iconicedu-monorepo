@@ -1,6 +1,7 @@
-import { test as base, expect, type Locator, type Page } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@supabase/ssr';
+import type { MyLessonsVM, MyLessonVM } from '@iconicedu/shared-types';
 
 // Runs against the local Supabase seed (supabase/seed.sql): ICONIC Academy, whose
 // tutors teach Math, Science, English Language Arts and Study Skills. Start it with
@@ -9,6 +10,8 @@ const ORG_SLUG = 'i';
 const GUARDIAN_EMAIL = 'iconicedudev+guardian1@gmail.com';
 const SEED_PASSWORD = 'Seed123!';
 const LEARNER = 'Andrea S';
+const MONTH = /^[A-Z][a-z]+ 20\d\d/;
+const REASON = 'We are away that week';
 const TUTOR_SUBJECTS = ['Math', 'Science', 'English Language Arts', 'Study Skills'];
 
 function local(value: string | undefined, name: string) {
@@ -178,54 +181,69 @@ test.describe('tutoring booking on the local seed', () => {
       process.env.BOOKING_E2E_CONFIRM !== '1',
       'Moving and skipping change the seed; set BOOKING_E2E_CONFIRM=1',
     );
-    const ELA = /^Change .*English Language Arts/;
-    const openLessons = async () => {
-      await page.goto(`/${ORG_SLUG}/billing`);
-      const card = page.getByRole('region', { name: 'Upcoming lessons' });
-      await expect(card.getByRole('group', { name: ELA }).first()).toBeVisible({
-        timeout: 60_000,
-      });
-      return card;
+    // Every lesson the family may change, first to last, as the API has it now.
+    const readLessons = async () => {
+      const response = page.waitForResponse((r) => r.url().endsWith('/my-lessons'));
+      await page.goto(`/${ORG_SLUG}`);
+      const { lessons } = (await (await response).json()) as MyLessonsVM;
+      return lessons.filter((row) => row.role === 'family' && row.canCancel);
     };
-    // A lesson row: its time, title, and Reschedule and Cancel.
-    const movedLessons = (card: Locator) =>
-      card
-        .getByRole('listitem')
-        .filter({ has: page.getByRole('group', { name: ELA }) })
-        .filter({ has: page.getByText('Moved', { exact: true }) });
+    // Lessons change only in their classroom's Sessions tab (ADR-041).
+    const openMenu = async (lesson: MyLessonVM, all: MyLessonVM[]) => {
+      await page.goto(`/${ORG_SLUG}/s/${lesson.classroomChannelId}#sessions`);
+      await expect(
+        page.getByRole('region', { name: 'Make-ups and extra lessons' }),
+      ).toBeVisible({ timeout: 60_000 });
+      const closed = page.getByRole('button', { name: MONTH, expanded: false });
+      while (await closed.count()) await closed.first().click();
+      const here = all.filter((r) => r.classroomChannelId === lesson.classroomChannelId);
+      const index = here.findIndex((r) => r.occurrenceKey === lesson.occurrenceKey);
+      await page
+        .getByRole('button', { name: `More for ${lesson.classroomTitle}` })
+        .nth(index)
+        .click();
+    };
 
-    let card = await openLessons();
-    const before = await movedLessons(card).count();
-    await card
-      .getByRole('group', { name: ELA })
-      .first()
-      .getByRole('button', { name: 'Reschedule' })
-      .click();
-    let dialog = page.getByRole('dialog');
+    let lessons = await readLessons();
+    const lesson = lessons.find(
+      (row) => row.subject === 'English Language Arts' && row.canReschedule,
+    )!;
+    expect(lesson).toBeDefined();
+    const current = () =>
+      lessons.find(
+        (row) =>
+          row.scheduleId === lesson.scheduleId &&
+          row.occurrenceKey === lesson.occurrenceKey,
+      );
+
+    await openMenu(lesson, lessons);
+    await page.getByRole('menuitem', { name: 'Reschedule' }).click();
+    const dialog = page.getByRole('dialog');
     const times = dialog
       .getByRole('group', { name: 'Replacement times' })
       .getByRole('button');
     await expect(times.first()).toBeVisible({ timeout: 30_000 });
     await times.last().click();
     await dialog.getByRole('button', { name: 'Confirm new time' }).click();
-    await expect(card.getByText('Lesson rescheduled.')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Lesson rescheduled.')).toBeVisible({ timeout: 30_000 });
 
     // Read it back from the API: the lesson shows as moved and can still be cancelled.
-    card = await openLessons();
-    await expect(movedLessons(card)).toHaveCount(before + 1);
-    await movedLessons(card).last().getByRole('button', { name: 'Cancel' }).click();
-    dialog = page.getByRole('dialog');
+    lessons = await readLessons();
+    expect(current()?.moved).toBe(true);
+    await openMenu(current()!, lessons);
+    await page.getByRole('menuitem', { name: 'Cancel lesson' }).click();
     await expect(
       dialog.getByText('You will not be charged for this lesson.'),
-    ).toBeVisible({
-      timeout: 30_000,
-    });
+    ).toBeVisible({ timeout: 30_000 });
+    await dialog.getByLabel('Reason (optional)').fill(REASON);
     await dialog.getByRole('button', { name: 'Cancel lesson' }).click();
-    await expect(card.getByText('Lesson cancelled.', { exact: true })).toBeVisible({
+    await expect(page.getByText('Lesson cancelled.', { exact: true })).toBeVisible({
       timeout: 30_000,
     });
+    // The classroom sees why, on the session itself.
+    await expect(page.getByText(REASON).first()).toBeVisible({ timeout: 30_000 });
 
-    card = await openLessons();
-    await expect(movedLessons(card)).toHaveCount(before);
+    lessons = await readLessons();
+    expect(current()).toBeUndefined();
   });
 });

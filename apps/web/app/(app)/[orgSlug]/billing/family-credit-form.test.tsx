@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { FamilyBillingAccountVM } from '@iconicedu/shared-types';
 
-import { AddCreditCard } from '@iconicedu/web/app/(app)/[orgSlug]/billing/family-credit-cards';
+import { AddCreditForm } from '@iconicedu/web/app/(app)/[orgSlug]/billing/family-credit-form';
 
 function account(
   overrides: Partial<FamilyBillingAccountVM> = {},
@@ -41,10 +41,10 @@ function account(
   };
 }
 
-describe('AddCreditCard', () => {
+describe('AddCreditForm', () => {
   it('adds a suggested amount, or any amount within the limits', async () => {
     const onAddCredit = vi.fn();
-    render(<AddCreditCard account={account()} busy={null} onAddCredit={onAddCredit} />);
+    render(<AddCreditForm account={account()} busy={null} onAddCredit={onAddCredit} />);
 
     expect(screen.getByText(/Your weekly lessons cost \$45\.00/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Add $180.00' }));
@@ -74,7 +74,7 @@ describe('top-up bonus (ADR-024)', () => {
 
   it('tells the family how much to add, then what the chosen amount earns', async () => {
     render(
-      <AddCreditCard
+      <AddCreditForm
         account={account()}
         busy={null}
         onAddCredit={vi.fn()}
@@ -93,7 +93,7 @@ describe('top-up bonus (ADR-024)', () => {
 
   it('says when this month’s bonus is used', () => {
     render(
-      <AddCreditCard
+      <AddCreditForm
         account={account()}
         busy={null}
         onAddCredit={vi.fn()}

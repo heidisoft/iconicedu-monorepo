@@ -49,6 +49,7 @@ export function makeBillingStyles(C: AppColors) {
     title: { fontSize: 16, fontWeight: '700', color: C.text },
     body: { fontSize: 15, color: C.text },
     muted: { fontSize: 14, color: C.textMuted },
+    headline: { fontSize: 22, fontWeight: '800', color: C.text },
     amount: { fontSize: 28, fontWeight: '800', color: C.text },
     error: { fontSize: 14, color: C.coral },
     button: {

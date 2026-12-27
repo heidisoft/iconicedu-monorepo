@@ -90,7 +90,41 @@ function MenuShell({
   );
 }
 
-/** For the lesson's own family or tutor. */
+/** Outside the classroom, for the lesson's own family or tutor: a link to its changes. */
+export function MyLessonLinkMenu({
+  lesson,
+  classroomHref,
+  calendarHref,
+}: {
+  lesson: MyLessonVM;
+  /** Null when the academy makes this tutor's changes, or it has no conversation. */
+  classroomHref: string | null;
+  calendarHref: string;
+}) {
+  return (
+    <MenuShell
+      label={lesson.classroomTitle ?? 'this lesson'}
+      calendarHref={calendarHref}
+      editScheduleHref={null}
+      changes={
+        classroomHref ? (
+          <DropdownMenuItem asChild>
+            <Link href={classroomHref}>
+              <CalendarClock className={ICON} />
+              {LESSON_CHANGE_COPY.changeInClassroom}
+            </Link>
+          </DropdownMenuItem>
+        ) : (
+          <p className="px-2 py-1.5 text-xs text-muted-foreground">
+            {LESSON_CHANGE_COPY.academyHandles(false, false)}
+          </p>
+        )
+      }
+    />
+  );
+}
+
+/** For the lesson's own family or tutor, in its classroom. */
 export function MyLessonMenu({
   lesson,
   ops,

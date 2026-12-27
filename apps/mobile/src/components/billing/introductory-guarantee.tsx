@@ -17,12 +17,15 @@ export function IntroductoryGuarantee({
   familyId,
   enrollmentId,
   refreshBilling,
+  title,
   s,
 }: {
   orgId: string;
   familyId: string;
   enrollmentId: string;
   refreshBilling: () => Promise<unknown>;
+  /** The class it is about. */
+  title: string;
   s: ReturnType<typeof makeBillingStyles>;
 }) {
   const [guarantee, setGuarantee] = useState<IntroductoryGuaranteeVM>();
@@ -82,7 +85,8 @@ export function IntroductoryGuarantee({
 
   if (done)
     return (
-      <View style={{ gap: 8 }}>
+      <View style={s.card}>
+        <Text style={s.title}>{title}</Text>
         <Text accessibilityLiveRegion="polite" style={s.body}>
           {done}
         </Text>
@@ -90,7 +94,8 @@ export function IntroductoryGuarantee({
       </View>
     );
   return (
-    <View style={{ gap: 8 }}>
+    <View style={s.card}>
+      <Text style={s.title}>{title}</Text>
       <Text style={s.body}>{COPY.question}</Text>
       <Text style={s.muted}>
         {key ? COPY.consequence(amount(guarantee.refundMinor)) : COPY.intro}

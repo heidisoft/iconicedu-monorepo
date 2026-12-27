@@ -796,7 +796,7 @@ export class LessonChangesService {
     input: ConfirmFamilySkipPayload,
   ): Promise<LessonChangeResultVM> {
     const key = parseInstant(input.occurrenceKey, 'occurrenceKey');
-    const reason = 'Lesson skipped by the family';
+    const reason = input.reason?.trim() || 'Lesson skipped by the family';
     const { row, context, recorded } = await this.prisma.$transaction(async (tx) => {
       await lockLesson(tx, orgId, enrollmentId, key);
       const actor = await requireGuardianForFamily(tx, { authUserId, orgId, familyId });
@@ -808,7 +808,6 @@ export class LessonChangesService {
         if (
           replay.actorAccountId !== actor ||
           replay.kind !== 'cancellation' ||
-          replay.reason !== reason ||
           replay.enrollmentId !== enrollmentId ||
           replay.occurrenceKey.getTime() !== key.getTime()
         )
@@ -1238,7 +1237,8 @@ export class LessonChangesService {
   /**
    * The upcoming lessons the signed-in person may change, across their booked
    * classrooms: as a guardian with billing permission in the paying family, or
-   * as the classroom's tutor. Billing, the calendar and the classroom read it.
+   * as the classroom's tutor. The classroom's Sessions tab changes them; Home and
+   * the calendar link there (ADR-041).
    */
   async listMyLessons(authUserId: string, orgId: string): Promise<MyLessonsVM> {
     const now = this.now();
@@ -1250,6 +1250,7 @@ export class LessonChangesService {
         role: LessonChangeRole;
         status: string;
         subject: string | null;
+        classroomChannelId: string | null;
         learnerName: string | null;
         tutorName: string | null;
         tutorProfileId: string;
@@ -1286,6 +1287,12 @@ export class LessonChangesService {
              case when enrollment.tutor_profile_id in (select id from my_tutor_profiles)
                   then 'tutor' else 'family' end as role,
              enrollment.status, space.subject,
+             (select link.channel_id from public.learning_space_channels link
+               where link.org_id = enrollment.org_id
+                 and link.learning_space_id = enrollment.classroom_id
+                 and link.deleted_at is null
+               order by link.is_primary desc, link.created_at
+               limit 1) as "classroomChannelId",
              learner.display_name as "learnerName", tutor.display_name as "tutorName",
              enrollment.tutor_profile_id as "tutorProfileId",
              enrollment.subject_id as "subjectId"
@@ -1344,6 +1351,7 @@ export class LessonChangesService {
                 enrollmentId: row.enrollmentId,
                 familyId: row.familyId,
                 classroomId: context.classroomId,
+                classroomChannelId: row.classroomChannelId,
                 classroomTitle: context.classroomTitle,
                 learnerName: row.learnerName,
                 tutorName: row.tutorName,

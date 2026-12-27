@@ -21,6 +21,7 @@ import { ActionStatus } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/u
 import { useLessonTimeZone } from '@iconicedu/web/components/lessons/lesson-timezone';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import { formatLessonMoment } from '@iconicedu/web/lib/lessons/lesson-format';
+import { BILLING_CARD } from './billing-ui';
 
 export interface FamilyLessonProposalsApi {
   lessonProposals: (familyId: string) => Promise<FamilyLessonProposalsVM>;
@@ -85,7 +86,7 @@ export function FamilyLessonProposals({
 
   if (failed)
     return (
-      <Card>
+      <Card className={BILLING_CARD}>
         <CardContent className="flex items-center justify-between gap-4 py-6 text-sm">
           <span className="text-destructive">Could not load the tutor’s proposals.</span>
           <Button variant="outline" size="sm" onClick={() => void load()}>
@@ -216,7 +217,7 @@ function ProposalCard({
         : `Accept ${lessons(picked.length)}`;
 
   return (
-    <Card>
+    <Card className={BILLING_CARD}>
       <CardHeader>
         <CardTitle className="text-base">
           {who} proposed {lessons(open.length)}

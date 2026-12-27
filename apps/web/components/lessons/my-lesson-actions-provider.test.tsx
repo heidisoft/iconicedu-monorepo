@@ -26,11 +26,12 @@ vi.mock('@iconicedu/web/app/actions/update-class-schedule-session', () => ({
 const KEY = '2027-01-10T15:00:00.000Z';
 
 describe('MyLessonActionsProvider', () => {
-  it('adds actions only to the signed-in person’s own lessons', async () => {
+  it('links to the classroom only from the signed-in person’s own lessons', async () => {
     const lesson = {
       role: 'family',
       enrollmentId: 'enrollment-1',
       familyId: 'family-1',
+      classroomChannelId: 'channel-1',
       classroomTitle: 'Algebra with Sam',
       scheduleId: 'schedule-1',
       // The API's Postgres-style instant matches the calendar's ISO one.
@@ -50,9 +51,13 @@ describe('MyLessonActionsProvider', () => {
       </MyLessonActionsProvider>,
     );
     expect(
-      await screen.findByRole('group', { name: 'Change Algebra with Sam' }),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole('group', { name: /^Change / })).toHaveLength(1);
+      await screen.findByRole('link', {
+        name: 'Change Algebra with Sam in its classroom',
+      }),
+    ).toHaveAttribute('href', '/iconic/s/channel-1#sessions');
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    // Lessons change in the classroom, nowhere else (ADR-041).
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('shows no actions when the lessons cannot be read', async () => {
@@ -74,6 +79,7 @@ describe('MyLessonActionsProvider', () => {
       enrollmentId: 'enrollment-1',
       familyId: 'family-1',
       classroomId: 'classroom-1',
+      classroomChannelId: 'channel-1',
       classroomTitle: 'Algebra with Sam',
       scheduleId: 'schedule-1',
       occurrenceKey: KEY,
@@ -98,7 +104,11 @@ describe('MyLessonActionsProvider', () => {
   };
   function renderTiles(
     lessons: MyLessonVM[],
-    { canManageSessions = false, booking = null as unknown } = {},
+    {
+      canManageSessions = false,
+      booking = null as unknown,
+      classroomChannelId = null as string | null,
+    } = {},
   ) {
     const api = {
       myLessons: vi.fn().mockResolvedValue({ lessons, until: '' }),
@@ -109,6 +119,7 @@ describe('MyLessonActionsProvider', () => {
       <MyLessonActionsProvider
         orgId="org-1"
         orgSlug="iconic"
+        classroomChannelId={classroomChannelId}
         canManageSessions={canManageSessions}
         timeZone="America/New_York"
         api={api as unknown as LessonsApi}
@@ -132,8 +143,10 @@ describe('MyLessonActionsProvider', () => {
   const itemNames = async () =>
     (await screen.findAllByRole('menuitem')).map((entry) => entry.textContent);
 
+  const IN_CLASSROOM = { classroomChannelId: 'channel-1' };
+
   it('gives families and tutors a menu on their own lessons only', async () => {
-    renderTiles([mine()]);
+    renderTiles([mine()], IN_CLASSROOM);
     await openMenu('More for Algebra with Sam');
     expect(await itemNames()).toEqual([
       'Reschedule',
@@ -149,7 +162,7 @@ describe('MyLessonActionsProvider', () => {
   });
 
   it('says why a lesson that was already moved cannot move again', async () => {
-    renderTiles([mine({ canReschedule: false })]);
+    renderTiles([mine({ canReschedule: false })], IN_CLASSROOM);
     await openMenu('More for Algebra with Sam');
     expect(
       await screen.findByRole('menuitem', {
@@ -159,12 +172,51 @@ describe('MyLessonActionsProvider', () => {
   });
 
   it('leaves out what the academy handles for a tutor, and says who to ask', async () => {
-    renderTiles([mine({ role: 'tutor', canCancel: false, academyHandles: ['cancel'] })]);
+    renderTiles(
+      [mine({ role: 'tutor', canCancel: false, academyHandles: ['cancel'] })],
+      IN_CLASSROOM,
+    );
     await openMenu('More for Algebra with Sam');
     expect(await itemNames()).toEqual(['Reschedule', 'Open in calendar']);
     expect(
       screen.getByText('Your academy cancels these lessons. Message them to cancel one.'),
     ).toBeInTheDocument();
+  });
+
+  it.each(['family', 'tutor'] as const)(
+    'outside the classroom, sends a %s there to change a lesson (ADR-041)',
+    async (role) => {
+      renderTiles([mine({ role })]);
+      await openMenu('More for Algebra with Sam');
+      expect(await itemNames()).toEqual(['Change in classroom', 'Open in calendar']);
+      expect(
+        screen.getByRole('menuitem', { name: 'Change in classroom' }),
+      ).toHaveAttribute('href', '/iconic/s/channel-1#sessions');
+    },
+  );
+
+  it('tells a tutor whose academy makes every change who to ask', async () => {
+    renderTiles([mine({ role: 'tutor', academyHandles: ['move', 'cancel'] })]);
+    await openMenu('More for Algebra with Sam');
+    expect(await itemNames()).toEqual(['Open in calendar']);
+    expect(screen.getByText(/Message them to change one/)).toBeInTheDocument();
+  });
+
+  it('says a tutor moved the lesson, with the way to answer', async () => {
+    renderTiles([mine({ freeAfterTutorMove: true })]);
+    expect(
+      await screen.findByRole('link', {
+        name: 'Change Algebra with Sam in its classroom',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pick another time' })).toBeNull();
+  });
+
+  it('keeps every change where they are for staff, even on their own lessons', async () => {
+    renderTiles([mine({ role: 'tutor' })], { canManageSessions: true });
+    expect(
+      await screen.findAllByRole('button', { name: 'More for this session' }),
+    ).toHaveLength(2);
   });
 
   it('gives staff a menu on every session, with the schedule editor', async () => {

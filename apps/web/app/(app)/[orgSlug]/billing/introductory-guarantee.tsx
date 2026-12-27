@@ -10,6 +10,7 @@ import {
   formatMinor,
   type familyBillingApi,
 } from '@iconicedu/web/lib/billing/family-billing.api';
+import { BILLING_SECTION } from './billing-ui';
 
 /** The "not a fit" guarantee for one class; renders nothing unless it is open. */
 export function IntroductoryGuarantee({
@@ -61,7 +62,7 @@ export function IntroductoryGuarantee({
 
   return (
     <section
-      className="space-y-2 rounded-md border p-4 text-sm"
+      className={`${BILLING_SECTION} space-y-2 text-sm`}
       aria-label={`${COPY.question} ${title}`}
     >
       {done ? (

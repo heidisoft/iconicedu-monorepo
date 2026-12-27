@@ -1,64 +1,56 @@
 appId: ${APP_ID}
-name: Move a booked lesson, then skip it (#366)
+name: Move a booked lesson, then cancel it (#366)
 ---
-# Runs at the end of pay-after-confirm.yaml, so a pay-after class is booked. It
-# changes the local seed. Each lesson and replacement time is shown as a date
-# and time with seconds, like "1/5/2027, 4:00:00 PM".
-- runFlow: sign-in-guardian.yaml
-- tapOn: Account.*
+# Runs at the end of pay-after-confirm.yaml, which leaves the app in the new
+# classroom of a pay-after class, or about to open it. Lessons change only in the
+# classroom's Sessions tab (ADR-041). It changes the local seed. A session's buttons
+# are named like "Reschedule, 1/5/2027, 4:00:00 PM", and a replacement time like
+# "Tue, Jan 5, 4:00 PM".
+- extendedWaitUntil:
+    visible: ^Sessions$
+    timeout: 60000
 - tapOn:
     text: Skip tour
     optional: true
+- tapOn: ^Sessions$
 - scrollUntilVisible:
-    element: ^Billing$
-    direction: DOWN
-    centerElement: true
-- tapOn: ^Billing$
-- extendedWaitUntil:
-    visible: Billing
-    timeout: 30000
-- scrollUntilVisible:
-    element: View upcoming lessons
+    element: '^Reschedule, .*'
     direction: DOWN
     centerElement: true
     timeout: 60000
-- tapOn: View upcoming lessons
+- tapOn: '^Reschedule, .*'
+- extendedWaitUntil:
+    visible: Reschedule this lesson
+    timeout: 30000
+- extendedWaitUntil:
+    visible: '^\w{3}, \w{3} \d+, \d+:\d+.*'
+    timeout: 30000
+- tapOn: '^\w{3}, \w{3} \d+, \d+:\d+.*'
 - scrollUntilVisible:
-    element: Find replacement times
+    element: Confirm new time
+    direction: DOWN
+    centerElement: true
+- tapOn: Confirm new time
+- extendedWaitUntil:
+    visible: 'Lesson moved to .*'
+    timeout: 30000
+- tapOn: ^Done$
+- scrollUntilVisible:
+    element: '^Cancel, .*'
     direction: DOWN
     centerElement: true
     timeout: 30000
-- tapOn: Find replacement times
+- tapOn: '^Cancel, .*'
+- extendedWaitUntil:
+    visible: You will not be charged for this lesson.
+    timeout: 30000
+- tapOn: Reason \(optional\)
+- inputText: We are away that week
 - scrollUntilVisible:
-    element: 'Moving the lesson on .*'
+    element: ^Cancel lesson$
     direction: DOWN
     centerElement: true
-    timeout: 30000
-- tapOn:
-    text: '\d+/\d+/\d{4}, .*'
-    below: 'Moving the lesson on .*'
-- scrollUntilVisible:
-    element: Confirm reschedule
-    direction: DOWN
-    centerElement: true
-- tapOn: Confirm reschedule
-- scrollUntilVisible:
-    element: Lesson rescheduled.
-    direction: DOWN
-    timeout: 30000
-- scrollUntilVisible:
-    element: Review skip
-    direction: UP
-    centerElement: true
-    timeout: 30000
-- tapOn: Review skip
-- scrollUntilVisible:
-    element: You will not be charged for this lesson.
-    direction: DOWN
-    centerElement: true
-    timeout: 30000
-- tapOn: Confirm skip
-- scrollUntilVisible:
-    element: Lesson skipped.
-    direction: DOWN
+- tapOn: ^Cancel lesson$
+- extendedWaitUntil:
+    visible: Lesson cancelled.
     timeout: 30000

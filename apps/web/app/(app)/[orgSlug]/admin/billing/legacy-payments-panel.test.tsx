@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { BillingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
-import { CreditHistoryCard } from '../../billing/credit-history-card';
+import { CreditHistory } from '../../billing/credit-history-card';
 import { LegacyPaymentsPanel } from './legacy-payments-panel';
 
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
@@ -175,8 +175,10 @@ it('shows which payment paid each lesson and earlier payment link payments', asy
       },
     ],
   });
-  render(<CreditHistoryCard load={load} familyId="family-1" currency="USD" />);
-  expect(await screen.findByText('Lesson credit history')).toBeTruthy();
+  render(<CreditHistory load={load} familyId="family-1" currency="USD" />);
+  expect(
+    await screen.findByText('Each lesson, and the payment that covered it.'),
+  ).toBeTruthy();
   expect(load).toHaveBeenCalledWith('family-1', 'USD');
   expect(screen.getByText(/Earlier payment link of .*\(pi_1\): \$45\.00/)).toBeTruthy();
   expect(screen.getByText('Verified with Stripe')).toBeTruthy();

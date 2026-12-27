@@ -30,6 +30,7 @@ import {
   formatMinor,
   parseMajorToMinor,
 } from '@iconicedu/web/lib/billing/family-billing.api';
+import { BILLING_CARD } from './billing-ui';
 
 const HOLD_LABELS: Record<AutoReloadHoldReason, string> = {
   paused: 'Paused after failed charges. Turn it on again, or save a new card.',
@@ -75,16 +76,16 @@ export function AutomaticPaymentsCard({
   const card = account.savedCard;
   const isOn = Boolean(card?.autopay || account.autoReload?.enabled);
   return (
-    <Card>
+    <Card className={BILLING_CARD}>
       <CardHeader>
-        <CardTitle>Automatic payments</CardTitle>
+        <CardTitle className="font-semibold">How you pay</CardTitle>
         <CardDescription>
-          Never miss a payment or run out of credit. You get a receipt for every charge
-          and can turn these off at any time.
+          Save a card and let payments happen by themselves. You get a receipt for every
+          charge and can turn these off at any time.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">
-        <div className="grid items-start gap-4 lg:grid-cols-2">
+        <div className="flex flex-col gap-4">
           <AutopayOption account={account} busy={busy} onAutopay={onAutopay} />
           {account.creditLimits ? (
             <AutoReloadOption
@@ -162,7 +163,7 @@ function Option({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-3 rounded-xl border p-4">
+    <div className="flex min-w-0 flex-col gap-3 rounded-2xl border p-4">
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -477,7 +478,7 @@ function AutoReloadForm({
 
   return (
     <>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3">
         {field('threshold', 'When credit drops below', threshold, setThreshold)}
         {field('reload', 'Add', reload, setReload)}
         {field('cap', 'Weekly maximum', cap, setCap)}

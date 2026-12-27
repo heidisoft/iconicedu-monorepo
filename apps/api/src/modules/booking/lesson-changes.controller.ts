@@ -22,12 +22,14 @@ import {
   Length,
   Matches,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 import {
   ATTENDANCE_CORRECTIONS,
   ENROLLMENT_CHANGE_KINDS,
   LESSON_CANCELLED_BY,
+  LESSON_REASON_MAX,
   type ApplyEnrollmentChangePayload,
   type BookExtraLessonPayload,
   type StaffBookExtraLessonPayload,
@@ -70,6 +72,7 @@ export class ConfirmFamilySkipDto
   @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
   @IsBoolean() expectedBillable!: boolean;
   @IsOptional() @IsBoolean() expectedUsesAllowance?: boolean;
+  @IsOptional() @IsString() @MaxLength(LESSON_REASON_MAX) reason?: string;
 }
 
 export class BookExtraLessonDto implements BookExtraLessonPayload {

@@ -102,11 +102,12 @@ export function LearningSpaceShell({
     isHidden: boolean;
   }) => Promise<void>;
 }) {
-  // The ⋯ menu on the classroom's Sessions, for its family, its tutor and staff.
+  // The one place its family and tutor change lessons, on the Sessions tab (ADR-041).
   return (
     <MyLessonActionsProvider
       orgId={channel.ids.orgId}
       orgSlug={orgSlug}
+      classroomChannelId={channel.ids.id}
       canManageSessions={canManageSessions}
       timeZone={currentUserProfile?.prefs?.timezone ?? null}
     >

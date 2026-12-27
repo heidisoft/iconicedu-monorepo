@@ -46,6 +46,8 @@ export type ClassSession = {
   scheduleId?: string;
   recurrenceId?: string | null;
   occurrenceKey?: string | null;
+  /** `${scheduleId}|${epoch ms of the original start}`: finds the booked lesson it shows. */
+  lessonRef?: string | null;
   canCancel?: boolean;
   label: string;
   time: string;

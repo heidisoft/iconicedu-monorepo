@@ -512,6 +512,17 @@ export const LESSON_CREDIT_EXPLAINER = {
   ],
 } as const;
 
+/** What Billing says first, in plain words, on web and mobile (ADR-041). */
+export const BILLING_COPY = {
+  paidUp: 'You’re all paid up',
+  paidUpNote: 'There is nothing to pay right now. Your next bill will show here.',
+  toPay: (amount: string) => `You have ${amount} to pay`,
+  due: (date: string, overdue: boolean) =>
+    overdue ? `This was due ${date}.` : `Due ${date}.`,
+  credit:
+    'Money already on your account for lessons. Each lesson is paid from it, and what you don’t use stays for later ones.',
+} as const;
+
 /** Shared, deliberately qualified wording for paid and promotional lesson credit. */
 export const LESSON_CREDIT_SAFETY_COPY = {
   title: 'Your lesson credit is protected',

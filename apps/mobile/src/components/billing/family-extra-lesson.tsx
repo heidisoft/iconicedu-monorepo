@@ -2,27 +2,9 @@ import React, { useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { OFFER_COPY, type ExtraLessonOptionsVM } from '@iconicedu/shared-types';
 import { bookExtraLesson, fetchExtraLessonOptions } from '@/lib/api/billing';
+import { lessonTime, timesByDay } from '@/lib/billing/lesson-times';
 import { formatMinor, operationKey } from '@/lib/billing/billing-format';
 import type { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
-
-type Option = ExtraLessonOptionsVM['options'][number];
-
-/** Times grouped by the family's local day, in order. */
-function byDay(options: Option[]) {
-  const days = new Map<string, Option[]>();
-  for (const option of options) {
-    const day = new Date(option.startAt).toLocaleDateString(undefined, {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    });
-    days.set(day, [...(days.get(day) ?? []), option]);
-  }
-  return [...days.entries()];
-}
-
-const time = (iso: string) =>
-  new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
 /**
  * ADR-025: book one more lesson on a weekly class, at a time the tutor is free.
@@ -33,12 +15,15 @@ export function FamilyExtraLesson({
   familyId,
   enrollmentId,
   refreshBilling,
+  label = 'Book an extra lesson',
   s,
 }: {
   orgId: string;
   familyId: string;
   enrollmentId: string;
   refreshBilling: () => Promise<unknown>;
+  /** Names the student when several are booked in the classroom. */
+  label?: string;
   s: ReturnType<typeof makeBillingStyles>;
 }) {
   const [data, setData] = useState<ExtraLessonOptionsVM>();
@@ -96,7 +81,7 @@ export function FamilyExtraLesson({
 
   return (
     <View style={{ gap: 8 }}>
-      {!data && button('Book an extra lesson', load)}
+      {!data && button(label, load)}
       {data?.unavailable ? (
         <Text style={s.body}>{OFFER_COPY.extraLessonUnavailable[data.unavailable]}</Text>
       ) : null}
@@ -116,7 +101,7 @@ export function FamilyExtraLesson({
               </Text>
             </View>
           ) : null}
-          {byDay(data.options).map(([day, options]) => (
+          {timesByDay(data.options).map(([day, options]) => (
             <View key={day} style={{ gap: 4 }}>
               <Text style={s.body}>{day}</Text>
               <View style={s.chips}>
@@ -136,7 +121,7 @@ export function FamilyExtraLesson({
                       }
                       style={[s.chip, isSelected && s.chipSelected]}
                     >
-                      <Text style={s.chipText}>{time(option.startAt)}</Text>
+                      <Text style={s.chipText}>{lessonTime(option.startAt)}</Text>
                     </TouchableOpacity>
                   );
                 })}

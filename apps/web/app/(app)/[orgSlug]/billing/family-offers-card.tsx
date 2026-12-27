@@ -8,6 +8,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@iconicedu/ui-web';
+import { BILLING_CARD } from './billing-ui';
 
 /**
  * ADR-024: each child's progress toward the monthly-lessons saving. Shows only
@@ -17,7 +18,7 @@ export function MonthlyOffersCard({ offers }: { offers?: FamilyOffersVM | null }
   const rows = offers?.monthly ?? [];
   if (!rows.length) return null;
   return (
-    <Card>
+    <Card className={BILLING_CARD}>
       <CardHeader>
         <CardTitle>{rows[0]!.label}</CardTitle>
         <CardDescription>{OFFER_COPY.monthlyNote}</CardDescription>

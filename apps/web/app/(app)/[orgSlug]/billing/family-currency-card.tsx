@@ -18,6 +18,7 @@ import {
   Loader2,
 } from '@iconicedu/ui-web';
 import { currencyDisplayName } from '@iconicedu/utils';
+import { BILLING_CARD } from './billing-ui';
 
 export type FamilyCurrencyApi = {
   billingCurrency: (familyId: string) => Promise<FamilyBillingCurrencyVM>;
@@ -90,7 +91,7 @@ export function FamilyCurrencyCard({
   }
 
   return (
-    <Card>
+    <Card className={BILLING_CARD}>
       <CardHeader>
         <CardTitle className="text-base">{FAMILY_CURRENCY_COPY.title}</CardTitle>
         <CardDescription>

@@ -55,7 +55,7 @@ import { useConversationAccess } from '@/hooks/use-conversation-access';
 import { ConversationClosedNote } from '@/components/messages/conversation-closed-note';
 import { ChannelInfoSheet } from '@/components/messages/channel-info-sheet';
 import { ProfileSheet } from '@/components/messages/profile-sheet';
-import { SpaceSessionsTab } from '@/components/messages/space-sessions-tab';
+import { ClassroomSessionsTab } from '@/components/lessons/classroom-sessions-tab';
 import type { AttachmentPayload } from '@/components/messages/attachment-sheet';
 import { buildMobileChannelEmptyStateCopy } from '@/lib/message-empty-state';
 import { reportMobileObservedError } from '@/lib/analytics/report-error';
@@ -1101,7 +1101,9 @@ export default function SpaceDetailScreen() {
         </KeyboardAvoidingView>
       ) : (
         <View style={[s.flex, { backgroundColor: colors.pageBg }]}>
-          <SpaceSessionsTab
+          <ClassroomSessionsTab
+            orgId={orgId}
+            channelId={channelId ?? ''}
             schedules={schedules ?? []}
             sessionCompletions={sessionCompletions}
             disputedSessions={disputedSessions}

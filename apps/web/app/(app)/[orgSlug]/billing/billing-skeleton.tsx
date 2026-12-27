@@ -1,77 +1,42 @@
-import { Card, CardContent, CardHeader, Skeleton } from '@iconicedu/ui-web';
+import { Skeleton } from '@iconicedu/ui-web';
 
 import { LoadingRegion } from '@iconicedu/web/components/admin/admin-skeletons';
+import { BILLING_SECTION } from './billing-ui';
 
-/** Placeholder lesson rows: time, title and learner, one action. */
-export function LessonRowsSkeleton({ rows = 3 }: { rows?: number }) {
-  return (
-    <>
-      {Array.from({ length: rows }).map((_, index) => (
-        <div
-          key={index}
-          className="flex items-center justify-between gap-4 rounded-2xl border px-4 py-3"
-        >
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <Skeleton className="h-4 w-48 max-w-full rounded-md" />
-            <Skeleton className="h-3 w-32 max-w-full rounded-md" />
-          </div>
-          <Skeleton className="h-8 w-20 shrink-0 rounded-full" />
-        </div>
-      ))}
-    </>
-  );
-}
-
-/** Family billing: three amounts, automatic payments, then lessons beside adding credit. */
+/** Family billing: what is owed, then credit and history beside how the family pays. */
 export function FamilyBillingSkeleton() {
   return (
-    <LoadingRegion label="Loading billing…" className="gap-6">
-      <div className="grid gap-4 sm:grid-cols-3">
-        {Array.from({ length: 3 }).map((_, index) => (
-          <Card key={index}>
-            <CardContent className="flex flex-col gap-3">
-              <Skeleton className="h-4 w-24 rounded-md" />
-              <Skeleton className="h-8 w-28 rounded-lg" />
-              <Skeleton className="h-3 w-36 max-w-full rounded-md" />
-            </CardContent>
-          </Card>
-        ))}
+    <LoadingRegion
+      label="Loading billing…"
+      className="mx-auto w-full max-w-[80rem] gap-4"
+    >
+      <div className={`${BILLING_SECTION} flex items-center gap-4`}>
+        <Skeleton className="size-10 shrink-0 rounded-full" />
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <Skeleton className="h-7 w-64 max-w-full rounded-lg" />
+          <Skeleton className="h-4 w-40 max-w-full rounded-md" />
+        </div>
       </div>
-      <Card>
-        <CardHeader>
-          <Skeleton className="h-5 w-44 rounded-md" />
-        </CardHeader>
-        <CardContent className="grid gap-4 lg:grid-cols-2">
-          {Array.from({ length: 2 }).map((_, index) => (
-            <div key={index} className="flex flex-col gap-3 rounded-xl border p-4">
-              <div className="flex items-center justify-between gap-3">
-                <Skeleton className="h-4 w-36 rounded-md" />
-                <Skeleton className="h-5 w-9 rounded-full" />
-              </div>
-              <Skeleton className="h-4 w-56 max-w-full rounded-md" />
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <Card>
-          <CardHeader>
-            <Skeleton className="h-5 w-40 rounded-md" />
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <LessonRowsSkeleton />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <Skeleton className="h-5 w-28 rounded-md" />
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <Skeleton className="h-14 w-full" />
-            <Skeleton className="h-4 w-48 max-w-full rounded-md" />
-            <Skeleton className="h-9 w-full rounded-full" />
-          </CardContent>
-        </Card>
+      <div className="grid items-start gap-4 lg:grid-cols-[13fr_7fr]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <div className={`${BILLING_SECTION} flex flex-col gap-3`}>
+            <Skeleton className="h-4 w-28 rounded-md" />
+            <Skeleton className="h-9 w-32 rounded-lg" />
+            <Skeleton className="h-4 w-full rounded-md" />
+            <Skeleton className="h-8 w-28 rounded-full" />
+          </div>
+          <div className={`${BILLING_SECTION} flex flex-col gap-3`}>
+            <Skeleton className="h-5 w-20 rounded-md" />
+            <Skeleton className="h-9 w-72 max-w-full rounded-full" />
+            <Skeleton className="h-10 w-full rounded-lg" />
+            <Skeleton className="h-10 w-full rounded-lg" />
+          </div>
+        </div>
+        <div className={`${BILLING_SECTION} flex flex-col gap-3`}>
+          <Skeleton className="h-5 w-28 rounded-md" />
+          <Skeleton className="h-24 w-full rounded-2xl" />
+          <Skeleton className="h-24 w-full rounded-2xl" />
+        </div>
       </div>
     </LoadingRegion>
   );

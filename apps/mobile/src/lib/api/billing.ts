@@ -16,7 +16,6 @@ import type {
   FamilyMakeUpVM,
   FamilyMovePreviewVM,
   FamilySkipPreviewVM,
-  FamilyUpcomingLessonVM,
   IntroductoryGuaranteeResultVM,
   IntroductoryGuaranteeVM,
   LessonChangeResultVM,
@@ -24,6 +23,7 @@ import type {
   FamilyPaymentQuoteVM,
   FirstCreditPurchaseOption,
   MyBillingFamiliesVM,
+  MyLessonsVM,
   SetAutoReloadPayload,
   SetFamilyBillingCurrencyPayload,
   WeeklySlotSearchVM,
@@ -54,14 +54,9 @@ export const bookExtraLesson = (
   input: BookExtraLessonPayload,
 ) => apiPost<ExtraLessonResultVM>(extraLessons(orgId, familyId, enrollmentId), input);
 
-export const fetchFamilyUpcomingLessons = (
-  orgId: string,
-  familyId: string,
-  enrollmentId: string,
-) =>
-  apiGet<FamilyUpcomingLessonVM[]>(
-    `${familyLessons(orgId, familyId, enrollmentId)}/upcoming`,
-  );
+/** The signed-in person's lessons in the coming weeks, with what they may change. */
+export const fetchMyLessons = (orgId: string) =>
+  apiGet<MyLessonsVM>(`/booking/${encodeURIComponent(orgId)}/my-lessons`);
 
 /** Forgiven late cancellations the family can still rebook (#370). */
 export const fetchFamilyMakeUps = (

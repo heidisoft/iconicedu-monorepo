@@ -11,7 +11,7 @@ import { familyBillingApi } from '@iconicedu/web/lib/billing/family-billing.api'
 type ApiClient = Parameters<typeof familyBillingApi>[0];
 
 /**
- * Lesson changes wherever a lesson is shown (calendar, classroom, Billing): the
+ * Lesson changes in the classroom, and staff's anywhere (ADR-041): the
  * family's calls from Billing, plus the classroom tutor's own
  * (`booking/:orgId/tutor/enrollments/:enrollmentId/lessons`) and what staff need to
  * change any session (`booking/:orgId/admin`).

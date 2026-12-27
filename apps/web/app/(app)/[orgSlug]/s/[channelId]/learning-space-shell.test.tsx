@@ -105,9 +105,9 @@ describe('LearningSpaceShell', () => {
         }),
       );
     });
-    // The classroom's Sessions get Reschedule and Cancel for its family and tutor.
+    // The classroom is where its family and tutor change lessons (ADR-041).
     expect(lessonActionsProviderMock).toHaveBeenCalledWith(
-      expect.objectContaining({ orgId: 'org-1' }),
+      expect.objectContaining({ orgId: 'org-1', classroomChannelId: 'channel-1' }),
     );
   });
 });

@@ -51,15 +51,7 @@ describe('LessonActions for the tutor', () => {
   it('cancels only with a reason, never through the family preview', async () => {
     const api = ops();
     const onChanged = vi.fn();
-    render(
-      <LessonActions
-        lesson={tutorLesson()}
-        ops={api}
-        layout="dialog"
-        onChanged={onChanged}
-      />,
-    );
-    expect(screen.getByText('Change this lesson')).toBeInTheDocument();
+    render(<LessonActions lesson={tutorLesson()} ops={api} onChanged={onChanged} />);
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     const dialog = await screen.findByRole('dialog');
     expect(
@@ -89,14 +81,7 @@ describe('LessonActions for the tutor', () => {
         .mockResolvedValue([{ startAt, endAt: '2027-01-12T16:00:00.000Z' }]),
     });
     const onChanged = vi.fn();
-    render(
-      <LessonActions
-        lesson={tutorLesson()}
-        ops={api}
-        layout="card"
-        onChanged={onChanged}
-      />,
-    );
+    render(<LessonActions lesson={tutorLesson()} ops={api} onChanged={onChanged} />);
     await userEvent.click(screen.getByRole('button', { name: 'Reschedule' }));
     const dialog = await screen.findByRole('dialog');
     expect(
@@ -125,12 +110,7 @@ describe('LessonActions for the tutor', () => {
   async function pickAnotherTime(api: LessonChangeOps) {
     render(
       <LessonTimeZoneProvider timeZone="America/New_York">
-        <LessonActions
-          lesson={tutorLesson()}
-          ops={api}
-          layout="card"
-          onChanged={vi.fn()}
-        />
+        <LessonActions lesson={tutorLesson()} ops={api} onChanged={vi.fn()} />
       </LessonTimeZoneProvider>,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Reschedule' }));
@@ -208,7 +188,6 @@ describe('LessonActions for the tutor', () => {
       <LessonActions
         lesson={tutorLesson({ role: 'family', moved: true, freeAfterTutorMove: true })}
         ops={api}
-        layout="card"
         onChanged={vi.fn()}
       />,
     );
@@ -246,7 +225,6 @@ describe('LessonActions for the tutor', () => {
       <LessonActions
         lesson={tutorLesson({ role: 'family' })}
         ops={api}
-        layout="card"
         onChanged={vi.fn()}
       />,
     );
@@ -261,7 +239,6 @@ describe('LessonActions for the tutor', () => {
       <LessonActions
         lesson={tutorLesson({ role: 'family', canReschedule: false })}
         ops={api}
-        layout="card"
         onChanged={vi.fn()}
       />,
     );
@@ -295,7 +272,6 @@ describe('LessonActions for the tutor', () => {
       <LessonActions
         lesson={tutorLesson({ role: 'family' })}
         ops={api}
-        layout="card"
         onChanged={vi.fn()}
       />,
     );
@@ -312,20 +288,15 @@ describe('LessonActions for the tutor', () => {
       <LessonActions
         lesson={tutorLesson({ canReschedule: false })}
         ops={ops()}
-        layout="dialog"
         onChanged={vi.fn()}
       />,
     );
     expect(screen.getByRole('button', { name: 'Reschedule' })).toBeDisabled();
-    expect(screen.getByText(LESSON_CHANGE_COPY.movedOnce)).toBeInTheDocument();
-    render(
-      <LessonActions
-        lesson={tutorLesson()}
-        ops={ops()}
-        layout="card"
-        onChanged={vi.fn()}
-      />,
+    expect(screen.getByRole('button', { name: 'Reschedule' })).toHaveAttribute(
+      'title',
+      LESSON_CHANGE_COPY.movedOnce,
     );
+    render(<LessonActions lesson={tutorLesson()} ops={ops()} onChanged={vi.fn()} />);
     await userEvent.click(screen.getAllByRole('button', { name: 'Reschedule' })[1]!);
     expect(await screen.findByText(LESSON_CHANGE_COPY.tutorNoTimes)).toBeInTheDocument();
   });
@@ -336,14 +307,7 @@ describe('LessonActions for the tutor', () => {
         .fn()
         .mockRejectedValue(new Error('This lesson has already started')),
     });
-    render(
-      <LessonActions
-        lesson={tutorLesson()}
-        ops={api}
-        layout="card"
-        onChanged={vi.fn()}
-      />,
-    );
+    render(<LessonActions lesson={tutorLesson()} ops={api} onChanged={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.type(
@@ -354,5 +318,139 @@ describe('LessonActions for the tutor', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'This lesson has already started',
     );
+  });
+});
+
+describe('LessonActions for the family', () => {
+  const START = '2027-01-11T16:00:00.000Z';
+  const options = [{ startAt: START, endAt: '2027-01-11T17:00:00.000Z' }];
+  const skip = {
+    billable: false,
+    coveredByAllowance: false,
+    makeUpBy: null,
+    estimatedCreditReturnMinor: 4000,
+    currency: 'USD',
+  };
+  async function open(button: string, api: LessonChangeOps, onChanged = vi.fn()) {
+    render(
+      <LessonActions
+        lesson={tutorLesson({ role: 'family' })}
+        ops={api}
+        onChanged={onChanged}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: button }));
+    return within(await screen.findByRole('dialog'));
+  }
+
+  it('cancels with an optional reason, after saying who sees it (ADR-041)', async () => {
+    const api = ops({
+      previewSkip: vi.fn().mockResolvedValue(skip),
+      confirmSkip: vi.fn().mockResolvedValue({ billingStatus: 'settled' }),
+    });
+    const dialog = await open('Cancel', api);
+    const reason = await dialog.findByLabelText('Reason (optional)');
+    expect(reason).toHaveAccessibleDescription(LESSON_CHANGE_COPY.familyReasonNote);
+    await userEvent.type(reason, '  Family trip ');
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel lesson' }));
+    expect(api.confirmSkip).toHaveBeenCalledWith('family-1', 'enrollment-1', {
+      occurrenceKey: KEY,
+      operationKey: expect.any(String),
+      expectedBillable: false,
+      expectedUsesAllowance: false,
+      reason: 'Family trip',
+    });
+  });
+
+  it.each([true, false])(
+    'cancels without a reason, showing the consequence first (billable: %s)',
+    async (billable) => {
+      const api = ops({
+        previewSkip: vi.fn().mockResolvedValue({ ...skip, billable }),
+        confirmSkip: vi.fn().mockResolvedValue({
+          billingStatus: 'settled',
+          creditReturnedMinor: billable ? 0 : 4500,
+        }),
+      });
+      const onChanged = vi.fn();
+      const dialog = await open('Cancel', api, onChanged);
+      expect(
+        await dialog.findByText(
+          billable
+            ? 'This lesson will still be charged.'
+            : 'Estimated credit returned: $40.00.',
+        ),
+      ).toBeInTheDocument();
+      expect(api.confirmSkip).not.toHaveBeenCalled();
+      await userEvent.click(dialog.getByRole('button', { name: 'Cancel lesson' }));
+      const [, , input] = vi.mocked(api.confirmSkip).mock.calls[0]!;
+      expect(input).toMatchObject({ occurrenceKey: KEY, expectedBillable: billable });
+      expect(input).not.toHaveProperty('reason');
+      expect(onChanged).toHaveBeenCalledWith(
+        billable ? 'Lesson cancelled.' : '$45.00 returned to your credit.',
+      );
+    },
+  );
+
+  it('says a forgiven late cancel is free (#370)', async () => {
+    const api = ops({
+      previewSkip: vi.fn().mockResolvedValue({
+        ...skip,
+        coveredByAllowance: true,
+        makeUpBy: '2027-01-24',
+      }),
+      confirmSkip: vi.fn().mockResolvedValue({ billingStatus: 'not_billable' }),
+    });
+    const dialog = await open('Cancel', api);
+    expect(
+      await dialog.findByText(/this one is on us.*make-up time until Jan 24/),
+    ).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel lesson' }));
+    expect(api.confirmSkip).toHaveBeenCalledWith(
+      'family-1',
+      'enrollment-1',
+      expect.objectContaining({ expectedUsesAllowance: true }),
+    );
+  });
+
+  it.each([
+    [{ allowed: true, usesAllowance: false }, null],
+    [{ allowed: true, usesAllowance: true }, /uses one of this month’s free/],
+  ])('moves only once a time is confirmed: %j', async (preview, note) => {
+    const api = ops({
+      rescheduleOptions: vi.fn().mockResolvedValue(options),
+      previewMove: vi.fn().mockResolvedValue({ ...preview, cutoffAt: KEY }),
+      confirmReschedule: vi.fn().mockResolvedValue({}),
+    });
+    const onChanged = vi.fn();
+    const dialog = await open('Reschedule', api, onChanged);
+    const time = await dialog.findByRole('button', { name: formatLessonMoment(START) });
+    if (note) expect(dialog.getByText(note)).toBeInTheDocument();
+    await userEvent.click(time);
+    expect(api.confirmReschedule).not.toHaveBeenCalled();
+    await userEvent.click(dialog.getByRole('button', { name: 'Confirm new time' }));
+    expect(api.confirmReschedule).toHaveBeenCalledWith(
+      'family-1',
+      'enrollment-1',
+      expect.objectContaining({
+        occurrenceKey: KEY,
+        startAt: START,
+        expectedUsesAllowance: preview.usesAllowance,
+      }),
+    );
+    expect(onChanged).toHaveBeenCalledWith('Lesson rescheduled.');
+  });
+
+  it('offers no time when it is too late to move (ADR-020)', async () => {
+    const api = ops({
+      rescheduleOptions: vi.fn().mockResolvedValue(options),
+      previewMove: vi
+        .fn()
+        .mockResolvedValue({ allowed: false, usesAllowance: false, cutoffAt: KEY }),
+    });
+    const dialog = await open('Reschedule', api);
+    expect(await dialog.findByText(/too late to move this lesson/)).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: formatLessonMoment(START) })).toBeNull();
+    expect(dialog.getByRole('button', { name: 'Confirm new time' })).toBeDisabled();
   });
 });

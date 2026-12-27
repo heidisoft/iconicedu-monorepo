@@ -4,6 +4,7 @@ import React from 'react';
 import { render, waitFor, screen, act, fireEvent } from '@testing-library/react';
 import { beforeEach, vi } from 'vitest';
 
+import { LessonActionsProvider } from '../class-schedule/lesson-actions-slot';
 import { MessagesContainer } from './messages-container';
 import {
   NO_CONVERSATION_ACCESS,
@@ -987,6 +988,42 @@ describe('MessagesContainer', () => {
     await waitFor(() => {
       expect(screen.getByText('Worksheet.pdf')).toBeInTheDocument();
     });
+  });
+
+  it('reads the sessions again after a lesson changes, keeping what is shown (ADR-041)', async () => {
+    const schedulesRead = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([url]) => String(url).includes('channel-schedules')).length;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ success: true, schedules: [] }),
+      })),
+    );
+    window.location.hash = '#sessions';
+    const classroom = {
+      ...channel,
+      context: { ...channel.context, capabilities: ['has_schedule'] },
+    } as ChannelVM;
+    const element = (version: number) => (
+      <LessonActionsProvider
+        render={() => null}
+        sessionsTab={{ version, extras: <p>Book an extra lesson</p> }}
+      >
+        <MessagesContainer channel={classroom} currentUserId="profile-2" />
+      </LessonActionsProvider>
+    );
+    const { rerender } = render(element(0));
+    expect(await screen.findByText('Book an extra lesson')).toBeInTheDocument();
+    expect(schedulesRead()).toBe(1);
+
+    rerender(element(1));
+    await waitFor(() => expect(schedulesRead()).toBe(2));
+    expect(screen.queryByText('Loading sessions...')).toBeNull();
+    expect(screen.getByText('Book an extra lesson')).toBeInTheDocument();
+    window.location.hash = '';
   });
 
   it('renders a shadcn-style empty message when the files tab has no files', async () => {

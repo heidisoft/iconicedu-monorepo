@@ -1149,10 +1149,23 @@ describeDb('lesson changes through billing (database)', () => {
         service,
         skippedAt,
       );
+      // Home and the calendar open the classroom from this (ADR-041).
+      const channel = randomUUID();
+      await tx.$executeRaw`insert into public.channels (id, org_id, kind, topic, visibility, purpose)
+        values (${channel}::uuid, ${ids.org}::uuid, 'channel', 'Algebra', 'private', 'learning-space')`;
+      await tx.$executeRaw`insert into public.learning_space_channels (org_id, learning_space_id, channel_id, is_primary)
+        values (${ids.org}::uuid, ${ids.classroom}::uuid, ${channel}::uuid, true)`;
+      const mine = await changes.listMyLessons(authId, ids.org);
+      expect(mine.lessons[0]).toMatchObject({
+        role: 'family',
+        occurrenceKey: FIRST.toISOString(),
+        classroomChannelId: channel,
+      });
       const input = {
         occurrenceKey: FIRST.toISOString(),
         operationKey: 'guardian-skip-test',
         expectedBillable: false,
+        reason: '  Family trip ',
       };
       const result = await changes.confirmSkip(
         authId,
@@ -1164,13 +1177,19 @@ describeDb('lesson changes through billing (database)', () => {
       expect(result.cancellation).toBe('family_on_time');
       expect(result.creditReturnedMinor).toBe(4500);
       expect(
-        await changes.confirmSkip(authId, ids.org, ids.family, ids.enrollment, input),
+        // A retry is the same cancellation, even with the reason edited in between.
+        await changes.confirmSkip(authId, ids.org, ids.family, ids.enrollment, {
+          ...input,
+          reason: undefined,
+        }),
       ).toMatchObject({ changeId: result.changeId });
-      const exceptions = await tx.$queryRaw<Array<{ occurrence_key: Date }>>`
-        select occurrence_key from public.class_schedule_recurrence_exceptions
+      const exceptions = await tx.$queryRaw<
+        Array<{ occurrence_key: Date; reason: string }>
+      >`
+        select occurrence_key, reason from public.class_schedule_recurrence_exceptions
         where recurrence_id = ${recurrence}::uuid
       `;
-      expect(exceptions).toEqual([{ occurrence_key: FIRST }]);
+      expect(exceptions).toEqual([{ occurrence_key: FIRST, reason: 'Family trip' }]);
       expect(
         await billingAudit(tx).findMany({
           where: { orgId: ids.org, action: 'lesson_cancelled' },

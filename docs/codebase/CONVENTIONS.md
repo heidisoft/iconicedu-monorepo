@@ -183,7 +183,7 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
 - Home is `[orgSlug]/staff-home` for staff profiles and `[orgSlug]/member-home` for
   parents, students and tutors. Both use `[orgSlug]/home` for the session list,
   which can join a session from 24 hours before it starts, whatever the calendar day. Parents
-  and tutors can reschedule or cancel their own booked lessons there. A
+  and tutors follow **Change in classroom** there to change their own booked lessons. A
   parent sees only their own children's names in a group session. The staff totals and
   **Needs attention** list come from `GET /orgs/:orgId/staff-home`, which counts only what
   the caller's permissions cover. To add an item, add its kind in shared-types, its check

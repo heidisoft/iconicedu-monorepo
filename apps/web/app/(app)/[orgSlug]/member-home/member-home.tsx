@@ -242,7 +242,7 @@ export function MemberHome({
       </div>
     </div>
   );
-  // Parents and tutors can reschedule or cancel their own lessons from Home.
+  // Parents and tutors get a link to change their own lessons in the classroom.
   if (viewer === 'student' && !canManageSessions) return content;
   return (
     <MyLessonActionsProvider

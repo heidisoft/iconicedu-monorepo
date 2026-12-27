@@ -381,6 +381,7 @@ function splitAndGroupSessions(
         const isPast = endMs < nowMs;
         return {
           id: s.ids.id,
+          lessonRef: completionKeyForSchedule(s),
           label: `${monthLabel} · Week ${weekNumber} · Session ${nextSessionNumber}`,
           time: formatTimeBadge(s.startAt),
           dayName: start.toLocaleDateString('en-US', { weekday: 'short' }),
@@ -440,6 +441,8 @@ export function SpaceSessionsTab({
   error,
   contentInsetTop,
   collapsibleHeader,
+  extras,
+  actionsFor,
 }: {
   schedules: ClassScheduleVM[];
   sessionCompletions?: ChannelSessionCompletionVM[];
@@ -453,6 +456,10 @@ export function SpaceSessionsTab({
   contentInsetTop?: number;
   /** Collapsible overlay header this tab drives while scrolling (see useCollapsibleHeaderScroll). */
   collapsibleHeader?: CollapsibleHeaderController;
+  /** Above the upcoming sessions, also when there are none. */
+  extras?: React.ReactNode;
+  /** Under an upcoming session: what the person may change about it (ADR-041). */
+  actionsFor?: (session: ClassSession) => React.ReactNode;
 }) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
@@ -661,21 +668,25 @@ export function SpaceSessionsTab({
             {/* Session cards */}
             {isOpen &&
               group.sessions.map((session) => (
-                <SessionCard
-                  key={session.id}
-                  session={session}
-                  style={s.sessionCardItem}
-                  enableCardPress={false}
-                  showJoinButton={
-                    activeSubTab === 'past' || session.id === activeJoinSession?.id
-                  }
-                />
+                <React.Fragment key={session.id}>
+                  <SessionCard
+                    session={session}
+                    style={s.sessionCardItem}
+                    enableCardPress={false}
+                    showJoinButton={
+                      activeSubTab === 'past' || session.id === activeJoinSession?.id
+                    }
+                  />
+                  {activeSubTab === 'upcoming' ? actionsFor?.(session) : null}
+                </React.Fragment>
               ))}
           </View>
         );
       })}
     </>
   );
+
+  const above = activeSubTab === 'upcoming' ? extras : null;
 
   if (underHeader) {
     return (
@@ -692,6 +703,7 @@ export function SpaceSessionsTab({
         scrollEventThrottle={16}
       >
         {subTabBar}
+        {above}
         {groups.length === 0 ? (
           emptyState
         ) : (
@@ -705,14 +717,15 @@ export function SpaceSessionsTab({
     <View style={s.container}>
       {/* Sub-tabs: Upcoming | Past */}
       {subTabBar}
-      {groups.length === 0 ? (
+      {groups.length === 0 && !above ? (
         emptyState
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingVertical: 12 }}
+          contentContainerStyle={{ paddingBottom: 12, paddingTop: above ? 0 : 12 }}
         >
-          {sessionGroups}
+          {above}
+          {groups.length === 0 ? emptyState : sessionGroups}
         </ScrollView>
       )}
     </View>

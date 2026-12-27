@@ -103,7 +103,12 @@ export interface ConfirmFamilySkipPayload {
   expectedBillable: boolean;
   /** Whether the family was told this uses a free late cancellation; refused when it no longer holds. */
   expectedUsesAllowance?: boolean;
+  /** Why, in the family's words (ADR-041). Everyone in the classroom sees it on the session. */
+  reason?: string;
 }
+
+/** Longest reason a family or tutor can give for a lesson change. */
+export const LESSON_REASON_MAX = 500;
 
 /** The introductory offer's "not a fit" guarantee for one classroom (ADR-017). */
 export interface IntroductoryGuaranteeVM {
@@ -204,8 +209,8 @@ export type LessonChangeRole = 'family' | 'tutor';
 
 /**
  * One upcoming lesson of a booked classroom that the signed-in person may change
- * (`GET /booking/:orgId/my-lessons`). Families reach it from Billing, the calendar
- * and the classroom; tutors from the calendar and the classroom.
+ * (`GET /booking/:orgId/my-lessons`). It is changed in one place, the classroom's
+ * Sessions tab; other screens link there (ADR-041).
  */
 export interface MyLessonVM {
   role: LessonChangeRole;
@@ -213,6 +218,8 @@ export interface MyLessonVM {
   /** The billing family; family actions are scoped to it. */
   familyId: string;
   classroomId: string;
+  /** The classroom's main conversation, to open its Sessions tab; null when it has none. */
+  classroomChannelId: string | null;
   classroomTitle: string | null;
   learnerName: string | null;
   tutorName: string | null;
@@ -272,6 +279,11 @@ export interface TutorRescheduleCheckVM {
 
 /** Wording for lesson changes, shared by web and mobile. */
 export const LESSON_CHANGE_COPY = {
+  /** A family cancelling may say why; the session shows it to the classroom (ADR-041). */
+  familyReasonPlaceholder: 'For example: we’re away that week',
+  familyReasonNote: 'Everyone in this classroom can see it.',
+  /** Where lessons change, from every other screen (ADR-041). */
+  changeInClassroom: 'Change in classroom',
   /** A tutor whose academy handles some changes to their lessons (ADR-032). */
   academyHandles: (mayMove: boolean, mayCancel: boolean) =>
     !mayMove && !mayCancel

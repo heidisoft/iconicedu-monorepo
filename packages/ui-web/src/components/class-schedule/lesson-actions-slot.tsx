@@ -34,22 +34,43 @@ export type SessionBookingLoader = (
 const LessonActionsContext = createContext<LessonActionsRenderer | null>(null);
 const SessionBookingContext = createContext<SessionBookingLoader | null>(null);
 
+/** What the app adds to a classroom's Sessions tab. */
+interface SessionsTabInput {
+  /** Above the upcoming sessions, e.g. booking an extra lesson. */
+  extras: ReactNode;
+  /** Goes up after each change, so the tab reads its sessions again. */
+  version: number;
+}
+
+const SessionsTabContext = createContext<SessionsTabInput>({ extras: null, version: 0 });
+
+export const useSessionsTabInput = () => useContext(SessionsTabContext);
+
 export const useSessionBookingLoader = () => useContext(SessionBookingContext);
 
 export function LessonActionsProvider({
   render,
   loadBooking = null,
+  sessionsTab,
   children,
 }: {
   render: LessonActionsRenderer;
   /** Only where the viewer may cancel sessions as staff. */
   loadBooking?: SessionBookingLoader | null;
+  /** Only on a classroom's own page. */
+  sessionsTab?: SessionsTabInput;
   children: ReactNode;
 }) {
   return (
     <LessonActionsContext.Provider value={render}>
       <SessionBookingContext.Provider value={loadBooking}>
-        {children}
+        {sessionsTab ? (
+          <SessionsTabContext.Provider value={sessionsTab}>
+            {children}
+          </SessionsTabContext.Provider>
+        ) : (
+          children
+        )}
       </SessionBookingContext.Provider>
     </LessonActionsContext.Provider>
   );

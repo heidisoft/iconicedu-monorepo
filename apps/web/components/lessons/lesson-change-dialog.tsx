@@ -5,6 +5,7 @@ import {
   formatCalendarDate,
   LATE_CANCEL_ALLOWANCE_COPY,
   LESSON_CHANGE_COPY,
+  LESSON_REASON_MAX,
   OFFER_COPY,
   type FamilyMovePreviewVM,
   type FamilySkipPreviewVM,
@@ -90,8 +91,8 @@ const REASON_MIN = 3;
 
 /**
  * Cancel or reschedule one lesson, after showing what it means. A family sees
- * whether it is charged and picks a time the tutor is free; the classroom's
- * tutor says why and is never charging the family for their own change.
+ * whether it is charged, may say why (ADR-041), and picks a time the tutor is free;
+ * the classroom's tutor says why and is never charging the family for their own change.
  */
 export function LessonChangeDialog({
   lesson,
@@ -226,6 +227,7 @@ export function LessonChangeDialog({
         operationKey,
         expectedBillable: preview.billable,
         expectedUsesAllowance: preview.coveredByAllowance,
+        ...(reason.trim() ? { reason: reason.trim() } : {}),
       });
       if (result.billingStatus === 'failed')
         return 'Lesson cancelled. Billing is still updating.';
@@ -307,7 +309,7 @@ export function LessonChangeDialog({
             <Label htmlFor="lesson-change-reason">Reason for the family</Label>
             <Textarea
               id="lesson-change-reason"
-              maxLength={500}
+              maxLength={LESSON_REASON_MAX}
               rows={2}
               placeholder={
                 mode === 'cancel'
@@ -317,6 +319,24 @@ export function LessonChangeDialog({
               value={reason}
               onChange={(event) => setReason(event.target.value)}
             />
+          </div>
+        ) : null}
+
+        {!tutor && loaded.kind === 'cancel' ? (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="lesson-cancel-reason">Reason (optional)</Label>
+            <Textarea
+              id="lesson-cancel-reason"
+              aria-describedby="lesson-cancel-reason-note"
+              maxLength={LESSON_REASON_MAX}
+              rows={2}
+              placeholder={LESSON_CHANGE_COPY.familyReasonPlaceholder}
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+            <p id="lesson-cancel-reason-note" className="text-xs text-muted-foreground">
+              {LESSON_CHANGE_COPY.familyReasonNote}
+            </p>
           </div>
         ) : null}
 

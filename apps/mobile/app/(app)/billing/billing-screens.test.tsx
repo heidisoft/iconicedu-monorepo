@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BillingScreen from './index';
 import BookScreen from './book';
-import { AUTOPAY_CONSENT_TEXT, emptyLessonTallyCounts } from '@iconicedu/shared-types';
+import { AUTOPAY_CONSENT_TEXT, BILLING_COPY } from '@iconicedu/shared-types';
 import { addWeeks, searchStartOf, sevenDaysLabel } from '@/lib/billing/billing-format';
 
 const mockOpenBrowser = jest.fn(async (_url: string) => ({ type: 'dismiss' }));
@@ -36,43 +36,6 @@ jest.mock('lucide-react-native', () => ({
   ChevronLeft: () => null,
   ChevronRight: () => null,
 }));
-const mockTally = jest.fn(async (_org: string, period: { from: string; to: string }) => ({
-  ...period,
-  classrooms: [] as unknown[],
-  total: emptyLessonTallyCounts(),
-}));
-jest.mock('@/lib/api/lesson-tally', () => ({
-  fetchMyLessonTally: (...args: unknown[]) => mockTally(...args),
-}));
-
-function tallyRow(overrides: Record<string, unknown>) {
-  const counts = emptyLessonTallyCounts();
-  counts.planned.regular = 4;
-  counts.cancelled.tutor = 1;
-  return {
-    enrollmentId: 'enrollment-1',
-    classroomId: 'classroom-1',
-    role: 'family',
-    familyId: 'family-1',
-    title: 'Algebra with Sam',
-    subject: 'Algebra',
-    learnerName: 'Sam',
-    tutorName: 'Ada',
-    timezone: 'UTC',
-    counts,
-    lessons: [
-      {
-        scheduleId: 's',
-        occurrenceKey: '2026-12-08T15:00:00.000Z',
-        startAt: '2026-12-08T15:00:00.000Z',
-        endAt: '2026-12-08T16:00:00.000Z',
-        buckets: ['cancelled.tutor'],
-      },
-    ],
-    ...overrides,
-  };
-}
-
 jest.mock('@/providers/theme-provider', () => ({
   useTheme: () => ({ colors: new Proxy({}, { get: () => '#000000' }) }),
 }));
@@ -83,18 +46,6 @@ jest.mock('@/providers/family-view-provider', () => ({
 const mockApi = {
   fetchIntroductoryGuarantee: jest.fn(),
   confirmIntroductoryGuarantee: jest.fn(),
-  fetchFamilyRescheduleOptions: jest.fn(),
-  confirmFamilyReschedule: jest.fn(),
-  previewFamilyMove: jest.fn(
-    async (..._args: unknown[]): Promise<unknown> => ({
-      allowed: true,
-      usesAllowance: false,
-    }),
-  ),
-  fetchFamilyUpcomingLessons: jest.fn(),
-  fetchFamilyMakeUps: jest.fn(async (..._args: unknown[]): Promise<unknown> => []),
-  previewFamilyLessonSkip: jest.fn(),
-  confirmFamilyLessonSkip: jest.fn(),
   fetchMyBillingFamilies: jest.fn(),
   fetchFamilyBillingSummary: jest.fn(),
   fetchFamilyCreditHistory: jest.fn(),
@@ -128,18 +79,6 @@ jest.mock('@/lib/api/billing', () => ({
     mockApi.fetchIntroductoryGuarantee(...args),
   confirmIntroductoryGuarantee: (...args: unknown[]) =>
     mockApi.confirmIntroductoryGuarantee(...args),
-  fetchFamilyRescheduleOptions: (...args: unknown[]) =>
-    mockApi.fetchFamilyRescheduleOptions(...args),
-  previewFamilyMove: (...args: unknown[]) => mockApi.previewFamilyMove(...args),
-  confirmFamilyReschedule: (...args: unknown[]) =>
-    mockApi.confirmFamilyReschedule(...args),
-  fetchFamilyUpcomingLessons: (...args: unknown[]) =>
-    mockApi.fetchFamilyUpcomingLessons(...args),
-  fetchFamilyMakeUps: (...args: unknown[]) => mockApi.fetchFamilyMakeUps(...args),
-  previewFamilyLessonSkip: (...args: unknown[]) =>
-    mockApi.previewFamilyLessonSkip(...args),
-  confirmFamilyLessonSkip: (...args: unknown[]) =>
-    mockApi.confirmFamilyLessonSkip(...args),
   fetchMyBillingFamilies: (...args: unknown[]) => mockApi.fetchMyBillingFamilies(...args),
   fetchFamilyBillingSummary: (...args: unknown[]) =>
     mockApi.fetchFamilyBillingSummary(...args),
@@ -227,55 +166,35 @@ it('shows credit protections in Billing', async () => {
     ],
   });
   renderWithQuery(<BillingScreen />);
-  await screen.findByText(/Credit available/);
-  expect(screen.getByText(/≈ 2 lessons/)).toBeTruthy();
-  expect(screen.getByText('Never expires.')).toBeTruthy();
-  expect(screen.getByText(/Promotional credit.*not refundable/)).toBeTruthy();
+  await screen.findByText(BILLING_COPY.paidUp);
+  expect(screen.getByText('Enough for about 2 more lessons')).toBeTruthy();
+  expect(screen.getByText(/^Never expires\./)).toBeTruthy();
+  expect(screen.getByText(/promotional credit, which is not refundable/)).toBeTruthy();
   fireEvent.press(screen.getByRole('button', { name: 'Request refund on web' }));
   expect(mockOpenBrowser).toHaveBeenCalledWith(
     expect.stringContaining('/iconic-academy/billing?family=family-1'),
   );
 });
 
-it('counts lessons for the family shown, not other families or taught classes', async () => {
-  mockApi.fetchMyBillingFamilies.mockResolvedValue({
-    ...families,
-    families: [{ ...families.families[0], canManageBilling: false }],
-  });
-  mockTally.mockImplementationOnce(
-    async (_org: string, period: { from: string; to: string }) => ({
-      ...period,
-      total: emptyLessonTallyCounts(),
-      classrooms: [
-        tallyRow({}),
-        tallyRow({
-          enrollmentId: 'enrollment-2',
-          familyId: 'family-2',
-          title: 'Another family',
-        }),
-        tallyRow({
-          enrollmentId: 'enrollment-3',
-          role: 'tutor',
-          title: 'A class I teach',
-        }),
-      ],
-    }),
-  );
+it('leaves lesson changes and lesson counts to the classroom (ADR-041)', async () => {
   mockApi.fetchFamilyBillingSummary.mockResolvedValue({
     classrooms: [
       {
         enrollmentId: 'enrollment-1',
+        classroomId: 'room-1',
         classroomTitle: 'Algebra',
         currency: 'USD',
         paymentOption: 'lesson_credit',
+        status: 'active',
       },
     ],
     accounts: [],
   });
+  mockApi.fetchIntroductoryGuarantee.mockResolvedValue({ available: false });
   renderWithQuery(<BillingScreen />);
-  expect(await screen.findByLabelText('4 Weekly lessons')).toBeTruthy();
-  expect(screen.queryByText('Another family')).toBeNull();
-  expect(screen.queryByText('A class I teach')).toBeNull();
+  expect(await screen.findByText(BILLING_COPY.paidUp)).toBeTruthy();
+  for (const gone of [/Algebra/, /upcoming lessons/i, /extra lesson/i, /^Lessons$/])
+    expect(screen.queryByText(gone)).toBeNull();
 });
 
 it('lets new guardians skip booking and finish at Home', () => {
@@ -309,173 +228,6 @@ it('ends a class after its free lesson only once the guardian confirms', async (
   expect(mockApi.confirmIntroductoryGuarantee).not.toHaveBeenCalled();
   fireEvent.press(screen.getByRole('button', { name: 'Yes, end this class' }));
   expect(await screen.findByText(/refund request was sent/)).toBeTruthy();
-});
-
-it('says when a late move is no longer possible (ADR-020)', async () => {
-  const occurrenceKey = '2027-01-10T15:00:00.000Z';
-  mockApi.fetchFamilyBillingSummary.mockResolvedValue({
-    classrooms: [
-      { enrollmentId: 'enrollment-1', currency: 'USD', paymentOption: 'lesson_credit' },
-    ],
-    accounts: [],
-  });
-  mockApi.fetchFamilyUpcomingLessons.mockResolvedValue([
-    { occurrenceKey, startAt: occurrenceKey },
-  ]);
-  const startAt = '2027-01-11T16:00:00.000Z';
-  mockApi.fetchFamilyRescheduleOptions.mockResolvedValue([
-    { startAt, endAt: '2027-01-11T17:00:00.000Z' },
-  ]);
-  mockApi.previewFamilyMove.mockResolvedValueOnce({
-    allowed: false,
-    usesAllowance: false,
-  });
-  renderWithQuery(<BillingScreen />);
-  fireEvent.press(await screen.findByRole('button', { name: 'View upcoming lessons' }));
-  fireEvent.press(await screen.findByRole('button', { name: 'Find replacement times' }));
-  expect(await screen.findByText(/too late to move this lesson/)).toBeTruthy();
-  expect(
-    screen.queryByRole('button', { name: new Date(startAt).toLocaleString() }),
-  ).toBeNull();
-});
-
-it('lets only a guardian who manages billing change lessons (#366)', async () => {
-  mockApi.fetchMyBillingFamilies.mockResolvedValue({
-    ...families,
-    families: [{ ...families.families[0], canManageBilling: false }],
-  });
-  mockApi.fetchFamilyBillingSummary.mockResolvedValue({
-    classrooms: [
-      {
-        enrollmentId: 'enrollment-1',
-        classroomTitle: 'Algebra',
-        currency: 'USD',
-        paymentOption: 'lesson_credit',
-      },
-    ],
-    accounts: [],
-  });
-  renderWithQuery(<BillingScreen />);
-  expect(await screen.findByText(/Algebra/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'View upcoming lessons' })).toBeNull();
-});
-
-it('requires confirmation before moving a lesson in Billing', async () => {
-  const occurrenceKey = '2027-01-10T15:00:00.000Z';
-  const startAt = '2027-01-11T16:00:00.000Z';
-  mockApi.fetchFamilyBillingSummary.mockResolvedValue({
-    classrooms: [
-      { enrollmentId: 'enrollment-1', currency: 'USD', paymentOption: 'lesson_credit' },
-    ],
-    accounts: [],
-  });
-  mockApi.fetchFamilyUpcomingLessons.mockResolvedValue([
-    { occurrenceKey, startAt: occurrenceKey },
-  ]);
-  mockApi.fetchFamilyRescheduleOptions.mockResolvedValue([
-    { startAt, endAt: '2027-01-11T17:00:00.000Z' },
-  ]);
-  mockApi.confirmFamilyReschedule.mockResolvedValue({});
-  renderWithQuery(<BillingScreen />);
-  fireEvent.press(await screen.findByRole('button', { name: 'View upcoming lessons' }));
-  fireEvent.press(await screen.findByRole('button', { name: 'Find replacement times' }));
-  fireEvent.press(
-    await screen.findByRole('button', { name: new Date(startAt).toLocaleString() }),
-  );
-  expect(mockApi.confirmFamilyReschedule).not.toHaveBeenCalled();
-  fireEvent.press(screen.getByRole('button', { name: 'Confirm reschedule' }));
-  expect(await screen.findByText('Lesson rescheduled.')).toBeTruthy();
-  expect(mockApi.confirmFamilyReschedule).toHaveBeenCalledWith(
-    'org-1',
-    'family-1',
-    'enrollment-1',
-    expect.objectContaining({ occurrenceKey, startAt }),
-  );
-});
-
-it.each([true, false])(
-  'shows the skip consequence and posted credit (billable: %s)',
-  async (billable) => {
-    const occurrenceKey = '2027-01-10T15:00:00.000Z';
-    mockApi.fetchFamilyBillingSummary.mockResolvedValue({
-      classrooms: [
-        { enrollmentId: 'enrollment-1', currency: 'USD', paymentOption: 'lesson_credit' },
-      ],
-      accounts: [],
-    });
-    mockApi.fetchFamilyUpcomingLessons.mockResolvedValue([
-      { occurrenceKey, startAt: occurrenceKey },
-    ]);
-    mockApi.previewFamilyLessonSkip.mockResolvedValue({
-      billable,
-      coveredByAllowance: false,
-      estimatedCreditReturnMinor: 4000,
-      currency: 'USD',
-    });
-    mockApi.confirmFamilyLessonSkip.mockResolvedValue({
-      billingStatus: 'settled',
-      creditReturnedMinor: billable ? 0 : 4500,
-    });
-    renderWithQuery(<BillingScreen />);
-    fireEvent.press(await screen.findByRole('button', { name: 'View upcoming lessons' }));
-    fireEvent.press(await screen.findByRole('button', { name: 'Review skip' }));
-    expect(
-      await screen.findByText(
-        billable
-          ? 'This lesson will still be charged.'
-          : 'Estimated credit returned: $40.00.',
-      ),
-    ).toBeTruthy();
-    expect(mockApi.confirmFamilyLessonSkip).not.toHaveBeenCalled();
-    fireEvent.press(screen.getByRole('button', { name: 'Confirm skip' }));
-    expect(
-      await screen.findByText(
-        billable ? 'Lesson skipped.' : '$45.00 returned to your credit.',
-      ),
-    ).toBeTruthy();
-    expect(mockApi.confirmFamilyLessonSkip).toHaveBeenCalledWith(
-      'org-1',
-      'family-1',
-      'enrollment-1',
-      expect.objectContaining({
-        occurrenceKey,
-        expectedBillable: billable,
-        expectedUsesAllowance: false,
-      }),
-    );
-  },
-);
-
-it('offers the make-up of a forgiven late cancellation (#370)', async () => {
-  const occurrenceKey = '2027-01-10T15:00:00.000Z';
-  mockApi.fetchFamilyBillingSummary.mockResolvedValue({
-    classrooms: [
-      { enrollmentId: 'enrollment-1', currency: 'USD', paymentOption: 'lesson_credit' },
-    ],
-    accounts: [],
-  });
-  mockApi.fetchFamilyUpcomingLessons.mockResolvedValue([]);
-  mockApi.fetchFamilyMakeUps.mockResolvedValue([
-    {
-      occurrenceKey,
-      startAt: occurrenceKey,
-      endAt: '2027-01-10T16:00:00.000Z',
-      makeUpBy: '2027-01-24',
-    },
-  ]);
-  mockApi.fetchFamilyRescheduleOptions.mockResolvedValue([]);
-  renderWithQuery(<BillingScreen />);
-  fireEvent.press(await screen.findByRole('button', { name: 'View upcoming lessons' }));
-  expect(await screen.findByText(/choose a time until Jan 24/)).toBeTruthy();
-  fireEvent.press(screen.getByRole('button', { name: 'Choose a make-up time' }));
-  expect(await screen.findByText('No replacement times are available.')).toBeTruthy();
-  expect(mockApi.fetchFamilyRescheduleOptions).toHaveBeenCalledWith(
-    'org-1',
-    'family-1',
-    'enrollment-1',
-    occurrenceKey,
-  );
-  mockApi.fetchFamilyMakeUps.mockResolvedValue([]);
 });
 
 it('pays everything owed in the browser and refreshes afterwards', async () => {
@@ -513,6 +265,7 @@ it('pays everything owed in the browser and refreshes afterwards', async () => {
 
   renderWithQuery(<BillingScreen />);
   expect(await screen.findByText('Why you keep a month of credit')).toBeTruthy();
+  expect(screen.getByText(BILLING_COPY.toPay('$90.00'))).toBeTruthy();
   fireEvent.press(await screen.findByText('Pay $90.00'));
 
   await waitFor(() =>
@@ -652,9 +405,8 @@ it('opens on a notice’s family and items and a highlighted classroom with its 
     ),
   ).toBeTruthy();
   expect(mockApi.fetchFamilyBillingSummary).toHaveBeenCalledWith('org-1', 'family-2');
-  expect(
-    screen.getByTestId('billing-classroom-enrollment-1').props.accessibilityState,
-  ).toEqual({ selected: true });
+  expect(screen.getByTestId('billing-classroom-enrollment-1')).toBeTruthy();
+  expect(screen.getByText('Pay for this classroom')).toBeTruthy();
   fireEvent.press(screen.getByText('Pay the items from your notice · $80.00'));
   await waitFor(() =>
     expect(mockApi.startFamilyItemsPayment).toHaveBeenCalledWith('org-1', 'family-2', {

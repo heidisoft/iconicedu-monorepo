@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { FamilyStatementVM } from '@iconicedu/shared-types';
-import { FamilyStatementCard, lastClosedMonth } from './family-statement-card';
+import { FamilyStatement, lastClosedMonth } from './family-statement-card';
 
 const downloadFile = vi.fn();
 vi.mock('@iconicedu/web/lib/billing/billing-staff-area.api', () => ({
@@ -54,7 +54,7 @@ const statement: FamilyStatementVM = {
   whileUnpaid: ['Maya can keep joining until Tue 9 Dec. Add credit any time.'],
 };
 
-describe('FamilyStatementCard (REQ-011)', () => {
+describe('FamilyStatement (REQ-011)', () => {
   it('defaults to the month that just closed', () => {
     expect(lastClosedMonth(new Date('2026-12-08T10:00:00Z'))).toBe('2026-11');
     expect(lastClosedMonth(new Date('2027-01-02T10:00:00Z'))).toBe('2026-12');
@@ -65,7 +65,7 @@ describe('FamilyStatementCard (REQ-011)', () => {
     const pdf = new Blob(['%PDF-1.4'], { type: 'application/pdf' });
     const download = vi.fn().mockResolvedValue(pdf);
     render(
-      <FamilyStatementCard
+      <FamilyStatement
         load={load}
         download={download}
         familyId="family-1"
@@ -88,7 +88,7 @@ describe('FamilyStatementCard (REQ-011)', () => {
   it('loads another month when the family picks one', async () => {
     const load = vi.fn().mockResolvedValue(statement);
     render(
-      <FamilyStatementCard
+      <FamilyStatement
         load={load}
         familyId="family-1"
         currency="USD"

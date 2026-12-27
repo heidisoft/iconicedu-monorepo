@@ -18,6 +18,7 @@ import {
 import { UserPlus } from 'lucide-react';
 import { ActionStatus } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
 import { formatLessonMoment } from '@iconicedu/web/lib/lessons/lesson-format';
+import { BILLING_CARD } from './billing-ui';
 
 export interface FamilyClassOffersApi {
   classOffers: (familyId: string) => Promise<FamilyClassOffersVM>;
@@ -86,7 +87,7 @@ export function FamilyClassOffers({
 
   if (failed)
     return (
-      <Card>
+      <Card className={BILLING_CARD}>
         <CardContent className="flex items-center justify-between gap-4 py-6 text-sm">
           <span className="text-destructive">Could not load the tutor’s offers.</span>
           <Button variant="outline" size="sm" onClick={() => void load()}>
@@ -182,7 +183,7 @@ function OfferCard({
 
   if (offer.status === 'chosen' && offer.holdId)
     return (
-      <Card>
+      <Card className={BILLING_CARD}>
         <CardHeader>
           <CardTitle>{title}</CardTitle>
           <CardDescription>
@@ -197,7 +198,7 @@ function OfferCard({
     );
 
   return (
-    <Card>
+    <Card className={BILLING_CARD}>
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         <CardDescription>

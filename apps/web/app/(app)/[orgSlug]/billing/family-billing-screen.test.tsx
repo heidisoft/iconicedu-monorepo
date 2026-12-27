@@ -4,15 +4,13 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTOPAY_CONSENT_TEXT,
-  emptyLessonTallyCounts,
+  BILLING_COPY,
   type FamilyBillingAccountVM,
   type FamilyBillingSummaryVM,
-  type MyLessonVM,
 } from '@iconicedu/shared-types';
 
 import { FamilyBillingScreen } from '@iconicedu/web/app/(app)/[orgSlug]/billing/family-billing-screen';
 import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
-import { formatLessonMoment } from '@iconicedu/web/lib/lessons/lesson-format';
 import type { familyBillingApi } from '@iconicedu/web/lib/billing/family-billing.api';
 
 const { replaceMock, searchParams } = vi.hoisted(() => ({
@@ -112,52 +110,14 @@ function fakeApi(overrides: Partial<Api> = {}): Api {
     removeCard: vi.fn(),
     refunds: vi.fn().mockResolvedValue({ refunds: [] }),
     requestRefund: vi.fn().mockResolvedValue({}),
-    makeUps: vi.fn().mockResolvedValue([]),
-    myLessons: vi.fn().mockResolvedValue({ lessons: [], until: '' }),
     introductoryGuarantee: vi.fn().mockResolvedValue({ available: false }),
     ...overrides,
   } as Api;
 }
 
-const KEY = '2027-01-10T15:00:00.000Z';
-
-function lesson(overrides: Partial<MyLessonVM> = {}): MyLessonVM {
-  return {
-    role: 'family',
-    enrollmentId: 'enrollment-1',
-    familyId: 'family-1',
-    classroomId: 'room-1',
-    classroomTitle: 'Algebra with Sam',
-    learnerName: 'Maya',
-    tutorName: 'Sam',
-    subject: 'Math',
-    scheduleId: 'schedule-1',
-    occurrenceKey: KEY,
-    startAt: KEY,
-    endAt: '2027-01-10T16:00:00.000Z',
-    moved: false,
-    canReschedule: true,
-    canCancel: true,
-    ...overrides,
-  };
-}
-
-const noTally = async ({ from, to }: { from: string; to: string }) => ({
-  from,
-  to,
-  classrooms: [],
-  total: emptyLessonTallyCounts(),
-});
-
 function renderScreen(api: Api, navigate = vi.fn()) {
   render(
-    <FamilyBillingScreen
-      orgId="org-1"
-      orgSlug="iconic"
-      api={api}
-      navigate={navigate}
-      loadTally={noTally}
-    />,
+    <FamilyBillingScreen orgId="org-1" orgSlug="iconic" api={api} navigate={navigate} />,
   );
   return navigate;
 }
@@ -176,14 +136,7 @@ describe('FamilyBillingScreen', () => {
       }),
       useIntroductoryGuarantee,
     });
-    render(
-      <FamilyBillingScreen
-        orgId="org-1"
-        orgSlug="iconic"
-        api={api}
-        loadTally={noTally}
-      />,
-    );
+    render(<FamilyBillingScreen orgId="org-1" orgSlug="iconic" api={api} />);
     await userEvent.click(await screen.findByRole('button', { name: 'End this class' }));
     expect(screen.getByText(/asks the academy to refund \$45\.00/)).toBeInTheDocument();
     expect(useIntroductoryGuarantee).not.toHaveBeenCalled();
@@ -198,312 +151,51 @@ describe('FamilyBillingScreen', () => {
     );
   });
 
-  it('lists upcoming lessons by day with Reschedule and Cancel', async () => {
-    const api = fakeApi({
-      myLessons: vi.fn().mockResolvedValue({
-        lessons: [
-          lesson(),
-          lesson({ familyId: 'other-family', classroomTitle: 'Not this family' }),
-          lesson({ role: 'tutor', classroomTitle: 'Taught by me' }),
-          lesson({
-            occurrenceKey: '2027-01-17T15:00:00.000Z',
-            startAt: '2027-01-18T15:00:00.000Z',
-            endAt: '2027-01-18T16:00:00.000Z',
-            moved: true,
-            canReschedule: false,
-          }),
-        ],
-        until: '2027-03-01T00:00:00.000Z',
-      }),
-    });
-    renderScreen(api);
-    const card = await screen.findByRole('region', { name: 'Upcoming lessons' });
-    expect(
-      await within(card).findAllByRole('group', { name: 'Change Algebra with Sam' }),
-    ).toHaveLength(2);
-    expect(within(card).queryByText('Not this family')).not.toBeInTheDocument();
-    expect(within(card).queryByText('Taught by me')).not.toBeInTheDocument();
-    expect(within(card).getByText('Moved')).toBeInTheDocument();
-    expect(within(card).getAllByText('Maya · with Sam')).toHaveLength(2);
-    const [, moved] = within(card).getAllByRole('button', { name: 'Reschedule' });
-    expect(moved).toBeDisabled();
-    expect(within(card).getByRole('link', { name: 'Calendar' })).toHaveAttribute(
-      'href',
-      '/iconic/class-schedule',
-    );
-  });
-
-  it('moves a lesson only after the guardian confirms the replacement time', async () => {
-    const startAt = '2027-01-11T16:00:00.000Z';
-    const api = fakeApi({
-      myLessons: vi.fn().mockResolvedValue({ lessons: [lesson()], until: '' }),
-      rescheduleOptions: vi
-        .fn()
-        .mockResolvedValue([{ startAt, endAt: '2027-01-11T17:00:00.000Z' }]),
-      previewMove: vi
-        .fn()
-        .mockResolvedValue({ allowed: true, usesAllowance: false, cutoffAt: '' }),
-      confirmReschedule: vi.fn().mockResolvedValue({}),
-    });
-    renderScreen(api);
-    await userEvent.click(await screen.findByRole('button', { name: 'Reschedule' }));
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.click(
-      await within(dialog).findByRole('button', { name: formatLessonMoment(startAt) }),
-    );
-    expect(api.confirmReschedule).not.toHaveBeenCalled();
-    await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Confirm new time' }),
-    );
-    expect(await screen.findByText('Lesson rescheduled.')).toBeTruthy();
-    expect(api.confirmReschedule).toHaveBeenCalledWith(
-      'family-1',
-      'enrollment-1',
-      expect.objectContaining({ occurrenceKey: KEY, startAt }),
-    );
-  });
-
-  it.each([
-    [{ allowed: true, usesAllowance: true }, /uses one of this month’s free/, true],
-    [{ allowed: false, usesAllowance: false }, /too late to move this lesson/, false],
-  ])(
-    'explains a late move before any time is picked (ADR-020)',
-    async (preview, text, offered) => {
-      const startAt = '2027-01-11T16:00:00.000Z';
-      const api = fakeApi({
-        myLessons: vi.fn().mockResolvedValue({ lessons: [lesson()], until: '' }),
-        rescheduleOptions: vi
-          .fn()
-          .mockResolvedValue([{ startAt, endAt: '2027-01-11T17:00:00.000Z' }]),
-        previewMove: vi.fn().mockResolvedValue({ ...preview, cutoffAt: KEY }),
-        confirmReschedule: vi.fn().mockResolvedValue({}),
-      });
-      renderScreen(api);
-      await userEvent.click(await screen.findByRole('button', { name: 'Reschedule' }));
-      const dialog = await screen.findByRole('dialog');
-      expect(await within(dialog).findByText(text)).toBeInTheDocument();
-      const time = within(dialog).queryByRole('button', {
-        name: formatLessonMoment(startAt),
-      });
-      if (!offered) {
-        expect(time).not.toBeInTheDocument();
-        expect(
-          within(dialog).getByRole('button', { name: 'Confirm new time' }),
-        ).toBeDisabled();
-        return;
-      }
-      await userEvent.click(time!);
-      await userEvent.click(
-        within(dialog).getByRole('button', { name: 'Confirm new time' }),
-      );
-      expect(api.confirmReschedule).toHaveBeenCalledWith(
-        'family-1',
-        'enrollment-1',
-        expect.objectContaining({ startAt, expectedUsesAllowance: true }),
-      );
-    },
-  );
-
-  it('shows the new balance after a cancel returns credit (#366)', async () => {
-    const balance = (availableCreditMinor: number) =>
-      summary({ accounts: [account({ availableCreditMinor, promoCreditMinor: 0 })] });
-    const api = fakeApi({
-      summary: vi
-        .fn()
-        .mockResolvedValueOnce(balance(1_000))
-        .mockResolvedValue(balance(5_500)),
-      myLessons: vi.fn().mockResolvedValue({ lessons: [lesson()], until: '' }),
-      previewSkip: vi.fn().mockResolvedValue({
-        billable: false,
-        coveredByAllowance: false,
-        makeUpBy: null,
-        estimatedCreditReturnMinor: 4500,
-        currency: 'USD',
-      }),
-      confirmSkip: vi
-        .fn()
-        .mockResolvedValue({ billingStatus: 'not_billable', creditReturnedMinor: 4500 }),
-    });
-    renderScreen(api);
-    expect(await screen.findByText('$10.00')).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.click(
-      await within(dialog).findByRole('button', { name: 'Cancel lesson' }),
-    );
-    expect(await screen.findByText('$55.00')).toBeInTheDocument();
-    expect(screen.getByText('$45.00 returned to your credit.')).toBeInTheDocument();
-  });
-
-  it('says a forgiven late cancel is free and lets the family rebook it (#370)', async () => {
-    const startAt = '2027-01-18T16:00:00.000Z';
-    const makeUp = {
-      occurrenceKey: KEY,
-      startAt: KEY,
-      endAt: '2027-01-10T16:00:00.000Z',
-      makeUpBy: '2027-01-24',
-    };
-    const api = fakeApi({
-      myLessons: vi
-        .fn()
-        .mockResolvedValueOnce({ lessons: [lesson()], until: '' })
-        .mockResolvedValue({ lessons: [], until: '' }),
-      makeUps: vi
-        .fn()
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([makeUp])
-        .mockResolvedValue([]),
-      previewSkip: vi.fn().mockResolvedValue({
-        billable: false,
-        coveredByAllowance: true,
-        makeUpBy: '2027-01-24',
-        estimatedCreditReturnMinor: 4000,
-        currency: 'USD',
-      }),
-      confirmSkip: vi.fn().mockResolvedValue({ billingStatus: 'not_billable' }),
-      rescheduleOptions: vi
-        .fn()
-        .mockResolvedValue([{ startAt, endAt: '2027-01-18T17:00:00.000Z' }]),
-      confirmReschedule: vi.fn().mockResolvedValue({}),
-    });
-    renderScreen(api);
-    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
-    let dialog = await screen.findByRole('dialog');
-    expect(
-      await within(dialog).findByText(/this one is on us.*make-up time until Jan 24/),
-    ).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel lesson' }));
-    expect(await screen.findByText(/If you don’t, nothing is charged/)).toBeTruthy();
-    expect(api.confirmSkip).toHaveBeenCalledWith(
-      'family-1',
-      'enrollment-1',
-      expect.objectContaining({ expectedUsesAllowance: true }),
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Choose a make-up time' }));
-    dialog = await screen.findByRole('dialog');
-    await userEvent.click(
-      await within(dialog).findByRole('button', { name: formatLessonMoment(startAt) }),
-    );
-    await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Confirm new time' }),
-    );
-    expect(await screen.findByText('Lesson rescheduled.')).toBeTruthy();
-    expect(api.confirmReschedule).toHaveBeenCalledWith(
-      'family-1',
-      'enrollment-1',
-      expect.objectContaining({
-        occurrenceKey: KEY,
-        startAt,
-        expectedUsesAllowance: false,
-      }),
-    );
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('button', { name: 'Choose a make-up time' }),
-      ).not.toBeInTheDocument(),
-    );
-  });
-
-  it.each([true, false])(
-    'shows the cancel consequence and posted credit (billable: %s)',
-    async (billable) => {
-      const api = fakeApi({
-        myLessons: vi.fn().mockResolvedValue({ lessons: [lesson()], until: '' }),
-        previewSkip: vi.fn().mockResolvedValue({
-          billable,
-          estimatedCreditReturnMinor: 4000,
-          currency: 'USD',
-        }),
-        confirmSkip: vi.fn().mockResolvedValue({
-          billingStatus: 'settled',
-          creditReturnedMinor: billable ? 0 : 4500,
-        }),
-      });
-      renderScreen(api);
-      await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
-      const dialog = await screen.findByRole('dialog');
-      expect(
-        await within(dialog).findByText(
-          billable
-            ? 'This lesson will still be charged.'
-            : 'Estimated credit returned: $40.00.',
-        ),
-      ).toBeTruthy();
-      expect(api.confirmSkip).not.toHaveBeenCalled();
-      await userEvent.click(
-        within(dialog).getByRole('button', { name: 'Cancel lesson' }),
-      );
-      expect(
-        await screen.findByText(
-          billable ? 'Lesson cancelled.' : '$45.00 returned to your credit.',
-        ),
-      ).toBeTruthy();
-      expect(api.confirmSkip).toHaveBeenCalledWith(
-        'family-1',
-        'enrollment-1',
-        expect.objectContaining({
-          occurrenceKey: KEY,
-          expectedBillable: billable,
-        }),
-      );
-    },
-  );
-
   beforeEach(() => {
     replaceMock.mockReset();
     searchParams.value = new URLSearchParams();
   });
 
-  it('labels paid and promotional credit', async () => {
+  it('explains the credit in plain words, with the details on request', async () => {
     const api = fakeApi({
       summary: vi.fn().mockResolvedValue(
         summary({
           accounts: [account({ availableCreditMinor: 5_000, promoCreditMinor: 4_000 })],
-          classrooms: [
-            {
-              ...summary().classrooms[0]!,
-              lessonPriceMinor: 4_500,
-            },
-          ],
+          classrooms: [{ ...summary().classrooms[0]!, lessonPriceMinor: 4_500 }],
         }),
       ),
     });
-
     renderScreen(api);
 
+    const credit = await screen.findByRole('region', { name: 'Lesson credit' });
+    expect(within(credit).getByText('$90.00')).toBeInTheDocument();
+    expect(within(credit).getByText('Enough for about 2 lessons')).toBeInTheDocument();
+    expect(within(credit).getByText(BILLING_COPY.credit)).toBeInTheDocument();
+    const rows = within(credit).getAllByRole('definition');
+    expect(rows.map((row) => row.textContent)).toEqual(['$45.00', '$50.00', '$40.00']);
+    expect(within(credit).getByText(/can’t be refunded/)).toBeInTheDocument();
+
+    expect(within(credit).queryByText('Why you keep a month of credit')).toBeNull();
+    const how = within(credit).getByRole('button', { name: 'How credit works' });
+    await userEvent.click(how);
+    expect(how).toHaveAttribute('aria-expanded', 'true');
     expect(
-      await screen.findByText(
-        'About 2 lessons at your current average scheduled rate. Actual lesson prices may differ.',
-      ),
-    ).toBeTruthy();
-    expect(
-      screen.getByText('Paid credit: $50.00 · refundable while unused and available'),
-    ).toBeTruthy();
-    expect(screen.getByText('Promotional credit: $40.00 · not refundable')).toBeTruthy();
-    expect(screen.getByText('Never expires.')).toBeInTheDocument();
-    // The link leads to the refund form on the same page.
-    const link = screen.getByRole('link', { name: 'Request a refund' });
-    expect(document.querySelector(link.getAttribute('href')!)).toBe(
-      screen.getByLabelText('Amount'),
-    );
+      within(credit).getByText('Why you keep a month of credit'),
+    ).toBeInTheDocument();
+    expect(within(credit).getByText(/Credit never expires/)).toBeInTheDocument();
   });
 
-  it('shows what is due, credit and the next payment date, and pays all due through Stripe', async () => {
+  it('says what is owed, by when and for what, and pays it all through Stripe', async () => {
     const api = fakeApi();
     const navigate = renderScreen(api);
 
-    expect(await screen.findByText('$170.00')).toBeTruthy();
-    expect(screen.getByText('$5.00')).toBeTruthy();
-    expect(screen.getByText('$45.00 set aside for booked lessons')).toBeTruthy();
-    expect(screen.getByText('Dec 15, 2026')).toBeTruthy();
-    expect(screen.getByText('Algebra with Sam')).toBeTruthy();
-    // Lesson-credit families are told why they keep a month of credit.
-    expect(screen.getByText('Why you keep a month of credit')).toBeTruthy();
-    expect(
-      screen.getByText(/If you add weekly classes, the next top-up grows/),
-    ).toBeTruthy();
+    const due = await screen.findByRole('region', { name: 'You have $170.00 to pay' });
+    // The earliest due date, wherever it is in the list.
+    expect(within(due).getAllByText(/Dec 15, 2026/)[0]).toBeInTheDocument();
+    expect(within(due).getByText('Maya: lesson on 2026-12-15')).toBeInTheDocument();
+    expect(within(due).getByText('January 2027 top-up #1')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /Pay all due/ }));
+    await userEvent.click(within(due).getByRole('button', { name: /Pay all due/ }));
     await waitFor(() =>
       expect(navigate).toHaveBeenCalledWith('https://checkout.stripe.test/pay'),
     );
@@ -517,18 +209,81 @@ describe('FamilyBillingScreen', () => {
     });
   });
 
-  it('pays a single item from the breakdown', async () => {
+  it('says so when there is nothing to pay', async () => {
+    renderScreen(
+      fakeApi({
+        summary: vi
+          .fn()
+          .mockResolvedValue(
+            summary({ accounts: [account({ totalDueMinor: 0, openItems: [] })] }),
+          ),
+      }),
+    );
+    expect(await screen.findByText(BILLING_COPY.paidUp)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Pay all due/ })).toBeNull();
+  });
+
+  it('tells a family on autopay that they need to do nothing', async () => {
+    renderScreen(
+      fakeApi({
+        summary: vi.fn().mockResolvedValue(
+          summary({
+            accounts: [
+              account({
+                openItems: [{ ...account().openItems[1]!, dueDate: '2099-01-01' }],
+                totalDueMinor: 13_000,
+                savedCard: {
+                  id: 'card-1',
+                  brand: 'visa',
+                  last4: '4242',
+                  expMonth: 4,
+                  expYear: 2100,
+                  autopay: true,
+                  autopayPaused: false,
+                },
+              }),
+            ],
+          }),
+        ),
+      }),
+    );
+    expect(
+      await screen.findByText(/Autopay takes \$130\.00 from your card on Jan 1, 2099/),
+    ).toBeInTheDocument();
+  });
+
+  it('pays a single bill from the list', async () => {
     const api = fakeApi();
     renderScreen(api);
-    await userEvent.click(await screen.findByRole('button', { name: 'Show breakdown' }));
-    expect(screen.getByText('Maya: lesson on 2026-12-15')).toBeTruthy();
     // Owed lessons are always included, so only documents get their own Pay button.
-    const payButtons = screen.getAllByRole('button', { name: 'Pay' });
-    expect(payButtons).toHaveLength(1);
-    await userEvent.click(payButtons[0]!);
+    const payOnly = await screen.findAllByRole('button', { name: /^Pay only/ });
+    expect(payOnly).toHaveLength(1);
+    await userEvent.click(payOnly[0]!);
     await waitFor(() =>
       expect(api.quote).toHaveBeenCalledWith('family-1', 'USD', { itemIds: ['doc-1'] }),
     );
+  });
+
+  it('is about money only: lessons and classrooms are elsewhere (ADR-041)', async () => {
+    renderScreen(fakeApi());
+    await screen.findByRole('region', { name: 'Lesson credit' });
+    expect(screen.queryByText('Algebra with Sam')).toBeNull();
+    for (const name of [/Reschedule/, /Cancel/, /extra lesson/i])
+      expect(screen.queryByRole('button', { name })).toBeNull();
+  });
+
+  it('reads what paid each lesson only when its tab opens', async () => {
+    const creditHistory = vi
+      .fn()
+      .mockResolvedValue({ currency: 'USD', lessons: [], legacyPayments: [] });
+    renderScreen(fakeApi({ creditHistory }));
+    const tab = await screen.findByRole('tab', { name: 'Lessons paid' });
+    expect(creditHistory).not.toHaveBeenCalled();
+    await userEvent.click(tab);
+    expect(
+      await screen.findByText('Lessons show here once they are paid for.'),
+    ).toBeInTheDocument();
+    expect(creditHistory).toHaveBeenCalledWith('family-1', 'USD');
   });
 
   it('tells a guardian without billing permission who manages it', async () => {
@@ -544,10 +299,6 @@ describe('FamilyBillingScreen', () => {
     expect(
       await screen.findByText('Billing is managed by another guardian in your family.'),
     ).toBeTruthy();
-    // Skipping and moving lessons changes billing, so it is theirs too (#366).
-    expect(
-      screen.queryByRole('region', { name: 'Upcoming lessons' }),
-    ).not.toBeInTheDocument();
   });
 
   it('turns on autopay only after the guardian accepts the consent', async () => {
@@ -591,7 +342,8 @@ describe('FamilyBillingScreen', () => {
   it('requests a refund of no more than the paid credit available', async () => {
     const api = fakeApi();
     renderScreen(api);
-    const amount = await screen.findByLabelText('Amount');
+    await userEvent.click(await screen.findByRole('button', { name: 'Get a refund' }));
+    const amount = screen.getByLabelText('Amount');
     const submit = screen.getByRole('button', { name: 'Request refund' });
     await userEvent.type(amount, '6');
     expect((submit as HTMLButtonElement).disabled).toBe(true);
@@ -638,7 +390,7 @@ describe('FamilyBillingScreen', () => {
       name: 'Pay the items from your notice · $130.00',
     });
     expect(api.summary).toHaveBeenCalledWith('family-2');
-    // The breakdown is open, with the notice's item marked.
+    // The notice's item is marked.
     expect(
       screen.getByText('January 2027 top-up #1').closest('li')?.dataset.preselected,
     ).toBe('true');
@@ -647,7 +399,7 @@ describe('FamilyBillingScreen', () => {
     expect(api.quote).toHaveBeenCalledWith('family-2', 'USD', { itemIds: ['doc-1'] });
   });
 
-  it('highlights the classroom it was opened from and shows what it costs (TASK-022)', async () => {
+  it('shows what the classroom it was opened from costs, and only that one (TASK-022)', async () => {
     searchParams.value = new URLSearchParams('family=family-1&classroom=room-1');
     const api = fakeApi({
       summary: vi.fn().mockResolvedValue(
@@ -672,10 +424,11 @@ describe('FamilyBillingScreen', () => {
     });
     renderScreen(api);
 
-    const card = (await screen.findByText('Algebra with Sam')).parentElement!;
-    expect(card.getAttribute('aria-current')).toBe('true');
+    const card = await screen.findByRole('region', {
+      name: 'Billing for Algebra with Sam',
+    });
     expect(
-      screen.getByText(
+      within(card).getByText(
         'Lesson credit · $45.00 a lesson · $45.00 set aside · $130.00 on open bills',
       ),
     ).toBeTruthy();

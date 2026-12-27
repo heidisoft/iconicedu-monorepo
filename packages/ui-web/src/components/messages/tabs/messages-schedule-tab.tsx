@@ -5,6 +5,7 @@ import type {
   ChannelSessionCompletionVM,
   ClassScheduleVM,
 } from '@iconicedu/shared-types';
+import { useSessionsTabInput } from '@iconicedu/ui-web/components/class-schedule/lesson-actions-slot';
 import { useScheduleDisplayTimeZone } from '@iconicedu/ui-web/components/shared/schedule-display-timezone-context';
 import { EmptyMessagesState } from '@iconicedu/ui-web/components/messages/empty-state';
 import { Button } from '@iconicedu/ui-web/ui/button';
@@ -53,6 +54,7 @@ export function MessagesScheduleTab({
   disputedSessions,
 }: MessagesScheduleTabProps) {
   const displayTimezone = useScheduleDisplayTimeZone(timezone);
+  const { extras } = useSessionsTabInput();
   const completionOptions = useMemo(
     () => ({
       completionLookup: buildScheduleCompletionLookup(sessionCompletions),
@@ -172,6 +174,7 @@ export function MessagesScheduleTab({
         >
           <ScrollArea className="h-full min-h-0 flex-1 pr-1">
             <div className="space-y-2">
+              {extras}
               {upcomingGroups.length === 0 ? (
                 <div className="flex min-h-[70vh] w-full items-center justify-center">
                   <EmptyMessagesState

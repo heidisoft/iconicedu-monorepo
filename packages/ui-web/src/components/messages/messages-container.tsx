@@ -39,6 +39,7 @@ import {
   getMessagesContainerTabs,
   type MessagesContainerTabKey,
 } from '@iconicedu/ui-web/components/messages/tabs/messages-container-tabs';
+import { useSessionsTabInput } from '@iconicedu/ui-web/components/class-schedule/lesson-actions-slot';
 import {
   hashToTabKey,
   tabKeyToHash,
@@ -618,6 +619,9 @@ export function MessagesContainer({
   const [filesLoadError, setFilesLoadError] = useState<string | null>(null);
   const [loadedSchedules, setLoadedSchedules] = useState<ClassScheduleVM[] | null>(null);
   const [isLoadingSchedules, setIsLoadingSchedules] = useState(false);
+  // A lesson moved, cancelled or added from the Sessions tab changes this.
+  const { version: sessionsVersion } = useSessionsTabInput();
+  const loadedSessionsVersionRef = useRef(sessionsVersion);
   const [schedulesLoadError, setSchedulesLoadError] = useState<string | null>(null);
   const [loadedSessionCompletions, setLoadedSessionCompletions] = useState<{
     completions: ChannelSessionCompletionVM[];
@@ -2244,12 +2248,14 @@ export function MessagesContainer({
   }, [activeTab, channel.ids.id, loadedFiles, runWithNetworkActivity]);
 
   useEffect(() => {
-    if (activeTab !== 'schedule' || loadedSchedules) {
+    const isCurrent = loadedSessionsVersionRef.current === sessionsVersion;
+    if (activeTab !== 'schedule' || (loadedSchedules && isCurrent)) {
       return;
     }
     let isCancelled = false;
     const loadSchedules = async () => {
-      setIsLoadingSchedules(true);
+      // After a change the sessions already shown stay until the new ones arrive.
+      setIsLoadingSchedules(!loadedSchedules);
       setSchedulesLoadError(null);
       try {
         const params = new URLSearchParams({ channelId: channel.ids.id });
@@ -2267,10 +2273,11 @@ export function MessagesContainer({
           throw new Error('Failed to load schedules');
         }
         if (!isCancelled) {
+          loadedSessionsVersionRef.current = sessionsVersion;
           setLoadedSchedules(payload.schedules ?? []);
         }
       } catch {
-        if (!isCancelled) {
+        if (!isCancelled && !loadedSchedules) {
           setSchedulesLoadError('Unable to load schedule right now.');
         }
       } finally {
@@ -2283,7 +2290,13 @@ export function MessagesContainer({
     return () => {
       isCancelled = true;
     };
-  }, [activeTab, channel.ids.id, loadedSchedules, runWithNetworkActivity]);
+  }, [
+    activeTab,
+    channel.ids.id,
+    loadedSchedules,
+    runWithNetworkActivity,
+    sessionsVersion,
+  ]);
 
   useEffect(() => {
     if (activeTab !== 'schedule' || loadedSessionCompletions) {

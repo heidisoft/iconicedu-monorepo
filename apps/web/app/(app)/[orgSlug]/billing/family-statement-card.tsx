@@ -2,15 +2,7 @@
 
 import * as React from 'react';
 import type { FamilyStatementVM } from '@iconicedu/shared-types';
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@iconicedu/ui-web';
+import { Badge, Button } from '@iconicedu/ui-web';
 import { downloadFile } from '@iconicedu/web/lib/billing/billing-staff-area.api';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 
@@ -31,10 +23,9 @@ function monthLabel(month: string) {
 /**
  * REQ-011: the monthly family statement inside Billing, with its downloadable
  * copy. It summarizes every learner and classroom and the open items **Pay all
- * due** settles; it is never itself payable. Loads on its own so the rest of
- * Billing never waits for it.
+ * due** settles; it is never itself payable. A tab of Billing's History.
  */
-export function FamilyStatementCard({
+export function FamilyStatement({
   load,
   download,
   familyId,
@@ -90,15 +81,17 @@ export function FamilyStatementCard({
   }
 
   return (
-    <Card aria-label={`Family statement in ${currency}`}>
-      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
-        <div>
-          <CardTitle className="text-base">
-            Family statement, {monthLabel(month)}
-          </CardTitle>
-          <CardDescription>
-            A summary of every learner and classroom. Pay the open items with Pay all due.
-          </CardDescription>
+    <div
+      role="group"
+      aria-label={`Family statement in ${currency}`}
+      className="flex flex-col gap-4"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-sm font-medium">Family statement, {monthLabel(month)}</h3>
+          <p className="text-sm text-muted-foreground">
+            A summary of every learner and classroom, to keep or print.
+          </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <label className="text-sm">
@@ -123,8 +116,8 @@ export function FamilyStatementCard({
             </Button>
           ) : null}
         </div>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3 text-sm">
+      </div>
+      <div className="flex flex-col gap-3 text-sm">
         {failed ? (
           <p role="alert" className="text-muted-foreground">
             Could not load the statement for {monthLabel(month)}.
@@ -181,7 +174,7 @@ export function FamilyStatementCard({
             ))}
           </>
         ) : null}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { CalendarClock, XCircle } from 'lucide-react';
 import { LESSON_CHANGE_COPY, type MyLessonVM } from '@iconicedu/shared-types';
 import { Button } from '@iconicedu/ui-web';
@@ -11,25 +12,67 @@ import {
   type LessonChangeOps,
 } from './lesson-change-dialog';
 
+/** What a tutor's move means to the family, with what they can do about it below. */
+function TutorMovedNote({ canReschedule }: { canReschedule: boolean }) {
+  return (
+    <p className="w-full rounded-xl bg-info/10 px-3 py-2 text-xs text-foreground">
+      {LESSON_CHANGE_COPY.familyTutorMoved(canReschedule)}
+    </p>
+  );
+}
+
 /**
- * Reschedule and Cancel for one lesson the signed-in person may change. `dialog`
- * sits in the calendar's lesson details, `card` in a classroom session or a
- * Billing row.
+ * Outside the classroom, where a lesson's changes are: its Sessions tab (ADR-041).
+ * `dialog` sits in a lesson's details, `card` under a session's text.
+ */
+export function ChangeInClassroom({
+  lesson,
+  href,
+  layout,
+}: {
+  lesson: MyLessonVM;
+  href: string;
+  layout: 'dialog' | 'card';
+}) {
+  const tutorMoved = lesson.role === 'family' && !!lesson.freeAfterTutorMove;
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {tutorMoved ? <TutorMovedNote canReschedule={lesson.canReschedule} /> : null}
+      <Button
+        asChild
+        size="sm"
+        variant="outline"
+        className={cn(
+          'gap-1.5',
+          layout === 'dialog' ? 'w-full' : 'h-7 rounded-full px-3 text-xs',
+        )}
+      >
+        <Link
+          href={href}
+          aria-label={`Change ${lesson.classroomTitle ?? 'lesson'} in its classroom`}
+        >
+          <CalendarClock aria-hidden className="size-3.5" />
+          {LESSON_CHANGE_COPY.changeInClassroom}
+        </Link>
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Reschedule and Cancel for one of the signed-in person's lessons, in its classroom.
  */
 export function LessonActions({
   lesson,
   ops,
-  layout,
   onChanged,
 }: {
   lesson: MyLessonVM;
   ops: LessonChangeOps;
-  layout: 'dialog' | 'card';
   onChanged: (message: string) => void | Promise<void>;
 }) {
   const [mode, setMode] = React.useState<LessonChangeMode | null>(null);
   const label = lesson.classroomTitle ?? 'lesson';
-  const dialog = layout === 'dialog';
   // The tutor chose this time, not the family: say so, with what they can do.
   const tutorMoved = lesson.role === 'family' && !!lesson.freeAfterTutorMove;
   return (
@@ -37,26 +80,14 @@ export function LessonActions({
       <div
         role="group"
         aria-label={`Change ${label}`}
-        className={cn(
-          'flex flex-wrap items-center gap-2',
-          dialog && 'flex-col items-stretch',
-          tutorMoved && 'w-full',
-        )}
+        className={cn('flex flex-wrap items-center gap-2', tutorMoved && 'w-full')}
       >
-        {tutorMoved ? (
-          <p className="w-full rounded-xl bg-info/10 px-3 py-2 text-xs text-foreground">
-            {LESSON_CHANGE_COPY.familyTutorMoved(lesson.canReschedule)}
-          </p>
-        ) : dialog ? (
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            {lesson.role === 'tutor' ? 'Change this lesson' : 'Can’t make it?'}
-          </p>
-        ) : null}
-        <div className={cn('flex flex-wrap gap-2', dialog && 'grid grid-cols-2')}>
+        {tutorMoved ? <TutorMovedNote canReschedule={lesson.canReschedule} /> : null}
+        <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
             variant="outline"
-            className={cn('gap-1.5', !dialog && 'h-7 rounded-full px-3 text-xs')}
+            className="h-7 gap-1.5 rounded-full px-3 text-xs"
             disabled={!lesson.canReschedule}
             title={lesson.canReschedule ? undefined : LESSON_CHANGE_COPY.movedOnce}
             onClick={() => setMode('reschedule')}
@@ -67,7 +98,7 @@ export function LessonActions({
           <Button
             size="sm"
             variant="outline"
-            className={cn('gap-1.5', !dialog && 'h-7 rounded-full px-3 text-xs')}
+            className="h-7 gap-1.5 rounded-full px-3 text-xs"
             disabled={!lesson.canCancel}
             onClick={() => setMode('cancel')}
           >
@@ -75,9 +106,6 @@ export function LessonActions({
             {tutorMoved ? 'Cancel free' : 'Cancel'}
           </Button>
         </div>
-        {!lesson.canReschedule && dialog ? (
-          <p className="text-xs text-muted-foreground">{LESSON_CHANGE_COPY.movedOnce}</p>
-        ) : null}
       </div>
       <LessonChangeDialog
         lesson={lesson}

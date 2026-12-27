@@ -59,7 +59,7 @@ and tells the tutor.
 
 ## What The Family Sees
 
-Billing (web and mobile) shows **Extra lessons proposed** above the classrooms, for guardians who
+Billing (web and mobile) shows **Extra lessons proposed** for guardians who
 manage billing: each time with its price, the total, and what is paid now.
 
 | Classroom pays by                                | Accepting                                                                                     |
