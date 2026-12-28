@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   buildOccurrenceKey,
@@ -6,6 +6,7 @@ import {
   formatTime,
   getTimezoneDisplayLabel,
   isOvernight,
+  isValidTimezone,
   resolveViewerTimezone,
   toUtcFromLocal,
 } from './index';
@@ -51,5 +52,27 @@ describe('time utilities', () => {
   it('detects overnight ranges', () => {
     expect(isOvernight('22:30', '01:00')).toBe(true);
     expect(isOvernight('09:00', '10:00')).toBe(false);
+  });
+});
+
+describe('isValidTimezone', () => {
+  it('accepts real names and refuses others, however often it is asked', () => {
+    for (let time = 0; time < 2; time += 1) {
+      expect(isValidTimezone('America/New_York')).toBe(true);
+      expect(isValidTimezone('Not/AZone')).toBe(false);
+      expect(isValidTimezone(' ')).toBe(false);
+      expect(isValidTimezone(null)).toBe(false);
+    }
+  });
+
+  it('builds a formatter only the first time it sees a valid name', () => {
+    const format = vi.spyOn(Intl, 'DateTimeFormat');
+    try {
+      expect(isValidTimezone('Pacific/Chatham')).toBe(true);
+      expect(isValidTimezone('Pacific/Chatham')).toBe(true);
+      expect(format).toHaveBeenCalledTimes(1);
+    } finally {
+      format.mockRestore();
+    }
   });
 });

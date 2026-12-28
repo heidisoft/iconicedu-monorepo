@@ -38,13 +38,22 @@ function appendTimezoneLabel(value: string, timezone: string, includeTimezone: b
   return `${value} ${getTimezoneDisplayLabel(timezone)}`;
 }
 
+// Building a formatter is slow, and a time search checks the same few names thousands
+// of times. Names can come from requests, so the set stops growing at a limit.
+const knownTimezones = new Set<string>();
+const MAX_KNOWN_TIMEZONES = 1000;
+
 export function isValidTimezone(value?: string | null) {
   if (!value || !value.trim()) {
     return false;
   }
+  if (knownTimezones.has(value)) {
+    return true;
+  }
 
   try {
     Intl.DateTimeFormat('en-US', { timeZone: value });
+    if (knownTimezones.size < MAX_KNOWN_TIMEZONES) knownTimezones.add(value);
     return true;
   } catch {
     return false;
