@@ -665,7 +665,8 @@ describe('BookingFlow', () => {
       'step',
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Change subject' }));
+    // Earlier steps can be changed once the search for times has finished.
+    await userEvent.click(await screen.findByRole('button', { name: 'Change subject' }));
     expect(screen.getByRole('button', { name: /Algebra/ })).toHaveAttribute(
       'aria-pressed',
       'true',
