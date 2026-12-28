@@ -5,7 +5,9 @@
  * ones so the form can ask the writer to take them out. It is a guard against
  * slips, not a filter against someone set on getting round it.
  */
-const EMAIL = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
+// One character before the @ is enough to spot an address. Matching the whole name would
+// make a long run of text without an @ slow to check.
+const EMAIL = /[^\s@]@[^\s@]+\.[a-z]{2,}/i;
 // Eight or more digits, allowing spaces, dots, dashes, brackets and a leading +.
 const PHONE = /(?:\+|\b)\d(?:[\s().-]*\d){7,}/;
 const HANDLE = /(?:^|\s)@[a-z0-9_.]{3,}/i;

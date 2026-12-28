@@ -18,7 +18,15 @@ describe('findContactDetails', () => {
 
   it('finds emails, handles and messaging apps', () => {
     expect(findContactDetails('write to teacher@example.com')).toEqual(['email']);
+    expect(findContactDetails('first.last+tag@mail.example.org')).toEqual(['email']);
     expect(findContactDetails('follow @ms_barbara')).toContain('handle');
     expect(findContactDetails('message me on WhatsApp')).toContain('messaging_app');
+  });
+
+  it('stays fast on a long hostile note', () => {
+    const started = Date.now();
+    for (const note of ['!'.repeat(100_000), `!@${'!.'.repeat(50_000)}`])
+      expect(findContactDetails(note)).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(500);
   });
 });

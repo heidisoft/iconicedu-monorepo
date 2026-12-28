@@ -12,6 +12,7 @@ import {
   type AdminInviteInput,
   type AdminInviteResultVM,
 } from '@iconicedu/shared-types';
+import { isEmailShape } from '@iconicedu/utils';
 import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import {
   createSupabaseServiceClient,
@@ -86,7 +87,7 @@ export class AdminUserLifecycleService {
     input: AdminInviteInput,
   ): Promise<AdminInviteResult> {
     const email = String(input?.email ?? '').trim();
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!isEmailShape(email)) {
       throw new BadRequestException('Valid email is required.');
     }
     if (!PROFILE_KINDS.has(String(input.profileKind ?? '').trim())) {

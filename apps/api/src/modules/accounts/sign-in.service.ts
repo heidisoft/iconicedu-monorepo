@@ -10,6 +10,7 @@ import type {
   SignInResultVM,
   UserRoleRow,
 } from '@iconicedu/shared-types';
+import { isEmailShape } from '@iconicedu/utils';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { ACCOUNT_SELECT } from '@iconicedu/api/modules/accounts/sidebar-user.service';
 
@@ -20,7 +21,6 @@ export type SignInIntent = 'login' | 'get-started' | null;
 export type SignInResult = SignInResultVM;
 export type LoginEligibility = LoginEligibilityVM;
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 function check<T>(response: { data: T; error: { message: string } | null }): T {
@@ -120,7 +120,7 @@ export class SignInService {
     const email =
       typeof input?.email === 'string' ? input.email.trim().toLowerCase() : '';
     if (!orgSlug) throw new BadRequestException('Organization is required.');
-    if (!EMAIL.test(email)) throw new BadRequestException('Valid email is required.');
+    if (!isEmailShape(email)) throw new BadRequestException('Valid email is required.');
     const supabase = createSupabaseServiceClient();
     const org = await this.orgBySlug(supabase, orgSlug);
     if (!org) throw new NotFoundException('Organization not found.');
