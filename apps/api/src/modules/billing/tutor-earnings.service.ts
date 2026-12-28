@@ -49,6 +49,8 @@ import { parsePricingDate, readEffectiveLessonQuotes } from './tutoring-pricing-
 import { payToBillingMinor, readTutorPay } from './tutor-pay-fx';
 import { familyPricingForBooked } from './family-currency';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
+import { studentPricingOn } from './class-pay-share';
+import { shareOfClassPay } from './lesson-price';
 
 const SOURCE = 'billing-api';
 
@@ -783,6 +785,7 @@ export class TutorEarningsService {
           learnerProfileId: string;
           classroomId: string | null;
           subjectId: string;
+          billingDate: string;
           baseMinutes: number | null;
           scheduledMinutes: number;
           chargeMinutes: number;
@@ -801,6 +804,7 @@ export class TutorEarningsService {
                charge.learner_profile_id as "learnerProfileId", charge.classroom_id as "classroomId",
                enrollment.subject_id as "subjectId",
                (enrollment.policy_snapshot ->> 'baseMinutes')::int as "baseMinutes",
+               to_char(charge.billing_date, 'YYYY-MM-DD') as "billingDate",
                charge.scheduled_minutes as "scheduledMinutes",
                charge.charge_minutes as "chargeMinutes",
                charge.tutor_pay_currency as "payCurrency",
@@ -903,6 +907,15 @@ export class TutorEarningsService {
             baseMinutes,
             cover.missingMinutes,
           );
+          // ADR-042: in a group class this is one student's part of the lesson.
+          const { share } = await studentPricingOn(tx, {
+            orgId,
+            classroomId: cover.classroomId,
+            enrollmentId: cover.enrollmentId,
+            learnerProfileId: cover.learnerProfileId,
+            billingDate: cover.billingDate,
+          });
+          if (share) coveringPay = Number(shareOfClassPay(BigInt(coveringPay), share));
           // A covering tutor paid in another currency is stored at the month's rate (ADR-026).
           const fx = quote.snapshot.payFx;
           local = fx ? { currency: fx.payCurrency, payMinor: coveringPay } : null;

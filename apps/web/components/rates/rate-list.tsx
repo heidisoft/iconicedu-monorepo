@@ -108,6 +108,7 @@ export function RateRow({
   onSubmit,
   onDraftChange,
   preview,
+  startsToday = false,
 }: {
   id: string;
   title: string;
@@ -138,6 +139,8 @@ export function RateRow({
   onDraftChange?: (draft: { amount: string; effectiveFrom: string }) => void;
   /** What the change would do, shown above the form's buttons. */
   preview?: ReactNode;
+  /** Staff can start a rate today; a tutor's own waits for approval (ADR-042 §1). */
+  startsToday?: boolean;
 }) {
   const current = rates.currentRate ?? fallback;
   const isOwn = Boolean(rates.currentRate);
@@ -252,8 +255,8 @@ export function RateRow({
                 name="effectiveFrom"
                 type="date"
                 required
-                min={shiftDate(today(), 1)}
-                defaultValue={shiftDate(today(), 7)}
+                min={startsToday ? today() : shiftDate(today(), 1)}
+                defaultValue={startsToday ? today() : shiftDate(today(), 7)}
               />
             </div>
             {extraFields}

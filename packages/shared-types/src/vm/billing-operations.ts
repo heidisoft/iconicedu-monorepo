@@ -71,7 +71,7 @@ export interface BookingCheckoutExceptionsVM {
 }
 
 export type ClassroomActivationIssue =
-  | 'group_classroom'
+  | 'several_tutors'
   | 'no_learner'
   | 'no_tutor'
   | 'no_billing_family'
@@ -83,7 +83,7 @@ export type ClassroomActivationIssue =
 
 /** What staff read for each issue: in the activation list and when activating is refused. */
 export const ACTIVATION_ISSUE_LABELS: Record<ClassroomActivationIssue, string> = {
-  group_classroom: 'Group classroom (booking billing is one-to-one)',
+  several_tutors: 'More than one tutor: billing pays one tutor per class',
   no_learner: 'No learner',
   no_tutor: 'No tutor',
   no_billing_family: 'No family with a billing guardian',
@@ -94,10 +94,14 @@ export const ACTIVATION_ISSUE_LABELS: Record<ClassroomActivationIssue, string> =
   no_rate: 'No rate in effect',
 };
 
+/** One student of a classroom awaiting billing; a group class has one for each (ADR-042 §4). */
 export interface ClassroomActivationPreviewVM {
   learningSpaceId: string;
   title: string;
   learnerProfileId: string | null;
+  learnerName: string | null;
+  /** More than one student is in the class, so each is started on their own. */
+  group: boolean;
   tutorProfileId: string | null;
   subjectId: string | null;
   billingFamilyIds: string[];
@@ -119,6 +123,8 @@ export interface ClassroomActivationDryRunVM {
 }
 
 export interface ActivateClassroomPayload {
+  /** The student to start; needed when several of the class await billing. */
+  learnerProfileId?: string;
   billingFamilyId: string;
   paymentOption?: TutoringPaymentOption;
   billingStartDate?: string;

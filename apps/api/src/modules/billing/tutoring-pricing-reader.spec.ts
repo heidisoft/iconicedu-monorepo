@@ -53,6 +53,7 @@ describe('readEffectiveLessonQuotes', () => {
               subjectId: 'math',
               createdAt: { lte: request.quotedAt },
             },
+            { kind: 'organization_rate', createdAt: { lte: request.quotedAt } },
             {
               kind: { in: ['tax_rate', 'organization_discount'] },
               createdAt: { lte: request.quotedAt },
@@ -80,7 +81,7 @@ describe('readEffectiveLessonQuotes', () => {
         { ...request, qualifiedTutorProfileId: 'tutor-a', classroomId: 'class-a' },
       ),
     ).resolves.toBeNull();
-    expect(findMany.mock.calls[0][0].where.OR.slice(4)).toEqual([
+    expect(findMany.mock.calls[0][0].where.OR.slice(5)).toEqual([
       {
         kind: { in: ['tutor_family_price', 'tutor_margin'] },
         tutorProfileId: 'tutor-a',
@@ -116,9 +117,24 @@ describe('readEffectiveLessonQuotes', () => {
           ],
         },
         classroomId: 'class-a',
+        learnerProfileId: null,
         createdAt: { lte: request.quotedAt },
       },
     ]);
+  });
+
+  it("reads one student's own prices in the class only when the lesson is priced for them (ADR-042)", async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    await readEffectiveLessonQuote(
+      { findMany },
+      { ...request, classroomId: 'class-a', learnerProfileId: 'student-a' },
+    );
+    expect(findMany.mock.calls[0][0].where.OR.at(-1)).toEqual({
+      kind: { in: ['classroom_rate', 'classroom_family_price'] },
+      classroomId: 'class-a',
+      learnerProfileId: 'student-a',
+      createdAt: { lte: request.quotedAt },
+    });
   });
 
   it("reads only that tutor's classroom rate, approved by the classroom read time", async () => {

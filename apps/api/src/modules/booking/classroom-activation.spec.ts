@@ -8,8 +8,7 @@ import {
 } from './classroom-activation';
 
 const ready = {
-  kind: 'one_on_one',
-  learnerProfileIds: ['learner-a'],
+  learnerProfileId: 'learner-a',
   tutorProfileIds: ['tutor-a'],
   billingFamilyIds: ['family-a'],
   scheduleCount: 1,
@@ -23,16 +22,10 @@ describe('classroom activation dry run', () => {
     expect(classroomActivationIssues(ready)).toEqual([]);
   });
 
-  it('flags group classrooms, which booking billing does not cover', () => {
-    expect(classroomActivationIssues({ ...ready, kind: 'small_group' })).toContain(
-      'group_classroom',
-    );
+  it('flags a classroom with more than one tutor, because a lesson pays one', () => {
     expect(
-      classroomActivationIssues({
-        ...ready,
-        learnerProfileIds: ['learner-a', 'learner-b'],
-      }),
-    ).toContain('group_classroom');
+      classroomActivationIssues({ ...ready, tutorProfileIds: ['tutor-a', 'tutor-b'] }),
+    ).toEqual(['several_tutors']);
   });
 
   it('asks staff to choose a payer rather than guessing one', () => {
@@ -58,7 +51,7 @@ describe('classroom activation dry run', () => {
     expect(
       classroomActivationIssues({
         ...ready,
-        learnerProfileIds: [],
+        learnerProfileId: null,
         tutorProfileIds: [],
         scheduleCount: 0,
       }),

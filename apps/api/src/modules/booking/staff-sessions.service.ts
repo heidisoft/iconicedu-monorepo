@@ -8,6 +8,7 @@ import {
 } from '@iconicedu/api/modules/billing/lesson-charge.reader';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { findBookedEnrollment } from './booked-session';
+import { readClassroomContext } from './lesson-change-context';
 import { LessonChangesService } from './lesson-changes.service';
 
 /**
@@ -76,6 +77,9 @@ export class StaffSessionsService {
       throw new NotFoundException('That session is no longer on the calendar.');
     const enrollmentId = await findBookedEnrollment(this.prisma, orgId, scheduleId);
     const canCancel = access.permissions.includes('billing.operate');
+    const group = enrollmentId
+      ? (await readClassroomContext(this.prisma, orgId, enrollmentId)).shared
+      : false;
     return {
       scheduleId,
       occurrenceKey: lesson.occurrenceKey.toISOString(),
@@ -92,10 +96,17 @@ export class StaffSessionsService {
       booking: enrollmentId
         ? {
             enrollmentId,
+            ...(group ? { group } : {}),
             canCancel,
-            familyCancellation: canCancel
-              ? await this.lessons.previewFamilyCancellation(orgId, enrollmentId, lesson)
-              : null,
+            // One family can't cancel everyone's lesson.
+            familyCancellation:
+              canCancel && !group
+                ? await this.lessons.previewFamilyCancellation(
+                    orgId,
+                    enrollmentId,
+                    lesson,
+                  )
+                : null,
           }
         : null,
     };

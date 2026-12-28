@@ -32,6 +32,11 @@ import {
   AdminNativeSelect,
 } from '@iconicedu/web/components/admin/admin-form';
 import type { PublishBillingSetting } from './use-billing-settings';
+import { currencyMinorDigits, currencyOptions, minorToMajor } from '@iconicedu/utils';
+import {
+  formatMinor,
+  parseMajorToMinor,
+} from '@iconicedu/web/lib/billing/family-billing.api';
 
 type PricingSectionProps = {
   data: BillingSettingsOverviewVM;
@@ -244,6 +249,80 @@ export function FamilyPricingByCurrency(
   );
 }
 
+/**
+ * ADR-042 §3: what tutors earn where neither they, their class nor the subject has a
+ * rate: one default in each currency tutors are paid in. Never converted.
+ */
+export function AcademyRateSection({
+  data,
+  currency,
+  publish,
+  readOnly,
+}: PricingSectionProps) {
+  const rows = data.pricingDefaults.filter((row) => row.kind === 'organization_rate');
+  return (
+    <Section<PricingDefaultRowVM>
+      title="Default tutor rates"
+      description="What every tutor earns per lesson unless their subject, their class or they themselves have a rate. Set one for each currency you pay tutors in; amounts are never converted between them. Enter 0 to end one."
+      addLabel="Set default rate"
+      changeTitle="Change default rate"
+      submitLabel="Publish rate"
+      today={data.today}
+      rows={rows}
+      rowName={(row) => `${row.currency} default rate from ${row.effectiveFrom}`}
+      readOnly={readOnly}
+      empty="No default rates yet. Each subject or tutor needs its own rate until you set one."
+      columns={[
+        { header: 'Currency', cell: (row) => row.currency },
+        {
+          header: 'Tutor earns',
+          cell: (row) =>
+            row.amount > 0
+              ? `${formatMinor(row.amount, row.currency)} per lesson`
+              : 'Ended',
+        },
+      ]}
+      onSubmit={(fields) => {
+        const code = text(fields, 'currency');
+        const amount = parseMajorToMinor(text(fields, 'amount'), code);
+        if (amount === null)
+          throw new Error(
+            `Enter an amount in ${code}, like ${code === 'JPY' ? '4500' : '45.00'}.`,
+          );
+        return publish('/pricing/defaults', {
+          ...dated(fields),
+          currency: code,
+          kind: 'organization_rate',
+          amount,
+        });
+      }}
+    >
+      {(seed) => (
+        <>
+          <Select
+            label="Currency"
+            name="currency"
+            defaultValue={seed?.currency ?? currency}
+            options={currencyOptions()}
+          />
+          <Field
+            label="Tutor earns per lesson"
+            name="amount"
+            required
+            defaultValue={
+              seed
+                ? minorToMajor(seed.amount, seed.currency).toFixed(
+                    currencyMinorDigits(seed.currency),
+                  )
+                : undefined
+            }
+          />
+        </>
+      )}
+    </Section>
+  );
+}
+
 /** What tutors of a subject earn unless they have an approved rate of their own. */
 export function DefaultRateSection({
   data,
@@ -252,13 +331,15 @@ export function DefaultRateSection({
   publish,
   readOnly,
 }: PricingSectionProps & { subjectId: string }) {
-  const rows = data.pricingDefaults
-    .filter(inCurrency(currency))
-    .filter((row) => row.kind === 'subject_rate' && row.subjectId === subjectId);
+  const rates = data.pricingDefaults.filter(inCurrency(currency));
+  const rows = rates.filter(
+    (row) => row.kind === 'subject_rate' && row.subjectId === subjectId,
+  );
+  const academy = currentOf(rates.filter((row) => row.kind === 'organization_rate'));
   return (
     <Section<PricingDefaultRowVM>
       title="Default tutor rate"
-      description="What tutors earn for this subject unless they have their own approved rate. Booking needs it even when every tutor has one."
+      description="What tutors earn for this subject unless they have their own approved rate. Without it, the academy’s default rate applies."
       addLabel={rows.length ? 'Change rate' : 'Set rate'}
       changeTitle="Change rate"
       submitLabel="Publish rate"
@@ -267,7 +348,11 @@ export function DefaultRateSection({
       newSeed={currentOf(rows)}
       rowName={(row) => `default rate from ${row.effectiveFrom}`}
       readOnly={readOnly}
-      empty="No default rate yet."
+      empty={
+        academy?.amount
+          ? `Uses the academy default: ${adjustment(currency, 'fixed', academy.amount)}.`
+          : 'No default rate yet, and none for the academy. Booking needs one of them.'
+      }
       columns={[
         { header: 'Rate', cell: (row) => adjustment(currency, 'fixed', row.amount) },
       ]}

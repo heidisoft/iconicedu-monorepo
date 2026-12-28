@@ -57,7 +57,7 @@ it('lists classrooms awaiting activation in a table', async () => {
   expect(within(row).getByText('$45.00')).toBeTruthy();
   expect(within(row).getByText('$30.00')).toBeTruthy();
   expect(within(row).getByText('Ready')).toBeTruthy();
-  expect(screen.getByText('1 of 1 classrooms are ready.')).toBeTruthy();
+  expect(screen.getByText('1 of 1 are ready.')).toBeTruthy();
   expect(screen.getByText(/no open legacy payment link/)).toBeTruthy();
 });
 

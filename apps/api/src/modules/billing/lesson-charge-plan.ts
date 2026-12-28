@@ -3,6 +3,7 @@ import {
   calculateLessonPrice,
   calculateLineTax,
   type AppliedLessonDiscount,
+  type ClassPayShare,
   type LessonPriceInput,
 } from './lesson-price';
 import type { LessonBillingOutcome } from './lesson-billing-outcome';
@@ -42,6 +43,8 @@ export interface LessonPriceSnapshot {
    * repriced at charge time rounds the same way. Absent on older quotes.
    */
   roundingStepMinor?: number;
+  /** ADR-042: set when the tutor's pay for a group lesson was split between students. */
+  payShare?: ClassPayShare;
 }
 
 export interface LessonChargePrice {
@@ -125,6 +128,7 @@ export function priceLessonCharge(
     margin: snapshot.margin,
     discountMinor: 0,
     payFx: snapshot.payFx,
+    ...(snapshot.payShare ? { payShare: snapshot.payShare } : {}),
     ...(snapshot.roundingStepMinor
       ? { roundingStepMinor: snapshot.roundingStepMinor }
       : {}),

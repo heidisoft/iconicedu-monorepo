@@ -29,6 +29,7 @@ import { CreditRefundsService } from './credit-refunds.service';
 import { FamilyCurrenciesService } from './family-currencies.service';
 import { BillingStaffAreaService } from './billing-staff-area.service';
 import { approveTutorRateWithAudit } from './tutor-rate-approval';
+import { studentPricingOn } from './class-pay-share';
 import { priceEnrolledLesson } from './lesson-charge.reader';
 import { readEarningFacts } from './tutor-earnings.reader';
 import { TutorEarningsService } from './tutor-earnings.service';
@@ -151,14 +152,14 @@ describeDb('lesson changes through billing (database)', () => {
     await postLedgerOperation(tx, {
       orgId: ids.org,
       billingAccountId: account.id,
-      operationKey: `purchase:${key.toISOString()}`,
+      operationKey: `purchase:${ids.enrollment}:${key.toISOString()}`,
       operation: { type: 'purchase', amountMinor: 4500 },
       actor: { kind: 'stripe', id: null },
     });
     await postLedgerOperation(tx, {
       orgId: ids.org,
       billingAccountId: account.id,
-      operationKey: `reserve:${key.toISOString()}`,
+      operationKey: `reserve:${ids.enrollment}:${key.toISOString()}`,
       operation: { type: 'reservation', amountMinor: 4500 },
       lesson: {
         enrollmentId: ids.enrollment,
@@ -239,6 +240,7 @@ describeDb('lesson changes through billing (database)', () => {
           billingDate,
           scheduledMinutes: 60,
           now,
+          student: { learnerProfileId: ids.learner, share: null },
         });
         return snapshot.familySubtotalMinor;
       };
@@ -471,13 +473,10 @@ describeDb('lesson changes through billing (database)', () => {
       await tx.$executeRaw`update public.tutoring_enrollments set status = 'paused'
         where id = ${ids.enrollment}::uuid`;
       await expect(
-        pricing.publishClassroomOverride('staff', ids.org, ids.classroom, {
-          kind: 'classroom_rate',
-          currency: 'USD',
-          amount: 6000,
+        pricing.publishClassroomPrices('staff', ids.org, ids.classroom, {
+          tutorPay: { currency: 'USD', amountMinor: 6000 },
           effectiveFrom: '2037-12-28',
-          reason: 'New agreement',
-          tutorAgreement: 'Agreed by phone',
+          reason: 'Agreed by phone',
         }),
       ).resolves.toMatchObject({ effectiveFrom: '2038-01-19', noticeDays: 30 });
       const notices = await tx.$queryRaw<Array<{ payload: Record<string, unknown> }>>`
@@ -1707,6 +1706,116 @@ describeDb('lesson changes through billing (database)', () => {
       ]);
     }));
 
+  it('cancels a group lesson for every student, on each family’s own credit (ADR-042 §4)', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      const second = await addClassmate(tx, ids);
+      const accounts = [
+        await fundLesson(tx, ids, FIRST),
+        await fundLesson(tx, { ...ids, ...second }, FIRST),
+      ];
+      const now = minutesAfter(FIRST, -60 * 48);
+      const { authId } = await familyChanges(tx, ids, scoped, service, now);
+      jest.spyOn(billingStaff, 'requireBillingStaff').mockResolvedValue(ids.staff);
+      const schedules = {
+        cancelScheduleSession: jest.fn(async () => void cancelledKeys.add(+FIRST)),
+      };
+      const changes = new LessonChangesService(
+        scoped,
+        schedules as never,
+        service,
+        new BookingFunnel({ captureForUser: jest.fn() } as never),
+      );
+      changes.now = () => now;
+      changes.listOccurrences = lessonsAt(ids.schedule, cancelledKeys);
+      const input = {
+        occurrenceKey: FIRST.toISOString(),
+        reason: 'Tutor is ill',
+        operationKey: 'group-cancel-1',
+      };
+      // One family can't cancel it, whether they ask themselves or through staff.
+      await expect(
+        changes.previewSkip(
+          authId,
+          ids.org,
+          ids.family,
+          ids.enrollment,
+          input.occurrenceKey,
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+      const cancel = (cancelledBy: 'family' | 'tutor') =>
+        changes.cancel('staff', 'token', ids.org, ids.enrollment, {
+          ...input,
+          cancelledBy,
+        });
+      await expect(cancel('family')).rejects.toMatchObject({ status: 400 });
+      await cancel('tutor');
+
+      expect(schedules.cancelScheduleSession).toHaveBeenCalledTimes(1);
+      const recorded = await tx.tutoringLessonChange.findMany({
+        where: { orgId: ids.org, occurrenceKey: FIRST },
+        select: { enrollmentId: true, cancellation: true },
+      });
+      expect(recorded).toHaveLength(2);
+      expect(recorded).toEqual(
+        expect.arrayContaining([
+          { enrollmentId: ids.enrollment, cancellation: 'tutor' },
+          { enrollmentId: second.enrollment, cancellation: 'tutor' },
+        ]),
+      );
+      for (const account of accounts)
+        expect(await readBalances(tx, account.id)).toMatchObject({
+          paid_available: 4500,
+          paid_reserved: 0,
+        });
+    }));
+
+  it('charges each family of a group lesson and pays the tutor once (ADR-042 §4)', () =>
+    inRollback(async (_service, tx, ids) => {
+      const second = await addClassmate(tx, ids);
+      const priceAll = async () => {
+        const snapshots: Array<{ tutorPayMinor: number; familySubtotalMinor: number }> =
+          [];
+        for (const [enrollmentId, learnerProfileId, index] of [
+          [ids.enrollment, ids.learner, 0],
+          [second.enrollment, second.learner, 1],
+        ] as const) {
+          const { snapshot } = await priceEnrolledLesson(tx.tutoringPricingSetting, {
+            orgId: ids.org,
+            currency: 'USD',
+            subjectId: ids.subject,
+            tutorProfileId: ids.tutor,
+            classroomId: ids.classroom,
+            pricedAt: new Date(Date.now() + 60_000),
+            baseMinutes: 60,
+            startAt: SECOND,
+            billingDate: '2038-01-12',
+            scheduledMinutes: 60,
+            now: SECOND,
+            student: await studentPricingOn(tx, {
+              orgId: ids.org,
+              classroomId: ids.classroom,
+              enrollmentId,
+              learnerProfileId,
+              billingDate: '2038-01-12',
+            }),
+          });
+          expect(snapshot.payShare).toEqual({ count: 2, index });
+          snapshots.push(snapshot);
+        }
+        return {
+          families: snapshots.map((row) => row.familySubtotalMinor),
+          tutor: snapshots.map((row) => row.tutorPayMinor),
+        };
+      };
+      // Priced by the academy's margin of 500: it goes on each student's share of the pay.
+      expect(await priceAll()).toEqual({ families: [2500, 2500], tutor: [2000, 2000] });
+      // A family price for the class is what each family pays, however the pay is split.
+      await tx.$executeRaw`insert into public.tutoring_pricing_settings
+          (org_id, classroom_id, kind, currency, effective_from, amount)
+        values (${ids.org}::uuid, ${ids.classroom}::uuid, 'classroom_family_price', 'USD', '2037-12-01', 4500)`;
+      expect(await priceAll()).toEqual({ families: [4500, 4500], tutor: [2000, 2000] });
+    }));
+
   it('tells staff what cancelling a booked session means, and holds them to it', () =>
     inRollback(async (service, tx, ids, scoped) => {
       await fundLesson(tx, ids, FIRST);
@@ -2384,6 +2493,36 @@ async function completion(
   `;
 }
 
+/** A second student in the class, billed to the other family. */
+async function addClassmate(tx: Prisma.TransactionClient, ids: Fixture) {
+  const second = {
+    learnerAccount: randomUUID(),
+    learner: randomUUID(),
+    hold: randomUUID(),
+    enrollment: randomUUID(),
+    family: ids.otherFamily,
+  };
+  await tx.$executeRaw`update public.learning_spaces set kind = 'small_group' where id = ${ids.classroom}::uuid`;
+  await tx.$executeRaw`insert into public.accounts (id, org_id) values (${second.learnerAccount}::uuid, ${ids.org}::uuid)`;
+  await tx.$executeRaw`insert into public.profiles (id, org_id, account_id, kind)
+    values (${second.learner}::uuid, ${ids.org}::uuid, ${second.learnerAccount}::uuid, 'child')`;
+  await tx.$executeRaw`insert into public.booking_holds (id, org_id, operation_key, billing_family_id, learner_profile_id, tutor_profile_id,
+      subject_id, offering_id, payment_option, first_purchase, weekday, tutor_local_time, tutor_timezone, currency, quote_version, quote,
+      status, expires_at, resolved_at, created_by_kind, created_by_account_id)
+    select ${second.hold}::uuid, org_id, 'hold-2', ${second.family}::uuid, ${second.learner}::uuid, tutor_profile_id,
+      subject_id, offering_id, payment_option, first_purchase, weekday, tutor_local_time, tutor_timezone, currency, quote_version, quote,
+      status, expires_at, resolved_at, created_by_kind, created_by_account_id
+      from public.booking_holds where id = ${ids.hold}::uuid`;
+  await tx.$executeRaw`insert into public.tutoring_enrollments (id, org_id, hold_id, billing_family_id, learner_profile_id, tutor_profile_id,
+      subject_id, offering_id, payment_option, first_purchase, billing_start_date, policy_snapshot, quote, confirmed_by_kind,
+      confirmation_method, classroom_id, provisioning_status, provisioned_at, billing_currency, created_at)
+    select ${second.enrollment}::uuid, org_id, ${second.hold}::uuid, ${second.family}::uuid, ${second.learner}::uuid, tutor_profile_id,
+      subject_id, offering_id, payment_option, first_purchase, billing_start_date, policy_snapshot, quote, confirmed_by_kind,
+      confirmation_method, classroom_id, provisioning_status, provisioned_at, billing_currency, created_at + interval '1 second'
+      from public.tutoring_enrollments where id = ${ids.enrollment}::uuid`;
+  return second;
+}
+
 async function seed(tx: Prisma.TransactionClient) {
   const ids = {
     org: randomUUID(),
@@ -2430,6 +2569,8 @@ async function seed(tx: Prisma.TransactionClient) {
     lateCancellationBillable: true,
   };
   await tx.$executeRaw`insert into public.orgs (id, name, slug) values (${ids.org}::uuid, 'Lesson charge spec', ${'lesson-charge-spec-' + ids.org})`;
+  await tx.$executeRaw`insert into public.org_add_ons (org_id, add_on, enabled)
+    values (${ids.org}::uuid, 'lesson_self_service', true)`;
   await tx.$executeRaw`insert into public.families (id, org_id, display_name) values (${ids.family}::uuid, ${ids.org}::uuid, 'Family'), (${ids.otherFamily}::uuid, ${ids.org}::uuid, 'Other family')`;
   await tx.$executeRaw`insert into public.accounts (id, org_id) values (${ids.staff}::uuid, ${ids.org}::uuid), (${ids.tutorAccount}::uuid, ${ids.org}::uuid), (${ids.learnerAccount}::uuid, ${ids.org}::uuid), (${ids.otherTutorAccount}::uuid, ${ids.org}::uuid)`;
   await tx.$executeRaw`insert into public.profiles (id, org_id, account_id, kind) values

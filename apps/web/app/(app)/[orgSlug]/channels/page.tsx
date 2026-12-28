@@ -9,6 +9,7 @@ import {
   joinChannelAction,
   leaveChannelAction,
 } from '@iconicedu/web/app/actions/messages';
+import { requireOrgAddOn } from '@iconicedu/web/lib/admin/org-access.server';
 import { getChannelDirectory } from '@iconicedu/web/lib/channels/channel-directory';
 import { ChannelDirectory } from './channel-directory';
 
@@ -19,6 +20,8 @@ export const metadata: Metadata = {
 
 export default async function Page({ params }: { params: Promise<{ orgSlug: string }> }) {
   const { orgSlug } = await params;
+  // Browsing channels is part of the Community channels add-on (ADR-042 §8).
+  await requireOrgAddOn(orgSlug, 'community_channels');
   const { supabase, account } = await getDashboardAccountContext(orgSlug);
   const { profileResponse } = await getDashboardProfileContext(supabase, account.id);
   const profileId = profileResponse.data?.id ?? null;

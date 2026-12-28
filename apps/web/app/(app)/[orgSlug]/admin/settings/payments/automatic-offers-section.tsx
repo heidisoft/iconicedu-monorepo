@@ -137,9 +137,10 @@ export function marginShares(data: BillingSettingsOverviewVM) {
     if (margin.marginUnit === 'percentage') {
       share = (margin.amount * 10_000) / (10_000 + margin.amount);
     } else {
-      const rate = current.find(
-        (row) => row.kind === 'subject_rate' && row.subjectId === subject.id,
-      );
+      const rate =
+        current.find(
+          (row) => row.kind === 'subject_rate' && row.subjectId === subject.id,
+        ) ?? current.find((row) => row.kind === 'organization_rate');
       if (!rate || rate.amount + margin.amount === 0) return [];
       share = (margin.amount * 10_000) / (rate.amount + margin.amount);
     }

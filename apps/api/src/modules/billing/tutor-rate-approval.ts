@@ -127,7 +127,6 @@ export async function approveTutorRateWithAudit(
           input.orgId,
           input.settingId,
           classroomId,
-          pending.currency,
           change,
         );
       }

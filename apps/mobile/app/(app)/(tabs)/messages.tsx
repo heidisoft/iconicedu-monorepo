@@ -34,7 +34,7 @@ import Animated, {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FamilyContactsCard } from '@/components/home/family-contacts-card';
+import { FamilyContactRows } from '@/components/home/family-contacts-card';
 import {
   BookOpenCheck,
   MessageSquare,
@@ -386,7 +386,6 @@ function makeStyles(C: AppColors) {
       flexGrow: 1,
       paddingBottom: 16,
     },
-    contactCard: { paddingHorizontal: 12, paddingBottom: 12 },
     listSearch: {
       height: SEARCH_HIDE_OFFSET + SEARCH_RESTING_GAP,
       paddingHorizontal: 12,
@@ -1725,7 +1724,7 @@ export default function MessagesScreen() {
     visibleData.length === 0 ||
     visibleData.every((row) => '_type' in row && row._type === 'section-header');
   // Archiving is the channels.archive permission, which the API checks too.
-  const { can } = useOrgPermissions();
+  const { can, hasAddOn } = useOrgPermissions();
   const canArchive = can('channels.archive');
 
   // ── Tile actions (swipe, long-press, "More") ─────────────────────────────
@@ -2168,11 +2167,13 @@ export default function MessagesScreen() {
                     }
                   />
                 </View>
-                {/* A parent's contact, first in Messages (ADR-029); nothing when there is none. */}
-                {profileKind === 'guardian' && orgId && myProfileId ? (
-                  <View style={s.contactCard}>
-                    <FamilyContactsCard orgId={orgId} profileId={myProfileId} />
-                  </View>
+                {/* A parent's contact, pinned to the top of All only (ADR-042 §8). */}
+                {activeTab === 'all' &&
+                !searchQuery.trim() &&
+                profileKind === 'guardian' &&
+                orgId &&
+                myProfileId ? (
+                  <FamilyContactRows orgId={orgId} profileId={myProfileId} />
                 ) : null}
               </>
             }
@@ -2202,17 +2203,19 @@ export default function MessagesScreen() {
             ListFooterComponent={
               activeTab === 'all' ? (
                 <View>
-                  <TouchableOpacity
-                    style={s.browseChannels}
-                    onPress={() => router.push('/channels-browse')}
-                    accessibilityRole="button"
-                    accessibilityLabel="Browse channels"
-                  >
-                    <Compass size={18} color={colors.textMuted} />
-                    <Text style={[s.browseChannelsText, { color: colors.textMuted }]}>
-                      Browse channels
-                    </Text>
-                  </TouchableOpacity>
+                  {hasAddOn('community_channels') ? (
+                    <TouchableOpacity
+                      style={s.browseChannels}
+                      onPress={() => router.push('/channels-browse')}
+                      accessibilityRole="button"
+                      accessibilityLabel="Browse channels"
+                    >
+                      <Compass size={18} color={colors.textMuted} />
+                      <Text style={[s.browseChannelsText, { color: colors.textMuted }]}>
+                        Browse channels
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
                   <TouchableOpacity
                     style={s.browseChannels}
                     onPress={() => router.push('/support')}

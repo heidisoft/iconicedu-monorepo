@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import type { ExtraLessonOptionsVM } from '@iconicedu/shared-types';
 
+import { formatLessonMoment } from '@iconicedu/web/lib/lessons/lesson-format';
 import { ExtraLessonDialog, extraLessonBookedText } from './extra-lesson-dialog';
 
 const classroom = {
@@ -59,7 +60,9 @@ it('shows free times and what the lesson does for the monthly saving, then books
   ).toBeInTheDocument();
   const book = screen.getByRole('button', { name: 'Book this time' });
   expect(book).toBeDisabled();
-  await userEvent.click(screen.getAllByRole('button', { pressed: false })[0]!);
+  await userEvent.click(
+    screen.getByRole('button', { name: formatLessonMoment(options.options[0]!.startAt) }),
+  );
   await userEvent.click(book);
   expect(
     (client as { bookExtraLesson: ReturnType<typeof vi.fn> }).bookExtraLesson,

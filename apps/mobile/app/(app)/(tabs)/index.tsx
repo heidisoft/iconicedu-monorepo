@@ -44,6 +44,7 @@ import { Card, IconButton, SiteLogo } from '@iconicedu/ui-native';
 import { useAuth } from '@/providers/auth-provider';
 import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
+import { useLessonChanges } from '@/components/lessons/lesson-changes';
 import { useUpcomingSessions } from '@/hooks/use-upcoming-sessions';
 import { useCompletedSessions } from '@/hooks/use-completed-sessions';
 import { useFamilyLinks } from '@/hooks/use-family-links';
@@ -518,6 +519,7 @@ export default function HomeScreen() {
   const orgId = (account as Record<string, unknown> | undefined)?.org_id as
     | string
     | undefined;
+  const lessonChanges = useLessonChanges(orgId ?? '', !isViewingAsChild);
   const primaryRole = (account as Record<string, unknown> | undefined)?.primary_role as
     | string
     | null
@@ -1260,6 +1262,7 @@ export default function HomeScreen() {
                     session={session}
                     pressTarget="messages"
                     titleVariant="message-list"
+                    onOpenMenu={lessonChanges.menuFor(session)}
                   />
                 ))}
               </View>
@@ -1296,6 +1299,7 @@ export default function HomeScreen() {
                     session={session}
                     pressTarget="messages"
                     titleVariant="message-list"
+                    onOpenMenu={lessonChanges.menuFor(session)}
                   />
                 ))}
               </View>
@@ -1331,6 +1335,7 @@ export default function HomeScreen() {
                   pressTarget="messages"
                   titleVariant="message-list"
                   showJoinButton={false}
+                  onOpenMenu={lessonChanges.menuFor(session)}
                 />
               ))}
             </View>
@@ -1481,6 +1486,7 @@ export default function HomeScreen() {
           }}
         />
       )}
+      {lessonChanges.sheets}
     </SafeAreaView>
   );
 }

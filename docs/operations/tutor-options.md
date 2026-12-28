@@ -75,8 +75,10 @@ lessons for <tutor> in Maths", with the tutor's account attached to the entry.
 
 When an option is off, the API refuses that action for that lesson, and the lesson menu leaves out
 **Reschedule** or **Cancel** and says the academy handles it, so the tutor knows to message them.
-Families are not affected: their own move and cancel rules are unchanged. The mobile app has no tutor
-move or cancel screen yet, so nothing changes there.
+Families are not affected: their own move and cancel rules are unchanged. Mobile tutors
+reschedule and cancel from a session's ⋯ menu, which follows the same options. The **Self-service
+lesson changes** add-on is above these options: while it is off for tutors, no tutor may do either
+([Organization Add-ons](org-add-ons.md)).
 
 ## Checking It
 

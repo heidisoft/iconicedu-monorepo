@@ -3,7 +3,7 @@ import { BookOpen, Coins, Globe, Palette, Percent, Receipt, Scale } from 'lucide
 export const BILLING_SECTIONS = [
   { id: 'billing', label: 'Billing rules', icon: Scale },
   { id: 'offerings', label: 'Class offering', icon: BookOpen },
-  { id: 'rates', label: 'Family pricing', icon: Coins },
+  { id: 'rates', label: 'Rates and pricing', icon: Coins },
   { id: 'discounts', label: 'Discounts', icon: Percent },
   { id: 'tax', label: 'Tax', icon: Receipt },
   { id: 'currencies', label: 'Currencies', icon: Globe },

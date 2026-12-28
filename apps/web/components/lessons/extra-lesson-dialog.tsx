@@ -20,7 +20,7 @@ import {
   formatMinor,
   type familyBillingApi,
 } from '@iconicedu/web/lib/billing/family-billing.api';
-import { formatLessonTime, groupByDay } from '@iconicedu/web/lib/lessons/lesson-format';
+import { LessonTimePicker } from '@iconicedu/web/components/lessons/day-times';
 import { useLessonTimeZone } from '@iconicedu/web/components/lessons/lesson-timezone';
 
 type FamilyBillingApi = ReturnType<typeof familyBillingApi>;
@@ -105,7 +105,6 @@ export function ExtraLessonDialog({
     .filter(Boolean)
     .join(' · ');
   const data = loaded.kind === 'ready' ? loaded.data : null;
-  const days = data ? groupByDay(data.options, new Date(), timeZone) : [];
 
   return (
     <Dialog open onOpenChange={(next) => !saving && onOpenChange(next)}>
@@ -135,32 +134,18 @@ export function ExtraLessonDialog({
             No free times in the next four weeks.
           </p>
         ) : (
-          <div className="flex max-h-80 flex-col gap-4 overflow-y-auto">
+          <div className="flex flex-col gap-4">
             {data.monthlyOffer ? (
               <p className="rounded-xl bg-success/10 px-4 py-3 text-sm">
                 {OFFER_COPY.extraLessonMonthly(data.monthlyOffer)}
               </p>
             ) : null}
-            {days.map((day) => (
-              <div key={day.key} className="flex flex-col gap-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {day.label}
-                </p>
-                <div className="flex flex-wrap gap-2" role="group" aria-label={day.label}>
-                  {day.items.map((option) => (
-                    <Button
-                      key={option.startAt}
-                      size="sm"
-                      variant={selected === option.startAt ? 'default' : 'outline'}
-                      aria-pressed={selected === option.startAt}
-                      onClick={() => setSelected(option.startAt)}
-                    >
-                      {formatLessonTime(option.startAt, timeZone)}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            ))}
+            <LessonTimePicker
+              times={data.options}
+              timeZone={timeZone}
+              selected={selected}
+              onSelect={setSelected}
+            />
           </div>
         )}
         {error ? (

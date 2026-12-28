@@ -18,6 +18,11 @@ import {
 } from '../../../test/existing-classroom.db-fixture';
 import { BillingPricingService } from './billing-pricing.service';
 
+// Staff who set prices (ADR-040 §3); the real check reads the auth service.
+beforeEach(() =>
+  jest.spyOn(BillingPricingService.prototype, 'seesFamilyPrices').mockResolvedValue(true),
+);
+
 jest.mock('@iconicedu/api/modules/billing/require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
 }));
@@ -84,7 +89,9 @@ describeDb("a classroom's billing on its admin page (database)", () => {
       expect(view).toMatchObject({
         classroomId: ids.classroom,
         priceable: true,
-        enrollment: null,
+        group: false,
+        baseMinutes: 60,
+        students: [{ learnerProfileId: ids.learner, enrollment: null }],
         tutor: { profileId: ids.tutor, name: 'Ana' },
         rateCurrency: 'USD',
         billingCurrency: 'USD',
@@ -94,18 +101,13 @@ describeDb("a classroom's billing on its admin page (database)", () => {
     }));
 
   it('shows an agreed classroom rate and its audited change, with who made it', () =>
-    inRollback(async (pricing, tx, ids) => {
-      await pricing.publishClassroomOverride('staff-auth', ids.org, ids.classroom, {
-        kind: 'classroom_rate',
-        currency: 'USD',
-        amount: 5200,
+    inRollback(async (pricing, _tx, ids) => {
+      await pricing.publishClassroomPrices('staff-auth', ids.org, ids.classroom, {
+        tutorPay: { currency: 'USD', amountMinor: 5200 },
+        familyPrice: { currency: 'USD', amountMinor: 6500 },
         effectiveFrom: TODAY,
         reason: 'Exam preparation',
-        tutorAgreement: 'Agreed by email',
       });
-      // ADR-035: an existing classroom price still shows; new ones can't be set.
-      await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, classroom_id, kind, currency, effective_from, amount)
-        values (${ids.org}::uuid, ${ids.classroom}::uuid, 'classroom_family_price', 'USD', ${TODAY}::date, 6500)`;
 
       const view = await pricing.getClassroomBilling(
         'staff-auth',
@@ -117,15 +119,71 @@ describeDb("a classroom's billing on its admin page (database)", () => {
         academyRate: { amountMinor: 5200, effectiveFrom: TODAY },
         familyPrice: { current: { amountMinor: 6500 } },
       });
-      expect(view.history).toEqual([
+      expect(view.students[0]?.hourlyPrice).toMatchObject({
+        familyMinor: 6500,
+        source: 'classroom_family_price',
+      });
+      expect(view.history).toHaveLength(2);
+      expect(view.history).toContainEqual(
         expect.objectContaining({
           kind: 'classroom_rate',
           amountMinor: 5200,
-          tutorAgreement: 'Agreed by email',
+          tutorAgreement: 'Exam preparation',
           actorName: 'Sam Staff',
           reason: 'Exam preparation',
+          learnerName: null,
         }),
-      ]);
+      );
+    }));
+
+  it('shows a rate saved for later as the next one, not as nothing saved (ADR-042 §1)', () =>
+    inRollback(async (pricing, _tx, ids) => {
+      await pricing.publishClassroomPrices('staff-auth', ids.org, ids.classroom, {
+        tutorPay: { currency: 'USD', amountMinor: 5200 },
+        effectiveFrom: `${YEAR}-02-01`,
+        reason: 'From February',
+      });
+      const rates = await pricing.listTutorRates(
+        'staff-auth',
+        ids.org,
+        ids.tutor,
+        undefined,
+        TODAY,
+      );
+      expect(rates.classrooms[0]).toMatchObject({
+        academyRate: null,
+        academyUpcomingRate: { amountMinor: 5200, effectiveFrom: `${YEAR}-02-01` },
+      });
+    }));
+
+  it('pays a tutor the academy default where neither they nor the subject has a rate (ADR-042 §3)', () =>
+    inRollback(async (pricing, tx, ids) => {
+      await tx.$executeRaw`delete from public.tutoring_pricing_settings
+        where org_id = ${ids.org}::uuid and kind in ('subject_rate', 'tutor_rate')`;
+      await tx.$executeRaw`insert into public.educator_profile_subjects (org_id, profile_id, subject)
+        values (${ids.org}::uuid, ${ids.tutor}::uuid, 'Algebra')`;
+      const publish = (currency: string, amount: number) =>
+        pricing.publishDefault('staff-auth', ids.org, {
+          kind: 'organization_rate',
+          currency,
+          amount,
+          effectiveFrom: TODAY,
+          reason: 'Academy default',
+        });
+      await publish('USD', 3000);
+      await publish('GBP', 2400);
+      await publish('USD', 3100);
+      const { subjects } = await pricing.listTutorRates(
+        'staff-auth',
+        ids.org,
+        ids.tutor,
+        undefined,
+        TODAY,
+      );
+      expect(subjects[0]).toMatchObject({
+        defaultRate: { amountMinor: 3100 },
+        defaultRateSource: 'academy',
+      });
     }));
 
   it('does not show another organization its classroom', () =>

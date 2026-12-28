@@ -68,6 +68,75 @@ export type AdminFamilyActionsVM = {
   archive: boolean;
 };
 
+/** What a person is in a family. */
+export type FamilyPersonRole = 'guardian' | 'child';
+
+/** A person's details as the family page edits them (ADR-042 §8). */
+export type AdminFamilyPersonVM = {
+  accountId: UUID;
+  role: FamilyPersonRole;
+  displayName: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phoneE164: string | null;
+  /** A child's grade; null for a guardian or when it isn't set. */
+  gradeLevel: string | null;
+  /** They sign in with their email, so it can change but not be removed. */
+  signsIn: boolean;
+};
+
+/** A class one of the family's children is in. */
+export type AdminFamilyClassVM = {
+  classroomId: UUID;
+  title: string;
+  learnerName: string;
+  /** Null when this family doesn't pay for it through monthly billing. */
+  billingStatus: 'active' | 'paused' | 'withdrawn' | null;
+  archived: boolean;
+};
+
+/**
+ * `PATCH /admin/users/:orgId/families/:familyId/people/:accountId`. A field left out
+ * stays as it is.
+ */
+export type AdminFamilyPersonUpdatePayload = {
+  displayName?: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  email?: string | null;
+  phoneE164?: string | null;
+  gradeLevel?: string;
+};
+
+/**
+ * `POST /admin/users/:orgId/families/:familyId/people`: adds people who are already in
+ * the academy. A new guardian is linked to every child, and a new child to every
+ * guardian. A family with nobody in it needs both.
+ */
+export type AdminFamilyAddPeoplePayload = {
+  guardianId?: UUID;
+  childId?: UUID;
+  relation: FamilyRelationVM;
+};
+
+/**
+ * `PUT /admin/users/:orgId/families/:familyId/links`: how a guardian and a child of the
+ * family are related; null when that guardian doesn't look after that child.
+ */
+export type AdminFamilyLinkPayload = {
+  guardianId: UUID;
+  childId: UUID;
+  relation: FamilyRelationVM | null;
+};
+
+/** The answer to a change to a family's people. */
+export type AdminFamilyPeopleResult = {
+  familyId: UUID;
+  /** False when nothing needed to change. */
+  changed: boolean;
+};
+
 /** Which families `GET /admin/users/:orgId/families` lists. */
 export type AdminFamilyStatus = 'active' | 'archived';
 
@@ -106,4 +175,10 @@ export type AdminFamilyDetailVM = AdminFamilyRowVM & {
   links: AdminFamilyLinkVM[];
   /** Null unless the reader holds `billing.view` on this family. */
   billing: AdminFamilyBillingSummaryVM | null;
+  /**
+   * Its people's details to edit; null when the reader may not, or while the family is
+   * archived.
+   */
+  people: AdminFamilyPersonVM[] | null;
+  classes: AdminFamilyClassVM[];
 };

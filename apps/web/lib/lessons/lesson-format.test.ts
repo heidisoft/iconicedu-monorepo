@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatLessonDay, formatLessonTime, groupByDay } from './lesson-format';
+import { formatLessonDay, formatLessonTime } from './lesson-format';
 
 describe('lesson format', () => {
   const now = new Date(2027, 0, 10, 9);
@@ -12,18 +12,6 @@ describe('lesson format', () => {
     expect(formatLessonDay(new Date(2027, 0, 14, 15).toISOString(), now)).not.toMatch(
       /Today|Tomorrow/,
     );
-  });
-
-  it('groups lessons by local day, in order', () => {
-    const at = (day: number, hour: number) => ({
-      startAt: new Date(2027, 0, day, hour).toISOString(),
-    });
-    const groups = groupByDay([at(12, 15), at(11, 16), at(11, 9)], now);
-    expect(groups.map((group) => [group.label, group.items.length])).toEqual([
-      ['Tomorrow', 2],
-      [formatLessonDay(at(12, 15).startAt, now), 1],
-    ]);
-    expect(groups[0]!.items[0]).toEqual(at(11, 9));
   });
 });
 
@@ -43,13 +31,6 @@ describe('lesson format in the viewer’s timezone', () => {
     const evening = '2026-12-17T04:00:00.000Z';
     expect(formatLessonDay(evening, now, 'America/Los_Angeles')).toBe('Today');
     expect(formatLessonDay(evening, now, 'Asia/Tokyo')).toBe('Tomorrow');
-    expect(
-      groupByDay(
-        [{ startAt: evening }, { startAt: lesson }],
-        now,
-        'America/Los_Angeles',
-      ).map((group) => group.label),
-    ).toEqual(['Today', 'Tomorrow']);
   });
 
   it('falls back to the browser for an unknown timezone', () => {

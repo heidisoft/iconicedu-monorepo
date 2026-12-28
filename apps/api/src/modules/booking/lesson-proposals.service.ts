@@ -239,7 +239,9 @@ export class LessonProposalsService implements OnModuleInit {
     );
     const used = await this.weekUse(this.prisma, context, now);
     return {
-      unavailable: planned.unavailable,
+      // `option` already refused a group class.
+      unavailable:
+        planned.unavailable === 'group_class' ? 'not_allowed' : planned.unavailable,
       durationMinutes: planned.weekly?.durationMinutes ?? 0,
       settings,
       options: planned.options.map((option) => ({
@@ -1152,7 +1154,8 @@ export class LessonProposalsService implements OnModuleInit {
       subjectId: context.subjectId,
     };
     return {
-      allowed: resolveTutorOption(rows, 'extra_lessons', target, now).enabled,
+      allowed:
+        !context.shared && resolveTutorOption(rows, 'extra_lessons', target, now).enabled,
       settings: resolveExtraLessonsSettings(rows, target, now),
     };
   }

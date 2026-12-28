@@ -486,6 +486,8 @@ export class ExtraLessonsService {
       timezone: null,
     });
     if (context.status !== 'active') return none('not_active');
+    // A lesson added for one student would bill the others too (ADR-042 §4).
+    if (context.shared) return none('group_class');
     const weekly = await readWeeklySchedule(db, context);
     if (!weekly || weekly.durationMinutes <= 0) return none('not_active');
     const hours = await readTutorWeeklyHours(db, context);

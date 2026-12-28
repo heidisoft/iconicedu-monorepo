@@ -1,8 +1,12 @@
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
 import { getLocalDate, isValidTimezone } from '@iconicedu/utils';
 import { expandRecurringEvents } from '@iconicedu/live-sessions-core';
-import type { TutoringPaymentOption } from '@iconicedu/shared-types';
+import {
+  LESSON_CHANGE_COPY,
+  type LessonChangeRole,
+  type TutoringPaymentOption,
+} from '@iconicedu/shared-types';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import {
   findOccurrenceByKey,
@@ -38,7 +42,15 @@ export interface ClassroomContext {
   policySnapshot: Record<string, unknown>;
   billingAccountId: string | null;
   scheduleIds: string[];
+  /** The class is held for several students, so one of them being away leaves the calendar alone (ADR-042 §4). */
+  group: boolean;
+  /** Another student is in the class: one family or tutor can't move everyone's lesson. */
+  shared: boolean;
+  /** Who changes this class's lessons, per role, when it isn't them: null when they may (ADR-042 §5). */
+  lessonChangeLock: Record<LessonChangeRole, LessonChangeLock | null>;
 }
+
+export type LessonChangeLock = 'group_class' | 'academy';
 
 export async function readClassroomContext(
   db: Db,
@@ -48,7 +60,11 @@ export async function readClassroomContext(
 ): Promise<ClassroomContext> {
   const [row] = await db.$queryRaw<
     Array<
-      Omit<ClassroomContext, 'timezone' | 'scheduleIds'> & { timezone: string | null }
+      Omit<ClassroomContext, 'timezone' | 'scheduleIds' | 'lessonChangeLock'> & {
+        timezone: string | null;
+        familiesOff: boolean;
+        tutorsOff: boolean;
+      }
     >
   >`
     select enrollment.id as "enrollmentId", enrollment.org_id as "orgId", enrollment.status,
@@ -59,7 +75,11 @@ export async function readClassroomContext(
            enrollment.billing_family_id as "familyId", enrollment.payment_option as booked,
            enrollment.billing_currency as currency, hold.currency as "bookedCurrency",
            enrollment.policy_snapshot ->> 'billingTimezone' as timezone,
-           enrollment.policy_snapshot as "policySnapshot", account.id as "billingAccountId"
+           enrollment.policy_snapshot as "policySnapshot", account.id as "billingAccountId",
+           (space.kind <> 'one_on_one' or classmates.billed) as "group",
+           (classmates.billed or classmates.enrolled) as shared,
+           not public.lesson_self_service_for(enrollment.org_id, 'families') as "familiesOff",
+           not public.lesson_self_service_for(enrollment.org_id, 'tutors') as "tutorsOff"
       from public.tutoring_enrollments enrollment
       join public.booking_holds hold
         on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
@@ -69,6 +89,23 @@ export async function readClassroomContext(
         on account.org_id = enrollment.org_id
        and account.family_id = enrollment.billing_family_id
        and account.currency = enrollment.billing_currency
+      cross join lateral (
+        select exists (
+                 select 1 from public.tutoring_enrollments other
+                  where other.org_id = enrollment.org_id
+                    and other.classroom_id = enrollment.classroom_id
+                    and other.learner_profile_id <> enrollment.learner_profile_id
+                    and other.status in ('active', 'paused')) as billed,
+               exists (
+                 select 1 from public.learning_space_participants participant
+                   join public.profiles profile
+                     on profile.org_id = participant.org_id and profile.id = participant.profile_id
+                  where participant.org_id = enrollment.org_id
+                    and participant.learning_space_id = enrollment.classroom_id
+                    and participant.deleted_at is null and profile.deleted_at is null
+                    and profile.kind = 'child'
+                    and profile.id <> enrollment.learner_profile_id) as enrolled
+      ) classmates
      where enrollment.org_id = ${orgId}::uuid and enrollment.id = ${enrollmentId}::uuid
        and (${familyId ?? null}::uuid is null or enrollment.billing_family_id = ${familyId ?? null}::uuid)
        and enrollment.classroom_id is not null
@@ -80,11 +117,58 @@ export async function readClassroomContext(
        and source_learning_space_id = ${row.classroomId}::uuid
      order by start_at
   `;
+  const { familiesOff, tutorsOff, ...rest } = row;
+  const lock = (off: boolean): LessonChangeLock | null =>
+    row.shared ? 'group_class' : off ? 'academy' : null;
   return {
-    ...row,
+    ...rest,
     timezone: row.timezone ?? 'UTC',
     scheduleIds: schedules.map((schedule) => schedule.id),
+    lessonChangeLock: { family: lock(familiesOff), tutor: lock(tutorsOff) },
   };
+}
+
+/** Refuses a family or tutor changing a lesson themselves when the academy does it. */
+export function requireLessonSelfService(
+  context: Pick<ClassroomContext, 'lessonChangeLock'>,
+  role: LessonChangeRole,
+) {
+  const lock = context.lessonChangeLock[role];
+  if (lock)
+    throw new ForbiddenException({
+      code: `lesson_changes_${lock}`,
+      message:
+        lock === 'group_class'
+          ? LESSON_CHANGE_COPY.groupClass
+          : LESSON_CHANGE_COPY.academyHandles(false, false),
+    });
+}
+
+/** The other students' bookings of the same class; staff changes reach them too (ADR-042 §4). */
+export async function readClassmateContexts(
+  db: Db,
+  context: Pick<ClassroomContext, 'orgId' | 'classroomId' | 'enrollmentId' | 'group'>,
+): Promise<ClassroomContext[]> {
+  if (!context.group) return [];
+  const others = await db.$queryRaw<Array<{ id: string }>>`
+    select id from public.tutoring_enrollments
+     where org_id = ${context.orgId}::uuid and classroom_id = ${context.classroomId}::uuid
+       and id <> ${context.enrollmentId}::uuid and status in ('active', 'paused')
+     order by created_at, id
+  `;
+  const contexts: ClassroomContext[] = [];
+  for (const { id } of others)
+    contexts.push(await readClassroomContext(db, context.orgId, id));
+  return contexts;
+}
+
+/** A classmate's own operation key for a change staff made once for the class. */
+export function classmateKey(
+  operationKey: string,
+  booking: Pick<ClassroomContext, 'enrollmentId'>,
+) {
+  // The database keeps keys to 200 characters.
+  return `${operationKey.slice(0, 160)}:${booking.enrollmentId}`;
 }
 
 /** The local calendar date of an instant in the billing timezone. */

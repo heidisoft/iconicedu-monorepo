@@ -57,8 +57,10 @@ import {
 } from './enrollment-change-plan';
 import { introductoryGuarantee, introductoryLessonKeys } from './introductory-guarantee';
 import {
+  classmateKey,
   findOccupancyConflicts,
   localDateOf,
+  readClassmateContexts,
   readClassroomContext,
   readReservationsFrom,
   type ClassroomContext,
@@ -68,6 +70,7 @@ import {
   billingAction,
   recordBillingAudit,
 } from '@iconicedu/api/modules/audit/billing-audit';
+import { studentPricingOn } from '@iconicedu/api/modules/billing/class-pay-share';
 
 type Tx = Prisma.TransactionClient;
 
@@ -76,6 +79,16 @@ const DAY_MS = 24 * 60 * 60_000;
 const GUARANTEE_REASON = 'Not a fit after the introductory lesson';
 /** How far ahead a preview lists lessons for open-ended changes. */
 const PREVIEW_WEEKS = 8;
+
+/** Changes to one student's place, not to the class they share. */
+const AWAY_KINDS: ReadonlySet<EnrollmentChangeKind> = new Set([
+  'pause',
+  'resume',
+  'withdrawal',
+]);
+
+const changesWholeClass = (kind: EnrollmentChangeKind) =>
+  kind === 'tutor' || kind === 'time' || kind === 'subject';
 
 interface PricingBasis {
   pricedAt: Date;
@@ -134,7 +147,8 @@ export class EnrollmentChangesService {
     input: EnrollmentChangeInput,
   ): Promise<EnrollmentChangePreviewVM> {
     await requireBillingStaff(authUserId, orgId, 'billing.view');
-    return (await this.plan(this.prisma, orgId, enrollmentId, input)).preview;
+    return (await this.planClass(this.prisma, orgId, enrollmentId, input)).planned
+      .preview;
   }
 
   async apply(
@@ -191,13 +205,20 @@ export class EnrollmentChangesService {
     /** Extra facts to keep with the change; its row is append-only. */
     facts: Record<string, unknown> = {},
   ) {
-    // One change at a time per classroom; refusals read what is current.
+    // One change at a time per classroom; refusals read what is current. A change to
+    // the whole class locks every student's booking, in one order.
     await tx.$queryRaw`
       select id from public.tutoring_enrollments
-       where org_id = ${orgId}::uuid and id = ${enrollmentId}::uuid for update
+       where org_id = ${orgId}::uuid
+         and (id = ${enrollmentId}::uuid
+              or (${changesWholeClass(input.kind)}
+                  and status in ('active', 'paused')
+                  and classroom_id = (select classroom_id from public.tutoring_enrollments
+                                       where org_id = ${orgId}::uuid and id = ${enrollmentId}::uuid)))
+       order by id for update
     `;
-    const planned = await this.plan(tx, orgId, enrollmentId, input);
-    const { preview, context } = planned;
+    const { planned, classmates } = await this.planClass(tx, orgId, enrollmentId, input);
+    const { preview } = planned;
     if (preview.refusal)
       throw new ConflictException({
         code: preview.refusal,
@@ -205,6 +226,30 @@ export class EnrollmentChangesService {
         conflicts: preview.conflicts,
       });
     await this.applySchedule(tx, accessToken, planned, input);
+    // The class is on one calendar: its students share the change made above.
+    for (const classmate of classmates) {
+      classmate.replacements = planned.replacements;
+      await this.record(
+        tx,
+        classmate,
+        { ...input, operationKey: classmateKey(input.operationKey, classmate.context) },
+        actor,
+        { classChangeKey: input.operationKey },
+      );
+    }
+    return this.record(tx, planned, input, actor, facts);
+  }
+
+  /** Moves one booking's credit, records its change and tells its family. */
+  private async record(
+    tx: Tx,
+    planned: PlannedChange,
+    input: ApplyEnrollmentChangePayload,
+    actor: ChangeActor,
+    facts: Record<string, unknown>,
+  ) {
+    const { preview, context } = planned;
+    const { orgId, enrollmentId } = context;
     const moved = await this.applyCredit(tx, planned, input, actor);
     const change = await tx.tutoringEnrollmentChange.create({
       data: {
@@ -602,11 +647,51 @@ export class EnrollmentChangesService {
 
   // ─── Planning ─────────────────────────────────────────────────────────────
 
+  /**
+   * One booking's change with its classmates' (ADR-042 §4): a new tutor, time or
+   * subject is the whole class's, so each student's booking is planned, and one that
+   * can't change stops them all. Pausing, leaving and paying are one student's own.
+   */
+  private async planClass(
+    db: Tx | PrismaService,
+    orgId: string,
+    enrollmentId: string,
+    input: EnrollmentChangeInput,
+  ): Promise<{ planned: PlannedChange; classmates: PlannedChange[] }> {
+    const planned = await this.plan(db, orgId, enrollmentId, input);
+    if (planned.preview.refusal === 'schedule_conflict' || !planned.preview.refusal) {
+      const classmates: PlannedChange[] = [];
+      if (changesWholeClass(input.kind))
+        for (const { enrollmentId: id } of await readClassmateContexts(
+          db,
+          planned.context,
+        )) {
+          const classmate = await this.plan(db, orgId, id, input, { asClassmate: true });
+          // Already the tutor or subject on that date: nothing to record for them.
+          if (classmate.preview.refusal !== 'no_change') classmates.push(classmate);
+        }
+      const { preview } = planned;
+      if (classmates.length) preview.students = classmates.length + 1;
+      for (const { preview: other } of classmates) {
+        preview.refusal ??= other.refusal;
+        preview.conflicts = [
+          ...preview.conflicts,
+          ...other.conflicts.filter(
+            (conflict) => !preview.conflicts.some((c) => c.startAt === conflict.startAt),
+          ),
+        ];
+      }
+      return { planned, classmates };
+    }
+    return { planned, classmates: [] };
+  }
+
   private async plan(
     db: Tx | PrismaService,
     orgId: string,
     enrollmentId: string,
     input: EnrollmentChangeInput,
+    options: { asClassmate?: boolean } = {},
   ): Promise<PlannedChange> {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom))
       throw new BadRequestException('Give the effective date as YYYY-MM-DD.');
@@ -649,7 +734,8 @@ export class EnrollmentChangesService {
     let refusal = enrollmentChangeRefusal({
       change: input,
       today,
-      status: context.status,
+      // A paused student stays in the class, so the class's change reaches them too.
+      status: options.asClassmate ? 'active' : context.status,
       current,
       eligibleFamilyIds,
       newStartLocalDate,
@@ -716,7 +802,10 @@ export class EnrollmentChangesService {
     let conflicts: Array<{ startAt: string; endAt: string }> = [];
     if (
       !refusal &&
-      (input.kind === 'tutor' || input.kind === 'time' || input.kind === 'resume')
+      (input.kind === 'tutor' ||
+        input.kind === 'time' ||
+        // A group class went on while they were away: its lessons are already there.
+        (input.kind === 'resume' && !context.group))
     ) {
       const proposed = (input.kind === 'time' ? replacements : affected).map(
         (lesson) => ({
@@ -778,6 +867,13 @@ export class EnrollmentChangesService {
               billingDate,
               scheduledMinutes: minutes,
               now: this.now(),
+              student: await studentPricingOn(db, {
+                orgId,
+                classroomId: context.classroomId,
+                enrollmentId,
+                learnerProfileId: context.learnerProfileId,
+                billingDate,
+              }),
             }).then((result) =>
               // A currency change shows what the family pays, as booking quotes do.
               input.kind === 'billing_currency'
@@ -857,7 +953,8 @@ export class EnrollmentChangesService {
         lessons,
         releasedCreditMinor,
         refundableCreditMinor,
-        slotReleasedOn: input.kind === 'withdrawal' ? input.effectiveFrom : null,
+        slotReleasedOn:
+          input.kind === 'withdrawal' && !context.group ? input.effectiveFrom : null,
         conflicts,
         refusal,
         history: db === this.prisma ? await this.history(orgId, enrollmentId) : [],
@@ -902,6 +999,9 @@ export class EnrollmentChangesService {
   ) {
     const { context, affected } = planned;
     const reason = input.reason.trim();
+    // A group class goes on for the others while one student is away or has left
+    // (ADR-042 §4); their billing stops by date.
+    if (context.group && AWAY_KINDS.has(input.kind)) return;
     switch (input.kind) {
       case 'tutor':
       case 'time': {

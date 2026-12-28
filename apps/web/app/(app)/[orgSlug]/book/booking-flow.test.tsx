@@ -423,7 +423,7 @@ describe('BookingFlow', () => {
       expect.objectContaining({ subjectId: 'algebra', tutorProfileId: undefined }),
     );
     expect(
-      await screen.findByRole('grid', { name: 'Available weekly times in UTC' }),
+      await screen.findByRole('button', { name: /^Choose Tuesday at 5:00 PM/ }),
     ).toBeTruthy();
   });
 
@@ -452,22 +452,12 @@ describe('BookingFlow', () => {
     );
     await selectSubject('Algebra');
 
-    const grid = await screen.findByRole('grid', {
-      name: 'Available weekly times in UTC',
-    });
-    expect(within(grid).getByRole('columnheader', { name: /Mon Jan 4/ })).toBeTruthy();
-    expect(within(grid).getByRole('columnheader', { name: /Tue Jan 5/ })).toBeTruthy();
-    expect(
-      within(grid).getByRole('rowheader', {
-        name: 'Evening (1 time)',
-      }),
-    ).toBeTruthy();
-    expect(within(grid).queryByRole('rowheader', { name: /Morning/ })).toBeNull();
-    expect(within(grid).queryByRole('rowheader', { name: /Afternoon/ })).toBeNull();
-    expect(within(grid).queryByRole('rowheader', { name: /Other times/ })).toBeNull();
-    expect(within(grid).queryByRole('columnheader', { name: 'Time' })).toBeNull();
-    expect(within(grid).queryByRole('rowheader', { name: '5:00 PM' })).toBeNull();
-    const availableTime = within(grid).getByRole('button', {
+    const evening = await screen.findByRole('group', { name: 'Tue, Jan 5, evening' });
+    expect(screen.getByRole('button', { name: 'Tue, Jan 5, 1 time' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Mon, Jan 4, no times' })).toBeDisabled();
+    expect(screen.queryByText('Morning')).toBeNull();
+    expect(screen.queryByText('Afternoon')).toBeNull();
+    const availableTime = within(evening).getByRole('button', {
       name: /^Choose Tuesday at 5:00 PM/,
     });
     expect(availableTime).toHaveTextContent('5:00 PM');
@@ -482,55 +472,12 @@ describe('BookingFlow', () => {
     );
   });
 
-  it('opens the first 7 days with times when these are empty, and says so', async () => {
-    const searchSlots = vi
-      .fn()
-      .mockImplementationOnce(async (query: { weekStart: string }) => ({
-        status: 'ready',
-        weekStart: query.weekStart,
-        displayTimezone: 'UTC',
-        slots: [],
-        nextTutorCursor: null,
-      }))
-      .mockImplementation(async (query: { weekStart: string }) => ({
-        status: 'ready',
-        weekStart: query.weekStart,
-        displayTimezone: 'UTC',
-        slots: [slot],
-        nextTutorCursor: null,
-      }));
-    render(
-      <BookingFlow
-        orgId="org-1"
-        orgSlug="iconic"
-        api={fakeApi({ searchSlots })}
-        timezone="UTC"
-      />,
-    );
-
-    await selectSubject('Algebra');
-
-    expect(
-      await screen.findByRole('grid', { name: 'Available weekly times in UTC' }),
-    ).toBeTruthy();
-    const thisWeek = searchSlots.mock.calls[0]![0].weekStart;
-    const nextWeek = searchSlots.mock.calls[1]![0].weekStart;
-    expect(nextWeek).toBe(addWeeks(thisWeek, 1));
-    expect(searchSlots).toHaveBeenLastCalledWith(
-      expect.objectContaining({ weekStart: nextWeek }),
-    );
-    expect(screen.getByRole('status')).toHaveTextContent(
-      /Nothing was open .* – .*, so here are the first 7 days with times/,
-    );
-    expect(screen.queryByText('No open times in these 7 days.')).toBeNull();
-  });
-
-  it('shows the 7 days from today, with today as the first column', async () => {
+  it('offers a class request when these 7 days are empty, with the next opening (ADR-042 §7)', async () => {
     const searchSlots = vi.fn(async (query: { weekStart: string }) => ({
       status: 'ready',
       weekStart: query.weekStart,
       displayTimezone: 'UTC',
-      slots: [slot],
+      slots: searchSlots.mock.calls.length === 1 ? [] : [slot],
       nextTutorCursor: null,
     }));
     render(
@@ -542,21 +489,91 @@ describe('BookingFlow', () => {
       />,
     );
     await selectSubject('Algebra');
-    const grid = await screen.findByRole('grid', {
-      name: 'Available weekly times in UTC',
-    });
+
+    expect(
+      await screen.findByRole('button', { name: 'Request this class' }),
+    ).toBeTruthy();
+    expect(screen.getByText(/No open times in these 7 days\./)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Choose / })).toBeNull();
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Next opening/ }));
+    expect(
+      await screen.findByRole('button', { name: /^Choose Tuesday at 5:00 PM/ }),
+    ).toBeTruthy();
+    expect(searchSlots).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        weekStart: addWeeks(searchSlots.mock.calls[0]![0].weekStart, 1),
+      }),
+    );
+  });
+
+  it('reads every tutor before calling the 7 days empty', async () => {
+    const searchSlots = vi.fn(
+      async (query: { weekStart: string; afterTutorProfileId?: string }) => ({
+        status: 'ready',
+        weekStart: query.weekStart,
+        displayTimezone: 'UTC',
+        slots: query.afterTutorProfileId ? [slot] : [],
+        nextTutorCursor: query.afterTutorProfileId ? null : 'tutor-0',
+      }),
+    );
+    render(
+      <BookingFlow
+        orgId="org-1"
+        orgSlug="iconic"
+        api={fakeApi({ searchSlots } as unknown as Partial<Api>)}
+        timezone="UTC"
+      />,
+    );
+    await selectSubject('Algebra');
+    expect(
+      await screen.findByRole('button', { name: /^Choose Tuesday at 5:00 PM/ }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Request this class' })).toBeNull();
+    expect(searchSlots).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the 7 days from today, and shows a day’s times when it is chosen', async () => {
+    const keys = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
     const today = new Date();
+    const later = new Date(today.getTime() + 2 * 86_400_000);
+    const searchSlots = vi.fn(async (query: { weekStart: string }) => ({
+      status: 'ready',
+      weekStart: query.weekStart,
+      displayTimezone: 'UTC',
+      slots: [
+        { ...slot, displayWeekday: keys[today.getUTCDay()], displayLocalTime: '17:00' },
+        { ...slot, displayWeekday: keys[later.getUTCDay()], displayLocalTime: '09:00' },
+      ],
+      nextTutorCursor: null,
+    }));
+    render(
+      <BookingFlow
+        orgId="org-1"
+        orgSlug="iconic"
+        api={fakeApi({ searchSlots } as unknown as Partial<Api>)}
+        timezone="UTC"
+      />,
+    );
+    await selectSubject('Algebra');
+    const strip = await screen.findByRole('group', { name: 'Day' });
+    const days = within(strip).getAllByRole('button');
+    expect(days).toHaveLength(7);
+    expect(days[0]).toHaveAccessibleName('Today, 1 time');
     expect(searchSlots.mock.calls[0]![0].weekStart).toBe(
       today.toISOString().slice(0, 10),
     );
-    const firstColumn = within(grid).getAllByRole('columnheader')[0]!;
-    expect(firstColumn).toHaveTextContent(
-      today.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
-    );
     expect(screen.getByText(/^Next 7 days · /)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /at 5:00 PM/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /at 9:00 AM/ })).toBeNull();
+
+    await userEvent.click(days[2]!);
+
+    expect(screen.getByRole('button', { name: /at 9:00 AM/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /at 5:00 PM/ })).toBeNull();
   });
 
-  it('offers the next opening when the family moves to an empty week', async () => {
+  it('moves 7 days at a time, never before today', async () => {
     const searchSlots = vi.fn(async (query: { weekStart: string }) => ({
       status: 'ready',
       weekStart: query.weekStart,
@@ -574,76 +591,15 @@ describe('BookingFlow', () => {
       />,
     );
     await selectSubject('Algebra');
-    // The search starts today, so there is nothing earlier to show.
     expect(await screen.findByRole('button', { name: 'Previous 7 days' })).toBeDisabled();
 
     await userEvent.click(screen.getByRole('button', { name: 'Next 7 days' }));
 
-    expect(await screen.findByText('No open times in these 7 days.')).toBeTruthy();
-    expect(await screen.findByText(/No openings in the next few months/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Previous 7 days' })).toBeEnabled();
-  });
-
-  it('lists times day by day on a phone instead of the week grid', async () => {
-    const width = window.innerWidth;
-    window.innerWidth = 390;
-    try {
-      render(
-        <BookingFlow orgId="org-1" orgSlug="iconic" api={fakeApi()} timezone="UTC" />,
-      );
-      await selectSubject('Algebra');
-      const days = await screen.findByRole('list', {
-        name: 'Available weekly times in UTC',
-      });
-      expect(screen.queryByRole('grid')).toBeNull();
-      expect(within(days).getByText('Tue')).toBeTruthy();
-      expect(
-        within(days).getByRole('button', { name: /^Choose Tuesday at 5:00 PM/ }),
-      ).toHaveTextContent('5:00 PM');
-    } finally {
-      window.innerWidth = width;
-    }
-  });
-
-  it('keeps late-night times one click away when daytime times exist', async () => {
-    const lateSlot: WeeklySlotVM = {
-      ...slot,
-      displayWeekday: 'WE',
-      displayLocalTime: '02:30',
-      quoteVersion: 'l'.repeat(64),
-    };
-    render(
-      <BookingFlow
-        orgId="org-1"
-        orgSlug="iconic"
-        api={fakeApi({
-          searchSlots: vi.fn().mockResolvedValue({
-            status: 'ready',
-            weekStart: '2027-01-04',
-            displayTimezone: 'UTC',
-            slots: [slot, lateSlot],
-            nextTutorCursor: null,
-          }),
-        })}
-        timezone="UTC"
-      />,
+    expect(await screen.findByText(/No open times in these 7 days\./)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Request this class' })).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Previous 7 days' })).toBeEnabled(),
     );
-    await selectSubject('Algebra');
-    const grid = await screen.findByRole('grid', {
-      name: 'Available weekly times in UTC',
-    });
-    expect(within(grid).queryByRole('button', { name: /^Choose Wednesday/ })).toBeNull();
-
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Show late-night times (1)' }),
-    );
-
-    expect(
-      within(grid).getByRole('rowheader', { name: 'Late night (1 time)' }),
-    ).toBeTruthy();
-    expect(
-      within(grid).getByRole('button', { name: /^Choose Wednesday at 2:30 AM/ }),
-    ).toBeTruthy();
   });
 
   it('places tutor-local availability in the correct day and time for the user', async () => {
@@ -657,14 +613,6 @@ describe('BookingFlow', () => {
       recurrenceWeekday: 'WE',
       recurrenceLocalTime: '02:30',
       recurrenceTimezone: 'America/New_York',
-      lessons: [
-        {
-          startAt: '2027-01-06T07:30:00.000Z',
-          endAt: '2027-01-06T08:30:00.000Z',
-          billingDate: '2027-01-06',
-          priceMinor: 4500,
-        },
-      ],
     };
     const api = fakeApi({
       searchSlots: vi.fn().mockResolvedValue({
@@ -694,12 +642,10 @@ describe('BookingFlow', () => {
         exact: false,
       }),
     ).toBeTruthy();
-    const choice = await screen.findByRole('button', {
+    const lateNight = screen.getByRole('group', { name: 'Wed, Jan 6, late night' });
+    const choice = within(lateNight).getByRole('button', {
       name: /^Choose Wednesday at 2:30 AM/,
     });
-    const row = choice.closest('[role="row"]');
-    expect(row).not.toBeNull();
-    expect(within(row!).getAllByRole('gridcell')[2]).toContainElement(choice);
     expect(choice).toHaveTextContent('2:30 AM');
     expect(choice).not.toHaveTextContent('11:30 PM');
   });
@@ -1526,7 +1472,7 @@ describe('BookingFlow', () => {
     );
   });
 
-  it('offers a request when no tutor has an opening for months', async () => {
+  it('requests the class from an empty 7 days, and goes back to its times', async () => {
     const searchSlots = vi.fn(async (query: { weekStart: string }) => ({
       status: 'ready',
       weekStart: query.weekStart,
@@ -1549,7 +1495,7 @@ describe('BookingFlow', () => {
     expect(screen.getByText(/No Algebra tutor has an opening/)).toBeTruthy();
     // Going back keeps the subject and its times.
     await userEvent.click(screen.getByRole('button', { name: 'Back to times' }));
-    expect(screen.getByText('No open times in these 7 days.')).toBeTruthy();
+    expect(screen.getByText(/No open times in these 7 days\./)).toBeTruthy();
   });
 });
 

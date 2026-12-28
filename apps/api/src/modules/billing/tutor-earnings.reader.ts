@@ -19,6 +19,8 @@ import {
 import { resolvePayTiming } from './tutor-pay.repository';
 import { payOn, type PayModels } from './tutor-pay-fx';
 import { familyPricingForBooked } from './family-currency';
+import { isAwayOn, studentPricingOn } from './class-pay-share';
+import { readEnrollmentChanges } from './lesson-change-terms';
 
 type Reader = Pick<
   PrismaClient,
@@ -517,6 +519,11 @@ async function readOpenOccurrences(
        and occurrence_key >= ${scope.from}::date - interval '2 days'
        and occurrence_key < ${scope.to}::date + interval '2 days'
   `;
+  const changes = await readEnrollmentChanges(
+    prisma,
+    scope.orgId,
+    enrollments.map((row) => row.id),
+  );
   const stateOf = new Map(
     states.map((row) => [lessonKey(row.enrollmentId, row.occurrenceKey), row.status]),
   );
@@ -545,6 +552,8 @@ async function readOpenOccurrences(
       );
       if (!billingDate || billingDate < scope.from || billingDate >= scope.to) continue;
       if (billingDate < enrollment.billingStartDate.toISOString().slice(0, 10)) continue;
+      // ADR-042: a group class goes on while one student is away; nothing is earned for them.
+      if (isAwayOn(changes.get(enrollment.id) ?? [], billingDate)) continue;
       const minutes = Math.round(
         (occurrence.endAt.getTime() - occurrence.startAt.getTime()) / 60_000,
       );
@@ -582,6 +591,13 @@ async function readOpenOccurrences(
           billingDate,
           scheduledMinutes: minutes,
           now: scope.now,
+          student: await studentPricingOn(prisma, {
+            orgId: scope.orgId,
+            classroomId: enrollment.classroomId,
+            enrollmentId: enrollment.id,
+            learnerProfileId: enrollment.learnerProfileId,
+            billingDate,
+          }),
         });
         estimatedPayMinor = snapshot.tutorPayMinor;
         estimatedFamilyPriceMinor = snapshot.familySubtotalMinor;

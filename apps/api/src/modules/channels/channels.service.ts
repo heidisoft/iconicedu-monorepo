@@ -1697,27 +1697,14 @@ export class ChannelsService {
     }
     const supabase = createSupabaseServiceClient();
     const acting = await resolveActingProfile({ supabase, authUserId, ...input });
+    // ADR-042 §8: browsing channels is part of the Community channels add-on.
+    if (!(await addOnEnabled(input.orgId, 'community_channels', supabase))) return [];
     const { data, error } = await supabase.rpc('channel_directory', {
       p_org_id: input.orgId,
       p_profile_id: acting.profile.id,
     });
     if (error) throw new InternalServerErrorException(error.message);
-    let rows = (data ?? []) as Array<Record<string, unknown>>;
-    // ADR-040 §8: communities can't be found while the add-on is off.
-    if (
-      rows.length &&
-      !(await addOnEnabled(input.orgId, 'community_channels', supabase))
-    ) {
-      const { data: communities, error: communityError } = await supabase
-        .from('channels')
-        .select('id')
-        .eq('org_id', input.orgId)
-        .eq('purpose', 'community')
-        .returns<Array<{ id: string }>>();
-      if (communityError) throw new InternalServerErrorException(communityError.message);
-      const hidden = new Set((communities ?? []).map(({ id }) => id));
-      rows = rows.filter((row) => !hidden.has(String(row.channel_id)));
-    }
+    const rows = (data ?? []) as Array<Record<string, unknown>>;
     return rows.map((row) => ({
       channelId: String(row.channel_id),
       topic: String(row.topic ?? ''),

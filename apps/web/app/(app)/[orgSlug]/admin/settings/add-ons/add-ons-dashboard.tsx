@@ -2,7 +2,11 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
-import type { OrgAddOnKey, OrgAddOnsVM } from '@iconicedu/shared-types';
+import type {
+  OrgAddOnKey,
+  OrgAddOnsVM,
+  SetOrgAddOnPayload,
+} from '@iconicedu/shared-types';
 import { Switch } from '@iconicedu/ui-web';
 
 import { AdminFormStatus } from '@iconicedu/web/components/admin/admin-form';
@@ -27,7 +31,7 @@ export function AddOnsDashboard({
   orgId: string;
   initial: OrgAddOnsVM;
   /** Test seam. */
-  save?: (addOn: OrgAddOnKey, enabled: boolean) => Promise<OrgAddOnsVM>;
+  save?: (addOn: OrgAddOnKey, input: SetOrgAddOnPayload) => Promise<OrgAddOnsVM>;
 }) {
   const router = useRouter();
   const [view, setView] = React.useState(initial);
@@ -35,22 +39,25 @@ export function AddOnsDashboard({
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
 
-  const toggle = async (addOn: OrgAddOnKey, enabled: boolean) => {
+  const toggle = async (
+    addOn: OrgAddOnKey,
+    input: SetOrgAddOnPayload,
+    changed: { label: string; on: boolean },
+  ) => {
     setError(null);
     setNotice(null);
     setPending(addOn);
     try {
       const next = await (save
-        ? save(addOn, enabled)
+        ? save(addOn, input)
         : orgAddOnsApi.set(
             createApiClient(createSupabaseBrowserClient()),
             orgId,
             addOn,
-            enabled,
+            input,
           ));
       setView(next);
-      const label = next.addOns.find((item) => item.key === addOn)?.label ?? 'Add-on';
-      setNotice(`${label} ${enabled ? 'switched on' : 'switched off'}.`);
+      setNotice(`${changed.label} ${changed.on ? 'switched on' : 'switched off'}.`);
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save. Try again.');
@@ -73,24 +80,55 @@ export function AddOnsDashboard({
         {view.addOns.map((addOn) => {
           const id = `add-on-${addOn.key}`;
           return (
-            <AdminSettingsRow
-              key={addOn.key}
-              id={id}
-              label={addOn.label}
-              hint={addOn.description}
-            >
-              <div className="flex items-center gap-3 sm:justify-end">
-                <span className="text-sm text-muted-foreground">
-                  {addOn.enabled ? 'On' : 'Off'}
-                </span>
-                <Switch
-                  id={id}
-                  checked={addOn.enabled}
-                  disabled={!view.canManage || pending !== null}
-                  onCheckedChange={(checked) => void toggle(addOn.key, checked)}
-                />
-              </div>
-            </AdminSettingsRow>
+            <React.Fragment key={addOn.key}>
+              <AdminSettingsRow id={id} label={addOn.label} hint={addOn.description}>
+                <div className="flex items-center gap-3 sm:justify-end">
+                  <span className="text-sm text-muted-foreground">
+                    {addOn.enabled ? 'On' : 'Off'}
+                  </span>
+                  <Switch
+                    id={id}
+                    checked={addOn.enabled}
+                    disabled={!view.canManage || pending !== null}
+                    onCheckedChange={(checked) =>
+                      void toggle(
+                        addOn.key,
+                        { enabled: checked },
+                        { label: addOn.label, on: checked },
+                      )
+                    }
+                  />
+                </div>
+              </AdminSettingsRow>
+              {addOn.enabled
+                ? addOn.options?.map((option) => (
+                    <AdminSettingsRow
+                      key={option.key}
+                      id={`${id}-${option.key}`}
+                      label={`${addOn.label}: ${option.label}`}
+                      hint={option.description}
+                    >
+                      <div className="flex items-center gap-3 sm:justify-end">
+                        <span className="text-sm text-muted-foreground">
+                          {option.enabled ? 'On' : 'Off'}
+                        </span>
+                        <Switch
+                          id={`${id}-${option.key}`}
+                          checked={option.enabled}
+                          disabled={!view.canManage || pending !== null}
+                          onCheckedChange={(checked) =>
+                            void toggle(
+                              addOn.key,
+                              { enabled: true, options: { [option.key]: checked } },
+                              { label: `${addOn.label}: ${option.label}`, on: checked },
+                            )
+                          }
+                        />
+                      </div>
+                    </AdminSettingsRow>
+                  ))
+                : null}
+            </React.Fragment>
           );
         })}
       </AdminSettingsCard>

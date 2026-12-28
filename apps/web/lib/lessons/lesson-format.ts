@@ -63,24 +63,3 @@ export function lessonInstant(date: string, time: string, timeZone?: string | nu
   // Clocks going forward skip an hour: that time isn't on this day.
   return iso && getLocalTime(iso, zoneOf(timeZone)) === time ? iso : null;
 }
-
-/** Items in order, grouped by their day in the display timezone. */
-export function groupByDay<T extends { startAt: string }>(
-  items: T[],
-  now = new Date(),
-  timeZone?: string | null,
-) {
-  const groups: Array<{ key: string; label: string; items: T[] }> = [];
-  for (const item of [...items].sort((a, b) => a.startAt.localeCompare(b.startAt))) {
-    const key = dayKey(item.startAt, timeZone);
-    const last = groups[groups.length - 1];
-    if (last?.key === key) last.items.push(item);
-    else
-      groups.push({
-        key,
-        label: formatLessonDay(item.startAt, now, timeZone),
-        items: [item],
-      });
-  }
-  return groups;
-}

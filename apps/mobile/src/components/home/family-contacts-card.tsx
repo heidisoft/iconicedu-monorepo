@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
+import { Pin } from 'lucide-react-native';
 import type { FamilyContactVM } from '@iconicedu/shared-types';
 import { formatCalendarDay } from '@iconicedu/utils';
 import { AskQuestionSheet } from '@/components/home/ask-question-sheet';
@@ -10,6 +11,10 @@ import { useOpenSupport } from '@/hooks/use-open-support';
 import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { ensureDirectMessageChannelForProfiles } from '@/lib/api/channel/queries';
 import { fetchMyContacts } from '@/lib/api/staff-assignments';
+import {
+  MESSAGE_TITLE_FONT_SIZE,
+  MESSAGE_TITLE_FONT_WEIGHT,
+} from '@/lib/message-title-typography';
 import { useTheme } from '@/providers/theme-provider';
 
 /** Who a parent can ask (ADR-029). Nothing at all when there is nobody to show. */
@@ -95,14 +100,12 @@ export function FamilyContactButton({
   );
 }
 
-function FamilyContacts({ orgId, profileId }: FamilyContactsCardProps) {
+/** Messages a contact, or asks through support where direct messages aren't allowed. */
+function useMessageContact({ orgId, profileId }: FamilyContactsCardProps) {
   const router = useRouter();
-  const { colors } = useTheme();
   const openSupport = useOpenSupport(orgId);
   const [opening, setOpening] = useState(false);
   const [asking, setAsking] = useState<FamilyContactVM | null>(null);
-  const contacts = useFamilyContacts(orgId, profileId);
-  if (!contacts.length) return null;
 
   const message = async (contact: FamilyContactVM) => {
     if (contact.messaging !== 'direct') {
@@ -137,6 +140,103 @@ function FamilyContacts({ orgId, profileId }: FamilyContactsCardProps) {
     }
   };
 
+  const sheet = (
+    <AskQuestionSheet
+      orgId={orgId}
+      contact={asking}
+      onClose={() => setAsking(null)}
+      onOpenConversation={openSupport ?? undefined}
+    />
+  );
+  return { message, opening, sheet };
+}
+
+const looksAfter = (contact: FamilyContactVM) =>
+  `Looks after ${[
+    ...(contact.forFamily ? ['your family'] : []),
+    ...contact.classrooms,
+  ].join(', ')}`;
+
+const awayText = (contact: FamilyContactVM) =>
+  contact.awayUntil
+    ? [
+        `Away until ${formatCalendarDay(contact.awayUntil)}.`,
+        contact.coverName ? `${contact.coverName} is covering.` : null,
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : null;
+
+/**
+ * ADR-042 §8: the parent's contacts as rows like a direct message, for the top of
+ * Messages. Nothing when there is nobody to show.
+ */
+export function FamilyContactRows(props: FamilyContactsCardProps) {
+  const { colors } = useTheme();
+  const contacts = useFamilyContacts(props.orgId, props.profileId);
+  const { message, opening, sheet } = useMessageContact(props);
+  if (!contacts.length) return null;
+  return (
+    <View>
+      {contacts.map((contact) => {
+        const initial = (
+          <View style={[styles.rowAvatar, { backgroundColor: colors.tealBg }]}>
+            <Text style={[styles.rowInitial, { color: colors.teal }]}>
+              {contact.displayName.slice(0, 1).toUpperCase()}
+            </Text>
+          </View>
+        );
+        return (
+          <Pressable
+            key={contact.profileId}
+            accessibilityRole="button"
+            accessibilityLabel={`${
+              contact.messaging === 'direct' ? 'Message' : 'Ask'
+            } ${contact.displayName}, your contact`}
+            accessibilityState={{ disabled: opening }}
+            disabled={opening}
+            onPress={() => void message(contact)}
+            style={({ pressed }) => [
+              styles.dmRow,
+              pressed && { backgroundColor: colors.inputBg },
+            ]}
+          >
+            {contact.avatarUrl ? (
+              <AvatarImage
+                uri={contact.avatarUrl}
+                fallback={initial}
+                style={styles.rowAvatar}
+              />
+            ) : (
+              initial
+            )}
+            <View style={styles.rowContent}>
+              <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>
+                {contact.displayName}
+              </Text>
+              <Text
+                style={[styles.rowPreview, { color: colors.textMuted }]}
+                numberOfLines={1}
+              >
+                {awayText(contact) ?? looksAfter(contact)}
+              </Text>
+            </View>
+            <Pin size={14} color={colors.textMuted} />
+          </Pressable>
+        );
+      })}
+      <View style={[styles.rowLine, { backgroundColor: colors.border }]} />
+      {sheet}
+    </View>
+  );
+}
+
+function FamilyContacts(props: FamilyContactsCardProps) {
+  const { colors } = useTheme();
+  const contacts = useFamilyContacts(props.orgId, props.profileId);
+  const { message, opening, sheet } = useMessageContact(props);
+  if (!contacts.length) return null;
+
   const muted = [styles.detail, { color: colors.textMuted }];
   return (
     <View
@@ -169,22 +269,8 @@ function FamilyContacts({ orgId, profileId }: FamilyContactsCardProps) {
               <Text style={[styles.name, { color: colors.text }]}>
                 {contact.displayName}
               </Text>
-              <Text style={muted}>
-                {`Looks after ${[
-                  ...(contact.forFamily ? ['your family'] : []),
-                  ...contact.classrooms,
-                ].join(', ')}`}
-              </Text>
-              {contact.awayUntil ? (
-                <Text style={muted}>
-                  {[
-                    `Away until ${formatCalendarDay(contact.awayUntil)}.`,
-                    contact.coverName ? `${contact.coverName} is covering.` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                </Text>
-              ) : null}
+              <Text style={muted}>{looksAfter(contact)}</Text>
+              {contact.awayUntil ? <Text style={muted}>{awayText(contact)}</Text> : null}
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityLabel={
@@ -205,17 +291,38 @@ function FamilyContacts({ orgId, profileId }: FamilyContactsCardProps) {
           </View>
         );
       })}
-      <AskQuestionSheet
-        orgId={orgId}
-        contact={asking}
-        onClose={() => setAsking(null)}
-        onOpenConversation={openSupport ?? undefined}
-      />
+      {sheet}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  // The same sizes as a conversation row in Messages.
+  dmRow: {
+    minHeight: 70,
+    paddingHorizontal: 16,
+    paddingVertical: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  rowAvatar: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowInitial: { fontSize: 18, fontWeight: '700' },
+  rowContent: { flex: 1, minWidth: 0, gap: 3 },
+  rowName: { fontSize: MESSAGE_TITLE_FONT_SIZE, fontWeight: MESSAGE_TITLE_FONT_WEIGHT },
+  rowPreview: { fontSize: 14, lineHeight: 18 },
+  rowLine: {
+    marginLeft: 78,
+    marginRight: 16,
+    marginVertical: 4,
+    height: StyleSheet.hairlineWidth,
+  },
   card: { padding: 16, borderRadius: 16, borderWidth: 1, gap: 14 },
   title: { fontSize: 16, fontWeight: '700' },
   row: { flexDirection: 'row', gap: 12 },

@@ -50,6 +50,8 @@ export interface StaffSessionVM {
 
 export interface StaffSessionBookingVM {
   enrollmentId: string;
+  /** Another student is in the class, so cancelling is for all of them (ADR-042 §4). */
+  group?: boolean;
   /** Cancelling a booked lesson also needs `billing.operate`. */
   canCancel: boolean;
   /** What happens if the family cancelled; null when the viewer can't cancel it. */
@@ -238,8 +240,9 @@ export interface MyLessonVM {
   /** It is where the tutor moved it: the family may pick another time once, or cancel free until it starts. */
   freeAfterTutorMove?: boolean;
   /**
-   * For the tutor: changes the academy hasn't turned on for them (ADR-032), so screens
-   * leave them out instead of offering something the API refuses.
+   * Changes the academy makes instead of this person: a tutor option that is off
+   * (ADR-032), lesson changes switched off for their role, or a group class (ADR-042).
+   * Screens leave them out instead of offering something the API refuses.
    */
   academyHandles?: Array<'move' | 'cancel'>;
 }
@@ -291,6 +294,14 @@ export const LESSON_CHANGE_COPY = {
       : !mayMove
         ? 'Your academy moves these lessons. Message them to change the time.'
         : 'Your academy cancels these lessons. Message them to cancel one.',
+  /** Why one family or tutor can't change a group lesson themselves (ADR-042 §4). */
+  groupClass:
+    'This lesson is for a group, so your academy changes it. Message them to ask.',
+  /** Staff cancelling a lesson of a group class. */
+  staffGroupCancelled:
+    'This cancels the lesson for every student in the class. No family is charged, and any credit set aside for it goes back to them.',
+  staffGroupFamilyCancel:
+    'This lesson is for a group, so cancelling it ends it for every student. If one student can’t come, leave the lesson on and record them as absent.',
   tutorCancelTerms:
     'The family isn’t charged for a lesson you cancel, and any credit set aside for it goes back to them. Everyone in the classroom is told.',
   tutorMoveTerms:
@@ -428,6 +439,8 @@ export interface EnrollmentChangePreviewVM {
   /** When the weekly slot is freed for other families; null when it is kept. */
   slotReleasedOn: string | null;
   conflicts: Array<{ startAt: string; endAt: string }>;
+  /** A new tutor, time or subject for a group class: how many students it changes (ADR-042 §4). */
+  students?: number;
   refusal: EnrollmentChangeRefusal | null;
   history: EnrollmentChangeHistoryVM[];
 }
@@ -471,7 +484,7 @@ export interface LessonAdjustmentsVM {
 /** ADR-025: times a family can book a one-off extra lesson on a weekly class. */
 export interface ExtraLessonOptionsVM {
   /** Why no lesson can be booked; null when `options` lists times. */
-  unavailable: 'not_active' | 'no_tutor_hours' | 'paused' | null;
+  unavailable: 'not_active' | 'no_tutor_hours' | 'paused' | 'group_class' | null;
   durationMinutes: number;
   currency: string;
   paymentOption: 'lesson_credit' | 'pay_after';

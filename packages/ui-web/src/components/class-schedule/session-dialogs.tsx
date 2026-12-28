@@ -542,7 +542,12 @@ function CancelSessionForm({
     if (!loadBooking) return;
     let live = true;
     loadBooking()
-      .then((booking) => live && setState({ kind: 'ready', booking }))
+      .then((booking) => {
+        if (!live) return;
+        setState({ kind: 'ready', booking });
+        // One family can't cancel everyone's lesson (ADR-042 §4).
+        if (booking?.group) setCancelledBy('tutor');
+      })
       .catch(() => live && setState({ kind: 'error' }));
     return () => {
       live = false;
@@ -603,9 +608,11 @@ function CancelSessionForm({
               ? 'Could not check this session. Close this and try again.'
               : blocked
                 ? LESSON_CHANGE_COPY.staffCannotCancel
-                : booking
-                  ? 'This is a booked lesson. Who cancelled decides whether the family is charged.'
-                  : CANCEL_COPY[scope]}
+                : booking?.group
+                  ? 'This is a booked group class.'
+                  : booking
+                    ? 'This is a booked lesson. Who cancelled decides whether the family is charged.'
+                    : CANCEL_COPY[scope]}
         </DialogDescription>
       </DialogHeader>
       {state.kind === 'ready' && !booking && session && canChangeSeries(session) ? (
@@ -619,38 +626,42 @@ function CancelSessionForm({
       ) : null}
       {booking && !blocked ? (
         <div className="space-y-3">
-          <RadioGroup
-            aria-label="Who cancelled?"
-            value={cancelledBy ?? ''}
-            onValueChange={(value) => setCancelledBy(value as LessonCancelledBy)}
-            className="gap-2"
-            disabled={saving}
-          >
-            {(
-              [
-                ['family', 'The family cancelled'],
-                ['tutor', 'The tutor cancelled'],
-              ] as const
-            ).map(([value, label]) => (
-              <div key={value} className="flex items-center gap-2">
-                <RadioGroupItem value={value} id={`cancelled-by-${value}`} />
-                <Label
-                  htmlFor={`cancelled-by-${value}`}
-                  className="cursor-pointer font-normal"
-                >
-                  {label}
-                </Label>
-              </div>
-            ))}
-          </RadioGroup>
+          {booking.group ? null : (
+            <RadioGroup
+              aria-label="Who cancelled?"
+              value={cancelledBy ?? ''}
+              onValueChange={(value) => setCancelledBy(value as LessonCancelledBy)}
+              className="gap-2"
+              disabled={saving}
+            >
+              {(
+                [
+                  ['family', 'The family cancelled'],
+                  ['tutor', 'The tutor cancelled'],
+                ] as const
+              ).map(([value, label]) => (
+                <div key={value} className="flex items-center gap-2">
+                  <RadioGroupItem value={value} id={`cancelled-by-${value}`} />
+                  <Label
+                    htmlFor={`cancelled-by-${value}`}
+                    className="cursor-pointer font-normal"
+                  >
+                    {label}
+                  </Label>
+                </div>
+              ))}
+            </RadioGroup>
+          )}
           {cancelledBy ? (
             <p
               role="status"
               className="rounded-xl bg-muted px-4 py-3 text-sm text-foreground"
             >
-              {cancelledBy === 'tutor' || !booking.familyCancellation
-                ? LESSON_CHANGE_COPY.staffTutorCancelled
-                : LESSON_CHANGE_COPY.staffFamilyCancelled(booking.familyCancellation)}
+              {booking.group
+                ? LESSON_CHANGE_COPY.staffGroupCancelled
+                : cancelledBy === 'tutor' || !booking.familyCancellation
+                  ? LESSON_CHANGE_COPY.staffTutorCancelled
+                  : LESSON_CHANGE_COPY.staffFamilyCancelled(booking.familyCancellation)}
             </p>
           ) : null}
         </div>

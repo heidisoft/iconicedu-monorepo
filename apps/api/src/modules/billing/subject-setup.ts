@@ -73,7 +73,11 @@ export function subjectSetupGaps(
     ['academy_margin', !prices.some((row) => setsMargin(row, subject.id))],
     [
       'default_rate',
-      !prices.some((row) => row.kind === 'subject_rate' && row.subjectId === subject.id),
+      !prices.some(
+        (row) =>
+          (row.kind === 'subject_rate' && row.subjectId === subject.id) ||
+          (row.kind === 'organization_rate' && row.amount > 0),
+      ),
     ],
     ['class_offering', !offering],
     ['meeting_provider', !facts.hasDefaultMeetingProvider],

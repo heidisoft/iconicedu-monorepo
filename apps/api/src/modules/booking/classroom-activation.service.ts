@@ -44,6 +44,8 @@ import { readTutorPay } from '@iconicedu/api/modules/billing/tutor-pay-fx';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 export interface ClassroomActivationInput {
+  /** The student to start; needed when several of the class await billing (ADR-042 §4). */
+  learnerProfileId?: string;
   billingFamilyId: string;
   paymentOption?: TutoringPaymentOption;
   /** YYYY-MM-DD in the billing timezone; lessons before it are never charged. */
@@ -62,10 +64,11 @@ export interface ClassroomActivationInput {
 interface ClassroomRow {
   learningSpaceId: string;
   title: string;
-  kind: string;
   subject: string | null;
   subjectId: string | null;
   learnerProfileIds: string[];
+  /** Students of the class already in billing, counted for the split of the tutor's pay. */
+  billedLearnerIds: string[];
   tutorProfileIds: string[];
   scheduleCount: number;
   lessonMinutes: number | null;
@@ -75,6 +78,8 @@ export interface ClassroomActivationPreview {
   learningSpaceId: string;
   title: string;
   learnerProfileId: string | null;
+  learnerName: string | null;
+  group: boolean;
   tutorProfileId: string | null;
   subjectId: string | null;
   billingFamilyIds: string[];
@@ -89,10 +94,11 @@ export interface ClassroomActivationPreview {
 }
 
 const LIMIT = 500;
+const ALREADY_BILLED = 'This student is already billed monthly in this classroom.';
 
 /**
- * TASK-041 dry run. Lists active classrooms that no booking created and that
- * are not yet enrolled in billing, with the billing family, currency, rate,
+ * TASK-041 dry run. Lists the students of active classrooms who are not yet
+ * enrolled in billing there (one per one-to-one class, each student of a group), with the billing family, currency, rate,
  * payment option and start date each would use, and every issue staff must
  * resolve first. Read-only: it writes nothing and activates nothing.
  */
@@ -135,11 +141,20 @@ export class ClassroomActivationService {
     authUserId: string,
     orgId: string,
     learningSpaceId: string,
-    input: { month?: string; paymentOption?: TutoringPaymentOption },
+    input: {
+      month?: string;
+      paymentOption?: TutoringPaymentOption;
+      learnerProfileId?: string;
+    },
   ) {
     await requireBillingStaff(authUserId, orgId, 'billing.view');
     const now = new Date();
-    const preview = await this.preview(orgId, learningSpaceId, now);
+    const preview = await this.preview(
+      orgId,
+      learningSpaceId,
+      now,
+      input.learnerProfileId,
+    );
     if (!preview.subjectId)
       throw new ConflictException('The classroom has no subject in the catalog.');
     const config = await readBookingConfiguration(this.prisma, {
@@ -195,6 +210,7 @@ export class ClassroomActivationService {
         subjectId: preview.subjectId,
         qualifiedTutorProfileId: preview.tutorProfileId ?? undefined,
         classroomId: learningSpaceId,
+        learnerProfileId: preview.learnerProfileId ?? undefined,
         quotedAt: now,
         baseMinutes: config.offering.baseMinutes,
         lessonMinutes: preview.lessonMinutes ?? config.offering.durationMinutes,
@@ -258,7 +274,12 @@ export class ClassroomActivationService {
     const reason = input.reason.trim();
     if (!reason) throw new BadRequestException('A reason is required');
     const now = new Date();
-    const preview = await this.preview(orgId, learningSpaceId, now);
+    const preview = await this.preview(
+      orgId,
+      learningSpaceId,
+      now,
+      input.learnerProfileId,
+    );
     const blockers = activationBlockers(preview.issues, {
       billingFamilyId: input.billingFamilyId,
       billingFamilyIds: preview.billingFamilyIds,
@@ -319,7 +340,11 @@ export class ClassroomActivationService {
       skippedForClosure: [],
       slotQuoteVersion: 'activation',
       policy,
-      activation: { learningSpaceId, billingStartDate },
+      activation: {
+        learningSpaceId,
+        learnerProfileId: preview.learnerProfileId,
+        billingStartDate,
+      },
     };
     const quoteVersion = createHash('sha256').update(JSON.stringify(quote)).digest('hex');
 
@@ -337,13 +362,17 @@ export class ClassroomActivationService {
            where org_id = ${orgId}::uuid and id = ${learningSpaceId}::uuid for update
         `;
         const existing = await tx.tutoringEnrollment.findFirst({
-          where: { orgId, classroomId: learningSpaceId },
+          where: {
+            orgId,
+            classroomId: learningSpaceId,
+            learnerProfileId: preview.learnerProfileId!,
+          },
           select: { id: true },
         });
         if (existing)
           throw new ConflictException({
             code: 'already_activated',
-            message: 'This classroom is already billed monthly.',
+            message: ALREADY_BILLED,
           });
         if (paymentOption === 'pay_after')
           await this.requirePayer(
@@ -356,7 +385,7 @@ export class ClassroomActivationService {
         const hold = await tx.bookingHold.create({
           data: {
             orgId,
-            operationKey: `activation:${learningSpaceId}`,
+            operationKey: `activation:${learningSpaceId}:${preview.learnerProfileId!}`,
             billingFamilyId: input.billingFamilyId,
             learnerProfileId: preview.learnerProfileId!,
             tutorProfileId: preview.tutorProfileId!,
@@ -437,6 +466,7 @@ export class ClassroomActivationService {
           beforeValues: { learningSpaceId, enrolled: false },
           afterValues: {
             learningSpaceId,
+            learnerProfileId: preview.learnerProfileId,
             billingFamilyId: input.billingFamilyId,
             paymentOption,
             billingStartDate,
@@ -460,7 +490,7 @@ export class ClassroomActivationService {
       if ((error as { code?: string }).code === 'P2002')
         throw new ConflictException({
           code: 'already_activated',
-          message: 'This classroom is already billed monthly.',
+          message: ALREADY_BILLED,
         });
       throw error;
     }
@@ -488,9 +518,18 @@ export class ClassroomActivationService {
       );
   }
 
-  private async preview(orgId: string, learningSpaceId: string, now: Date) {
+  private async preview(
+    orgId: string,
+    learningSpaceId: string,
+    now: Date,
+    learnerProfileId?: string,
+  ) {
     const { previews } = await this.previews(orgId, now, learningSpaceId);
-    const preview = previews[0];
+    if (!learnerProfileId && previews.length > 1)
+      throw new BadRequestException('Choose which student of this class to start.');
+    const preview = learnerProfileId
+      ? previews.find((row) => row.learnerProfileId === learnerProfileId)
+      : previews[0];
     if (!preview)
       throw new NotFoundException('No active classroom awaiting activation was found.');
     return preview;
@@ -498,10 +537,13 @@ export class ClassroomActivationService {
 
   private async previews(orgId: string, now: Date, learningSpaceId?: string) {
     const rows = await this.prisma.$queryRaw<ClassroomRow[]>`
-      select space.id as "learningSpaceId", space.title, space.kind::text as kind,
+      select space.id as "learningSpaceId", space.title,
              space.subject, catalog.id as "subjectId",
              coalesce(array_agg(distinct profile.id) filter (where profile.kind = 'child'), '{}')
                as "learnerProfileIds",
+             array(select enrollment.learner_profile_id from public.tutoring_enrollments enrollment
+                    where enrollment.org_id = space.org_id and enrollment.classroom_id = space.id)
+               as "billedLearnerIds",
              coalesce(array_agg(distinct profile.id) filter (where profile.kind = 'educator'), '{}')
                as "tutorProfileIds",
              (select count(*)::int from public.class_schedules schedule
@@ -526,11 +568,15 @@ export class ClassroomActivationService {
        where space.org_id = ${orgId}::uuid and space.deleted_at is null
          and space.archived_at is null and space.status = 'active'
          and (${learningSpaceId ?? null}::uuid is null or space.id = ${learningSpaceId ?? null}::uuid)
-         and not exists (
-           select 1 from public.tutoring_enrollments enrollment
-            where enrollment.org_id = space.org_id and enrollment.classroom_id = space.id
-         )
        group by space.id, catalog.id
+      -- A class with no student is listed until it has one, unless billing once covered it.
+      having not exists (
+               select 1 from public.tutoring_enrollments enrollment
+                where enrollment.org_id = space.org_id and enrollment.classroom_id = space.id)
+          or count(*) filter (where profile.kind = 'child' and not exists (
+               select 1 from public.tutoring_enrollments enrollment
+                where enrollment.org_id = space.org_id and enrollment.classroom_id = space.id
+                  and enrollment.learner_profile_id = profile.id)) > 0
        order by space.title, space.id
        limit ${LIMIT}
     `;
@@ -551,10 +597,30 @@ export class ClassroomActivationService {
         `
       : [];
 
+    const learnerNames = new Map(
+      learnerIds.length
+        ? (
+            await this.prisma.$queryRaw<Array<{ id: string; name: string | null }>>`
+              select id, display_name as name from public.profiles
+               where org_id = ${orgId}::uuid and id = any(${learnerIds}::uuid[])`
+          ).map((row) => [row.id, row.name] as const)
+        : [],
+    );
+
     const previews: ClassroomActivationPreview[] = [];
-    for (const row of rows) {
-      const learnerProfileId =
-        row.learnerProfileIds.length === 1 ? row.learnerProfileIds[0]! : null;
+    const students = rows.flatMap((row) => {
+      const waiting = row.learnerProfileIds.filter(
+        (id) => !row.billedLearnerIds.includes(id),
+      );
+      const names = waiting.sort((a, b) =>
+        (learnerNames.get(a) ?? '').localeCompare(learnerNames.get(b) ?? ''),
+      );
+      return (names.length ? names : [null]).map((learnerProfileId) => ({
+        row,
+        learnerProfileId,
+      }));
+    });
+    for (const { row, learnerProfileId } of students) {
       const tutorProfileId =
         row.tutorProfileIds.length === 1 ? row.tutorProfileIds[0]! : null;
       const billingFamilyIds = learnerProfileId
@@ -597,6 +663,21 @@ export class ClassroomActivationService {
             subjectId: row.subjectId,
             qualifiedTutorProfileId: tutorProfileId ?? undefined,
             classroomId: row.learningSpaceId,
+            learnerProfileId: learnerProfileId ?? undefined,
+            // The tutor's pay for a class is split with the students already in billing.
+            ...(row.billedLearnerIds.length
+              ? {
+                  payShares: new Map([
+                    [
+                      startDate,
+                      {
+                        count: row.billedLearnerIds.length + 1,
+                        index: row.billedLearnerIds.length,
+                      },
+                    ],
+                  ]),
+                }
+              : {}),
             quotedAt: now,
             baseMinutes: config.offering.baseMinutes,
             lessonMinutes: row.lessonMinutes ?? config.offering.durationMinutes,
@@ -621,8 +702,7 @@ export class ClassroomActivationService {
           };
       }
       const issues = classroomActivationIssues({
-        kind: row.kind,
-        learnerProfileIds: row.learnerProfileIds,
+        learnerProfileId,
         tutorProfileIds: row.tutorProfileIds,
         billingFamilyIds,
         scheduleCount: row.scheduleCount,
@@ -634,6 +714,8 @@ export class ClassroomActivationService {
         learningSpaceId: row.learningSpaceId,
         title: row.title,
         learnerProfileId,
+        learnerName: (learnerProfileId && learnerNames.get(learnerProfileId)) ?? null,
+        group: new Set([...row.learnerProfileIds, ...row.billedLearnerIds]).size > 1,
         tutorProfileId,
         subjectId: row.subjectId,
         billingFamilyIds,

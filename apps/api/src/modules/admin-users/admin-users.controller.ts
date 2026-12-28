@@ -27,6 +27,7 @@ import {
 import { AdminUsersService } from './admin-users.service';
 import { AdminUserDirectoryService } from './admin-user-directory.service';
 import { AdminFamiliesService } from './admin-families.service';
+import { AdminFamilyPeopleService } from './admin-family-people.service';
 import { AdminParticipantsService } from './admin-participants.service';
 import {
   AdminUserLifecycleService,
@@ -43,6 +44,7 @@ export class AdminUsersController {
     private readonly lifecycle: AdminUserLifecycleService,
     private readonly families: AdminFamiliesService,
     private readonly participants: AdminParticipantsService,
+    private readonly familyPeople: AdminFamilyPeopleService,
   ) {}
 
   /** The people an admin may add to a classroom or a channel (ADR-038 phase 4f). */
@@ -99,6 +101,52 @@ export class AdminUsersController {
     @Body() body: unknown,
   ) {
     return this.families.rename(req.user.id, orgId, familyId, body);
+  }
+
+  /** Adds people who are already in the academy to a family (ADR-042 §8). */
+  @Post('families/:familyId/people')
+  @HttpCode(200)
+  addFamilyPeople(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Body() body: unknown,
+  ) {
+    return this.familyPeople.addPeople(req.user.id, orgId, familyId, body);
+  }
+
+  /** Edits a family member's details (ADR-042 §8). */
+  @Patch('families/:familyId/people/:accountId')
+  updateFamilyPerson(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() body: unknown,
+  ) {
+    return this.familyPeople.updatePerson(req.user.id, orgId, familyId, accountId, body);
+  }
+
+  /** Takes a person out of a family and keeps their account (ADR-042 §8). */
+  @Delete('families/:familyId/people/:accountId')
+  removeFamilyPerson(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+  ) {
+    return this.familyPeople.removePerson(req.user.id, orgId, familyId, accountId);
+  }
+
+  /** Sets how a guardian and a child of a family are related (ADR-042 §8). */
+  @Put('families/:familyId/links')
+  setFamilyRelation(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Body() body: unknown,
+  ) {
+    return this.familyPeople.setRelation(req.user.id, orgId, familyId, body);
   }
 
   /** Archives a family, unless it has classes booked or a bill unpaid (ADR-040 §1). */

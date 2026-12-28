@@ -36,6 +36,7 @@ function renderSection() {
       enrollmentId="enrollment-1"
       refreshBilling={refreshBilling}
       s={s}
+      colors={lightColors}
     />,
   );
   return { refreshBilling };
@@ -64,13 +65,14 @@ describe('FamilyExtraLesson', () => {
     await screen.findByText(OFFER_COPY.extraLessonMonthly(OPTIONS.monthlyOffer!));
     expect(fetchOptions).toHaveBeenCalledWith('org-1', 'family-1', 'enrollment-1');
 
-    // Both options are at the same time of day, on consecutive days.
+    // The options are on consecutive days; choose the second day first.
+    fireEvent.press(screen.getAllByRole('button', { name: /, 1 time$/ })[1]);
     const secondTime = new Date(OPTIONS.options[1].startAt).toLocaleTimeString(
       undefined,
       { hour: 'numeric', minute: '2-digit' },
     );
-    fireEvent.press(screen.getAllByText(secondTime)[1]);
-    fireEvent.press(screen.getByText(/^Book /));
+    fireEvent.press(screen.getByText(secondTime));
+    fireEvent.press(screen.getByText(/^Book (?!an extra)/));
 
     await screen.findByText(
       'Extra lesson booked. $45.00 of your credit is set aside for it.',
@@ -106,7 +108,7 @@ describe('FamilyExtraLesson', () => {
       minute: '2-digit',
     });
     fireEvent.press((await screen.findAllByText(firstTime))[0]);
-    fireEvent.press(screen.getByText(/^Book /));
+    fireEvent.press(screen.getByText(/^Book (?!an extra)/));
     await screen.findByText('This time is no longer available. Choose another.');
   });
 });

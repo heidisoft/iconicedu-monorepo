@@ -49,6 +49,8 @@ export interface EnrollmentChangeRecord {
   applyNewRate: boolean;
   /** ADR-035: the new billing currency, for a `billing_currency` change. */
   currency?: string | null;
+  /** When a `pause` ends, YYYY-MM-DD. */
+  resumeOn?: string | null;
   createdAt: Date;
 }
 
@@ -140,7 +142,7 @@ export async function readEnrollmentChanges(
            to_char(effective_from, 'YYYY-MM-DD') as "effectiveFrom",
            tutor_profile_id as "tutorProfileId", subject_id as "subjectId",
            billing_family_id as "billingFamilyId", apply_new_rate as "applyNewRate",
-           currency, created_at as "createdAt"
+           currency, to_char(resume_on, 'YYYY-MM-DD') as "resumeOn", created_at as "createdAt"
       from public.tutoring_enrollment_changes
      where org_id = ${orgId}::uuid and enrollment_id = any(${[...enrollmentIds]}::uuid[])
   `;

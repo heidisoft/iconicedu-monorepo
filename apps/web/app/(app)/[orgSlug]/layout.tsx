@@ -225,6 +225,7 @@ export default async function Layout({
         teachingEnabled={teachingEnabled}
         preferredCurrencyEnabled={preferredCurrencyEnabled}
         familyContacts={familyContacts}
+        browseChannels={hasAddOn(orgAccess, 'community_channels')}
       >
         <AdminMenuProvider value={adminMenu}>
           <MessageReportProvider reportMessage={reportMessageAction}>

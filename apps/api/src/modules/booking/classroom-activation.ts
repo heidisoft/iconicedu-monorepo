@@ -6,8 +6,8 @@ import { getLocalDate } from '@iconicedu/utils';
  * resolve every issue before activation; none is guessed by code.
  */
 export type ClassroomActivationIssue =
-  /** More than one learner or tutor, or a group classroom: booking billing is one-to-one. */
-  | 'group_classroom'
+  /** More than one tutor: a lesson's pay goes to one. */
+  | 'several_tutors'
   | 'no_learner'
   | 'no_tutor'
   /** No family with a billing-permitted guardian for the learner. */
@@ -23,8 +23,8 @@ export type ClassroomActivationIssue =
   | 'no_rate';
 
 export interface ClassroomActivationFacts {
-  kind: string;
-  learnerProfileIds: string[];
+  /** The student being started; a group class is checked once for each (ADR-042 §4). */
+  learnerProfileId: string | null;
   tutorProfileIds: string[];
   billingFamilyIds: string[];
   scheduleCount: number;
@@ -33,20 +33,15 @@ export interface ClassroomActivationFacts {
   priced: boolean;
 }
 
-/** Every issue that blocks activating one classroom, in the order staff fix them. */
+/** Every issue that blocks starting one student's billing in a classroom, in the order staff fix them. */
 export function classroomActivationIssues(
   facts: ClassroomActivationFacts,
 ): ClassroomActivationIssue[] {
   const issues: ClassroomActivationIssue[] = [];
-  if (
-    facts.kind !== 'one_on_one' ||
-    facts.learnerProfileIds.length > 1 ||
-    facts.tutorProfileIds.length > 1
-  )
-    issues.push('group_classroom');
-  if (!facts.learnerProfileIds.length) issues.push('no_learner');
+  if (facts.tutorProfileIds.length > 1) issues.push('several_tutors');
+  if (!facts.learnerProfileId) issues.push('no_learner');
   if (!facts.tutorProfileIds.length) issues.push('no_tutor');
-  if (facts.learnerProfileIds.length === 1) {
+  if (facts.learnerProfileId) {
     if (!facts.billingFamilyIds.length) issues.push('no_billing_family');
     else if (facts.billingFamilyIds.length > 1) issues.push('multiple_billing_families');
   }

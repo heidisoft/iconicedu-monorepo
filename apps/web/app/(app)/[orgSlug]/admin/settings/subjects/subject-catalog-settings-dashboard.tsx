@@ -159,9 +159,14 @@ export function SubjectCatalogSettingsDashboard({
     const inUse = (row: { current: boolean; currency: string }) =>
       row.current && row.currency === billing?.currency;
     return {
-      rate: billing?.pricingDefaults.find(
-        (row) => inUse(row) && row.kind === 'subject_rate' && row.subjectId === subjectId,
-      ),
+      rate:
+        billing?.pricingDefaults.find(
+          (row) =>
+            inUse(row) && row.kind === 'subject_rate' && row.subjectId === subjectId,
+        ) ??
+        billing?.pricingDefaults.find(
+          (row) => inUse(row) && row.kind === 'organization_rate',
+        ),
       range:
         billing?.rateBounds.find((row) => inUse(row) && row.subjectId === subjectId) ??
         billing?.rateBounds.find((row) => inUse(row) && !row.subjectId),

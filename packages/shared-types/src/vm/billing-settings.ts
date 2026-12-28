@@ -100,7 +100,8 @@ export interface PricingDefaultRowVM extends EffectiveRowVM {
    * is what is left after tutor pay. At one level the newer of a margin and a
    * family price wins. `amount` 0 ends a family price.
    */
-  kind:
+  kind: /** ADR-042 §3: a tutor's pay where neither they nor the subject has a rate. */
+    | 'organization_rate'
     | 'subject_rate'
     | 'subject_margin'
     | 'organization_margin'

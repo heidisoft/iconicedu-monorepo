@@ -1,20 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { HandCoins, History, ReceiptText, School } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { HandCoins, History, Users } from 'lucide-react';
 import { rateStartMessage } from '@iconicedu/shared-types';
 import type {
   ClassroomBillingAuditEventVM,
   ClassroomBillingVM,
-  TutorRateVersionVM,
+  ClassroomStudentBillingVM,
 } from '@iconicedu/shared-types';
-import { Badge, Input } from '@iconicedu/ui-web';
-import { AdminField } from '@iconicedu/web/components/admin/admin-form';
+import { Badge } from '@iconicedu/ui-web';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
-import {
-  formatMinor,
-  parseMajorToMinor,
-} from '@iconicedu/web/lib/billing/family-billing.api';
+import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
   tutorRatesAdminApi,
   type TutorRatesAdminApi,
@@ -24,12 +20,13 @@ import {
   ActionStatus,
   useStaffAction,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
+import { RateNotice, RateSection } from '@iconicedu/web/components/rates/rate-list';
 import {
-  RateNotice,
-  RateRow,
-  RateSection,
-} from '@iconicedu/web/components/rates/rate-list';
-import { ClassroomPriceRow } from '@iconicedu/web/components/rates/classroom-price-row';
+  ClassPricesRow,
+  classTutorPay,
+  ownPrice,
+  type ClassPricesInput,
+} from '@iconicedu/web/components/rates/class-prices';
 
 function today() {
   return new Date().toISOString().slice(0, 10);
@@ -49,29 +46,10 @@ const ENROLLMENT_STATUS_LABEL = {
 /** What each audited change set, in staff's words. */
 const CHANGE_LABEL: Record<string, string> = {
   classroom_family_price: 'Family price',
-  classroom_rate: 'Tutor pay (agreement)',
+  classroom_rate: 'Tutor pay',
   classroom_margin: 'Classroom margin',
   tutor_classroom_rate: "Tutor's own rate",
 };
-
-/** The classroom rate paying lessons now: the newer of the staff agreement and the tutor's own. */
-function currentTutorRate(rates: ClassroomBillingVM['rates']) {
-  const academy = rates?.academyRate ?? null;
-  const own = rates?.currentRate ?? null;
-  if (academy && own) {
-    return own.effectiveFrom > academy.effectiveFrom
-      ? { rate: own, label: "Tutor's classroom rate" }
-      : { rate: academy, label: 'Classroom agreement' };
-  }
-  if (academy) return { rate: academy, label: 'Classroom agreement' };
-  if (own) return { rate: own, label: "Tutor's classroom rate" };
-  return { rate: null, label: undefined };
-}
-
-/** A family price of 0 has ended, so the tutor or subject price applies again. */
-function livePrice(price: TutorRateVersionVM | null | undefined) {
-  return price && price.amountMinor > 0 ? price : null;
-}
 
 function changeAmount(event: ClassroomBillingAuditEventVM) {
   if (event.amountMinor === null) return null;
@@ -89,10 +67,17 @@ function HistoryRow({ event }: { event: ClassroomBillingAuditEventVM }) {
   });
   const label =
     (event.kind && CHANGE_LABEL[event.kind]) ?? event.action.replace(/_/g, ' ');
+  // Changes saved before ADR-042 kept the tutor's agreement apart from the reason.
+  const agreement =
+    event.tutorAgreement && event.tutorAgreement !== event.reason
+      ? event.tutorAgreement
+      : null;
   return (
     <li className="space-y-1 px-4 py-3 sm:px-5">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="font-medium">{label}</p>
+        <p className="font-medium">
+          {event.learnerName ? `${label} for ${event.learnerName}` : label}
+        </p>
         {amount ? (
           <Badge variant="secondary" className="font-normal tabular-nums">
             {event.amountMinor === 0 && !event.marginUnit ? 'Ended' : amount}
@@ -109,19 +94,48 @@ function HistoryRow({ event }: { event: ClassroomBillingAuditEventVM }) {
         {[event.actorName ?? event.actorKind, when].join(' · ')}
       </p>
       <p className="text-sm">{event.reason}</p>
-      {event.tutorAgreement ? (
-        <p className="text-sm text-muted-foreground">
-          Agreement with tutor: {event.tutorAgreement}
-        </p>
+      {agreement ? (
+        <p className="text-sm text-muted-foreground">Agreement with tutor: {agreement}</p>
       ) : null}
     </li>
   );
 }
 
+/** Who pays for one student, how, and since when. */
+function EnrollmentLine({ student }: { student: ClassroomStudentBillingVM }) {
+  const { enrollment } = student;
+  if (!enrollment)
+    return <>Not in billing yet. Start it under Billing → Existing classrooms.</>;
+  return (
+    <>
+      {[
+        enrollment.familyName ?? 'Family',
+        enrollment.subject,
+        PAYMENT_OPTION_LABEL[enrollment.paymentOption],
+        `billing since ${enrollment.billingStartDate}`,
+      ]
+        .filter(Boolean)
+        .join(' · ')}
+    </>
+  );
+}
+
+function StatusBadge({ student }: { student: ClassroomStudentBillingVM }) {
+  const status = student.enrollment?.status;
+  return (
+    <Badge
+      variant={status === 'active' ? 'secondary' : 'outline'}
+      className="font-normal"
+    >
+      {status ? ENROLLMENT_STATUS_LABEL[status] : 'Not in billing'}
+    </Badge>
+  );
+}
+
 /**
- * Billing staff, on a classroom's admin page: who pays, what the family pays and
- * the tutor gets here, and every audited change. Saving goes through the same
- * classroom overrides as the tutor's rates page, so both stay in step.
+ * Billing staff, on a classroom's admin page (ADR-042): what the tutor is paid and
+ * the family pays here, who pays for each student, and every audited change. In a
+ * group class each student can also have their own prices.
  */
 export function ClassroomBillingPanel({
   orgId,
@@ -161,219 +175,147 @@ export function ClassroomBillingPanel({
   const billingCurrency = billing?.billingCurrency ?? '';
   const rates = billing?.rates ?? null;
 
-  const readForm = (event: FormEvent<HTMLFormElement>, currency: string) => {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const amount = parseMajorToMinor(String(data.get('amount') ?? ''), currency);
-    if (amount === null) {
-      setFormError('Enter the amount like 45.00.');
-      return null;
-    }
-    setFormError('');
-    return {
-      currency,
-      amount,
-      effectiveFrom: String(data.get('effectiveFrom') ?? ''),
-      reason: String(data.get('reason') ?? '').trim(),
-      tutorAgreement: String(data.get('tutorAgreement') ?? '').trim(),
-    };
-  };
-
-  const save = async (send: () => Promise<unknown>, effectiveFrom: string) => {
-    const saved = await run(send, {
-      fallback: 'Could not save the price.',
-      done: (result) => `Saved. ${rateStartMessage(effectiveFrom, result)}`,
-    });
+  const save = async (input: ClassPricesInput, learnerProfileId?: string) => {
+    const saved = await run(
+      () => client.setClassroomPrices(classroomId, { ...input, learnerProfileId }),
+      {
+        fallback: 'Could not save the prices.',
+        done: (result) => `Saved. ${rateStartMessage(input.effectiveFrom, result)}`,
+      },
+    );
     if (saved) {
       setEditing(null);
       await load();
     }
   };
 
-  const rowProps = (key: string, currency: string) => ({
-    money: (amount: number) => formatMinor(amount, currency),
-    currency,
-    canSubmit: canEdit,
-    requireStaffApproval: false,
+  const usual = billing?.hourlyPrice ?? null;
+  const students = billing?.students ?? [];
+  const billed = students.filter((student) => student.enrollment?.status === 'active');
+  const tutorPay = rates ? classTutorPay(rates, billing?.subjectRate ?? null) : null;
+  const familyPrice = ownPrice(rates?.familyPrice, 'Set for this class', {
+    minor: usual?.familyMinor ?? null,
+    label: 'Usual price',
+  });
+  const classPay = tutorPay?.own?.amountMinor ?? tutorPay?.fallbackMinor ?? null;
+  const rowProps = (key: string) => ({
+    rateCurrency,
+    billingCurrency,
+    baseMinutes: billing?.baseMinutes ?? null,
+    exchangeRate: usual?.rate,
     busy,
     editing: editing === key,
-    onToggle: () => setEditing(editing === key ? null : key),
+    onToggle: () => {
+      setFormError('');
+      setEditing(editing === key ? null : key);
+    },
+    onError: setFormError,
   });
-
-  const reasonField = (id: string) => (
-    <AdminField id={`reason-${id}`} label="Reason" required>
-      <Input id={`reason-${id}`} name="reason" required maxLength={500} />
-    </AdminField>
-  );
-
-  const enrollment = billing?.enrollment ?? null;
-  const price = billing?.hourlyPrice ?? null;
-  const tutorRate = currentTutorRate(rates);
-  const familyPrice = livePrice(rates?.familyPrice?.current);
-  const familyUpcoming = livePrice(rates?.familyPrice?.upcoming);
-  const withoutIt = price
-    ? `Without it: families pay ${formatMinor(price.familyMinor, billingCurrency)} an hour · tutor ${formatMinor(price.tutorPayMinor, billingCurrency)} · academy ${formatMinor(price.marginMinor, billingCurrency)}.`
-    : null;
 
   return (
     <section className="space-y-6" aria-label="Classroom billing">
       <RateNotice>
         {canEdit
-          ? 'Changes apply from their date and are recorded in the history below.'
+          ? 'Prices apply to lessons from their start date and are recorded in the history below.'
           : 'Your role can see this classroom’s billing but not change it.'}
       </RateNotice>
       <ActionStatus error={error || formError} notice={notice} />
 
-      <RateSection
-        icon={ReceiptText}
-        title="Enrollment"
-        description="Who pays for this classroom and how. A classroom joins billing when a family books it."
-        empty={
-          billing && !enrollment
-            ? {
-                title: 'Not in billing yet',
-                description:
-                  'No family has booked this classroom. Book it under Billing → Booking to start billing.',
-              }
-            : null
-        }
-      >
-        {enrollment ? (
-          <li className="flex flex-wrap items-start gap-x-6 gap-y-3 px-4 py-4 sm:px-5">
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="font-medium">{enrollment.familyName ?? 'Family'}</p>
-                <Badge
-                  variant={enrollment.status === 'active' ? 'secondary' : 'outline'}
-                  className="font-normal"
-                >
-                  {ENROLLMENT_STATUS_LABEL[enrollment.status]}
-                </Badge>
-              </div>
-              <p className="text-sm text-muted-foreground">
-                {[
-                  enrollment.learnerName,
-                  enrollment.subject,
-                  billing?.tutor?.name ? `with ${billing.tutor.name}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-            </div>
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
-              <dt className="text-muted-foreground">Payment</dt>
-              <dd>{PAYMENT_OPTION_LABEL[enrollment.paymentOption]}</dd>
-              <dt className="text-muted-foreground">Billing since</dt>
-              <dd className="tabular-nums">{enrollment.billingStartDate}</dd>
-            </dl>
-          </li>
-        ) : null}
-      </RateSection>
-
       {billing && !billing.priceable ? (
         <RateNotice>
-          Only active one-to-one classrooms have their own prices. This classroom uses its
-          tutor’s and subject’s prices.
+          Only active classrooms have their own prices. This one uses its tutor’s and
+          subject’s prices.
         </RateNotice>
       ) : null}
       {billing?.priceable && !billing.tutor ? (
         <RateNotice>Add a tutor to this classroom to set its prices.</RateNotice>
       ) : null}
 
-      {rates ? (
-        <>
-          <RateSection
-            icon={HandCoins}
-            title="Family price"
-            description={
-              familyPrice || familyUpcoming
-                ? `This family has its own price, agreed before classroom pricing stopped. It keeps applying to this family's lessons until you end it; it can't be changed. Then the tutor's or subject's family pricing applies. For a special price, give the family a discount instead.`
-                : `What families pay for this tutor comes from the tutor's, subject's or academy's family pricing. For a special price for this family, give them a discount instead.`
+      {billing && rates && tutorPay ? (
+        <RateSection
+          icon={HandCoins}
+          title="Prices for this class"
+          description={
+            billing.group
+              ? 'Each student’s family pays the family price. The tutor’s pay is for the whole class, split between the students in billing. A student can have their own prices below.'
+              : 'What the tutor is paid and the family pays in this class. Without a price here, the tutor’s, subject’s or academy’s applies.'
+          }
+        >
+          <ClassPricesRow
+            id={classroomId}
+            title={billing.tutor?.name ?? 'Tutor'}
+            detail={
+              rates.inBilling
+                ? rates.subject
+                : 'These prices apply once the class is in billing.'
             }
-          >
-            {familyPrice || familyUpcoming ? (
-              <ClassroomPriceRow
-                id={classroomId}
-                title="This family"
-                detail={withoutIt}
-                price={familyPrice}
-                upcoming={rates.familyPrice?.upcoming ?? null}
-                money={(amount) => formatMinor(amount, billingCurrency)}
-                canEdit={canEdit}
-                busy={busy}
-                editing={editing === 'family'}
-                onToggle={() => setEditing(editing === 'family' ? null : 'family')}
-                onSubmit={(effectiveFrom, reason) => {
-                  setFormError('');
-                  void save(
-                    () =>
-                      client.endClassroomFamilyPrice(classroomId, {
-                        currency: billingCurrency,
-                        effectiveFrom,
-                        reason,
-                      }),
-                    effectiveFrom,
-                  );
-                }}
-              />
-            ) : (
-              <li className="px-4 py-4 text-sm text-muted-foreground sm:px-5">
-                {price
-                  ? `Families pay ${formatMinor(price.familyMinor, billingCurrency)} an hour for this tutor now.`
-                  : 'Not priced yet.'}
-              </li>
-            )}
-          </RateSection>
-
-          <RateSection
-            icon={School}
-            title="Tutor pay"
-            description={`What ${billing?.tutor?.name ?? 'the tutor'} is paid per hour here, in ${rateCurrency}. It replaces their subject rate for this classroom. Between a rate agreed here and one the tutor set, the newer one applies.`}
-          >
-            <RateRow
-              id={`classroom-rate-${classroomId}`}
-              title={billing?.tutor?.name ?? 'Tutor'}
-              detail={
-                rates.inBilling ? null : 'Applies once the classroom is in billing.'
-              }
-              rates={{
-                currentRate: tutorRate.rate,
-                upcomingRate: rates.upcomingRate,
-                pendingRate: rates.pendingRate,
-              }}
-              currentLabel={tutorRate.label}
-              fallback={billing?.subjectRate ?? null}
-              fallbackLabel="Subject rate"
-              extraFields={
-                <>
-                  <AdminField
-                    id={`agreement-${classroomId}`}
-                    label="Agreement with tutor"
-                    required
-                  >
-                    <Input
-                      id={`agreement-${classroomId}`}
-                      name="tutorAgreement"
-                      required
-                      maxLength={500}
-                    />
-                  </AdminField>
-                  {reasonField(`classroom-${classroomId}`)}
-                </>
-              }
-              {...rowProps('rate', rateCurrency)}
-              onSubmit={(event) => {
-                const input = readForm(event, rateCurrency);
-                if (!input) return;
-                void save(
-                  () => client.setClassroomRate(classroomId, input),
-                  input.effectiveFrom,
-                );
-              }}
-            />
-          </RateSection>
-        </>
+            tutorPay={tutorPay}
+            familyPrice={familyPrice}
+            pendingRate={rates.pendingRate}
+            familyCount={Math.max(1, billed.length)}
+            canEdit={canEdit && billing.priceable}
+            onSubmit={(input) => void save(input)}
+            {...rowProps('class')}
+          />
+        </RateSection>
       ) : null}
+
+      <RateSection
+        icon={Users}
+        title={billing?.group ? 'Students' : 'Student'}
+        description="Who pays for each student and how."
+        count={billing?.group ? students.length : undefined}
+        empty={
+          billing && !students.length
+            ? {
+                title: 'No students yet',
+                description: 'Add a student to this classroom to start billing.',
+              }
+            : null
+        }
+      >
+        {students.map((student) => {
+          const title = student.learnerName ?? 'Student';
+          const own = billing?.group && rates;
+          return own ? (
+            <ClassPricesRow
+              key={student.learnerProfileId}
+              id={student.learnerProfileId}
+              title={title}
+              badge={<StatusBadge student={student} />}
+              detail={<EnrollmentLine student={student} />}
+              tutorPay={ownPrice(student.tutorPay, 'Set for this student', {
+                minor:
+                  classPay === null
+                    ? null
+                    : Math.round(classPay / Math.max(1, billed.length)),
+                label: billed.length > 1 ? 'Share of the class' : 'Class rate',
+              })}
+              familyPrice={ownPrice(student.familyPrice, 'Set for this student', {
+                minor: familyPrice.own?.amountMinor ?? familyPrice.fallbackMinor,
+                label: familyPrice.own ? 'Class price' : 'Usual price',
+              })}
+              canEdit={
+                canEdit &&
+                Boolean(billing?.priceable) &&
+                student.enrollment?.status !== 'withdrawn'
+              }
+              onSubmit={(input) => void save(input, student.learnerProfileId)}
+              {...rowProps(student.learnerProfileId)}
+            />
+          ) : (
+            <li key={student.learnerProfileId} className="space-y-1 px-4 py-4 sm:px-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-medium">{title}</p>
+                <StatusBadge student={student} />
+              </div>
+              <p className="text-sm text-muted-foreground">
+                <EnrollmentLine student={student} />
+              </p>
+            </li>
+          );
+        })}
+      </RateSection>
 
       <RateSection
         icon={History}

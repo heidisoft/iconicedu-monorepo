@@ -180,6 +180,44 @@ export function toSignInActivity(row: SignInRow): SignInActivityVM {
   };
 }
 
+/**
+ * What a family's History tab lists: the family's own events, and changes to its
+ * people's profiles (ADR-042 §8). Left out: contact details and addresses, which a team
+ * that looks after the family may not see; family links, which have events of their own;
+ * and the database's copy of an edit that staff made on the family page.
+ */
+function familyHistory(orgId: string, familyId: string): Prisma.Sql {
+  return Prisma.sql`(
+    e.target_id = ${familyId}
+    or e.family_id = ${familyId}::uuid
+    or (
+      e.action like 'profile.%'
+      and e.target_type in ('profiles', 'child_profiles', 'child_profile_grade_level')
+      and (
+        e.subject_account_ids && array(
+          select unnest(array[fl.guardian_account_id, fl.child_account_id])
+            from public.family_links fl
+           where fl.org_id = ${orgId}::uuid and fl.family_id = ${familyId}::uuid
+             and fl.deleted_at is null)
+        or e.target_id in (
+          select unnest(array[p.id::text, grade.id::text])
+            from public.family_links fl
+            join public.profiles p
+              on p.org_id = fl.org_id and p.account_id = fl.child_account_id
+             and p.kind = 'child'
+            left join public.child_profile_grade_level grade
+              on grade.org_id = p.org_id and grade.profile_id = p.id
+           where fl.org_id = ${orgId}::uuid and fl.family_id = ${familyId}::uuid
+             and fl.deleted_at is null))
+      and not (e.actor_account_id is null and exists (
+        select 1 from public.audit_events staff_edit
+         where staff_edit.org_id = e.org_id
+           and staff_edit.family_id = ${familyId}::uuid
+           and staff_edit.action = 'family.person_updated'
+           and staff_edit.occurred_at between e.occurred_at
+               and e.occurred_at + interval '10 seconds'))))`;
+}
+
 function csvCell(value: string | null) {
   const text = value ?? '';
   const safe = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/u.test(text) ? `'${text}` : text;
@@ -336,7 +374,7 @@ export class AuditService {
                  and (fl.guardian_account_id = ${targetId}::uuid
                       or fl.child_account_id = ${targetId}::uuid)))`
         : target === 'family'
-          ? Prisma.sql`(e.target_id = ${targetId} or e.family_id = ${targetId}::uuid)`
+          ? familyHistory(orgId, targetId)
           : Prisma.sql`e.target_id = ${targetId}`;
     const where = [
       Prisma.sql`e.org_id = ${orgId}::uuid`,

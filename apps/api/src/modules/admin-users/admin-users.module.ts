@@ -6,6 +6,7 @@ import { AdminUsersService } from './admin-users.service';
 import { AdminUserDirectoryService } from './admin-user-directory.service';
 import { AdminUserLifecycleService } from './admin-user-lifecycle.service';
 import { AdminFamiliesService } from './admin-families.service';
+import { AdminFamilyPeopleService } from './admin-family-people.service';
 import { AdminParticipantsService } from './admin-participants.service';
 
 @Module({
@@ -16,6 +17,7 @@ import { AdminParticipantsService } from './admin-participants.service';
     AdminUserDirectoryService,
     AdminUserLifecycleService,
     AdminFamiliesService,
+    AdminFamilyPeopleService,
     AdminParticipantsService,
   ],
 })

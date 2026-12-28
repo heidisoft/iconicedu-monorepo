@@ -1,4 +1,8 @@
-import type { OrgAddOnKey, OrgAddOnsVM } from '@iconicedu/shared-types';
+import type {
+  OrgAddOnKey,
+  OrgAddOnsVM,
+  SetOrgAddOnPayload,
+} from '@iconicedu/shared-types';
 
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 
@@ -10,9 +14,9 @@ export const orgAddOnsApi = {
     api.get<OrgAddOnsVM>(`/org-add-ons/${encodeURIComponent(orgId)}`, undefined, {
       cache: 'no-store',
     }),
-  set: (api: ApiClient, orgId: string, addOn: OrgAddOnKey, enabled: boolean) =>
+  set: (api: ApiClient, orgId: string, addOn: OrgAddOnKey, input: SetOrgAddOnPayload) =>
     api.put<OrgAddOnsVM>(
       `/org-add-ons/${encodeURIComponent(orgId)}/${encodeURIComponent(addOn)}`,
-      { enabled },
+      input,
     ),
 };

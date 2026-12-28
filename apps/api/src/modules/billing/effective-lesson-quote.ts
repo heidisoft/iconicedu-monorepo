@@ -5,6 +5,7 @@ import {
   calculateLineTax,
   resolveLessonPricing,
   type AppliedLessonDiscount,
+  type ClassPayShare,
   type DiscountScope,
   type LessonDiscountRule,
   type LessonMargin,
@@ -31,6 +32,10 @@ export interface QuoteInput {
   baseMinutes: number;
   lessonMinutes: number;
   curriculum: {
+    /** ADR-042: the academy's default tutor rates in the tutor's pay currency. */
+    organizationRates?: readonly EffectiveSetting<number>[];
+    /** ADR-042: what the tutor is paid for this student in the class. */
+    studentRates?: readonly EffectiveSetting<number>[];
     subjectRates: readonly EffectiveSetting<number>[];
     tutorRates: readonly TutorRate[];
     classroomRates: readonly EffectiveSetting<number>[];
@@ -51,6 +56,8 @@ export interface QuoteInput {
      * classroom, tutor and subject. An amount of 0 ends one from its date.
      */
     familyPrices?: {
+      /** ADR-042: this student's price in the class. */
+      student?: readonly EffectiveSetting<number>[];
       organization: readonly EffectiveSetting<number>[];
       subject: readonly EffectiveSetting<number>[];
       tutor: readonly EffectiveSetting<number>[];
@@ -75,6 +82,8 @@ export interface QuoteInput {
    * so what families pay never moves with the rate once booked.
    */
   payFx?: PayFx | null;
+  /** ADR-042: a group lesson's pay is split; a student's own rate is not. */
+  payShare?: ClassPayShare | null;
   /**
    * ADR-035 phase 3: the family pays in a currency other than the academy's.
    * The month rate from the academy currency (`payCurrency` here) into the
@@ -196,7 +205,13 @@ function effectiveAt<R extends EffectiveSetting<unknown>>(
   for (const row of rows) {
     if (
       row.effectiveFrom <= date &&
-      (!selected || row.effectiveFrom > selected.effectiveFrom)
+      (!selected ||
+        row.effectiveFrom > selected.effectiveFrom ||
+        // ADR-042: staff correct a class price on its own date; the last saved wins.
+        (row.effectiveFrom === selected.effectiveFrom &&
+          !!row.createdAt &&
+          !!selected.createdAt &&
+          row.createdAt > selected.createdAt))
     ) {
       selected = row;
     }
@@ -215,6 +230,7 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
   if (academyFx && !academyFx.rate) return null;
   const prices = curriculum.familyPrices;
   const familyPrice = {
+    student: effectiveAt(prices?.student ?? [], lessonDate),
     classroom: effectiveAt(prices?.classroom ?? [], lessonDate),
     tutorSubject: effectiveAt(prices?.tutorSubject ?? [], lessonDate),
     tutor: effectiveAt(prices?.tutor ?? [], lessonDate),
@@ -228,13 +244,22 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     ),
     lessonDate,
   );
-  const classroomRate = effectiveAt(
-    [
-      ...curriculum.classroomRates,
-      ...(curriculum.tutorClassroomRates ?? []).filter((rate) => rate.approvedAt),
-    ],
+  // ADR-042: an amount of 0 ends staff's rate for the class, so the next level applies.
+  const staffRate = effectiveAt(curriculum.classroomRates, lessonDate);
+  const staffClassroomRate = staffRate?.value ? staffRate : undefined;
+  const ownClassroomRate = effectiveAt(
+    (curriculum.tutorClassroomRates ?? []).filter((rate) => rate.approvedAt),
     lessonDate,
   );
+  // Between the two the newer start wins, and staff's wins a tie.
+  const classroomRate =
+    ownClassroomRate &&
+    (!staffClassroomRate ||
+      ownClassroomRate.effectiveFrom > staffClassroomRate.effectiveFrom)
+      ? ownClassroomRate
+      : staffClassroomRate;
+  const studentRate = effectiveAt(curriculum.studentRates ?? [], lessonDate);
+  const organizationRate = effectiveAt(curriculum.organizationRates ?? [], lessonDate);
   // At one level, the newer of a margin and a family price wins; a family price wins a tie.
   const newer = <M>(
     margin: EffectiveSetting<M> | undefined,
@@ -282,6 +307,10 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
   const classroomMargin = classroomLevel.margin;
   const subjectMargin = subjectLevel.margin;
   const settings = resolveLessonPricing({
+    // An amount of 0 ends a student's rate, so the class's applies again.
+    studentTutorRateMinor: studentRate?.value || undefined,
+    studentFamilyPriceMinor: familyPrice.student?.value,
+    organizationTutorRateMinor: organizationRate?.value || undefined,
     subjectTutorRateMinor: subjectRate?.value,
     approvedTutorRateMinor: tutorRate?.value,
     classroomTutorRateMinor: classroomRate?.value,
@@ -305,7 +334,19 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
         ...(payFx.rateId ? { rateId: payFx.rateId } : {}),
       }
     : undefined;
+  const rateSetting = {
+    student: studentRate,
+    classroom: classroomRate,
+    tutor: tutorRate,
+    subject: subjectRate,
+    organization: organizationRate,
+  }[settings.tutorRateSource]!;
+  const payShare =
+    input.payShare && input.payShare.count > 1 && settings.tutorRateSource !== 'student'
+      ? input.payShare
+      : null;
   const marginSetting = {
+    student_family_price: familyPrice.student,
     classroom_family_price: classroomLevel.price,
     classroom: classroomMargin,
     tutor_subject_family_price: tutorSubjectLevel.price,
@@ -323,6 +364,7 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     lessonMinutes: input.lessonMinutes,
     discountMinor: 0,
     payFx: pay,
+    ...(payShare ? { payShare } : {}),
     ...(input.roundingStepMinor ? { roundingStepMinor: input.roundingStepMinor } : {}),
   });
   const { discountMinor, discounts } = calculateLessonDiscounts(
@@ -343,10 +385,11 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     lessonDate,
     baseMinutes: input.baseMinutes,
     lessonMinutes: input.lessonMinutes,
-    tutorRateSettingId: (classroomRate ?? tutorRate ?? subjectRate)!.id,
+    tutorRateSettingId: rateSetting.id,
     marginSettingId: marginSetting.id,
     ...settings,
     ...(pay ? { payFx: pay } : {}),
+    ...(payShare ? { payShare } : {}),
     ...(input.roundingStepMinor ? { roundingStepMinor: input.roundingStepMinor } : {}),
     ...(academyFx
       ? {

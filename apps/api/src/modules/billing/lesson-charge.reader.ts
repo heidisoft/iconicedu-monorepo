@@ -19,6 +19,8 @@ import {
 } from './lesson-charge-plan';
 import { paymentOptionOn, readPaymentOptionChanges } from './payment-option-schedule';
 import { readEffectiveLessonQuotes } from './tutoring-pricing-reader';
+import { isAwayOn, studentPricingOn } from './class-pay-share';
+import type { ClassPayShare } from './lesson-price';
 import { withCurrentAdjustments } from './effective-lesson-quote';
 import {
   billingToPayMinor,
@@ -153,6 +155,8 @@ interface EnrollmentRow {
   classroomId: string | null;
   learnerProfileId: string;
   tutorProfileId: string;
+  /** More than one student can be in the class (ADR-042). */
+  isGroup?: boolean;
   subjectId: string;
   billingFamilyId: string;
   paymentOption: 'lesson_credit' | 'pay_after';
@@ -198,6 +202,11 @@ export async function priceEnrolledLesson(
      */
     offers?: { db: OfferDb; learnerProfileId: string };
     /**
+     * ADR-042: the enrolled student, whose own prices in the class apply, and their
+     * share of the tutor's pay that day, from `readClassShares`.
+     */
+    student: { learnerProfileId: string; share: ClassPayShare | null };
+    /**
      * How the tutor is paid on `billingDate`, from `readTutorPay` (ADR-026):
      * null in the billing currency. Charges pass a locked month rate.
      */
@@ -239,6 +248,10 @@ export async function priceEnrolledLesson(
       subjectId: input.subjectId,
       qualifiedTutorProfileId: input.tutorProfileId,
       classroomId: input.classroomId ?? undefined,
+      learnerProfileId: input.student.learnerProfileId,
+      ...(input.student.share
+        ? { payShares: new Map([[input.billingDate, input.student.share]]) }
+        : {}),
       quotedAt: input.pricedAt,
       classroomSettingsAsOf: input.now,
       billingFamilyId: input.billingFamilyId,
@@ -338,7 +351,10 @@ export async function readLessonEvaluation(
            -- and Date keeps milliseconds, so round up to include that instant.
            date_trunc('milliseconds', hold.created_at) + interval '1 millisecond' as "pricedAt",
            hold.currency,
-           enrollment.policy_snapshot as "policySnapshot", enrollment.quote
+           enrollment.policy_snapshot as "policySnapshot", enrollment.quote,
+           (select space.kind <> 'one_on_one' from public.learning_spaces space
+             where space.org_id = enrollment.org_id
+               and space.id = enrollment.classroom_id) as "isGroup"
       from public.tutoring_enrollments enrollment
       join public.booking_holds hold
         on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
@@ -379,6 +395,10 @@ export async function readLessonEvaluation(
     billingDate,
   );
   // TASK-016: the tutor, family and rate in force on the lesson's date.
+  const enrollmentChanges =
+    (await readEnrollmentChanges(prisma, scope.orgId, [enrollment.id])).get(
+      enrollment.id,
+    ) ?? [];
   const terms = enrollmentTermsOn(
     {
       tutorProfileId: enrollment.tutorProfileId,
@@ -386,9 +406,7 @@ export async function readLessonEvaluation(
       billingFamilyId: enrollment.billingFamilyId,
       currency: enrollment.currency,
     },
-    (await readEnrollmentChanges(prisma, scope.orgId, [enrollment.id])).get(
-      enrollment.id,
-    ) ?? [],
+    enrollmentChanges,
     billingDate,
   );
   enrollmentVM.tutorProfileId = terms.tutorProfileId;
@@ -459,19 +477,23 @@ export async function readLessonEvaluation(
       }
     : undefined;
 
-  const outcome = resolveLessonBillingOutcome({
-    billingDate,
-    billingStartDate: enrollment.billingStartDate.toISOString().slice(0, 10),
-    scheduledMinutes,
-    now,
-    completions,
-    shortLessonPolicy: policy.shortLessonPolicy ?? 'cover_up',
-    lateCancellationBillable:
-      (policy.lateCancellationBillable ?? false) && !cancelled?.covered,
-    noShowBillable: policy.noShowBillable ?? false,
-    staffResolution,
-    cancellation: cancelled?.cancellation,
-  });
+  // ADR-042: a group class goes on while one student is paused or after they leave.
+  const away = enrollment.isGroup && isAwayOn(enrollmentChanges, billingDate);
+  const outcome: LessonBillingOutcome = away
+    ? { status: 'outside_billing' }
+    : resolveLessonBillingOutcome({
+        billingDate,
+        billingStartDate: enrollment.billingStartDate.toISOString().slice(0, 10),
+        scheduledMinutes,
+        now,
+        completions,
+        shortLessonPolicy: policy.shortLessonPolicy ?? 'cover_up',
+        lateCancellationBillable:
+          (policy.lateCancellationBillable ?? false) && !cancelled?.covered,
+        noShowBillable: policy.noShowBillable ?? false,
+        staffResolution,
+        cancellation: cancelled?.cancellation,
+      });
 
   const seen = [
     ...completions.map((row) => row.updatedAt.getTime()),
@@ -529,6 +551,13 @@ export async function readLessonEvaluation(
       now,
       billingFamilyId: terms.billingFamilyId,
       offers: { db: prisma, learnerProfileId: enrollment.learnerProfileId },
+      student: await studentPricingOn(prisma, {
+        orgId: scope.orgId,
+        classroomId: enrollment.classroomId,
+        enrollmentId: enrollment.id,
+        learnerProfileId: enrollment.learnerProfileId,
+        billingDate,
+      }),
     });
     const snapshot = priced.snapshot;
     pricing = priced.pricing;

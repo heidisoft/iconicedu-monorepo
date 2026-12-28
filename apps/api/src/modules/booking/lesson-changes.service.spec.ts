@@ -929,4 +929,70 @@ describe('tutor lesson changes and my lessons', () => {
     expect(byRole.family!.academyHandles).toBeUndefined();
     expect(byRole.family).toMatchObject({ canCancel: true });
   });
+
+  it('leaves a lesson change to the academy when the add-on is off for a role (ADR-042 §5)', async () => {
+    const { service, query, changes } = setup();
+    query
+      .mockResolvedValueOnce([{ accountId: 'guardian' }])
+      .mockResolvedValueOnce([{ ...context, shared: false, familiesOff: true }])
+      .mockResolvedValueOnce([{ id: 'schedule' }]);
+    await expect(
+      service.confirmSkip('user', 'org', 'family', 'lesson', {
+        occurrenceKey: key,
+        operationKey: 'skip-off-1',
+        expectedBillable: false,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'lesson_changes_academy' },
+    });
+    expect(changes.create).not.toHaveBeenCalled();
+  });
+
+  it('never lets one family or the tutor move a group lesson (ADR-042 §4)', async () => {
+    const { service, query, changes } = setup();
+    query
+      .mockResolvedValueOnce([{ accountId: 'tutor', tutorProfileId: 'tutor-profile' }])
+      .mockResolvedValueOnce([{ ...context, shared: true }])
+      .mockResolvedValueOnce([{ id: 'schedule' }]);
+    await expect(
+      service.confirmTutorCancel('user', 'org', 'lesson', {
+        occurrenceKey: key,
+        reason: 'Ill today',
+        operationKey: 'cancel-group-1',
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'lesson_changes_group_class' },
+    });
+    expect(changes.create).not.toHaveBeenCalled();
+  });
+
+  it('lists a group lesson once for its tutor, with every student and nothing to change', async () => {
+    const { service, query } = setup();
+    const row = {
+      familyId: 'family',
+      role: 'tutor',
+      status: 'active',
+      subject: 'Math',
+      tutorName: 'Ada',
+      tutorProfileId: 'tutor-profile',
+      subjectId: 'maths',
+    };
+    query
+      .mockResolvedValueOnce([
+        { ...row, enrollmentId: 'one', learnerName: 'Kayla' },
+        { ...row, enrollmentId: 'two', learnerName: 'Leo' },
+      ])
+      .mockResolvedValue([{ ...context, shared: true, id: 'schedule' }]);
+    const { lessons } = await service.listMyLessons('user', 'org');
+    expect(lessons).toEqual([
+      expect.objectContaining({
+        learnerName: 'Kayla, Leo',
+        canReschedule: false,
+        canCancel: false,
+        academyHandles: ['move', 'cancel'],
+      }),
+    ]);
+  });
 });

@@ -172,6 +172,9 @@ describeDb('booking holds (database)', () => {
     for (const user of authUsers)
       await prisma.$executeRaw`insert into auth.users (id) values (${user}::uuid)`;
     await prisma.$executeRaw`insert into public.orgs (id, name, slug) values (${org}::uuid, 'Booking spec', ${'booking-spec-' + org})`;
+    // The family moves and cancels its own lesson below (ADR-042 §5).
+    await prisma.$executeRaw`insert into public.org_add_ons (org_id, add_on, enabled)
+      values (${org}::uuid, 'lesson_self_service', true)`;
     await prisma.$executeRaw`insert into public.accounts (id, org_id, auth_user_id, status) values
       (${staff}::uuid, ${org}::uuid, ${ids.staffUser}::uuid, 'active'),
       (${tutorAccount}::uuid, ${org}::uuid, ${ids.tutorUser}::uuid, 'active')`;

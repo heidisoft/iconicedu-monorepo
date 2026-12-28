@@ -3,12 +3,20 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Archive, ArchiveRestore, History, Pencil, UserCheck, Users } from 'lucide-react';
+import {
+  Archive,
+  ArchiveRestore,
+  History,
+  Pencil,
+  Plus,
+  UserCheck,
+  Users,
+} from 'lucide-react';
 import type {
   AdminFamilyBillingSummaryVM,
+  AdminFamilyClassVM,
   AdminFamilyDetailVM,
   AdminFamilyParticipantVM,
-  FamilyRelation,
 } from '@iconicedu/shared-types';
 import { Badge, Button, Tabs, TabsContent } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
@@ -26,21 +34,17 @@ import { AuditEventList } from '@iconicedu/web/components/audit/audit-event-list
 import { FamilyMember } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/families-table';
 import { useFamilyActions } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/family-actions';
 import {
+  ChildRelations,
+  FAMILY_RELATION_LABEL,
+  useFamilyPeople,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/[familyId]/family-people';
+import {
   FAMILY_VIEWS,
   type FamilyViewId,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/family-views';
 
 const TABS = ['overview', 'staff', 'history'] as const;
 const TABS_WITHOUT_STAFF = ['overview', 'history'] as const;
-
-/** How a guardian is related to a child, as the family link records it. */
-export const FAMILY_RELATION_LABEL: Record<FamilyRelation, string> = {
-  guardian: 'Parent',
-  legal_guardian: 'Legal guardian',
-  caregiver: 'Caregiver',
-  relative: 'Relative',
-  other: 'Other',
-};
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
@@ -49,23 +53,111 @@ function PersonRow({
   person,
   href,
   detail,
+  disabled,
+  onEdit,
+  onRemove,
+  children,
 }: {
   person: AdminFamilyParticipantVM;
   href: string;
   detail?: React.ReactNode;
+  disabled?: boolean;
+  onEdit?: () => void;
+  onRemove?: () => void;
+  children?: React.ReactNode;
+}) {
+  const name = person.name ?? person.label;
+  return (
+    <li className="flex flex-col gap-2 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <FamilyMember participant={person} />
+          {detail ? (
+            <span className="pl-6.5 text-xs text-muted-foreground">{detail}</span>
+          ) : null}
+        </div>
+        <div className="flex shrink-0">
+          {onEdit ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              aria-label={`Edit ${name}`}
+              onClick={onEdit}
+            >
+              Edit
+            </Button>
+          ) : null}
+          {onRemove ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              aria-label={`Remove ${name}`}
+              className="text-destructive hover:text-destructive"
+              onClick={onRemove}
+            >
+              Remove
+            </Button>
+          ) : null}
+          <Button asChild variant="ghost" size="sm">
+            <Link href={href}>Open</Link>
+          </Button>
+        </div>
+      </div>
+      {children}
+    </li>
+  );
+}
+
+const BILLING_STATUS_LABEL = {
+  active: 'Billed monthly',
+  paused: 'Billing paused',
+  withdrawn: 'Withdrawn',
+} as const;
+
+/** The children's classes, each linked to its own page. */
+function FamilyClasses({
+  classes,
+  hrefOf,
+}: {
+  classes: AdminFamilyClassVM[];
+  hrefOf: (row: AdminFamilyClassVM) => string;
 }) {
   return (
-    <li className="flex items-center justify-between gap-3 py-2.5">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <FamilyMember participant={person} />
-        {detail ? (
-          <span className="pl-6.5 text-xs text-muted-foreground">{detail}</span>
-        ) : null}
-      </div>
-      <Button asChild variant="ghost" size="sm" className="shrink-0">
-        <Link href={href}>Open</Link>
-      </Button>
-    </li>
+    <AdminEditorCard title="Classes">
+      {classes.length ? (
+        <ul className="divide-y">
+          {classes.map((row) => (
+            <li
+              key={`${row.classroomId}:${row.learnerName}`}
+              className="flex items-center justify-between gap-3 py-2.5 text-sm"
+            >
+              <span className="min-w-0">
+                <Link
+                  href={hrefOf(row)}
+                  className="block truncate font-medium hover:underline"
+                >
+                  {row.title}
+                </Link>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {row.learnerName}
+                </span>
+              </span>
+              {row.archived || row.billingStatus ? (
+                <Badge variant="outline" className="shrink-0">
+                  {row.archived
+                    ? 'Archived'
+                    : row.billingStatus && BILLING_STATUS_LABEL[row.billingStatus]}
+                </Badge>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">No classes yet.</p>
+      )}
+    </AdminEditorCard>
   );
 }
 
@@ -117,8 +209,9 @@ function BillingSummary({
 }
 
 /**
- * A family's page (ADR-040 §1): who is in it, pending invites, its lead and team, a
- * billing summary for billing staff, and its history. The actions match its row in the
+ * A family's page (ADR-040 §1): who is in it, their classes, pending invites, its lead
+ * and team, a billing summary for billing staff, and its history. Staff who may edit it
+ * change its people here too (ADR-042 §8). The actions match its row in the
  * Families list and show only when the API says the reader may use them.
  */
 export function FamilyPage({
@@ -142,10 +235,34 @@ export function FamilyPage({
     'overview',
   );
   const actions = useFamilyActions(orgId, () => router.refresh());
+  const people = useFamilyPeople(orgId, orgSlug, family, () => router.refresh());
+  const editable = family.people !== null;
   const archived = Boolean(family.archivedAt);
   const pending = actions.pendingFamilyId === family.familyId;
   const personHref = (accountId: string) =>
     `/${orgSlug}/admin/users/${encodeURIComponent(accountId)}`;
+  /** Edit and Remove, for a reader who may change this family's people. */
+  const personActions = (accountId: string) => {
+    const details = people.detailsOf(accountId);
+    return details
+      ? {
+          disabled: people.saving,
+          onEdit: () => people.onEdit(details),
+          onRemove: () => people.onRemove(details),
+        }
+      : {};
+  };
+  const addButton = (role: 'guardian' | 'child') =>
+    editable ? (
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={people.saving}
+        onClick={() => people.onAdd(role)}
+      >
+        <Plus className="size-4" /> {role === 'guardian' ? 'Add guardian' : 'Add child'}
+      </Button>
+    ) : undefined;
   const guardianName = new Map(
     family.guardians.map((person) => [person.id, person.name ?? person.label]),
   );
@@ -236,7 +353,7 @@ export function FamilyPage({
 
           <TabsContent value="overview" className="mt-0 flex flex-col gap-4">
             <div className="grid gap-4 lg:grid-cols-2">
-              <AdminEditorCard title="Guardians">
+              <AdminEditorCard title="Guardians" actions={addButton('guardian')}>
                 {family.guardians.length ? (
                   <ul className="divide-y">
                     {family.guardians.map((person) => (
@@ -245,6 +362,7 @@ export function FamilyPage({
                         person={person}
                         href={personHref(person.id)}
                         detail={person.email}
+                        {...personActions(person.id)}
                       />
                     ))}
                   </ul>
@@ -252,7 +370,7 @@ export function FamilyPage({
                   <p className="text-sm text-muted-foreground">No guardians yet.</p>
                 )}
               </AdminEditorCard>
-              <AdminEditorCard title="Children">
+              <AdminEditorCard title="Children" actions={addButton('child')}>
                 {family.children.length ? (
                   <ul className="divide-y">
                     {family.children.map((person) => (
@@ -260,8 +378,19 @@ export function FamilyPage({
                         key={person.id}
                         person={person}
                         href={personHref(person.id)}
-                        detail={childDetail(person.id)}
-                      />
+                        detail={editable ? undefined : childDetail(person.id)}
+                        {...personActions(person.id)}
+                      >
+                        {editable ? (
+                          <ChildRelations
+                            family={family}
+                            childId={person.id}
+                            childName={person.name ?? person.label}
+                            disabled={people.saving}
+                            onRelate={people.onRelate}
+                          />
+                        ) : null}
+                      </PersonRow>
                     ))}
                   </ul>
                 ) : (
@@ -269,6 +398,15 @@ export function FamilyPage({
                 )}
               </AdminEditorCard>
             </div>
+
+            <FamilyClasses
+              classes={family.classes}
+              hrefOf={(row) =>
+                `/${orgSlug}/admin/classrooms/${encodeURIComponent(row.classroomId)}?from=all${
+                  family.billing && row.billingStatus ? '&tab=billing' : ''
+                }`
+              }
+            />
 
             <AdminEditorCard
               title="Invites"
@@ -355,6 +493,7 @@ export function FamilyPage({
       </Tabs>
 
       {actions.dialogs}
+      {people.dialogs}
     </div>
   );
 }

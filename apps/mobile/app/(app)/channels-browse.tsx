@@ -46,17 +46,17 @@ export default function ChannelsBrowseScreen() {
   const profileId =
     ((profile as Record<string, unknown> | undefined)?.id as string | undefined) ?? '';
 
+  // Browse channels is part of the Community channels add-on (ADR-042 §8).
+  const { hasAddOn, isReady } = useOrgPermissions();
+  const browseOn = hasAddOn('community_channels');
+  const community =
+    browseOn && (profile as { kind?: string } | undefined)?.kind !== 'child';
+
   const directory = useQuery({
     queryKey: ['channelDirectory', orgId, profileId] as const,
     queryFn: () => fetchChannelDirectory(orgId, profileId),
-    enabled: !!orgId && !!profileId,
+    enabled: browseOn && !!orgId && !!profileId,
   });
-
-  // A community needs the Community channels add-on (ADR-040 §8).
-  const { hasAddOn } = useOrgPermissions();
-  const community =
-    hasAddOn('community_channels') &&
-    (profile as { kind?: string } | undefined)?.kind !== 'child';
 
   const openChannel = (channelId: string) => router.push(`/channel/${channelId}`);
 
@@ -75,7 +75,9 @@ export default function ChannelsBrowseScreen() {
         <Text style={s.navTitle}>Browse channels</Text>
       </View>
       <ScrollView contentContainerStyle={s.body}>
-        {directory.isError ? (
+        {isReady && !browseOn ? (
+          <Text style={s.empty}>Your academy doesn’t have channels to browse.</Text>
+        ) : directory.isError ? (
           <QueryError onRetry={() => void directory.refetch()} />
         ) : directory.isPending ? null : directory.data.length === 0 ? (
           <Text style={s.empty}>There are no open channels for you to join yet.</Text>

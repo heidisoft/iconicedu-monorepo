@@ -24,6 +24,9 @@ import type {
   FirstCreditPurchaseOption,
   MyBillingFamiliesVM,
   MyLessonsVM,
+  TutorCancelLessonPayload,
+  TutorRescheduleCheckVM,
+  TutorRescheduleLessonPayload,
   SetAutoReloadPayload,
   SetFamilyBillingCurrencyPayload,
   WeeklySlotSearchVM,
@@ -115,6 +118,43 @@ export const confirmFamilyReschedule = (
     `${familyLessons(orgId, familyId, enrollmentId)}/reschedule`,
     input,
   );
+
+const tutorLessons = (orgId: string, enrollmentId: string) =>
+  `${booking(orgId)}/tutor/enrollments/${encodeURIComponent(enrollmentId)}/lessons`;
+
+/** Times in the tutor's weekly hours that suit the student (ADR-041). */
+export const fetchTutorRescheduleOptions = (
+  orgId: string,
+  enrollmentId: string,
+  occurrenceKey: string,
+) =>
+  apiGet<Array<{ startAt: string; endAt: string }>>(
+    `${tutorLessons(orgId, enrollmentId)}/reschedule-options?occurrenceKey=${encodeURIComponent(occurrenceKey)}`,
+  );
+
+/** Whether a tutor can use a time they picked themselves. */
+export const checkTutorReschedule = (
+  orgId: string,
+  enrollmentId: string,
+  occurrenceKey: string,
+  startAt: string,
+) =>
+  apiGet<TutorRescheduleCheckVM>(
+    `${tutorLessons(orgId, enrollmentId)}/reschedule-check?occurrenceKey=${encodeURIComponent(occurrenceKey)}&startAt=${encodeURIComponent(startAt)}`,
+  );
+
+export const cancelTutorLesson = (
+  orgId: string,
+  enrollmentId: string,
+  input: TutorCancelLessonPayload,
+) => apiPost<LessonChangeResultVM>(`${tutorLessons(orgId, enrollmentId)}/cancel`, input);
+
+export const rescheduleTutorLesson = (
+  orgId: string,
+  enrollmentId: string,
+  input: TutorRescheduleLessonPayload,
+) =>
+  apiPost<LessonChangeResultVM>(`${tutorLessons(orgId, enrollmentId)}/reschedule`, input);
 
 const guarantee = (orgId: string, familyId: string, enrollmentId: string) =>
   familyLessons(orgId, familyId, enrollmentId).replace(/lessons$/, 'guarantee');

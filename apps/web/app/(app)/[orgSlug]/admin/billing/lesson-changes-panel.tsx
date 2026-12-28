@@ -532,6 +532,12 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
                 {formatMinor(result.refundableCreditMinor, result.currency)}.
               </p>
             )}
+            {result.students && (
+              <p className="text-sm">
+                This changes the class for all {result.students} students. Each family is
+                told.
+              </p>
+            )}
             {result.slotReleasedOn && (
               <p className="text-sm">
                 The weekly slot is free for other families from {result.slotReleasedOn}.

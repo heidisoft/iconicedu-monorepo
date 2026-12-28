@@ -2,7 +2,11 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Text } from 'react-native';
-import { FamilyContactButton, FamilyContactsCard } from './family-contacts-card';
+import {
+  FamilyContactButton,
+  FamilyContactRows,
+  FamilyContactsCard,
+} from './family-contacts-card';
 
 const mockPush = jest.fn();
 const mockContacts = jest.fn();
@@ -52,13 +56,13 @@ const toSupport = expect.objectContaining({
 });
 
 let client: QueryClient;
-function show() {
+function show(Contacts = FamilyContactsCard) {
   client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
   render(
     <QueryClientProvider client={client}>
-      <FamilyContactsCard orgId="org-1" profileId="mum" />
+      <Contacts orgId="org-1" profileId="mum" />
     </QueryClientProvider>,
   );
 }
@@ -131,6 +135,44 @@ it('says when they are away and who covers', async () => {
   expect(
     await screen.findByText('Away until Jan 2, 2027. Sam is covering.'),
   ).toBeTruthy();
+});
+
+describe('FamilyContactRows, in Messages (ADR-042 §8)', () => {
+  it('is one row that messages the contact', async () => {
+    mockContacts.mockResolvedValue({ contacts: [{ ...lee, messaging: 'direct' }] });
+    mockEnsure.mockResolvedValue({ channelId: 'dm-1' });
+    show(FamilyContactRows);
+    expect(await screen.findByText('Looks after your family, Algebra')).toBeTruthy();
+    expect(screen.queryByText('Your contact')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Message Lee, your contact'));
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith(
+        expect.objectContaining({
+          params: expect.objectContaining({ channelId: 'dm-1' }),
+        }),
+      ),
+    );
+  });
+
+  it('asks a question where direct messages aren’t allowed, and says who is away', async () => {
+    mockContacts.mockResolvedValue({
+      contacts: [{ ...lee, awayUntil: '2027-01-02', coverName: 'Sam' }],
+    });
+    show(FamilyContactRows);
+    expect(
+      await screen.findByText('Away until Jan 2, 2027. Sam is covering.'),
+    ).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Ask Lee, your contact'));
+    expect(screen.getByLabelText('Your question')).toBeTruthy();
+    expect(mockEnsure).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing when there is nobody', async () => {
+    mockContacts.mockResolvedValue({ contacts: [] });
+    show(FamilyContactRows);
+    await waitFor(() => expect(mockContacts).toHaveBeenCalled());
+    expect(screen.toJSON()).toBeNull();
+  });
 });
 
 describe('FamilyContactButton (ADR-040 §9)', () => {

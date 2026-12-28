@@ -3,11 +3,9 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { rateStartMessage } from '@iconicedu/shared-types';
 import type {
-  TutorClassroomRateVM,
   TutorPayRequestVM,
   TutorPricingWithBoundsVM,
   TutorRateBoundsVM,
-  TutorRateVersionVM,
   TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
 import { Badge, Button, Input } from '@iconicedu/ui-web';
@@ -37,23 +35,14 @@ import {
   RateRow,
   RateSection,
 } from '@iconicedu/web/components/rates/rate-list';
-import { ClassroomPriceRow } from '@iconicedu/web/components/rates/classroom-price-row';
+import {
+  ClassPricesRow,
+  classTutorPay,
+  ownPrice,
+} from '@iconicedu/web/components/rates/class-prices';
 
 function today() {
   return new Date().toISOString().slice(0, 10);
-}
-
-/** The classroom rate paying lessons now: the newer of the staff agreement and the tutor's own. */
-function classroomCurrent(classroom: TutorClassroomRateVM) {
-  const { academyRate, currentRate } = classroom;
-  if (academyRate && currentRate) {
-    return currentRate.effectiveFrom > academyRate.effectiveFrom
-      ? { rate: currentRate, label: "Tutor's classroom rate" }
-      : { rate: academyRate, label: 'Classroom agreement' };
-  }
-  if (academyRate) return { rate: academyRate, label: 'Classroom agreement' };
-  if (currentRate) return { rate: currentRate, label: "Tutor's classroom rate" };
-  return { rate: null, label: undefined };
 }
 
 /** Which rule prices a subject for this tutor, in staff's words (ADR-035). */
@@ -61,6 +50,9 @@ const PRICE_SOURCE: Record<
   NonNullable<TutorSubjectRateVM['hourlyPrice']>['source'],
   string
 > = {
+  student_family_price: "the student's price",
+  classroom_family_price: "the class's price",
+  classroom_margin: "the class's price",
   tutor_subject_family_price: "this tutor's override for the subject",
   tutor_subject_margin: "this tutor's override for the subject",
   tutor_family_price: "this tutor's override",
@@ -287,7 +279,6 @@ export function TutorRatesAdminPanel({
     const amount = parseMajorToMinor(String(data.get('amount') ?? ''), currency);
     const effectiveFrom = String(data.get('effectiveFrom') ?? '');
     const reason = String(data.get('reason') ?? '').trim();
-    const tutorAgreement = String(data.get('tutorAgreement') ?? '').trim();
     if (amount === null) {
       setFormError('Enter the rate as an amount, like 45.00.');
       return null;
@@ -304,7 +295,6 @@ export function TutorRatesAdminPanel({
       amount,
       effectiveFrom,
       reason,
-      tutorAgreement,
     };
   };
 
@@ -353,10 +343,6 @@ export function TutorRatesAdminPanel({
       effectiveFrom,
     );
   };
-
-  /** A family price of 0 has ended, so nothing of the tutor's applies. */
-  const livePrice = (price: TutorRateVersionVM | null | undefined) =>
-    price && price.amountMinor > 0 ? price : null;
 
   /** One hour as a new booking costs now: what families pay, the tutor gets and the academy keeps. */
   const hourlyDetail = (subject: TutorSubjectRateVM) => {
@@ -436,13 +422,6 @@ export function TutorRatesAdminPanel({
 
   /** Family prices came with the rates: the reader sets prices (ADR-040 §3). */
   const seesFamilyPrices = pricing?.familyPricing !== undefined;
-
-  /** Classroom prices still in force or still to come; they can only be ended. */
-  const classroomPrices = (pricing?.classrooms ?? []).flatMap((classroom) => {
-    const price = livePrice(classroom.familyPrice?.current);
-    const upcoming = livePrice(classroom.familyPrice?.upcoming);
-    return price || upcoming ? [{ classroom, price }] : [];
-  });
 
   const reasonField = (id: string) => (
     <AdminField id={`reason-${id}`} label="Reason" required>
@@ -563,7 +542,12 @@ export function TutorRatesAdminPanel({
             title={subject.subject}
             rates={subject}
             fallback={subject.defaultRate}
-            fallbackLabel="Academy default"
+            startsToday
+            fallbackLabel={
+              subject.defaultRateSource === 'academy'
+                ? 'Academy default'
+                : 'Subject default'
+            }
             currentLabel="Tutor's rate"
             detail={
               subject.rateBounds
@@ -763,61 +747,16 @@ export function TutorRatesAdminPanel({
         </RateSection>
       ) : null}
 
-      {classroomPrices.length ? (
-        <RateSection
-          icon={HandCoins}
-          title="Classroom family prices"
-          description="Prices agreed for one family before classroom pricing stopped (ADR-035). Each keeps applying to that family's lessons until you end it; new ones can't be set. For a special price, give the family a discount instead."
-          count={classroomPrices.length}
-        >
-          {classroomPrices.map(({ classroom, price }) => (
-            <ClassroomPriceRow
-              key={`family-classroom-${classroom.classroomId}`}
-              id={classroom.classroomId}
-              title={classroom.classroom}
-              detail={[classroom.learnerDisplayName, classroom.subject]
-                .filter(Boolean)
-                .join(' · ')}
-              price={price}
-              upcoming={classroom.familyPrice?.upcoming ?? null}
-              money={billingMoney}
-              canEdit={canEdit}
-              busy={busy}
-              editing={editing === `family:classroom:${classroom.classroomId}`}
-              onToggle={() =>
-                setEditing(
-                  editing === `family:classroom:${classroom.classroomId}`
-                    ? null
-                    : `family:classroom:${classroom.classroomId}`,
-                )
-              }
-              onSubmit={(effectiveFrom, reason) =>
-                void save(
-                  () =>
-                    client.endClassroomFamilyPrice(classroom.classroomId, {
-                      currency: billingCurrency,
-                      effectiveFrom,
-                      reason,
-                    }),
-                  effectiveFrom,
-                )
-              }
-            />
-          ))}
-        </RateSection>
-      ) : null}
-
       <RateSection
         icon={School}
         title="Classrooms"
-        description="A classroom rate replaces the subject rate for that classroom. Between a rate agreed here and one the tutor set, the newer one applies."
+        description="A price set for a class replaces the usual one there. Between a rate set here and one the tutor set, the newer one applies."
         count={pricing?.classrooms.length}
         empty={
           pricing && !pricing.classrooms.length
             ? {
-                title: 'No one-to-one classrooms yet',
-                description:
-                  'Classroom rates appear here once this tutor teaches a one-to-one class.',
+                title: 'No classrooms yet',
+                description: 'Class prices appear here once this tutor teaches a class.',
               }
             : null
         }
@@ -826,9 +765,9 @@ export function TutorRatesAdminPanel({
           const subjectRate = classroom.subjectId
             ? subjectRates.get(classroom.subjectId)
             : undefined;
-          const current = classroomCurrent(classroom);
+          const key = `classroom:${classroom.classroomId}`;
           return (
-            <RateRow
+            <ClassPricesRow
               key={classroom.classroomId}
               id={`admin-classroom-${classroom.classroomId}`}
               title={classroom.classroom}
@@ -839,40 +778,34 @@ export function TutorRatesAdminPanel({
               ]
                 .filter(Boolean)
                 .join(' · ')}
-              rates={{
-                currentRate: current.rate,
-                upcomingRate: classroom.upcomingRate,
-                pendingRate: classroom.pendingRate,
-              }}
-              currentLabel={current.label}
-              fallback={subjectRate?.currentRate ?? subjectRate?.defaultRate ?? null}
-              fallbackLabel="Subject rate"
-              extraFields={
-                <>
-                  <AdminField
-                    id={`agreement-${classroom.classroomId}`}
-                    label="Agreement with tutor"
-                    required
-                  >
-                    <Input
-                      id={`agreement-${classroom.classroomId}`}
-                      name="tutorAgreement"
-                      required
-                      maxLength={500}
-                    />
-                  </AdminField>
-                  {reasonField(`classroom-${classroom.classroomId}`)}
-                </>
+              tutorPay={classTutorPay(
+                classroom,
+                subjectRate?.currentRate ?? subjectRate?.defaultRate ?? null,
+                subjectRate?.currentRate ? "Tutor's rate" : 'Default rate',
+              )}
+              familyPrice={
+                seesFamilyPrices
+                  ? ownPrice(classroom.familyPrice, 'Set for this class', {
+                      minor: subjectRate?.hourlyPrice?.familyMinor ?? null,
+                      label: 'Usual price',
+                    })
+                  : undefined
               }
-              {...rowProps(`classroom:${classroom.classroomId}`)}
-              onSubmit={(event) => {
-                const input = readForm(event, null);
-                if (!input) return;
+              pendingRate={classroom.pendingRate}
+              rateCurrency={pricing.currency}
+              billingCurrency={billingCurrency}
+              baseMinutes={null}
+              canEdit={canEdit}
+              busy={busy}
+              editing={editing === key}
+              onToggle={() => setEditing(editing === key ? null : key)}
+              onError={setFormError}
+              onSubmit={(input) =>
                 void save(
-                  () => client.setClassroomRate(classroom.classroomId, input),
+                  () => client.setClassroomPrices(classroom.classroomId, input),
                   input.effectiveFrom,
-                );
-              }}
+                )
+              }
             />
           );
         })}

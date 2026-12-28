@@ -31,9 +31,9 @@ import type { LessonsApi } from '@iconicedu/web/lib/lessons/lessons.api';
 import {
   formatLessonMoment,
   formatLessonTime,
-  groupByDay,
   lessonInstant,
 } from '@iconicedu/web/lib/lessons/lesson-format';
+import { LessonTimePicker } from './day-times';
 import { useLessonTimeZone } from './lesson-timezone';
 
 type FamilyBillingApi = ReturnType<typeof familyBillingApi>;
@@ -442,7 +442,6 @@ function RescheduleChoice({
   timeZone: string | null;
 }) {
   const now = new Date();
-  const days = groupByDay(options, now, timeZone);
   const [picking, setPicking] = React.useState(false);
   const note =
     preview?.allowed === false
@@ -463,40 +462,17 @@ function RescheduleChoice({
   return (
     <div className="flex flex-col gap-3">
       {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
-      {days.length ? (
-        <div
-          role="group"
-          aria-label="Replacement times"
-          className="flex max-h-72 flex-col gap-3 overflow-y-auto pr-1"
-        >
-          {days.map((day) => (
-            <div key={day.key} className="flex flex-col gap-1.5">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {day.label}
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {day.items.map((option) => {
-                  const active = option.startAt === selected;
-                  return (
-                    <Button
-                      key={option.startAt}
-                      size="sm"
-                      variant={active ? 'default' : 'outline'}
-                      aria-pressed={active}
-                      aria-label={formatLessonMoment(option.startAt, now, timeZone)}
-                      className="rounded-full"
-                      onClick={() => {
-                        setPicking(false);
-                        onSelect(option.startAt);
-                      }}
-                    >
-                      {formatLessonTime(option.startAt, timeZone)}
-                    </Button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+      {options.length ? (
+        <div role="group" aria-label="Replacement times">
+          <LessonTimePicker
+            times={options}
+            timeZone={timeZone}
+            selected={selected}
+            onSelect={(startAt) => {
+              setPicking(false);
+              onSelect(startAt);
+            }}
+          />
         </div>
       ) : null}
       {check && !picking ? (

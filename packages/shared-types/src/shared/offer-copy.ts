@@ -80,6 +80,8 @@ export const OFFER_COPY = {
     not_active: 'Extra lessons can be booked while the class is running.',
     no_tutor_hours: 'The tutor has no open hours to book right now.',
     paused: 'Lessons are paused for the next four weeks, so there are no times to book.',
+    group_class:
+      'This is a group class, so the academy adds extra lessons for everyone. Message them to ask.',
   } satisfies Record<NonNullable<ExtraLessonOptionsVM['unavailable']>, string>,
   /** How one child stands against this month's monthly saving. */
   monthlyProgress: (row: MonthlyOfferProgressVM) => {

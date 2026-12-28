@@ -9,7 +9,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { IsBoolean } from 'class-validator';
+import { IsBoolean, IsObject, IsOptional } from 'class-validator';
 import type { SetOrgAddOnPayload } from '@iconicedu/shared-types';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
@@ -17,6 +17,7 @@ import { OrgAddOnsService } from './org-add-ons.service';
 
 class SetOrgAddOnDto implements SetOrgAddOnPayload {
   @IsBoolean() enabled!: boolean;
+  @IsOptional() @IsObject() options?: Record<string, boolean>;
 }
 
 /** ADR-040 §8: Settings → Add-ons. Any member reads; only an owner switches. */
@@ -38,6 +39,6 @@ export class OrgAddOnsController {
     @Param('addOn') addOn: string,
     @Body() body: SetOrgAddOnDto,
   ) {
-    return this.addOns.set(req.user.id, orgId, addOn, body.enabled);
+    return this.addOns.set(req.user.id, orgId, addOn, body);
   }
 }

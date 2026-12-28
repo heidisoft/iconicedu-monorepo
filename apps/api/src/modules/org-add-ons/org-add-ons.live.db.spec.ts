@@ -53,10 +53,14 @@ describeLive('org add-ons (live)', () => {
 
   it('lets only an owner switch one, and logs who did', async () => {
     expect(
-      await failure(addOns.set(staff.authUserId, world.orgId, 'tutor_gifts', true)),
+      await failure(
+        addOns.set(staff.authUserId, world.orgId, 'tutor_gifts', { enabled: true }),
+      ),
     ).toBeInstanceOf(ForbiddenException);
 
-    const view = await addOns.set(owner.authUserId, world.orgId, 'tutor_gifts', true);
+    const view = await addOns.set(owner.authUserId, world.orgId, 'tutor_gifts', {
+      enabled: true,
+    });
     expect(view.canManage).toBe(true);
     expect(view.addOns.find((addOn) => addOn.key === 'tutor_gifts')?.enabled).toBe(true);
     await expect(requireAddOn(world.orgId, 'tutor_gifts')).resolves.toBeUndefined();
@@ -79,7 +83,7 @@ describeLive('org add-ons (live)', () => {
     const me = await new OrgRolesService().me(staff.authUserId, world.orgId);
     expect(me.addOns).toEqual(['tutor_gifts']);
 
-    await addOns.set(owner.authUserId, world.orgId, 'tutor_gifts', false);
+    await addOns.set(owner.authUserId, world.orgId, 'tutor_gifts', { enabled: false });
     expect(
       (await new OrgRolesService().me(staff.authUserId, world.orgId)).addOns,
     ).toEqual([]);

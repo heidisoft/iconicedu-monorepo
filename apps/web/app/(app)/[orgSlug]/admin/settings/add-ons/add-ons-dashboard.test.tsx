@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import {
   ORG_ADD_ON_DETAILS,
   ORG_ADD_ON_KEYS,
+  ORG_ADD_ON_OPTIONS,
   type OrgAddOnKey,
   type OrgAddOnsVM,
 } from '@iconicedu/shared-types';
@@ -21,6 +22,9 @@ function view(canManage: boolean, on: OrgAddOnKey[] = []): OrgAddOnsVM {
       ...ORG_ADD_ON_DETAILS[key],
       enabled: on.includes(key),
       changedAt: null,
+      ...(ORG_ADD_ON_OPTIONS[key]
+        ? { options: ORG_ADD_ON_OPTIONS[key].map((o) => ({ ...o, enabled: true })) }
+        : {}),
     })),
   };
 }
@@ -35,7 +39,7 @@ describe('AddOnsDashboard', () => {
     expect(screen.getAllByRole('switch')).toHaveLength(ORG_ADD_ON_KEYS.length);
 
     await userEvent.click(gifts);
-    expect(save).toHaveBeenCalledWith('tutor_gifts', true);
+    expect(save).toHaveBeenCalledWith('tutor_gifts', { enabled: true });
     await waitFor(() =>
       expect(screen.getByRole('switch', { name: 'Tutor gifts' })).toBeChecked(),
     );
@@ -48,6 +52,22 @@ describe('AddOnsDashboard', () => {
     expect(screen.getByRole('note')).toHaveTextContent('Only an owner');
     expect(screen.getByRole('switch', { name: 'Assessments' })).toBeChecked();
     screen.getAllByRole('switch').forEach((control) => expect(control).toBeDisabled());
+  });
+
+  it('switches lesson changes for families and tutors apart (ADR-042)', async () => {
+    const on = view(true, ['lesson_self_service']);
+    const save = vi.fn(async () => on);
+    render(<AddOnsDashboard orgId="org-1" initial={on} save={save} />);
+    await userEvent.click(
+      screen.getByRole('switch', { name: 'Self-service lesson changes: Families' }),
+    );
+    expect(save).toHaveBeenCalledWith('lesson_self_service', {
+      enabled: true,
+      options: { families: false },
+    });
+    expect(
+      await screen.findByText('Self-service lesson changes: Families switched off.'),
+    ).toBeInTheDocument();
   });
 
   it('says when a change could not be saved', async () => {

@@ -3,12 +3,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ChannelsBrowseScreen from './channels-browse';
 
-// ADR-040 §8: the organization has every add-on on.
+// ADR-040 §8: the organization has every add-on on, unless a test says otherwise.
+let mockCommunityOn = true;
 jest.mock('@/hooks/use-org-permissions', () => ({
   useOrgPermissions: () => ({
     can: () => false,
     canSomewhere: () => false,
-    hasAddOn: () => true,
+    hasAddOn: () => mockCommunityOn,
     isReady: true,
   }),
 }));
@@ -67,6 +68,7 @@ afterEach(() => client?.clear());
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCommunityOn = true;
   mockFetchDirectory.mockResolvedValue([lounge]);
   mockJoin.mockResolvedValue({});
 });
@@ -127,4 +129,11 @@ it('leads to their own community page', async () => {
   renderScreen();
   fireEvent.press(await screen.findByLabelText('Your community'));
   expect(mockPush).toHaveBeenCalledWith('/community');
+});
+
+it('offers nothing while Community channels is off (ADR-042 §8)', () => {
+  mockCommunityOn = false;
+  renderScreen();
+  expect(screen.getByText('Your academy doesn’t have channels to browse.')).toBeTruthy();
+  expect(mockFetchDirectory).not.toHaveBeenCalled();
 });

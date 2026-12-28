@@ -27,6 +27,7 @@ import {
 import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
+import { readFamilyClasses, readPeople, toPersonVM } from './admin-family-people.service';
 
 /** A family's name, as staff type it: 1 to 80 characters once trimmed. */
 export const FAMILY_NAME_MAX = 80;
@@ -366,9 +367,15 @@ export class AdminFamiliesService {
       holdsPermissionOn(authUserId, access, 'users.remove', target),
       holdsPermissionOn(authUserId, access, 'billing.view', target),
     ]);
+    const service = createSupabaseServiceClient();
     const [{ rows: found, links }, summary] = await Promise.all([
       readRows(db, orgId, families, () => ({ rename, archive })),
-      billing ? billingSummary(createSupabaseServiceClient(), orgId, familyId) : null,
+      billing ? billingSummary(service, orgId, familyId) : null,
+    ]);
+    const [people, classes] = await Promise.all([
+      // Contact details, for someone who may change them (ADR-042 §8).
+      rename && !families[0]!.archived_at ? readPeople(service, orgId, links) : null,
+      readFamilyClasses(service, orgId, familyId, links),
     ]);
     return {
       ...found[0]!,
@@ -378,6 +385,8 @@ export class AdminFamiliesService {
         relation: link.relation,
       })),
       billing: summary,
+      people: people?.map(toPersonVM) ?? null,
+      classes,
     };
   }
 

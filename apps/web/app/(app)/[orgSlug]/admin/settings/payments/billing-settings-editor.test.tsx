@@ -384,10 +384,23 @@ it('changes only the academy family pricing rule, and links to subjects that hav
   const table = within(await screen.findByRole('table', { name: 'Family pricing' }));
   expect(table.getByText('Tutor rate + AUD 12.00 a lesson')).toBeVisible();
   expect(table.getAllByRole('row')).toHaveLength(2);
-  expect(screen.getByRole('link', { name: 'Maths' })).toHaveAttribute(
-    'href',
-    '/i/admin/settings/subjects/subject-a',
-  );
+  // Maths has its own tutor rate and its own pricing rule, so both lists name it.
+  for (const link of screen.getAllByRole('link', { name: 'Maths' }))
+    expect(link).toHaveAttribute('href', '/i/admin/settings/subjects/subject-a');
+
+  await user.click(screen.getByRole('button', { name: 'Set default rate' }));
+  const rate = within(screen.getByRole('form', { name: 'Set default rate' }));
+  await user.selectOptions(rate.getByLabelText('Currency'), 'LKR');
+  await user.type(rate.getByLabelText('Tutor earns per lesson'), '2500');
+  await user.type(rate.getByLabelText('Reason for the change'), 'New default');
+  await user.click(rate.getByRole('button', { name: 'Publish rate' }));
+  expect(post).toHaveBeenCalledWith('/billing/org-a/pricing/defaults', {
+    effectiveFrom: overview.today,
+    reason: 'New default',
+    currency: 'LKR',
+    kind: 'organization_rate',
+    amount: 250000,
+  });
 
   await user.click(screen.getByRole('button', { name: 'Change rule' }));
   const form = within(screen.getByRole('form', { name: 'Change rule' }));

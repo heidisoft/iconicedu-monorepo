@@ -121,6 +121,7 @@ class StartCheckoutDto {
 }
 
 class ActivationProjectionQuery {
+  @IsOptional() @IsUUID() learnerProfileId?: string;
   @IsOptional() @Matches(/^\d{4}-\d{2}$/) month?: string;
   @IsOptional()
   @IsIn(['lesson_credit', 'pay_after'])
@@ -128,6 +129,7 @@ class ActivationProjectionQuery {
 }
 
 class ActivateClassroomDto implements ClassroomActivationInput {
+  @IsOptional() @IsUUID() learnerProfileId?: string;
   @IsUUID() billingFamilyId!: string;
   @IsOptional()
   @IsIn(['lesson_credit', 'pay_after'])

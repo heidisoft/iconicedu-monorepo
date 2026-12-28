@@ -124,6 +124,28 @@ describe('describing other events', () => {
     expect(describeOne('profile.created', { table: 'families' })).toBe('Added a family');
   });
 
+  it('describes changes to a family’s people', () => {
+    expect(
+      describeOne('family.person_updated', {
+        name: 'Ana',
+        fields: ['firstName', 'phoneE164'],
+      }),
+    ).toMatch(/^Changed .*Ana.*: first name, phone$/);
+    expect(describeOne('family.person_added', { name: 'Maya', role: 'child' })).toMatch(
+      /^Added .*Maya.* to the family as a child$/,
+    );
+    expect(describeOne('family.person_removed', { name: 'Leo' })).toMatch(
+      /^Removed .*Leo/,
+    );
+    const pair = { guardianName: 'Ana', childName: 'Maya' };
+    expect(
+      describeOne('family.relation_changed', { ...pair, relation: 'legal_guardian' }),
+    ).toMatch(/related: legal guardian$/);
+    expect(describeOne('family.relation_changed', { ...pair, relation: null })).toMatch(
+      /^Unlinked/,
+    );
+  });
+
   it('describes an add-on being switched', () => {
     expect(
       describeOne('org_add_on.changed', {
@@ -139,6 +161,15 @@ describe('describing other events', () => {
         after: false,
       }),
     ).toBe('Turned off Assessments');
+    expect(
+      describeOne('org_add_on.changed', {
+        addOn: 'lesson_self_service',
+        before: true,
+        after: true,
+        optionsBefore: {},
+        optionsAfter: { tutors: false },
+      }),
+    ).toBe('Turned off Self-service lesson changes for tutors');
   });
 
   it('describes live session actions', () => {

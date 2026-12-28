@@ -93,7 +93,11 @@ export function currentAndScheduled<T extends { effectiveFrom: string }>(
       b.effectiveFrom.localeCompare(a.effectiveFrom),
     );
     const current = sorted.find((row) => row.effectiveFrom <= today);
+    const seen = new Set<string>();
     for (const row of sorted) {
+      // Rows come latest saved first, so a corrected date shows once.
+      if (seen.has(row.effectiveFrom)) continue;
+      seen.add(row.effectiveFrom);
       if (row.effectiveFrom > today) kept.push({ ...row, current: false });
       else if (row === current) kept.push({ ...row, current: true });
     }
@@ -107,6 +111,7 @@ export function currentAndScheduled<T extends { effectiveFrom: string }>(
 /** Discounts (REQ-014), tax (REQ-017) and receipt identity (REQ-013) for TASK-027. */
 type PricingDefaultKind = PricingDefaultRowVM['kind'];
 const PRICING_DEFAULT_KINDS: readonly PricingDefaultKind[] = [
+  'organization_rate',
   'subject_rate',
   'subject_margin',
   'organization_margin',
@@ -303,6 +308,7 @@ export class BillingAdjustmentsService {
           orgId,
           kind: {
             in: [
+              'organization_rate',
               'subject_rate',
               'subject_margin',
               'organization_margin',
@@ -313,6 +319,8 @@ export class BillingAdjustmentsService {
             ],
           },
         },
+        // Of two saved for one date, the later one counts (ADR-042).
+        orderBy: { createdAt: 'desc' },
       }),
       this.prisma.tutoringRateBound.findMany({ where: { orgId } }),
       this.prisma.orgReceiptIdentity.findMany({ where: { orgId } }),

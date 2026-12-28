@@ -79,6 +79,10 @@ export const API_AUDIT_ACTIONS = [
   'family.renamed',
   'family.archived',
   'family.restored',
+  'family.person_updated',
+  'family.person_added',
+  'family.person_removed',
+  'family.relation_changed',
   'org_add_on.changed',
 ] as const;
 

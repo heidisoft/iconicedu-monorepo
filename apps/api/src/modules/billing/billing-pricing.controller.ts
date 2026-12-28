@@ -15,6 +15,7 @@ import {
   IsIn,
   IsBoolean,
   IsInt,
+  IsObject,
   IsString,
   IsUUID,
   Length,
@@ -22,10 +23,13 @@ import {
   Max,
   Min,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import type {
   FamilyPricingMethod,
+  PublishClassroomPricesPayload,
   PublishFamilyPricingRulePayload,
   PublishPayFxRatePayload,
   SetTutorPayCurrencyPayload,
@@ -33,7 +37,6 @@ import type {
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import {
   BillingPricingService,
-  type ClassroomPriceOverride,
   type PricingDefaultSubmission,
   type TutorBookingTermsSubmission,
 } from './billing-pricing.service';
@@ -142,6 +145,7 @@ class PublishPricingDefaultDto
   implements PricingDefaultSubmission
 {
   @IsIn([
+    'organization_rate',
     'subject_rate',
     'subject_margin',
     'organization_margin',
@@ -159,22 +163,39 @@ class PublishPricingDefaultDto
   marginUnit?: PricingDefaultSubmission['marginUnit'];
 }
 
-class PublishClassroomOverrideDto
-  extends PricingAmountDto
-  implements ClassroomPriceOverride
+class ClassroomPriceAmountDto {
+  @Matches(/^[A-Z]{3}$/)
+  currency!: string;
+
+  @IsInt()
+  @Min(0)
+  @Max(2_147_483_647)
+  amountMinor!: number;
+}
+
+/** ADR-042 §2: the tutor's pay and the family's price in a class, saved together. */
+class PublishClassroomPricesDto
+  extends ApproveTutorRateDto
+  implements PublishClassroomPricesPayload
 {
-  @IsIn(['classroom_rate', 'classroom_margin', 'classroom_family_price'])
-  kind!: ClassroomPriceOverride['kind'];
+  @ValidateIf((_, value) => value !== undefined)
+  @IsUUID()
+  learnerProfileId?: string;
 
   @ValidateIf((_, value) => value !== undefined)
-  @IsIn(['fixed', 'percentage'])
-  marginUnit?: ClassroomPriceOverride['marginUnit'];
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ClassroomPriceAmountDto)
+  tutorPay?: ClassroomPriceAmountDto;
 
   @ValidateIf((_, value) => value !== undefined)
-  @IsString()
-  @Length(1, 500)
-  @Matches(/\S/)
-  tutorAgreement?: string;
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ClassroomPriceAmountDto)
+  familyPrice?: ClassroomPriceAmountDto;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  effectiveFrom!: string;
 }
 
 /** ADR-035: a family pricing rule for the academy, a subject, a tutor or a tutor in one subject. */
@@ -440,15 +461,15 @@ export class BillingPricingController {
     return this.pricing.getClassroomBilling(req.user.id, orgId, classroomId, query.asOf);
   }
 
-  @Post('classrooms/:classroomId/overrides')
+  @Post('classrooms/:classroomId/prices')
   @Header('Cache-Control', 'no-store')
-  publishClassroomOverride(
+  publishClassroomPrices(
     @Req() req: AuthenticatedRequest,
     @Param('orgId', ParseUUIDPipe) orgId: string,
     @Param('classroomId', ParseUUIDPipe) classroomId: string,
-    @Body() body: PublishClassroomOverrideDto,
+    @Body() body: PublishClassroomPricesDto,
   ) {
-    return this.pricing.publishClassroomOverride(req.user.id, orgId, classroomId, body);
+    return this.pricing.publishClassroomPrices(req.user.id, orgId, classroomId, body);
   }
 
   @Post('rate-bounds')

@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
-import type { LessonDiscountRule } from './lesson-price';
+import type { ClassPayShare, LessonDiscountRule } from './lesson-price';
 import {
   buildEffectiveLessonQuote,
   type DiscountSetting,
@@ -13,6 +13,13 @@ interface PricingRequest extends Omit<QuoteInput, 'curriculum' | 'offerRules'> {
   subjectId: string;
   qualifiedTutorProfileId?: string;
   classroomId?: string;
+  /** ADR-042: the student the lesson is priced for, so their own prices in the class apply. */
+  learnerProfileId?: string;
+  /**
+   * ADR-042: how a group lesson's tutor pay is split on each lesson date, from
+   * `readClassShares`. Dates without one aren't split.
+   */
+  payShares?: ReadonlyMap<string, ClassPayShare>;
   /**
    * Classroom overrides are effective-dated by staff after booking, so a
    * booked lesson reads them as of this time while organization, subject and
@@ -86,6 +93,7 @@ export async function readEffectiveLessonQuotes(
       subjectId: request.subjectId,
       ...lockedAt,
     },
+    { kind: 'organization_rate', ...lockedAt },
     { kind: { in: ['tax_rate', 'organization_discount'] }, ...adjustedAt },
     { kind: 'subject_discount', subjectId: request.subjectId, ...adjustedAt },
   ];
@@ -136,8 +144,16 @@ export async function readEffectiveLessonQuotes(
         ],
       },
       classroomId: request.classroomId,
+      learnerProfileId: null,
       ...adjustedAt,
     });
+    if (request.learnerProfileId)
+      scopes.push({
+        kind: { in: ['classroom_rate', 'classroom_family_price'] },
+        classroomId: request.classroomId,
+        learnerProfileId: request.learnerProfileId,
+        ...adjustedAt,
+      });
   }
   if (request.billingFamilyId) {
     scopes.push({
@@ -176,6 +192,7 @@ export async function readEffectiveLessonQuotes(
       subjectId: true,
       classroomId: true,
       billingFamilyId: true,
+      learnerProfileId: true,
       label: true,
       taxInclusive: true,
       createdAt: true,
@@ -183,10 +200,15 @@ export async function readEffectiveLessonQuotes(
   });
   type Row = (typeof rows)[number];
   // Tutor pay is in the tutor's pay currency; everything families pay is in the billing currency.
-  const rateRows = (kind: string, rateCurrency: string) =>
-    rows.filter((row) => row.kind === kind && row.currency === rateCurrency);
-  const rates = (kind: string, rateCurrency: string) =>
-    rateRows(kind, rateCurrency).map(rateOf);
+  const rates = (kind: string, rateCurrency: string, forStudent = false) =>
+    rows
+      .filter(
+        (row) =>
+          row.kind === kind &&
+          row.currency === rateCurrency &&
+          Boolean(row.learnerProfileId) === forStudent,
+      )
+      .map(rateOf);
 
   /**
    * What the family pays is set in its currency. ADR-035: in a family currency
@@ -194,14 +216,17 @@ export async function readEffectiveLessonQuotes(
    * month's rate. Family-currency rows come first, so they win a same-date tie.
    * Null when a conversion is needed but no rate is known.
    */
-  const familyRows = (kind: string, fx: PayFx | null): Row[] | null => {
-    const own = rows.filter(
-      (row) => row.kind === kind && row.currency === request.currency,
+  const familyRows = (
+    kind: string,
+    fx: PayFx | null,
+    forStudent = false,
+  ): Row[] | null => {
+    const inScope = rows.filter(
+      (row) => row.kind === kind && Boolean(row.learnerProfileId) === forStudent,
     );
+    const own = inScope.filter((row) => row.currency === request.currency);
     if (!academy) return own;
-    const fromAcademy = rows.filter(
-      (row) => row.kind === kind && row.currency === academy.currency,
-    );
+    const fromAcademy = inScope.filter((row) => row.currency === academy.currency);
     if (!fromAcademy.length) return own;
     // Fixed amounts are converted; percentages and the tax rate carry over as they are.
     const converts = (row: Row) =>
@@ -253,6 +278,7 @@ export async function readEffectiveLessonQuotes(
       tutor: prices('tutor_family_price'),
       tutorSubject: prices('tutor_subject_family_price'),
       classroom: prices('classroom_family_price'),
+      student: familyRows('classroom_family_price', fx, true)?.map(rateOf) ?? null,
     };
     if (discounts.includes(null) || Object.values(parts).some((part) => part === null))
       return null;
@@ -270,6 +296,7 @@ export async function readEffectiveLessonQuotes(
         tutor: parts.tutor!,
         tutorSubject: parts.tutorSubject!,
         classroom: parts.classroom!,
+        student: parts.student!,
       },
     };
   };
@@ -282,6 +309,8 @@ export async function readEffectiveLessonQuotes(
         key,
         shared && {
           ...shared,
+          organizationRates: rates('organization_rate', rateCurrency),
+          studentRates: rates('classroom_rate', rateCurrency, true),
           subjectRates: rates('subject_rate', rateCurrency),
           tutorRates: rates('tutor_rate', rateCurrency),
           classroomRates: rates('classroom_rate', rateCurrency),
@@ -306,6 +335,7 @@ export async function readEffectiveLessonQuotes(
             curriculum,
             offerRules: request.offerRules?.get(lessonDate),
             payFx,
+            payShare: request.payShares?.get(lessonDate) ?? null,
             ...(academy
               ? {
                   academyFx: academyFx ?? {
@@ -336,6 +366,7 @@ type SettingRow = {
   subjectId: string | null;
   classroomId: string | null;
   billingFamilyId: string | null;
+  learnerProfileId?: string | null;
   label: string | null;
   taxInclusive: boolean | null;
   createdAt: Date;

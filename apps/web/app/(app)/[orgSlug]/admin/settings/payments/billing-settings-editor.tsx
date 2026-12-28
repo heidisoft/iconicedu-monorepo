@@ -54,7 +54,7 @@ import { ManualFxRatesCard } from './manual-fx-rates-card';
 import { PayFxRatesCard } from './pay-fx-rates-card';
 import type { BillingSection } from './payment-settings-sections';
 import { FamilyCurrenciesSection } from './family-currencies-section';
-import { FamilyPricingByCurrency } from './pricing-sections';
+import { AcademyRateSection, FamilyPricingByCurrency } from './pricing-sections';
 import { useBillingSettings } from './use-billing-settings';
 
 /**
@@ -457,6 +457,12 @@ export function BillingSettingsEditor({
 
       {section === 'rates' && (
         <>
+          <AcademyRateSection data={data} currency={currency} publish={publish} />
+          <SubjectsWithTheirOwn
+            what="tutor rate"
+            subjects={data.subjects}
+            rows={data.pricingDefaults.filter((row) => row.kind === 'subject_rate')}
+          />
           <FamilyPricingByCurrency
             data={data}
             currency={currency}

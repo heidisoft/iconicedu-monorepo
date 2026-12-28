@@ -26,6 +26,8 @@ export interface LessonPriceInput {
    * out in it, then turned into the billing currency at `rate` for the split.
    */
   payFx?: { payCurrency: string; billingCurrency: string; rate: string };
+  /** ADR-042: this charge's share of what the tutor is paid for a group lesson. */
+  payShare?: ClassPayShare;
   /**
    * ADR-035: the lesson price is rounded up to this step (minor units), in the
    * academy currency and in a family currency alike, so families see familiar
@@ -34,8 +36,25 @@ export interface LessonPriceInput {
   roundingStepMinor?: number;
 }
 
+/**
+ * ADR-042 §4: a group lesson's tutor pay is for the class, split between the students
+ * in billing on its date. `index` is the student's place among them, from 0.
+ */
+export interface ClassPayShare {
+  count: number;
+  index: number;
+}
+
+/** One student's part of an amount; the shares always add up to it. */
+export function shareOfClassPay(totalMinor: bigint, share: ClassPayShare): bigint {
+  const count = requireInteger(share.count, 1, 'student count');
+  const index = requireInteger(share.index, 0, 'student index');
+  return totalMinor / count + (index < totalMinor % count ? 1n : 0n);
+}
+
 /** Where a lesson's margin came from, most specific first. */
 export type MarginSource =
+  | 'student_family_price'
   | 'classroom_family_price'
   | 'classroom'
   | 'tutor_subject_family_price'
@@ -48,10 +67,15 @@ export type MarginSource =
   | 'organization';
 
 interface LessonPricingSettings {
+  /** ADR-042: set for one student in the class. */
+  studentTutorRateMinor?: number;
+  studentFamilyPriceMinor?: number;
   classroomTutorRateMinor?: number;
   approvedTutorRateMinor?: number;
   /** The subject's default rate; may be missing when the tutor has their own (ADR-026). */
   subjectTutorRateMinor?: number;
+  /** ADR-042: the academy's default in the tutor's pay currency. */
+  organizationTutorRateMinor?: number;
   classroomMargin?: LessonMargin;
   /** ADR-027: a margin for the tutor in this subject, or in all subjects. */
   tutorSubjectMargin?: LessonMargin;
@@ -73,17 +97,20 @@ interface LessonPricingSettings {
  * nothing sets the margin or there is no rate for the tutor.
  */
 export function resolveLessonPricing(settings: LessonPricingSettings) {
-  const tutorRateSource =
-    settings.classroomTutorRateMinor !== undefined
-      ? 'classroom'
-      : settings.approvedTutorRateMinor !== undefined
-        ? 'tutor'
-        : 'subject';
+  const rates = [
+    ['student', settings.studentTutorRateMinor],
+    ['classroom', settings.classroomTutorRateMinor],
+    ['tutor', settings.approvedTutorRateMinor],
+    ['subject', settings.subjectTutorRateMinor],
+    ['organization', settings.organizationTutorRateMinor],
+  ] as const;
+  const rate = rates.find(([, minor]) => minor !== undefined);
   const price = (hourlyMinor: number | undefined) =>
     hourlyMinor !== undefined && hourlyMinor > 0
       ? ({ kind: 'family_price', hourlyMinor } as const)
       : undefined;
   const candidates: Array<[MarginSource, LessonPricedMargin | undefined]> = [
+    ['student_family_price', price(settings.studentFamilyPriceMinor)],
     ['classroom_family_price', price(settings.classroomFamilyPriceMinor)],
     ['classroom', settings.classroomMargin],
     ['tutor_subject_family_price', price(settings.tutorSubjectFamilyPriceMinor)],
@@ -96,15 +123,11 @@ export function resolveLessonPricing(settings: LessonPricingSettings) {
     ['organization', settings.organizationMargin],
   ];
   const chosen = candidates.find(([, margin]) => margin !== undefined);
-  const tutorRateMinor =
-    settings.classroomTutorRateMinor ??
-    settings.approvedTutorRateMinor ??
-    settings.subjectTutorRateMinor;
-  if (!chosen || tutorRateMinor === undefined) return null;
+  if (!chosen || !rate) return null;
   return {
-    tutorRateMinor,
+    tutorRateMinor: rate[1]!,
     margin: chosen[1]!,
-    tutorRateSource,
+    tutorRateSource: rate[0],
     marginSource: chosen[0],
   };
 }
@@ -151,7 +174,8 @@ export function calculateLessonPrice(input: LessonPriceInput) {
   const minutes = requireInteger(input.lessonMinutes, 1, 'lesson minutes');
   const baseMinutes = requireInteger(input.baseMinutes, 1, 'base minutes');
   const discount = requireInteger(input.discountMinor, 0, 'discount');
-  const payInRate = roundRatio(rate * minutes, baseMinutes);
+  const classPay = roundRatio(rate * minutes, baseMinutes);
+  const payInRate = input.payShare ? shareOfClassPay(classPay, input.payShare) : classPay;
   const tutorPay = input.payFx
     ? BigInt(
         payToBillingMinor(

@@ -1,3 +1,4 @@
+import { LESSON_CHANGE_COPY } from '@iconicedu/shared-types';
 import {
   BadRequestException,
   ConflictException,
@@ -67,7 +68,10 @@ import {
   findOccupancyConflicts,
   readTutorWeeklyHours,
   localDateOf,
+  classmateKey,
+  readClassmateContexts,
   readClassroomContext,
+  requireLessonSelfService,
   type ClassroomContext,
 } from './lesson-change-context';
 import { BOOKING_FUNNEL_EVENTS, BookingFunnel } from './booking-funnel';
@@ -76,6 +80,7 @@ import {
   classifyCancellation,
   reservationToRestore,
   resolutionOfCorrection,
+  type Interval,
 } from './lesson-change-policy';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 import {
@@ -162,6 +167,7 @@ export class LessonChangesService {
       enrollmentId,
       familyId,
     );
+    requireLessonSelfService(context, 'family');
     if (context.status !== 'active') return [];
     const original = await this.familyLesson(this.prisma, context, key);
     if (!original) throw new NotFoundException('Scheduled lesson not found');
@@ -184,7 +190,7 @@ export class LessonChangesService {
       enrollmentId,
       familyId,
     );
-    if (context.status !== 'active') return [];
+    if (context.status !== 'active' || context.lessonChangeLock.family) return [];
     const today = localDateOf(this.now(), context.timezone);
     const changes = await this.prisma.tutoringLessonChange.findMany({
       where: { orgId, enrollmentId },
@@ -384,6 +390,7 @@ export class LessonChangesService {
       enrollmentId,
       familyId,
     );
+    requireLessonSelfService(context, 'family');
     if (context.status !== 'active')
       throw new NotFoundException('Recurring classroom booking not found');
     const lesson = await this.familyLesson(this.prisma, context, key);
@@ -599,6 +606,7 @@ export class LessonChangesService {
         }
         return { row: replay, context, recorded: null };
       }
+      requireLessonSelfService(context, 'family');
       if (context.status !== 'active') {
         throw new NotFoundException('Recurring classroom booking not found');
       }
@@ -717,6 +725,7 @@ export class LessonChangesService {
       enrollmentId,
       familyId,
     );
+    requireLessonSelfService(context, 'family');
     if (!['active', 'paused'].includes(context.status)) {
       throw new NotFoundException('Recurring classroom booking not found');
     }
@@ -814,6 +823,7 @@ export class LessonChangesService {
           throw new ConflictException('That operation key belongs to another change');
         return { row: replay, context, recorded: null };
       }
+      requireLessonSelfService(context, 'family');
       if (!['active', 'paused'].includes(context.status)) {
         throw new NotFoundException('Recurring classroom booking not found');
       }
@@ -949,10 +959,14 @@ export class LessonChangesService {
       throw new NotFoundException(
         'That lesson is not on the calendar or is already cancelled.',
       );
+    if (input.cancelledBy === 'family' && context.shared)
+      throw new BadRequestException(LESSON_CHANGE_COPY.staffGroupFamilyCancel);
     const now = this.now();
+    // Off the calendar for everyone, so every student's booking records it (ADR-042 §4).
+    const classmates = await readClassmateContexts(this.prisma, context);
     const { change, decision } = await this.prisma.$transaction(
       async (tx) => {
-        await lockLesson(tx, orgId, enrollmentId, occurrenceKey);
+        await lockLessons(tx, [context, ...classmates], occurrenceKey);
         const policy = cancellationPolicyOf(context.policySnapshot);
         const judged =
           input.cancelledBy === 'family'
@@ -976,52 +990,17 @@ export class LessonChangesService {
           throw new ConflictException(
             'Whether the family is charged has changed. Check it and cancel again.',
           );
-        const row = await tx.tutoringLessonChange.create({
-          data: {
-            orgId,
-            enrollmentId,
-            scheduleId: occurrence.scheduleId,
-            occurrenceKey,
-            kind: 'cancellation',
-            cancellation: decision.cancellation,
-            policySnapshot: {
-              ...judged.policy,
-              cutoffAt: decision.cutoffAt.toISOString(),
-              cancelledAt: now.toISOString(),
-              cancelledBy: input.cancelledBy,
-              ...(judged.freeAfterTutorMove ? { freeAfterTutorMove: true } : {}),
-            },
-            scheduledStartAt: occurrence.startAt,
-            scheduledEndAt: occurrence.endAt,
-            reason: input.reason.trim(),
-            actorAccountId: staffId,
-            operationKey: input.operationKey,
-            ...(await this.allowanceRecord(tx, context, occurrence, now, judged)),
-          },
-        });
-        await this.audit(
-          tx,
-          orgId,
-          { kind: 'staff', id: staffId },
-          'lesson_cancelled',
-          row.id,
-          input.reason,
-          {
-            enrollmentId,
-            occurrenceKey: occurrenceKey.toISOString(),
-            cancellation: decision.cancellation,
-            billable: decision.billable,
-            ...allowanceAudit(row),
-            cutoffAt: decision.cutoffAt.toISOString(),
-          },
-        );
-        await this.markForBilling(
-          tx,
-          orgId,
-          enrollmentId,
-          occurrence.scheduleId,
-          occurrenceKey,
-        );
+        const record = (booking: ClassroomContext, operationKey: string) =>
+          this.recordStaffCancellation(tx, booking, occurrence, {
+            ...input,
+            operationKey,
+            staffId,
+            now,
+            judged,
+          });
+        const row = await record(context, input.operationKey);
+        for (const classmate of classmates)
+          await record(classmate, classmateKey(input.operationKey, classmate));
         // The calendar is updated while the lesson is locked; a refused write undoes the record.
         await this.cancelOnCalendar(
           accessToken,
@@ -1047,7 +1026,78 @@ export class LessonChangesService {
       change.scheduleId,
       occurrenceKey,
     );
+    for (const classmate of classmates)
+      await this.evaluate(
+        orgId,
+        classmate.enrollmentId,
+        change.scheduleId,
+        occurrenceKey,
+      );
     return { ...(await this.result(change, context)), billingStatus };
+  }
+
+  /** Records a staff cancellation on one student's booking, for billing to settle. */
+  private async recordStaffCancellation(
+    tx: Tx,
+    context: ClassroomContext,
+    occurrence: ScheduledOccurrence,
+    input: CancelLessonPayload & {
+      staffId: string;
+      now: Date;
+      judged: Awaited<ReturnType<LessonChangesService['judgeFamilyCancellation']>>;
+    },
+  ) {
+    const { orgId, enrollmentId } = context;
+    const { staffId, now, judged } = input;
+    const { decision } = judged;
+    const { occurrenceKey } = occurrence;
+    const row = await tx.tutoringLessonChange.create({
+      data: {
+        orgId,
+        enrollmentId,
+        scheduleId: occurrence.scheduleId,
+        occurrenceKey,
+        kind: 'cancellation',
+        cancellation: decision.cancellation,
+        policySnapshot: {
+          ...judged.policy,
+          cutoffAt: decision.cutoffAt.toISOString(),
+          cancelledAt: now.toISOString(),
+          cancelledBy: input.cancelledBy,
+          ...(judged.freeAfterTutorMove ? { freeAfterTutorMove: true } : {}),
+        },
+        scheduledStartAt: occurrence.startAt,
+        scheduledEndAt: occurrence.endAt,
+        reason: input.reason.trim(),
+        actorAccountId: staffId,
+        operationKey: input.operationKey,
+        ...(await this.allowanceRecord(tx, context, occurrence, now, judged)),
+      },
+    });
+    await this.audit(
+      tx,
+      orgId,
+      { kind: 'staff', id: staffId },
+      'lesson_cancelled',
+      row.id,
+      input.reason,
+      {
+        enrollmentId,
+        occurrenceKey: occurrenceKey.toISOString(),
+        cancellation: decision.cancellation,
+        billable: decision.billable,
+        ...allowanceAudit(row),
+        cutoffAt: decision.cutoffAt.toISOString(),
+      },
+    );
+    await this.markForBilling(
+      tx,
+      orgId,
+      enrollmentId,
+      occurrence.scheduleId,
+      occurrenceKey,
+    );
+    return row;
   }
 
   async correctAttendance(
@@ -1124,25 +1174,38 @@ export class LessonChangesService {
 
     // The original lesson: on the calendar, or cancelled with its times recorded.
     const original = await this.originalLesson(context, occurrenceKey);
-    const conflicts = await findOccupancyConflicts(this.prisma, {
-      orgId,
-      tutorProfileId: context.tutorProfileId,
-      learnerProfileId: context.learnerProfileId,
-      classroomScheduleIds: context.scheduleIds,
-      proposed: [{ startAt: startAt.toISOString(), endAt: endAt.toISOString() }],
-    });
+    const classmates = await readClassmateContexts(this.prisma, context);
+    const bookings = [context, ...classmates];
+    const conflicts: Interval[] = [];
+    for (const booking of bookings)
+      conflicts.push(
+        ...(await findOccupancyConflicts(this.prisma, {
+          orgId,
+          tutorProfileId: context.tutorProfileId,
+          learnerProfileId: booking.learnerProfileId,
+          classroomScheduleIds: context.scheduleIds,
+          proposed: [{ startAt: startAt.toISOString(), endAt: endAt.toISOString() }],
+        })),
+      );
     if (conflicts.length)
       throw new ConflictException({
         code: 'booking_conflict',
-        message: 'The tutor or learner is busy then. Choose another time.',
+        message: classmates.length
+          ? 'The tutor or a student in the class is busy then. Choose another time.'
+          : 'The tutor or learner is busy then. Choose another time.',
         conflicts,
       });
 
     const change = await this.prisma.$transaction(
       async (tx) => {
-        await lockLesson(tx, orgId, enrollmentId, occurrenceKey);
+        await lockLessons(tx, bookings, occurrenceKey);
         const made = await tx.tutoringLessonChange.findFirst({
-          where: { orgId, enrollmentId, occurrenceKey, kind: 'makeup' },
+          where: {
+            orgId,
+            enrollmentId: { in: bookings.map((booking) => booking.enrollmentId) },
+            occurrenceKey,
+            kind: 'makeup',
+          },
           select: { id: true },
         });
         if (made)
@@ -1150,55 +1213,61 @@ export class LessonChangesService {
             code: 'makeup_exists',
             message: 'This lesson already has a make-up.',
           });
-        const reservedAgainMinor = await this.restoreReservation(tx, context, {
-          occurrenceKey,
-          billingDate: localDateOf(startAt, context.timezone),
-          actor: { kind: 'staff', id: staffId },
-          operationKey: input.operationKey,
-        });
-        const row = await tx.tutoringLessonChange.create({
-          data: {
-            orgId,
-            enrollmentId,
-            scheduleId: original.scheduleId,
+        const record = async (booking: ClassroomContext, operationKey: string) => {
+          const reservedAgainMinor = await this.restoreReservation(tx, booking, {
             occurrenceKey,
-            kind: 'makeup',
-            movedBy: 'staff',
-            policySnapshot: cancellationPolicyOf(
-              context.policySnapshot,
-            ) as unknown as Prisma.InputJsonValue,
-            scheduledStartAt: original.startAt,
-            scheduledEndAt: original.endAt,
-            replacementStartAt: startAt,
-            replacementEndAt: endAt,
-            reservedAgainMinor: BigInt(reservedAgainMinor),
-            reason: input.reason.trim(),
-            actorAccountId: staffId,
-            operationKey: input.operationKey,
-          },
-        });
-        await this.audit(
-          tx,
-          orgId,
-          { kind: 'staff', id: staffId },
-          'lesson_makeup_scheduled',
-          row.id,
-          input.reason,
-          {
-            enrollmentId,
-            occurrenceKey: occurrenceKey.toISOString(),
-            replacementStartAt: startAt.toISOString(),
-            replacementEndAt: endAt.toISOString(),
-            reservedAgainMinor,
-          },
-        );
-        await this.markForBilling(
-          tx,
-          orgId,
-          enrollmentId,
-          original.scheduleId,
-          occurrenceKey,
-        );
+            billingDate: localDateOf(startAt, booking.timezone),
+            actor: { kind: 'staff', id: staffId },
+            operationKey,
+          });
+          const row = await tx.tutoringLessonChange.create({
+            data: {
+              orgId,
+              enrollmentId: booking.enrollmentId,
+              scheduleId: original.scheduleId,
+              occurrenceKey,
+              kind: 'makeup',
+              movedBy: 'staff',
+              policySnapshot: cancellationPolicyOf(
+                booking.policySnapshot,
+              ) as unknown as Prisma.InputJsonValue,
+              scheduledStartAt: original.startAt,
+              scheduledEndAt: original.endAt,
+              replacementStartAt: startAt,
+              replacementEndAt: endAt,
+              reservedAgainMinor: BigInt(reservedAgainMinor),
+              reason: input.reason.trim(),
+              actorAccountId: staffId,
+              operationKey,
+            },
+          });
+          await this.audit(
+            tx,
+            orgId,
+            { kind: 'staff', id: staffId },
+            'lesson_makeup_scheduled',
+            row.id,
+            input.reason,
+            {
+              enrollmentId: booking.enrollmentId,
+              occurrenceKey: occurrenceKey.toISOString(),
+              replacementStartAt: startAt.toISOString(),
+              replacementEndAt: endAt.toISOString(),
+              reservedAgainMinor,
+            },
+          );
+          await this.markForBilling(
+            tx,
+            orgId,
+            booking.enrollmentId,
+            original.scheduleId,
+            occurrenceKey,
+          );
+          return row;
+        };
+        const row = await record(context, input.operationKey);
+        for (const classmate of classmates)
+          await record(classmate, classmateKey(input.operationKey, classmate));
         // The make-up moves the original lesson, so it keeps the lesson's key,
         // completion rows and credit reservation: it is charged once.
         await this.schedules.rescheduleScheduleSession(accessToken, {
@@ -1231,6 +1300,13 @@ export class LessonChangesService {
       change.scheduleId,
       occurrenceKey,
     );
+    for (const classmate of classmates)
+      await this.evaluate(
+        orgId,
+        classmate.enrollmentId,
+        change.scheduleId,
+        occurrenceKey,
+      );
     return { ...(await this.result(change, context)), billingStatus };
   }
 
@@ -1323,13 +1399,15 @@ export class LessonChangesService {
     const lessons = (
       await Promise.all(
         rows.map(async (row) => {
-          const mayMove = row.role === 'family' || tutorMay(row, 'move_lessons');
-          const mayCancel = row.role === 'family' || tutorMay(row, 'cancel_lessons');
           const context = await readClassroomContext(
             this.prisma,
             orgId,
             row.enrollmentId,
           );
+          const own = !context.lessonChangeLock[row.role];
+          const mayMove = own && (row.role === 'family' || tutorMay(row, 'move_lessons'));
+          const mayCancel =
+            own && (row.role === 'family' || tutorMay(row, 'cancel_lessons'));
           const [occurrences, moves] = await Promise.all([
             this.listOccurrences(orgId, context.scheduleIds, now, until),
             this.prisma.tutoringLessonChange.findMany({
@@ -1385,7 +1463,7 @@ export class LessonChangesService {
     )
       .flat()
       .sort((left, right) => left.startAt.localeCompare(right.startAt));
-    return { lessons, until: until.toISOString() };
+    return { lessons: oncePerTutorLesson(lessons), until: until.toISOString() };
   }
 
   /** Free times the classroom's tutor may move one lesson to: free for them and the learner. */
@@ -1405,6 +1483,7 @@ export class LessonChangesService {
       this.now(),
     );
     const context = await readClassroomContext(this.prisma, orgId, enrollmentId);
+    requireLessonSelfService(context, 'tutor');
     if (context.status !== 'active') return [];
     const moved = await this.prisma.tutoringLessonChange.findFirst({
       where: { orgId, enrollmentId, occurrenceKey: key, kind: 'makeup' },
@@ -1435,6 +1514,7 @@ export class LessonChangesService {
       this.now(),
     );
     const context = await readClassroomContext(this.prisma, orgId, enrollmentId);
+    requireLessonSelfService(context, 'tutor');
     if (context.status !== 'active')
       throw new NotFoundException('Recurring classroom booking not found');
     const moved = await this.prisma.tutoringLessonChange.findFirst({
@@ -1483,6 +1563,7 @@ export class LessonChangesService {
           throw new ConflictException('That operation key belongs to another change');
         return { row: replay, context, recorded: null };
       }
+      requireLessonSelfService(context, 'tutor');
       if (!['active', 'paused'].includes(context.status))
         throw new NotFoundException('Recurring classroom booking not found');
       const lesson = await findClassroomOccurrence(context, key, this.listOccurrences);
@@ -1587,6 +1668,7 @@ export class LessonChangesService {
           throw new ConflictException('That operation key belongs to another change');
         return { row: replay, context, recorded: false };
       }
+      requireLessonSelfService(context, 'tutor');
       if (context.status !== 'active')
         throw new NotFoundException('Recurring classroom booking not found');
       const moved = await tx.tutoringLessonChange.findFirst({
@@ -2046,6 +2128,24 @@ function allowanceAudit(row: {
     : {};
 }
 
+/** A group lesson is one lesson for its tutor, with every student's name on it. */
+function oncePerTutorLesson(lessons: readonly MyLessonVM[]): MyLessonVM[] {
+  const taught = new Map<string, MyLessonVM>();
+  return lessons.flatMap((lesson) => {
+    if (lesson.role !== 'tutor') return [lesson];
+    const key = `${lesson.scheduleId}:${lesson.occurrenceKey}`;
+    const first = taught.get(key);
+    if (!first) {
+      const kept = { ...lesson };
+      taught.set(key, kept);
+      return [kept];
+    }
+    first.learnerName =
+      [first.learnerName, lesson.learnerName].filter(Boolean).join(', ') || null;
+    return [];
+  });
+}
+
 const LESSON_MOVED_ONCE = 'This lesson has already been moved once.';
 const TUTOR_MOVE_BUSY =
   'You or the student already have something then, or the organization is closed. Choose another time.';
@@ -2124,6 +2224,19 @@ async function requireTutorForEnrollment(
     now,
   );
   return tutor.accountId;
+}
+
+/** Locks one lesson on several bookings, always in the same order. */
+async function lockLessons(
+  tx: Tx,
+  bookings: ReadonlyArray<Pick<ClassroomContext, 'orgId' | 'enrollmentId'>>,
+  occurrenceKey: Date,
+) {
+  const ordered = [...bookings].sort((a, b) =>
+    a.enrollmentId < b.enrollmentId ? -1 : 1,
+  );
+  for (const booking of ordered)
+    await lockLesson(tx, booking.orgId, booking.enrollmentId, occurrenceKey);
 }
 
 /** One change at a time per lesson. */

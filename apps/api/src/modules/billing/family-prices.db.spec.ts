@@ -277,37 +277,26 @@ describeDb('family prices set separately from tutor pay (database)', () => {
       });
     }));
 
-  it('refuses new classroom family prices and margins, and lets staff end an existing one (ADR-035)', () =>
+  it('sets a family price for one class, and an amount of 0 ends it (ADR-042)', () =>
     inRollback(async (pricing, tx, ids) => {
       await publish(pricing, ids, 6500);
-      await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, classroom_id, kind, currency, effective_from, amount)
-        values (${ids.org}::uuid, ${ids.classroom}::uuid, 'classroom_family_price', 'USD', ${`${YEAR}-01-01`}::date, 7000)`;
-      await expect(
-        pricing.publishClassroomOverride('staff-auth', ids.org, ids.classroom, {
-          kind: 'classroom_family_price',
-          currency: 'USD',
-          amount: 7500,
-          effectiveFrom: `${YEAR}-01-15`,
-          reason: 'A new classroom price',
-        }),
-      ).rejects.toThrow('can no longer be set');
-      await expect(
-        pricing.publishClassroomOverride('staff-auth', ids.org, ids.classroom, {
-          kind: 'classroom_margin',
-          marginUnit: 'fixed',
-          currency: 'USD',
-          amount: 500,
-          effectiveFrom: `${YEAR}-01-15`,
-          reason: 'A new classroom margin',
-        }),
-      ).rejects.toThrow('can no longer be set');
-      await pricing.publishClassroomOverride('staff-auth', ids.org, ids.classroom, {
-        kind: 'classroom_family_price',
-        currency: 'USD',
-        amount: 0,
-        effectiveFrom: `${YEAR}-01-15`,
-        reason: 'Back to the tutor’s price',
-      });
+      const save = (amountMinor: number, effectiveFrom: string) =>
+        pricing.publishClassroomPrices('staff-auth', ids.org, ids.classroom, {
+          familyPrice: { currency: 'USD', amountMinor },
+          effectiveFrom,
+          reason: 'Agreed with the family',
+        });
+      await save(7000, `${YEAR}-01-01`);
+      // Saved again for the same day: the correction is what counts.
+      await save(7500, `${YEAR}-01-01`);
+      const view = await pricing.getClassroomBilling(
+        'staff-auth',
+        ids.org,
+        ids.classroom,
+        `${YEAR}-01-02`,
+      );
+      expect(view.rates?.familyPrice?.current?.amountMinor).toBe(7500);
+      await save(0, `${YEAR}-01-15`);
       const quotes = await readEffectiveLessonQuotes(
         tx.tutoringPricingSetting,
         {

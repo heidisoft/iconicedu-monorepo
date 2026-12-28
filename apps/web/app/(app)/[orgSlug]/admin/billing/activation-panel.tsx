@@ -68,6 +68,11 @@ function canActivate(classroom: ClassroomActivationPreviewVM) {
   );
 }
 
+/** A group class starts one student at a time, so its name includes the student. */
+function activationName({ title, group, learnerName }: ClassroomActivationPreviewVM) {
+  return group && learnerName ? `${title} (${learnerName})` : title;
+}
+
 function ActivateForm({
   classroom,
   lookups,
@@ -106,6 +111,7 @@ function ActivateForm({
     }
     setProblem('');
     onActivate({
+      learnerProfileId: classroom.learnerProfileId ?? undefined,
       billingFamilyId: value('billingFamilyId'),
       paymentOption: option,
       billingStartDate: value('billingStartDate') || undefined,
@@ -294,7 +300,7 @@ export function ActivationPanel({ ops }: { ops: BillingOperationsApi }) {
             <>
               <p className="text-sm text-muted-foreground">
                 {dryRun
-                  ? `${dryRun.summary.ready} of ${dryRun.summary.classrooms} classrooms are ready.${
+                  ? `${dryRun.summary.ready} of ${dryRun.summary.classrooms} are ready.${
                       dryRun.truncated ? ' Only the first classrooms are shown.' : ''
                     }`
                   : 'Checking classrooms…'}
@@ -343,16 +349,22 @@ export function ActivationPanel({ ops }: { ops: BillingOperationsApi }) {
               ) : (
                 classrooms.map((classroom) => (
                   <TableRow
-                    key={classroom.learningSpaceId}
+                    key={`${classroom.learningSpaceId}:${classroom.learnerProfileId}`}
                     className={ADMIN_TABLE_ROW_CLASS}
                   >
                     <TableCell className="py-3 pl-6">
                       <p className="font-medium">{classroom.title}</p>
-                      {classroom.lessonMinutes && (
-                        <p className="text-xs text-muted-foreground">
-                          {classroom.lessonMinutes}-minute lessons
-                        </p>
-                      )}
+                      <p className="text-xs text-muted-foreground">
+                        {[
+                          classroom.learnerName,
+                          classroom.group ? 'Group class' : null,
+                          classroom.lessonMinutes
+                            ? `${classroom.lessonMinutes}-minute lessons`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
                     </TableCell>
                     <TableCell>
                       <Price
@@ -382,7 +394,7 @@ export function ActivationPanel({ ops }: { ops: BillingOperationsApi }) {
                         size="sm"
                         variant="outline"
                         disabled={!canActivate(classroom)}
-                        aria-label={`Activate ${classroom.title}`}
+                        aria-label={`Activate ${activationName(classroom)}`}
                         onClick={() => setActivating(classroom)}
                       >
                         Activate…
@@ -402,8 +414,8 @@ export function ActivationPanel({ ops }: { ops: BillingOperationsApi }) {
             <DialogHeader>
               <DialogTitle>Start monthly billing</DialogTitle>
               <DialogDescription>
-                {activating.title}: choose who pays and how. Any unused legacy credit
-                carries over, and the old payment link must be closed first.
+                {activationName(activating)}: choose who pays and how. Any unused legacy
+                credit carries over, and the old payment link must be closed first.
               </DialogDescription>
             </DialogHeader>
             <ActionStatus error={error} notice="" />

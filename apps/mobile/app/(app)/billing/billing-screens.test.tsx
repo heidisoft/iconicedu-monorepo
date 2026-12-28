@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BillingScreen from './index';
 import BookScreen from './book';
 import { AUTOPAY_CONSENT_TEXT, BILLING_COPY } from '@iconicedu/shared-types';
-import { addWeeks, searchStartOf, sevenDaysLabel } from '@/lib/billing/billing-format';
+import { addWeeks, searchStartOf } from '@/lib/billing/billing-format';
 
 const mockOpenBrowser = jest.fn(async (_url: string) => ({ type: 'dismiss' }));
 jest.mock('expo-web-browser', () => ({
@@ -564,7 +564,7 @@ it('books on pay-after terms only once the guardian agrees', async () => {
   fireEvent.press(await screen.findByText('Ana'));
   fireEvent.press(screen.getByText('Maths'));
   fireEvent.press(screen.getByText('Find times'));
-  fireEvent.press(await screen.findByText('Mondays at 5:00 PM'));
+  fireEvent.press(await screen.findByLabelText(/^Mondays at 5:00 PM/));
 
   const confirm = await screen.findByText('Confirm booking');
   fireEvent.press(confirm);
@@ -677,7 +677,7 @@ async function holdPayAfter(overrides: Record<string, unknown>) {
   fireEvent.press(await screen.findByText('Ana'));
   fireEvent.press(screen.getByText('Maths'));
   fireEvent.press(screen.getByText('Find times'));
-  fireEvent.press(await screen.findByText('Mondays at 5:00 PM'));
+  fireEvent.press(await screen.findByLabelText(/^Mondays at 5:00 PM/));
 }
 
 describe('asking for a card on a pay-after booking', () => {
@@ -829,7 +829,7 @@ it('books with credit and shows checkout protections', async () => {
   fireEvent.press(await screen.findByText('Ana'));
   fireEvent.press(screen.getByText('Maths'));
   fireEvent.press(screen.getByText('Find times'));
-  fireEvent.press(await screen.findByText('Mondays at 5:00 PM'));
+  fireEvent.press(await screen.findByLabelText(/^Mondays at 5:00 PM/));
 
   expect(
     await screen.findByText(
@@ -979,7 +979,7 @@ describe('arriving with a tutor’s invitation code (ADR-032)', () => {
     fireEvent.press(await screen.findByText('Ana'));
     fireEvent.press(screen.getByText('Maths'));
     fireEvent.press(screen.getByText('Find times'));
-    fireEvent.press(await screen.findByText('Mondays at 5:00 PM'));
+    fireEvent.press(await screen.findByLabelText(/^Mondays at 5:00 PM/));
     expect(mockApi.searchBookingSlots).toHaveBeenCalledWith(
       'org-1',
       expect.objectContaining({ tutorCode: 'ABCDEFGHJKMN' }),
@@ -1003,7 +1003,7 @@ describe('arriving with a tutor’s invitation code (ADR-032)', () => {
     fireEvent.press(await screen.findByText('Ana'));
     fireEvent.press(screen.getByText('Maths'));
     fireEvent.press(screen.getByText('Find times'));
-    fireEvent.press(await screen.findByText('Mondays at 5:00 PM'));
+    fireEvent.press(await screen.findByLabelText(/^Mondays at 5:00 PM/));
     expect(mockApi.searchBookingSlots).toHaveBeenLastCalledWith(
       'org-1',
       expect.not.objectContaining({ tutorCode: expect.anything() }),
@@ -1079,7 +1079,7 @@ it('offers the updated time and price when the held time was repriced', async ()
   fireEvent.press(await screen.findByText('Ana'));
   fireEvent.press(screen.getByText('Maths'));
   fireEvent.press(screen.getByText('Find times'));
-  fireEvent.press(await screen.findByText('Mondays at 5:00 PM'));
+  fireEvent.press(await screen.findByLabelText(/^Mondays at 5:00 PM/));
 
   // The family is returned to fresh times for the same learner and subject.
   expect(await screen.findByText('That time is no longer available')).toBeTruthy();
@@ -1267,7 +1267,7 @@ describe('when the next 7 days have no free times', () => {
     });
   });
 
-  it('opens the first 7 days with times and says which days it skipped', async () => {
+  it('offers a request at once, and the next opening when it finds one (ADR-042 §7)', async () => {
     const thisWeek = searchStartOf(new Date());
     mockApi.searchBookingSlots.mockImplementation(
       async (_org: string, query: { weekStart: string; afterTutorProfileId?: string }) =>
@@ -1282,48 +1282,57 @@ describe('when the next 7 days have no free times', () => {
     fireEvent.press(await screen.findByText('Math'));
     fireEvent.press(screen.getByText('Find times'));
 
-    expect(await screen.findByText('Mondays at 5:00 PM')).toBeTruthy();
-    expect(screen.getByText(sevenDaysLabel(addWeeks(thisWeek, 2)))).toBeTruthy();
-    expect(
-      screen.getByText(new RegExp(`Nothing was open ${sevenDaysLabel(thisWeek)}`)),
-    ).toBeTruthy();
+    expect(await screen.findByText('Request this class')).toBeTruthy();
+    expect(screen.getByText(/No times are free in these 7 days/)).toBeTruthy();
+    expect(screen.queryByText('5:00 PM')).toBeNull();
 
-    // Another subject starts from this week again, not from the week it skipped to.
+    fireEvent.press(await screen.findByText(/^Next opening/));
+    expect(await screen.findByLabelText(/^Mondays at 5:00 PM/)).toBeTruthy();
+    expect(screen.queryByText('Request this class')).toBeNull();
+
+    // Another subject starts from today again.
     mockApi.searchBookingSlots.mockClear();
     fireEvent.press(screen.getByText('Science'));
     fireEvent.press(screen.getByText('Find times'));
-    expect(await screen.findByText('Mondays at 5:00 PM')).toBeTruthy();
+    expect(await screen.findByText('Request this class')).toBeTruthy();
     expect(weeksSearched()[0]).toBe(thisWeek);
-
-    // Moving to an empty week by hand stays there.
-    mockApi.searchBookingSlots.mockClear();
-    fireEvent.press(screen.getByText('Later'));
-    expect(
-      await screen.findByText(/No times are free in these 7 days\. Try/),
-    ).toBeTruthy();
-    expect(weeksSearched()).toEqual([addWeeks(thisWeek, 3)]);
-    expect(screen.queryByText(/Nothing was open/)).toBeNull();
   });
 
-  it('offers a request when no week in the next few months has times', async () => {
+  it('shows the 7 days from today, with only days that have times to choose', async () => {
     mockApi.searchBookingSlots.mockImplementation(
-      async (_org: string, query: { weekStart: string }) => week(query.weekStart),
+      async (_org: string, query: { weekStart: string }) =>
+        week(query.weekStart, [
+          times,
+          { ...times, firstLessonPriceMinor: 4000 },
+          { ...times, displayWeekday: 'TH', displayLocalTime: '09:00' },
+        ]),
     );
     renderWithQuery(<BookScreen />);
     fireEvent.press(await screen.findByText('Math'));
     fireEvent.press(screen.getByText('Find times'));
-    expect(
-      await screen.findByText(/No times are free in the next few months/),
-    ).toBeTruthy();
-    expect(screen.getByText('Request this class')).toBeTruthy();
-    // The search starts today, so it covers the next 7 days whatever the weekday.
-    expect(
-      screen.getByText(`Next 7 days · ${sevenDaysLabel(searchStartOf(new Date()))}`),
-    ).toBeTruthy();
-    expect(mockApi.searchBookingSlots).toHaveBeenCalledTimes(17);
+    expect(await screen.findByText('Next 7 days')).toBeTruthy();
+    const days = screen.getAllByRole('button', { name: /, (no times|\d+ times?)$/ });
+    expect(days).toHaveLength(7);
+    expect(screen.getAllByRole('button', { name: /, no times$/ })).toHaveLength(5);
+
+    const open = screen.getAllByRole('button', { name: /, 1 time$/ });
+    const seen: string[] = [];
+    for (const day of open) {
+      fireEvent.press(day);
+      seen.push(
+        ...screen
+          .getAllByRole('button', { name: /a lesson$/ })
+          .map((chip) => chip.props.accessibilityLabel as string),
+      );
+    }
+    // Two tutors at one time are one choice, at the lower price.
+    expect(seen.sort()).toEqual([
+      'Mondays at 5:00 PM, 60 minutes, from $40.00 a lesson',
+      'Thursdays at 9:00 AM, 60 minutes, $45.00 a lesson',
+    ]);
   });
 
-  it('drops the search when the family chooses another subject', async () => {
+  it('drops the look ahead when the family chooses another subject', async () => {
     let finish: (value: unknown) => void = () => undefined;
     mockApi.searchBookingSlots
       .mockResolvedValueOnce(week(searchStartOf(new Date())))
@@ -1331,10 +1340,10 @@ describe('when the next 7 days have no free times', () => {
     renderWithQuery(<BookScreen />);
     fireEvent.press(await screen.findByText('Math'));
     fireEvent.press(screen.getByText('Find times'));
-    expect(await screen.findByText(/Looking for the first days with times/)).toBeTruthy();
+    expect(await screen.findByText('Request this class')).toBeTruthy();
     fireEvent.press(screen.getByText('Science'));
     await act(async () => finish(week(addWeeks(searchStartOf(new Date()), 1), [times])));
-    expect(screen.queryByText('Mondays at 5:00 PM')).toBeNull();
+    expect(screen.queryByText(/^Next opening/)).toBeNull();
     expect(mockApi.searchBookingSlots).toHaveBeenCalledTimes(2);
   });
 });

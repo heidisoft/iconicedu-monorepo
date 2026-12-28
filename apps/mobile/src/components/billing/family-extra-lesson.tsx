@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { OFFER_COPY, type ExtraLessonOptionsVM } from '@iconicedu/shared-types';
 import { bookExtraLesson, fetchExtraLessonOptions } from '@/lib/api/billing';
-import { lessonTime, timesByDay } from '@/lib/billing/lesson-times';
+import { LessonTimePicker } from '@/components/lessons/day-times';
+import { lessonMoment } from '@/lib/billing/lesson-times';
 import { formatMinor, operationKey } from '@/lib/billing/billing-format';
 import type { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
+import type { AppColors } from '@/lib/theme';
 
 /**
  * ADR-025: book one more lesson on a weekly class, at a time the tutor is free.
@@ -17,6 +19,7 @@ export function FamilyExtraLesson({
   refreshBilling,
   label = 'Book an extra lesson',
   s,
+  colors,
 }: {
   orgId: string;
   familyId: string;
@@ -25,6 +28,7 @@ export function FamilyExtraLesson({
   /** Names the student when several are booked in the classroom. */
   label?: string;
   s: ReturnType<typeof makeBillingStyles>;
+  colors: AppColors;
 }) {
   const [data, setData] = useState<ExtraLessonOptionsVM>();
   const [selected, setSelected] = useState<{ startAt: string; key: string }>();
@@ -89,7 +93,7 @@ export function FamilyExtraLesson({
         <Text style={s.body}>No open times in the next four weeks.</Text>
       ) : null}
       {data && !data.unavailable && data.options.length > 0 ? (
-        <View style={{ gap: 8 }}>
+        <View style={[s.card, { gap: 14 }]}>
           <Text style={s.muted}>
             One more {data.durationMinutes}-minute lesson with the same tutor, paid like
             your weekly lessons.
@@ -101,44 +105,26 @@ export function FamilyExtraLesson({
               </Text>
             </View>
           ) : null}
-          {timesByDay(data.options).map(([day, options]) => (
-            <View key={day} style={{ gap: 4 }}>
-              <Text style={s.body}>{day}</Text>
-              <View style={s.chips}>
-                {options.map((option) => {
-                  const isSelected = selected?.startAt === option.startAt;
-                  return (
-                    <TouchableOpacity
-                      key={option.startAt}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: isSelected, disabled: busy }}
-                      disabled={busy}
-                      onPress={() =>
-                        setSelected({
-                          startAt: option.startAt,
-                          key: operationKey('extra-lesson'),
-                        })
-                      }
-                      style={[s.chip, isSelected && s.chipSelected]}
-                    >
-                      <Text style={s.chipText}>{lessonTime(option.startAt)}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-          ))}
-          {selected &&
-            button(
-              `Book ${new Date(selected.startAt).toLocaleString(undefined, {
-                weekday: 'short',
-                month: 'short',
-                day: 'numeric',
-                hour: 'numeric',
-                minute: '2-digit',
-              })}`,
-              () => book(selected),
-            )}
+          <LessonTimePicker
+            times={data.options}
+            selected={selected?.startAt}
+            onSelect={(startAt) =>
+              setSelected({ startAt, key: operationKey('extra-lesson') })
+            }
+            disabled={busy}
+            colors={colors}
+          />
+          {selected ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              disabled={busy}
+              accessibilityState={{ disabled: busy }}
+              onPress={() => book(selected)}
+              style={[s.button, busy && s.disabled]}
+            >
+              <Text style={s.buttonText}>Book {lessonMoment(selected.startAt)}</Text>
+            </TouchableOpacity>
+          ) : null}
           {button('Not now', () => {
             setData(undefined);
             setSelected(undefined);

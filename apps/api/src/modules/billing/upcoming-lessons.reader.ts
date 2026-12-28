@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import { isAwayOn, studentPricingOn } from './class-pay-share';
 import { getLocalDate } from '@iconicedu/utils';
 import type { TutoringPaymentOption } from '@iconicedu/shared-types';
 import type { UpcomingLesson } from './billing-documents-plan';
@@ -135,79 +136,89 @@ export async function readUpcomingCreditLessons(
   const lessons: UpcomingLesson[] = [];
   for (const occurrence of occurrences) {
     if (occurrence.startAt < scope.from || occurrence.startAt >= scope.to) continue;
-    const enrollment = enrollments.find(
+    // ADR-042: a family can have several children in one group class.
+    for (const enrollment of enrollments.filter(
       (row) => row.classroomId === classroomOfSchedule.get(occurrence.scheduleId),
-    );
-    if (!enrollment) continue;
-    const timezone = enrollment.policySnapshot.billingTimezone ?? 'UTC';
-    const billingDate = getLocalDate(occurrence.startAt.toISOString(), timezone);
-    if (!billingDate) throw new RangeError('Invalid billing timezone');
-    if (billingDate < enrollment.billingStartDate.toISOString().slice(0, 10)) continue;
-    if (
-      !scope.anyPaymentOption &&
-      paymentOptionOn(
-        enrollment.paymentOption,
-        switches.get(enrollment.id) ?? [],
+    )) {
+      const timezone = enrollment.policySnapshot.billingTimezone ?? 'UTC';
+      const billingDate = getLocalDate(occurrence.startAt.toISOString(), timezone);
+      if (!billingDate) throw new RangeError('Invalid billing timezone');
+      if (billingDate < enrollment.billingStartDate.toISOString().slice(0, 10)) continue;
+      // One-to-one lessons are off the calendar while a student is away; a group's aren't.
+      if (isAwayOn(enrollmentChanges.get(enrollment.id) ?? [], billingDate)) continue;
+      if (
+        !scope.anyPaymentOption &&
+        paymentOptionOn(
+          enrollment.paymentOption,
+          switches.get(enrollment.id) ?? [],
+          billingDate,
+        ) !== 'lesson_credit'
+      )
+        continue;
+      const terms = enrollmentTermsOn(
+        enrollment,
+        enrollmentChanges.get(enrollment.id) ?? [],
         billingDate,
-      ) !== 'lesson_credit'
-    )
-      continue;
-    const terms = enrollmentTermsOn(
-      enrollment,
-      enrollmentChanges.get(enrollment.id) ?? [],
-      billingDate,
-    );
-    // Lessons from a reassignment date belong to the new family (DEP-006).
-    if (terms.billingFamilyId !== scope.familyId) continue;
-    // ADR-035: and lessons from a currency change to that currency's account.
-    if (terms.currency !== scope.currency) continue;
-    const scheduledMinutes = Math.round(
-      (occurrence.endAt.getTime() - occurrence.startAt.getTime()) / 60_000,
-    );
-    // ADR-035: lessons booked in a family currency read academy settings too.
-    const familyPricing = await familyPricingForBooked(prisma, {
-      orgId: scope.orgId,
-      currency: scope.currency,
-      lessonDates: [billingDate],
-      now: scope.now,
-    });
-    const { snapshot } = await priceEnrolledLesson(prisma.tutoringPricingSetting, {
-      familyPricing,
-      pay: await payOn(prisma, {
+      );
+      // Lessons from a reassignment date belong to the new family (DEP-006).
+      if (terms.billingFamilyId !== scope.familyId) continue;
+      // ADR-035: and lessons from a currency change to that currency's account.
+      if (terms.currency !== scope.currency) continue;
+      const scheduledMinutes = Math.round(
+        (occurrence.endAt.getTime() - occurrence.startAt.getTime()) / 60_000,
+      );
+      // ADR-035: lessons booked in a family currency read academy settings too.
+      const familyPricing = await familyPricingForBooked(prisma, {
         orgId: scope.orgId,
-        tutorProfileId: terms.pricingTutorProfileId,
-        billingCurrency: scope.currency,
-        academyCurrency: familyPricing.academy?.currency,
-        lessonDate: billingDate,
+        currency: scope.currency,
+        lessonDates: [billingDate],
         now: scope.now,
-      }),
-      orgId: scope.orgId,
-      currency: scope.currency,
-      subjectId: terms.pricingSubjectId,
-      tutorProfileId: terms.pricingTutorProfileId,
-      classroomId: enrollment.classroomId,
-      pricedAt: terms.repricedAt ?? enrollment.pricedAt,
-      baseMinutes: enrollment.policySnapshot.baseMinutes,
-      quotePricing: terms.repricedAt ? undefined : enrollment.quote.pricing,
-      startAt: occurrence.occurrenceKey,
-      billingDate,
-      scheduledMinutes,
-      now: scope.now,
-      billingFamilyId: terms.billingFamilyId,
-      offers: { db: prisma, learnerProfileId: enrollment.learnerProfileId },
-    });
-    lessons.push({
-      enrollmentId: enrollment.id,
-      learnerProfileId: enrollment.learnerProfileId,
-      classroomId: enrollment.classroomId,
-      // Reservations and charges are keyed by the occurrence key.
-      startAt: occurrence.occurrenceKey.toISOString(),
-      billingDate,
-      priceMinor: familyPayableMinor(snapshot),
-      ...(snapshot.taxMinor ? { taxMinor: snapshot.taxMinor } : {}),
-      reservedMinor:
-        reservedOf.get(`${enrollment.id}|${occurrence.occurrenceKey.getTime()}`) ?? 0,
-    });
+      });
+      const { snapshot } = await priceEnrolledLesson(prisma.tutoringPricingSetting, {
+        familyPricing,
+        pay: await payOn(prisma, {
+          orgId: scope.orgId,
+          tutorProfileId: terms.pricingTutorProfileId,
+          billingCurrency: scope.currency,
+          academyCurrency: familyPricing.academy?.currency,
+          lessonDate: billingDate,
+          now: scope.now,
+        }),
+        orgId: scope.orgId,
+        currency: scope.currency,
+        subjectId: terms.pricingSubjectId,
+        tutorProfileId: terms.pricingTutorProfileId,
+        classroomId: enrollment.classroomId,
+        pricedAt: terms.repricedAt ?? enrollment.pricedAt,
+        baseMinutes: enrollment.policySnapshot.baseMinutes,
+        quotePricing: terms.repricedAt ? undefined : enrollment.quote.pricing,
+        startAt: occurrence.occurrenceKey,
+        billingDate,
+        scheduledMinutes,
+        now: scope.now,
+        billingFamilyId: terms.billingFamilyId,
+        offers: { db: prisma, learnerProfileId: enrollment.learnerProfileId },
+        student: await studentPricingOn(prisma, {
+          orgId: scope.orgId,
+          classroomId: enrollment.classroomId,
+          enrollmentId: enrollment.id,
+          learnerProfileId: enrollment.learnerProfileId,
+          billingDate,
+        }),
+      });
+      lessons.push({
+        enrollmentId: enrollment.id,
+        learnerProfileId: enrollment.learnerProfileId,
+        classroomId: enrollment.classroomId,
+        // Reservations and charges are keyed by the occurrence key.
+        startAt: occurrence.occurrenceKey.toISOString(),
+        billingDate,
+        priceMinor: familyPayableMinor(snapshot),
+        ...(snapshot.taxMinor ? { taxMinor: snapshot.taxMinor } : {}),
+        reservedMinor:
+          reservedOf.get(`${enrollment.id}|${occurrence.occurrenceKey.getTime()}`) ?? 0,
+      });
+    }
   }
   return lessons.sort((a, b) => a.startAt.localeCompare(b.startAt));
 }

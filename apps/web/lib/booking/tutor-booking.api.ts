@@ -1,6 +1,7 @@
 import type {
   ApproveTutorPayRequestPayload,
   ClassroomBillingVM,
+  PublishClassroomPricesPayload,
   DayAvailability,
   SubmitTutorPayRequestPayload,
   TutorPayRequestVM,
@@ -150,25 +151,11 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
         `${pricingBase(orgId)}/classrooms/${encodeURIComponent(classroomId)}`,
         { asOf },
       ),
-    setClassroomRate: (
-      classroomId: string,
-      input: RateChangeInput & { tutorAgreement: string },
-    ) =>
-      api.post<{ id: string } & RateChangeMovedVM>(
-        `${pricingBase(orgId)}/classrooms/${encodeURIComponent(classroomId)}/overrides`,
-        { ...input, kind: 'classroom_rate' },
-      ),
-    /**
-     * ADR-035: classroom family prices can't be set any more; staff can end an
-     * existing one, so the tutor's or the subject's rule applies again.
-     */
-    endClassroomFamilyPrice: (
-      classroomId: string,
-      input: Omit<RateChangeInput, 'amount'>,
-    ) =>
-      api.post<{ id: string } & RateChangeMovedVM>(
-        `${pricingBase(orgId)}/classrooms/${encodeURIComponent(classroomId)}/overrides`,
-        { ...input, amount: 0, kind: 'classroom_family_price' },
+    /** ADR-042 §2: the tutor's pay and the family's price in a class, or for one student in it. */
+    setClassroomPrices: (classroomId: string, input: PublishClassroomPricesPayload) =>
+      api.post<{ ids: string[] } & RateChangeMovedVM>(
+        `${pricingBase(orgId)}/classrooms/${encodeURIComponent(classroomId)}/prices`,
+        input,
       ),
   };
 }

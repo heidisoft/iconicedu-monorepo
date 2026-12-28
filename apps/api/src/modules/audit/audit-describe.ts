@@ -7,6 +7,7 @@ import {
   isTutorOptionKey,
   isOrgAddOnKey,
   ORG_ADD_ON_DETAILS,
+  ORG_ADD_ON_OPTIONS,
   type AuditChangeVM,
   type RoleKey,
 } from '@iconicedu/shared-types';
@@ -33,6 +34,23 @@ function humanizeField(field: string): string {
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .toLowerCase();
 }
+
+const FAMILY_PERSON_FIELDS: Record<string, string> = {
+  displayName: 'display name',
+  firstName: 'first name',
+  lastName: 'last name',
+  email: 'email',
+  phoneE164: 'phone',
+  gradeLevel: 'grade',
+};
+
+const FAMILY_RELATION_WORDS: Record<string, string> = {
+  guardian: 'parent',
+  legal_guardian: 'legal guardian',
+  caregiver: 'caregiver',
+  relative: 'relative',
+  other: 'other',
+};
 
 const PROFILE_TABLE_LABELS: Record<string, string> = {
   profiles: 'a profile',
@@ -193,6 +211,19 @@ export function describeAuditEvent(
     case 'org_add_on.changed': {
       const addOn = String(details.addOn);
       const label = isOrgAddOnKey(addOn) ? ORG_ADD_ON_DETAILS[addOn].label : 'an add-on';
+      const switches = details.optionsAfter as Record<string, boolean> | undefined;
+      if (switches && details.before === details.after && isOrgAddOnKey(addOn)) {
+        const before = (details.optionsBefore ?? {}) as Record<string, boolean>;
+        const changed = (ORG_ADD_ON_OPTIONS[addOn] ?? []).filter(
+          ({ key }) => (before[key] ?? true) !== (switches[key] ?? true),
+        );
+        return changed
+          .map(
+            (option) =>
+              `${(switches[option.key] ?? true) ? 'Turned on' : 'Turned off'} ${label} for ${option.label.toLowerCase()}`,
+          )
+          .join('. ');
+      }
       return `${details.after ? 'Turned on' : 'Turned off'} ${label}`;
     }
     case 'tutor_options.updated': {
@@ -289,6 +320,26 @@ export function describeAuditEvent(
       return `Set ${nameIn(details.name)} as away from ${String(details.from)} to ${String(details.to)}`;
     case 'staff_away.removed':
       return `Removed the time away of ${nameIn(details.name)}, ${String(details.from)} to ${String(details.to)}`;
+    case 'family.person_updated': {
+      const fields = Array.isArray(details.fields)
+        ? details.fields.filter((field): field is string => typeof field === 'string')
+        : [];
+      const what = fields.map((field) => FAMILY_PERSON_FIELDS[field] ?? field).join(', ');
+      return `Changed ${nameIn(details.name)}: ${what || 'details'}`;
+    }
+    case 'family.person_added':
+      return `Added ${nameIn(details.name)} to the family as a ${
+        details.role === 'child' ? 'child' : 'guardian'
+      }`;
+    case 'family.person_removed':
+      return `Removed ${nameIn(details.name)} from the family`;
+    case 'family.relation_changed': {
+      const pair = `${nameIn(details.guardianName)} and ${nameIn(details.childName)}`;
+      const relation = FAMILY_RELATION_WORDS[String(details.relation)];
+      return relation
+        ? `Changed how ${pair} are related: ${relation}`
+        : `Unlinked ${pair}`;
+    }
     case 'family_contact.updated':
       return `Changed what families see of their contact for ${nameIn(details.name)}`;
     case 'channel.created':

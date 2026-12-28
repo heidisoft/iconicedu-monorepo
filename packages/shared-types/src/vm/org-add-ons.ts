@@ -12,6 +12,7 @@ export const ORG_ADD_ON_KEYS = [
   'assessments',
   'community_channels',
   'parent_referrals',
+  'lesson_self_service',
 ] as const;
 
 export type OrgAddOnKey = (typeof ORG_ADD_ON_KEYS)[number];
@@ -42,6 +43,31 @@ export const ORG_ADD_ON_DETAILS: Record<
     label: 'Parent referrals',
     description: 'Referral links for parents, rewards and referral reports.',
   },
+  lesson_self_service: {
+    label: 'Self-service lesson changes',
+    description:
+      'Families and tutors reschedule and cancel their own lessons. While it is off, only staff do.',
+  },
+};
+
+/** The switches inside an add-on. One that was never changed is on (ADR-042 §5). */
+export const ORG_ADD_ON_OPTIONS: Partial<
+  Record<OrgAddOnKey, ReadonlyArray<{ key: string; label: string; description: string }>>
+> = {
+  lesson_self_service: [
+    {
+      key: 'families',
+      label: 'Families',
+      description:
+        'The paying guardian moves and cancels lessons, under each class’s cancellation terms.',
+    },
+    {
+      key: 'tutors',
+      label: 'Tutors',
+      description:
+        'Tutors move and cancel lessons and give a reason. Tutor options can narrow this by tutor or subject.',
+    },
+  ],
 };
 
 export function isOrgAddOnKey(value: unknown): value is OrgAddOnKey {
@@ -58,6 +84,15 @@ export interface OrgAddOnVM {
   enabled: boolean;
   /** When it was last switched; null if never. */
   changedAt: string | null;
+  /** Its own switches, when it has any. */
+  options?: OrgAddOnOptionVM[];
+}
+
+export interface OrgAddOnOptionVM {
+  key: string;
+  label: string;
+  description: string;
+  enabled: boolean;
 }
 
 export interface OrgAddOnsVM {
@@ -68,6 +103,8 @@ export interface OrgAddOnsVM {
 
 export interface SetOrgAddOnPayload {
   enabled: boolean;
+  /** Switches to change; the others keep their setting. */
+  options?: Record<string, boolean>;
 }
 
 /**

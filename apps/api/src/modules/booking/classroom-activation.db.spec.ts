@@ -153,7 +153,7 @@ describeDb('classroom activation (database)', () => {
         where: { id: enrollment.holdId },
       });
       expect(hold).toMatchObject({
-        operationKey: `activation:${ids.classroom}`,
+        operationKey: `activation:${ids.classroom}:${ids.learner}`,
         status: 'confirmed',
         weekday: 'TU',
         tutorLocalTime: '17:00',
@@ -173,6 +173,44 @@ describeDb('classroom activation (database)', () => {
       await expect(
         service.activate('staff-user', ids.org, ids.classroom, input(ids)),
       ).rejects.toMatchObject({ status: 404 });
+    }));
+
+  it('starts each student of a group class on their own (ADR-042 §4)', () =>
+    inRollback(async (service, tx, ids) => {
+      const second = await addStudent(tx, ids);
+      const { classrooms } = await service.dryRun('staff-user', ids.org);
+      expect(classrooms).toHaveLength(2);
+      expect(classrooms.every((row) => row.group && row.ready)).toBe(true);
+      await expect(
+        service.activate('staff-user', ids.org, ids.classroom, input(ids)),
+      ).rejects.toMatchObject({ status: 400 });
+      await service.activate(
+        'staff-user',
+        ids.org,
+        ids.classroom,
+        input(ids, { learnerProfileId: ids.learner }),
+      );
+
+      const left = (await service.dryRun('staff-user', ids.org)).classrooms;
+      expect(left).toEqual([
+        expect.objectContaining({
+          learnerProfileId: second.learner,
+          // Their half of the tutor's 40.00 a lesson.
+          lessonPrice: expect.objectContaining({ tutorPayMinor: 2000 }),
+        }),
+      ]);
+      await service.activate(
+        'staff-user',
+        ids.org,
+        ids.classroom,
+        input(ids, { learnerProfileId: second.learner, billingFamilyId: second.family }),
+      );
+      await expect(service.dryRun('staff-user', ids.org)).resolves.toMatchObject({
+        classrooms: [],
+      });
+      await expect(
+        tx.tutoringEnrollment.count({ where: { classroomId: ids.classroom } }),
+      ).resolves.toBe(2);
     }));
 
   it('refuses activation while legacy collection is open or without a pay-after payer', () =>
@@ -230,6 +268,22 @@ describeDb('classroom activation (database)', () => {
       });
     }));
 });
+
+/** Another family's child joins the class. */
+async function addStudent(tx: Prisma.TransactionClient, ids: Fixture) {
+  const second = { family: randomUUID(), account: randomUUID(), learner: randomUUID() };
+  await tx.$executeRaw`insert into public.families (id, org_id, display_name)
+    values (${second.family}::uuid, ${ids.org}::uuid, 'Second family')`;
+  await tx.$executeRaw`insert into public.accounts (id, org_id)
+    values (${second.account}::uuid, ${ids.org}::uuid)`;
+  await tx.$executeRaw`insert into public.profiles (id, org_id, account_id, kind)
+    values (${second.learner}::uuid, ${ids.org}::uuid, ${second.account}::uuid, 'child')`;
+  await tx.$executeRaw`insert into public.family_links (org_id, family_id, guardian_account_id, child_account_id, relation)
+    values (${ids.org}::uuid, ${second.family}::uuid, ${ids.guardian}::uuid, ${second.account}::uuid, 'guardian')`;
+  await tx.$executeRaw`insert into public.learning_space_participants (org_id, learning_space_id, profile_id)
+    values (${ids.org}::uuid, ${ids.classroom}::uuid, ${second.learner}::uuid)`;
+  return second;
+}
 
 async function seed(tx: Prisma.TransactionClient) {
   const ids = {

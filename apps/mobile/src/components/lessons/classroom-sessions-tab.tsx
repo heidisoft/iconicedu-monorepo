@@ -1,27 +1,22 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import {
   formatCalendarDate,
   LATE_CANCEL_ALLOWANCE_COPY,
   LESSON_CHANGE_COPY,
-  type MyLessonVM,
 } from '@iconicedu/shared-types';
 import { FamilyExtraLesson } from '@/components/billing/family-extra-lesson';
 import { SpaceSessionsTab } from '@/components/messages/space-sessions-tab';
-import { useClassroomLessons } from '@/hooks/use-classroom-lessons';
+import { useClassroomBookings } from '@/hooks/use-classroom-bookings';
 import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
 import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
-import {
-  LessonChangeSheet,
-  type ChangeableLesson,
-  type LessonChange,
-} from './lesson-change-sheet';
+import { useLessonChanges } from './lesson-changes';
 
 /**
- * A classroom's Sessions tab. For the guardian who pays for the classroom, it is the only
- * place to reschedule or cancel a lesson, choose a make-up time and book one more lesson
- * (ADR-041). Everyone else sees the sessions alone.
+ * A classroom's Sessions tab. The guardian who pays and the tutor reschedule or cancel a
+ * lesson from its ⋯ menu (ADR-042 §6); the guardian also chooses make-up times and books
+ * one more lesson here (ADR-041). Everyone else sees the sessions alone.
  */
 export function ClassroomSessionsTab({
   orgId,
@@ -29,65 +24,25 @@ export function ClassroomSessionsTab({
   ...tab
 }: { orgId: string; channelId: string } & Omit<
   React.ComponentProps<typeof SpaceSessionsTab>,
-  'extras' | 'actionsFor'
+  'extras' | 'actionsFor' | 'menuFor'
 >) {
   const { colors } = useTheme();
   const s = useMemo(() => makeBillingStyles(colors), [colors]);
   const { isViewingAsChild } = useFamilyView();
-  const { bookings, lessons, refresh } = useClassroomLessons(
+  const bookings = useClassroomBookings(orgId, channelId, !isViewingAsChild);
+  const { menuFor, lessonFor, open, refresh, sheets } = useLessonChanges(
     orgId,
-    channelId,
     !isViewingAsChild,
   );
-  const [change, setChange] = useState<LessonChange | null>(null);
 
-  const open = (mode: LessonChange['mode'], lesson: ChangeableLesson) =>
-    setChange({ mode, lesson });
-
-  const pill = (
-    label: string,
-    lesson: MyLessonVM,
-    allowed: boolean,
-    press: () => void,
-  ) => (
-    <TouchableOpacity
-      accessibilityRole="button"
-      accessibilityLabel={`${label}, ${new Date(lesson.startAt).toLocaleString()}`}
-      accessibilityState={{ disabled: !allowed }}
-      disabled={!allowed}
-      onPress={press}
-      style={[s.chip, !allowed && s.disabled]}
-    >
-      <Text style={s.chipText}>{label}</Text>
-    </TouchableOpacity>
-  );
-
+  /** Says when the tutor moved a lesson, so the family knows they may answer. */
   const actionsFor = (session: { lessonRef?: string | null }) => {
-    const lesson = session.lessonRef ? lessons.get(session.lessonRef) : undefined;
-    if (!lesson) return null;
-    const tutorMoved = Boolean(lesson.freeAfterTutorMove);
+    const lesson = lessonFor(session);
+    if (lesson?.role !== 'family' || !lesson.freeAfterTutorMove) return null;
     return (
-      <View style={{ paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}>
-        {tutorMoved ? (
-          <Text style={s.muted}>
-            {LESSON_CHANGE_COPY.familyTutorMoved(lesson.canReschedule)}
-          </Text>
-        ) : null}
-        <View style={s.chips}>
-          {pill(
-            tutorMoved ? 'Pick another time' : 'Reschedule',
-            lesson,
-            lesson.canReschedule,
-            () => open('reschedule', lesson),
-          )}
-          {pill(tutorMoved ? 'Cancel free' : 'Cancel', lesson, lesson.canCancel, () =>
-            open('cancel', lesson),
-          )}
-        </View>
-        {!lesson.canReschedule && lesson.moved && !tutorMoved ? (
-          <Text style={s.muted}>{LESSON_CHANGE_COPY.movedOnce}</Text>
-        ) : null}
-      </View>
+      <Text style={[s.muted, { paddingHorizontal: 16, paddingBottom: 12 }]}>
+        {LESSON_CHANGE_COPY.familyTutorMoved(lesson.canReschedule)}
+      </Text>
     );
   };
 
@@ -108,12 +63,16 @@ export function ClassroomSessionsTab({
             <TouchableOpacity
               accessibilityRole="button"
               onPress={() =>
-                open('makeup', {
-                  ...makeUp,
-                  familyId,
-                  enrollmentId: classroom.enrollmentId,
-                  classroomTitle: classroom.classroomTitle,
-                  learnerName: classroom.learnerName,
+                open({
+                  mode: 'makeup',
+                  lesson: {
+                    ...makeUp,
+                    role: 'family',
+                    familyId,
+                    enrollmentId: classroom.enrollmentId,
+                    classroomTitle: classroom.classroomTitle,
+                    learnerName: classroom.learnerName,
+                  },
                 })
               }
               style={s.secondaryButton}
@@ -136,6 +95,7 @@ export function ClassroomSessionsTab({
               : undefined
           }
           s={s}
+          colors={colors}
         />
       ))}
     </View>
@@ -143,20 +103,13 @@ export function ClassroomSessionsTab({
 
   return (
     <>
-      <SpaceSessionsTab {...tab} extras={extras} actionsFor={actionsFor} />
-      <LessonChangeSheet
-        orgId={orgId}
-        change={change}
-        onClose={() => setChange(null)}
-        onChanged={refresh}
-        onMoveInstead={
-          change?.mode === 'cancel' && change.lesson.canReschedule
-            ? () => open('reschedule', change.lesson)
-            : undefined
-        }
-        colors={colors}
-        s={s}
+      <SpaceSessionsTab
+        {...tab}
+        extras={extras}
+        actionsFor={actionsFor}
+        menuFor={menuFor}
       />
+      {sheets}
     </>
   );
 }

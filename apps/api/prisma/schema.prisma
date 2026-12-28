@@ -984,6 +984,8 @@ model TutoringPricingSetting {
   declinedAt             DateTime? @map("declined_at") @db.Timestamptz(6)
   /// Shown to the tutor.
   declineReason          String?   @map("decline_reason")
+  /// ADR-042: the student a class rate or family price is for; null for the whole class.
+  learnerProfileId       String?   @map("learner_profile_id") @db.Uuid
 
   @@map("tutoring_pricing_settings")
 }

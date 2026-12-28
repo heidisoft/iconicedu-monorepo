@@ -19,20 +19,27 @@ import {
 } from '@iconicedu/shared-types';
 import { NativeSheet } from '@/components/sheets/native-sheet';
 import { SheetHeader } from '@/components/sheets/option-sheet';
+import { ScheduleDateTimePicker } from '@/components/messages/schedule-date-time-picker';
 import {
+  cancelTutorLesson,
+  checkTutorReschedule,
   confirmFamilyLessonSkip,
   confirmFamilyReschedule,
   fetchFamilyRescheduleOptions,
+  fetchTutorRescheduleOptions,
   previewFamilyLessonSkip,
   previewFamilyMove,
+  rescheduleTutorLesson,
 } from '@/lib/api/billing';
 import { formatMinor, operationKey } from '@/lib/billing/billing-format';
-import { lessonMoment, lessonTime, timesByDay } from '@/lib/billing/lesson-times';
+import { lessonMoment } from '@/lib/billing/lesson-times';
 import type { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
 import type { AppColors } from '@/lib/theme';
+import { LessonTimePicker } from './day-times';
 
 export type ChangeableLesson = Pick<
   MyLessonVM,
+  | 'role'
   | 'familyId'
   | 'enrollmentId'
   | 'occurrenceKey'
@@ -51,14 +58,20 @@ export type LessonChange = {
 type Loaded =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'cancel'; preview: FamilySkipPreviewVM }
+  | {
+      kind: 'cancel';
+      /** Absent for the tutor, whose cancellation never charges the family. */
+      preview?: FamilySkipPreviewVM;
+    }
   | {
       kind: 'move';
       options: Array<{ startAt: string; endAt: string }>;
-      /** Absent for a make-up, which has no terms of its own. */
+      /** Absent for a make-up and for the tutor. */
       preview?: FamilyMovePreviewVM;
     }
   | { kind: 'done'; message: string };
+
+const REASON_MIN = 3;
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
@@ -70,6 +83,17 @@ async function load(orgId: string, { mode, lesson }: LessonChange): Promise<Load
     lesson.enrollmentId,
     lesson.occurrenceKey,
   ] as const;
+  if (lesson.role === 'tutor')
+    return mode === 'cancel'
+      ? { kind: 'cancel' }
+      : {
+          kind: 'move',
+          options: await fetchTutorRescheduleOptions(
+            orgId,
+            lesson.enrollmentId,
+            lesson.occurrenceKey,
+          ),
+        };
   if (mode === 'cancel')
     return { kind: 'cancel', preview: await previewFamilyLessonSkip(...target) };
   if (mode === 'makeup')
@@ -81,7 +105,8 @@ async function load(orgId: string, { mode, lesson }: LessonChange): Promise<Load
   return { kind: 'move', preview, options: preview.allowed ? options : [] };
 }
 
-function cancelTerms(preview: FamilySkipPreviewVM) {
+function cancelTerms(preview?: FamilySkipPreviewVM) {
+  if (!preview) return LESSON_CHANGE_COPY.tutorCancelTerms;
   if (preview.billable) return 'This lesson will still be charged.';
   if (preview.freeAfterTutorMove) return LESSON_CHANGE_COPY.familyFreeAfterMove;
   if (preview.coveredByAllowance)
@@ -97,6 +122,10 @@ function moveTerms(
   { preview, options }: Extract<Loaded, { kind: 'move' }>,
   { mode, lesson }: LessonChange,
 ) {
+  if (lesson.role === 'tutor')
+    return options.length
+      ? LESSON_CHANGE_COPY.tutorMoveTerms
+      : LESSON_CHANGE_COPY.tutorNoTimes;
   if (preview?.allowed === false) return LATE_CANCEL_ALLOWANCE_COPY.moveRefused;
   if (!options.length) return LESSON_CHANGE_COPY.noTimes;
   if (preview?.usesAllowance) return LATE_CANCEL_ALLOWANCE_COPY.moveUses;
@@ -107,8 +136,8 @@ function moveTerms(
 }
 
 /**
- * Cancel or move one of the family's lessons, after showing what it means. Cancelling
- * can say why, which the classroom sees (ADR-041).
+ * Cancel or move one lesson, after showing what it means. A family cancelling may say why;
+ * the tutor always says why, and may move it outside their weekly hours (ADR-041).
  */
 export function LessonChangeSheet({
   orgId,
@@ -134,6 +163,10 @@ export function LessonChangeSheet({
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState('');
+  // Tutors only: a time they pick themselves, once the API has checked it.
+  const [picking, setPicking] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [outsideHours, setOutsideHours] = useState(false);
 
   useEffect(() => {
     if (!change) return;
@@ -143,6 +176,9 @@ export function LessonChangeSheet({
     setKey(operationKey('skip'));
     setReason('');
     setFailure('');
+    setPicking(false);
+    setChecking(false);
+    setOutsideHours(false);
     load(orgId, change).then(
       (next) => live && setLoaded(next),
       (error: unknown) =>
@@ -159,7 +195,21 @@ export function LessonChangeSheet({
 
   async function save({ lesson }: LessonChange): Promise<string | undefined> {
     const { familyId, enrollmentId, occurrenceKey } = lesson;
-    if (loaded.kind === 'cancel') {
+    if (lesson.role === 'tutor') {
+      const input = { occurrenceKey, reason: reason.trim(), operationKey: key };
+      if (loaded.kind === 'cancel') {
+        await cancelTutorLesson(orgId, enrollmentId, input);
+        return 'Lesson cancelled. The family has been told.';
+      }
+      if (!selected) return undefined;
+      await rescheduleTutorLesson(orgId, enrollmentId, {
+        ...input,
+        startAt: selected,
+        ...(outsideHours ? { expectedOutsideAvailability: true } : {}),
+      });
+      return `Lesson moved to ${lessonMoment(selected)}. Everyone has been told.`;
+    }
+    if (loaded.kind === 'cancel' && loaded.preview) {
       const { preview } = loaded;
       const result = await confirmFamilyLessonSkip(orgId, familyId, enrollmentId, {
         occurrenceKey,
@@ -184,6 +234,36 @@ export function LessonChangeSheet({
     return `Lesson moved to ${lessonMoment(selected)}.`;
   }
 
+  function select(startAt: string | undefined, outside = false) {
+    setSelected(startAt);
+    setOutsideHours(outside);
+    setKey(operationKey('reschedule'));
+    setFailure('');
+  }
+
+  async function pickOwnTime(date: Date) {
+    setPicking(false);
+    if (!change) return;
+    const startAt = date.toISOString();
+    select(undefined);
+    setChecking(true);
+    try {
+      const { enrollmentId, occurrenceKey } = change.lesson;
+      const result = await checkTutorReschedule(
+        orgId,
+        enrollmentId,
+        occurrenceKey,
+        startAt,
+      );
+      if (result.refusal) setFailure(result.refusal);
+      else select(startAt, result.outsideAvailability);
+    } catch (error) {
+      setFailure(errorText(error, 'Could not check this time. Try again.'));
+    } finally {
+      setChecking(false);
+    }
+  }
+
   async function confirm() {
     if (!change || saving) return;
     setSaving(true);
@@ -203,7 +283,8 @@ export function LessonChangeSheet({
   }
 
   const mode = change?.mode;
-  const tutorMoved = Boolean(change?.lesson.freeAfterTutorMove);
+  const tutor = change?.lesson.role === 'tutor';
+  const tutorMoved = !tutor && Boolean(change?.lesson.freeAfterTutorMove);
   const title =
     mode === 'cancel'
       ? 'Cancel this lesson?'
@@ -222,10 +303,16 @@ export function LessonChangeSheet({
           : tutorMoved
             ? 'Keep this time'
             : 'Keep original time';
+  const reasonLabel = tutor ? 'Reason for the family' : 'Reason (optional)';
   const terms = change && loaded.kind === 'move' ? moveTerms(loaded, change) : null;
   const confirmable =
-    loaded.kind === 'cancel' || (loaded.kind === 'move' && loaded.options.length > 0);
-  const confirmDisabled = saving || (loaded.kind === 'move' && !selected);
+    loaded.kind === 'cancel' ||
+    (loaded.kind === 'move' && (tutor || loaded.options.length > 0));
+  const confirmDisabled =
+    saving ||
+    checking ||
+    (loaded.kind === 'move' && !selected) ||
+    (tutor && reason.trim().length < REASON_MIN);
 
   return (
     <NativeSheet
@@ -274,72 +361,87 @@ export function LessonChangeSheet({
 
         {loaded.kind === 'cancel' ? (
           <>
-            {loaded.preview.billable ? (
+            {loaded.preview?.billable ? (
               <View style={s.warningNote}>
                 <Text style={s.body}>{cancelTerms(loaded.preview)}</Text>
               </View>
             ) : (
               <Text style={s.body}>{cancelTerms(loaded.preview)}</Text>
             )}
-            {loaded.preview.monthlyOffer ? (
+            {loaded.preview?.monthlyOffer ? (
               <View style={s.warningNote}>
                 <Text style={s.body}>
                   {OFFER_COPY.monthlyWarning(loaded.preview.monthlyOffer)}
                 </Text>
               </View>
             ) : null}
-            <View style={{ gap: 6 }}>
-              <Text style={s.body}>Reason (optional)</Text>
-              <TextInput
-                accessibilityLabel="Reason (optional)"
-                accessibilityHint={LESSON_CHANGE_COPY.familyReasonNote}
-                value={reason}
-                onChangeText={setReason}
-                editable={!saving}
-                multiline
-                maxLength={LESSON_REASON_MAX}
-                placeholder={LESSON_CHANGE_COPY.familyReasonPlaceholder}
-                placeholderTextColor={colors.textFaint}
-                style={[s.input, { minHeight: 80, textAlignVertical: 'top' }]}
-              />
-              <Text style={s.muted}>{LESSON_CHANGE_COPY.familyReasonNote}</Text>
-            </View>
           </>
         ) : null}
 
         {loaded.kind === 'move' ? (
           <>
             {terms ? <Text style={s.body}>{terms}</Text> : null}
-            {timesByDay(loaded.options).map(([day, options]) => (
-              <View key={day} style={{ gap: 6 }}>
-                <Text style={s.muted}>{day}</Text>
-                <View style={s.chips}>
-                  {options.map(({ startAt }) => {
-                    const active = startAt === selected;
-                    return (
-                      <TouchableOpacity
-                        key={startAt}
-                        accessibilityRole="button"
-                        accessibilityLabel={lessonMoment(startAt)}
-                        accessibilityState={{ selected: active, disabled: saving }}
-                        disabled={saving}
-                        onPress={() => {
-                          setSelected(startAt);
-                          setKey(operationKey('reschedule'));
-                        }}
-                        style={[s.chip, active && s.chipSelected]}
-                      >
-                        <Text style={s.chipText}>{lessonTime(startAt)}</Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-            ))}
+            {loaded.options.length ? (
+              <LessonTimePicker
+                times={loaded.options}
+                selected={selected}
+                onSelect={(startAt) => select(startAt)}
+                disabled={saving}
+                colors={colors}
+              />
+            ) : null}
+            {tutor ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ disabled: saving || checking }}
+                disabled={saving || checking}
+                onPress={() => setPicking(true)}
+                style={s.secondaryButton}
+              >
+                <Text style={s.secondaryButtonText}>
+                  {checking ? 'Checking this time…' : 'Pick another time'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
             {selected ? (
-              <Text style={s.body}>New time: {lessonMoment(selected)}</Text>
+              <Text accessibilityLiveRegion="polite" style={s.body}>
+                New time: {lessonMoment(selected)}
+              </Text>
+            ) : null}
+            {selected && outsideHours ? (
+              <View style={s.warningNote}>
+                <Text style={s.body}>{LESSON_CHANGE_COPY.tutorOutsideHours}</Text>
+              </View>
+            ) : null}
+            {selected && tutor ? (
+              <Text style={s.muted}>{LESSON_CHANGE_COPY.tutorFamilyChoice}</Text>
             ) : null}
           </>
+        ) : null}
+
+        {loaded.kind === 'cancel' || (tutor && loaded.kind === 'move') ? (
+          <View style={{ gap: 6 }}>
+            <Text style={s.body}>{reasonLabel}</Text>
+            <TextInput
+              accessibilityLabel={reasonLabel}
+              accessibilityHint={LESSON_CHANGE_COPY.familyReasonNote}
+              value={reason}
+              onChangeText={setReason}
+              editable={!saving}
+              multiline
+              maxLength={LESSON_REASON_MAX}
+              placeholder={
+                !tutor
+                  ? LESSON_CHANGE_COPY.familyReasonPlaceholder
+                  : mode === 'cancel'
+                    ? 'For example: I’m unwell'
+                    : 'For example: a conference'
+              }
+              placeholderTextColor={colors.textFaint}
+              style={[s.input, { minHeight: 80, textAlignVertical: 'top' }]}
+            />
+            <Text style={s.muted}>{LESSON_CHANGE_COPY.familyReasonNote}</Text>
+          </View>
         ) : null}
 
         {failure ? (
@@ -381,6 +483,14 @@ export function LessonChangeSheet({
         >
           <Text style={s.secondaryButtonText}>{keep}</Text>
         </TouchableOpacity>
+        <ScheduleDateTimePicker
+          visible={picking}
+          title="Pick a time"
+          initialDate={change ? new Date(change.lesson.startAt) : undefined}
+          minimumDate={new Date()}
+          onCancel={() => setPicking(false)}
+          onConfirm={(date) => void pickOwnTime(date)}
+        />
       </ScrollView>
     </NativeSheet>
   );

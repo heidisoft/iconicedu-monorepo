@@ -4,6 +4,7 @@ import { enrollmentTermsOn, readEnrollmentChanges } from './lesson-change-terms'
 import { priceEnrolledLesson } from './lesson-charge.reader';
 import { payOn, type PayModels } from './tutor-pay-fx';
 import { familyPricingForBooked } from './family-currency';
+import { studentPricingOn } from './class-pay-share';
 
 /**
  * The tutor of one lesson and what they would be paid for it, for the share a
@@ -37,6 +38,7 @@ export async function readLessonTutorPay(
   const [row] = await db.$queryRaw<
     Array<{
       classroomId: string | null;
+      learnerProfileId: string;
       tutorProfileId: string;
       subjectId: string;
       billingFamilyId: string;
@@ -47,6 +49,7 @@ export async function readLessonTutorPay(
     }>
   >`
     select enrollment.classroom_id as "classroomId",
+           enrollment.learner_profile_id as "learnerProfileId",
            enrollment.tutor_profile_id as "tutorProfileId",
            enrollment.subject_id as "subjectId",
            enrollment.billing_family_id as "billingFamilyId", hold.currency,
@@ -102,6 +105,13 @@ export async function readLessonTutorPay(
       ),
       now: input.now,
       billingFamilyId: terms.billingFamilyId,
+      student: await studentPricingOn(db, {
+        orgId: input.orgId,
+        classroomId: row.classroomId,
+        enrollmentId: input.enrollmentId,
+        learnerProfileId: row.learnerProfileId,
+        billingDate: input.billingDate,
+      }),
     });
     tutorPayMinor = snapshot.tutorPayMinor;
     if (snapshot.payFx && snapshot.tutorPayLocalMinor !== undefined)

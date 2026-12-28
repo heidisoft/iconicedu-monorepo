@@ -260,6 +260,17 @@ describe('AuditService.listHistory', () => {
     expect(sql).toContain('a.record_history');
     expect(sql).toContain('e.target_id =');
   });
+
+  it('lists a family’s own events and changes to its people’s profiles', async () => {
+    grant('users.view');
+    const { prisma, queryRaw } = fakePrisma([[{ '?column?': 1 }], []]);
+    await new AuditService(prisma).listHistory('auth', ORG, 'family', ID_B, {});
+    const sql = sqlOf(queryRaw.mock.calls[1]);
+    expect(sql).toContain('e.family_id =');
+    expect(sql).toContain('public.family_links');
+    // Contact details and addresses stay out: a team may read this without seeing them.
+    expect(sql).toContain("('profiles', 'child_profiles', 'child_profile_grade_level')");
+  });
 });
 
 describe('parseAuditCursor', () => {

@@ -14,7 +14,10 @@ export interface TutorDeclinedRateVM extends TutorRateVersionVM {
 export interface TutorSubjectRateVM {
   subjectId: string;
   subject: string;
+  /** What applies without the tutor's own rate: the subject's, else the academy's (ADR-042). */
   defaultRate: TutorRateVersionVM | null;
+  /** Where `defaultRate` was set; absent when there is none. */
+  defaultRateSource?: 'subject' | 'academy';
   currentRate: TutorRateVersionVM | null;
   upcomingRate: TutorRateVersionVM | null;
   pendingRate: TutorRateVersionVM | null;
@@ -56,6 +59,9 @@ export interface TutorHourlyPriceVM {
   rateEstimated?: boolean;
   /** Which setting set the margin, most specific first. */
   source:
+    | 'student_family_price'
+    | 'classroom_family_price'
+    | 'classroom_margin'
     | 'tutor_subject_family_price'
     | 'tutor_subject_margin'
     | 'tutor_family_price'
@@ -92,15 +98,17 @@ export interface TutorClassroomRateVM {
   /** False while the classroom awaits activation; its rate applies once it is in billing. */
   inBilling: boolean;
   academyRate: TutorRateVersionVM | null;
+  /** The next rate staff saved for this classroom, before it starts (ADR-042 §1). */
+  academyUpcomingRate?: TutorRateVersionVM | null;
   currentRate: TutorRateVersionVM | null;
   upcomingRate: TutorRateVersionVM | null;
   pendingRate: TutorRateVersionVM | null;
   /** Absent once the tutor has a newer rate or request there. */
   declinedRate?: TutorDeclinedRateVM | null;
   /**
-   * Staff only (ADR-026): the family price per hour for this one classroom,
-   * which comes before the tutor's and the subject's. Read-only since ADR-035:
-   * existing ones apply until they end, and new ones can't be set.
+   * Staff only (ADR-026, ADR-042): the family price per hour for this one
+   * classroom, which comes before the tutor's and the subject's. In a group
+   * class each student's family pays it.
    */
   familyPrice?: FamilyPriceVersionsVM;
 }
@@ -451,6 +459,8 @@ export interface ClassroomBillingAuditEventVM {
   /** Set when a rise was moved later so the family gets notice first. */
   requestedFrom: string | null;
   tutorAgreement: string | null;
+  /** ADR-042: the student it is for, when it isn't for the whole class. */
+  learnerName: string | null;
 }
 
 /** The family enrolled in a classroom through booking. */
@@ -465,17 +475,50 @@ export interface ClassroomBillingEnrollmentVM {
   billingStartDate: string;
 }
 
+/** One student of a classroom: their billing, and their own prices in it (ADR-042 §4). */
+export interface ClassroomStudentBillingVM {
+  learnerProfileId: string;
+  learnerName: string | null;
+  /** Null while the student isn't in billing yet. */
+  enrollment: ClassroomBillingEnrollmentVM | null;
+  /** The tutor's pay for this student in a group class, per lesson; replaces their share of the class's. */
+  tutorPay: FamilyPriceVersionsVM;
+  /** What this student's family pays per hour, instead of the class's family price. */
+  familyPrice: FamilyPriceVersionsVM;
+  /** What one hour costs now, with every price of the class and the student. */
+  hourlyPrice: TutorHourlyPriceVM | null;
+}
+
+/**
+ * ADR-042 §2: what the tutor is paid and the family pays in one class, or for
+ * one student in it. Leave one out to keep it; an amount of 0 ends it, so the
+ * next level's price applies again.
+ */
+export interface PublishClassroomPricesPayload {
+  learnerProfileId?: string;
+  /** Per lesson of the subject's base length, in the tutor's pay currency. */
+  tutorPay?: { currency: string; amountMinor: number };
+  /** Per hour, in the family's billing currency. */
+  familyPrice?: { currency: string; amountMinor: number };
+  /** YYYY-MM-DD */
+  effectiveFrom: string;
+  reason: string;
+}
+
 /**
  * Billing staff: one classroom's billing on its admin page. `rates` is this
- * classroom's entry in its tutor's rates, so both screens show the same
- * prices; edits go through the same audited classroom overrides.
+ * classroom's entry in its tutor's rates, so both screens show the same prices.
  */
 export interface ClassroomBillingVM {
   classroomId: string;
   asOf: string;
-  /** Only active one-to-one classrooms are priced on their own. */
+  /** Only active classrooms are priced on their own. */
   priceable: boolean;
-  enrollment: ClassroomBillingEnrollmentVM | null;
+  /** More than one student can be in it, so each can have their own prices. */
+  group: boolean;
+  /** The lesson length the tutor's rate is for, in minutes. */
+  baseMinutes: number | null;
+  students: ClassroomStudentBillingVM[];
   tutor: { profileId: string; name: string | null } | null;
   /** The tutor's pay currency: classroom rates are in it. */
   rateCurrency: string | null;
@@ -484,7 +527,7 @@ export interface ClassroomBillingVM {
   rates: TutorClassroomRateVM | null;
   /** The tutor's rate for the classroom's subject, used without a classroom rate. */
   subjectRate: TutorRateVersionVM | null;
-  /** What one hour costs this family now, from the subject's pricing. */
+  /** What one hour costs a family without any price of the class's own. */
   hourlyPrice: TutorHourlyPriceVM | null;
   history: ClassroomBillingAuditEventVM[];
 }

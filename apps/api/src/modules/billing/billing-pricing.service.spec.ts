@@ -55,7 +55,7 @@ describe('BillingPricingService', () => {
   const prisma = {
     $queryRaw: queryTutor,
     auditEvent: { findMany: findAuditEvents },
-    tutoringPricingSetting: { findMany },
+    tutoringPricingSetting: { findMany, findFirst: jest.fn().mockResolvedValue(null) },
     tutorPayCurrency: { findFirst: jest.fn().mockResolvedValue(null) },
     tutoringRateBound: {
       findFirst: jest.fn().mockResolvedValue(null),
@@ -65,7 +65,10 @@ describe('BillingPricingService', () => {
     familyCurrencySetting: { findMany: jest.fn().mockResolvedValue([]) },
     tutorPayRequest: { findFirst: jest.fn().mockResolvedValue(null) },
     tutorBookingTerm: { findMany: findTutorTerms },
-    tutoringClassOffering: { findMany: findOfferings },
+    tutoringClassOffering: {
+      findMany: findOfferings,
+      findFirst: jest.fn().mockResolvedValue(null),
+    },
     $transaction: jest.fn((callback) => callback(tx)),
   } as unknown as PrismaService;
   const service = new BillingPricingService(prisma);
@@ -122,7 +125,7 @@ describe('BillingPricingService', () => {
       currency: 'USD',
       billingCurrency: 'USD',
       asOf: '2026-12-06',
-      subjects,
+      subjects: [{ ...subjects[0], defaultRateSource: 'subject' }],
       classrooms: [],
       bounds: null,
       payRequest: null,
@@ -249,46 +252,54 @@ describe('BillingPricingService', () => {
     expect(tx.tutoringPricingSetting.create).not.toHaveBeenCalled();
   });
 
-  const override = {
-    kind: 'classroom_rate' as const,
-    amount: 5000,
-    currency: 'USD',
+  const prices = {
     effectiveFrom: '2027-01-01',
-    reason: 'Rate change',
+    reason: 'Agreed with the tutor and the family',
   };
 
-  it('requires a tutor agreement before writing a classroom rate override', async () => {
+  it('needs an amount to change before writing a class price', async () => {
     query.maybeSingle.mockResolvedValue({
       data: { account_id: 'staff-account' },
       error: null,
     });
     await expect(
-      service.publishClassroomOverride('auth-user', 'org-a', 'class-a', override),
-    ).rejects.toThrow('Rate overrides require a tutor agreement');
+      service.publishClassroomPrices('auth-user', 'org-a', 'class-a', prices),
+    ).rejects.toThrow('Enter what the tutor is paid or the family pays');
     expect(tx.$queryRaw).not.toHaveBeenCalled();
   });
 
-  it('rejects an unavailable classroom and audits an agreed override for an active one', async () => {
+  it('rejects an unavailable classroom or a student outside it, and audits an agreed rate', async () => {
     query.maybeSingle.mockResolvedValue({
       data: { account_id: 'staff-account' },
       error: null,
     });
-    tx.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'class-a' }]);
-    tx.tutoringPricingSetting.create.mockResolvedValue({ id: 'override-a' });
-    const input = { ...override, tutorAgreement: 'Confirmed by tutor' };
+    tx.$queryRaw
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ hasStudent: false }])
+      .mockResolvedValueOnce([{ hasStudent: true }])
+      .mockResolvedValueOnce([]);
+    tx.tutoringPricingSetting.create.mockResolvedValue({ id: 'rate-a' });
+    const input = { ...prices, tutorPay: { currency: 'USD', amountMinor: 5000 } };
     await expect(
-      service.publishClassroomOverride('auth-user', 'org-a', 'other-class', input),
-    ).rejects.toThrow('Active one-to-one classroom required');
+      service.publishClassroomPrices('auth-user', 'org-a', 'other-class', input),
+    ).rejects.toThrow('Active classroom required');
+    await expect(
+      service.publishClassroomPrices('auth-user', 'org-a', 'class-a', {
+        ...input,
+        learnerProfileId: 'someone-else',
+      }),
+    ).rejects.toThrow('This student is not in the classroom');
     expect(tx.tutoringPricingSetting.create).not.toHaveBeenCalled();
     await expect(
-      service.publishClassroomOverride('auth-user', 'org-a', 'class-a', input),
-    ).resolves.toEqual({ id: 'override-a' });
+      service.publishClassroomPrices('auth-user', 'org-a', 'class-a', input),
+    ).resolves.toEqual({ ids: ['rate-a'] });
     expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: 'classroom_pricing_override_published',
         afterValues: expect.objectContaining({
           classroomId: 'class-a',
-          tutorAgreement: 'Confirmed by tutor',
+          kind: 'classroom_rate',
+          tutorAgreement: prices.reason,
         }),
       }),
     });
@@ -661,6 +672,8 @@ describe('BillingPricingService', () => {
         tx.$queryRaw
           .mockResolvedValueOnce([{ id: 'class-a' }])
           .mockResolvedValueOnce([{ subjectId: 'math' }]);
+        // Settled now without approval: no family is enrolled, so nobody needs notice.
+        if (!requireStaffApproval) tx.$queryRaw.mockResolvedValueOnce([]);
         await expect(
           service.submitClassroomRateAsTutor(
             'auth-tutor',
@@ -935,21 +948,6 @@ describe('BillingPricingService', () => {
       publish.mockRestore();
     });
 
-    it('refuses new classroom margins and family prices', async () => {
-      for (const input of [
-        { kind: 'classroom_margin' as const, marginUnit: 'fixed' as const, amount: 500 },
-        { kind: 'classroom_family_price' as const, amount: 7000 },
-      ]) {
-        await expect(
-          service.publishClassroomOverride('auth', 'org-a', 'class-a', {
-            ...rule,
-            ...input,
-          }),
-        ).rejects.toThrow('can no longer be set');
-      }
-      expect(tx.tutoringPricingSetting.create).not.toHaveBeenCalled();
-    });
-
     it("gives staff the tutor's rule: the newer of a family price and a margin", async () => {
       findMany.mockImplementation(
         async ({ where }: { where: { kind?: { in?: string[] } } }) =>
@@ -1086,8 +1084,13 @@ describe('BillingPricingService', () => {
 
   describe("staff view of one classroom's billing", () => {
     const classroomRow = {
-      classroomId: 'room-a',
       priceable: true,
+      isGroup: false,
+      tutorProfileId: 'tutor-a',
+      tutorName: 'Ana',
+    };
+    const studentRow = {
+      learnerProfileId: 'mia',
       enrollmentId: 'enrollment-a',
       enrollmentStatus: 'active',
       familyId: 'family-a',
@@ -1096,8 +1099,9 @@ describe('BillingPricingService', () => {
       subject: 'Maths',
       paymentOption: 'pay_after',
       billingStartDate: '2026-12-01',
-      tutorProfileId: 'tutor-a',
-      tutorName: 'Ana',
+      subjectId: 'maths',
+      billingCurrency: 'USD',
+      baseMinutes: 60,
     };
     const roomRates = {
       classroomId: 'room-a',
@@ -1155,7 +1159,10 @@ describe('BillingPricingService', () => {
     });
 
     it("shows the enrollment and this classroom's entry in its tutor's rates", async () => {
-      queryTutor.mockResolvedValueOnce([classroomRow]);
+      queryTutor
+        .mockResolvedValueOnce([classroomRow])
+        .mockResolvedValueOnce([studentRow])
+        .mockResolvedValue([]);
       const result = await service.getClassroomBilling(
         'auth-user',
         'org-a',
@@ -1165,12 +1172,20 @@ describe('BillingPricingService', () => {
       expect(result).toMatchObject({
         classroomId: 'room-a',
         priceable: true,
-        enrollment: {
-          id: 'enrollment-a',
-          familyName: 'Rivera family',
-          paymentOption: 'pay_after',
-          billingStartDate: '2026-12-01',
-        },
+        group: false,
+        baseMinutes: 60,
+        students: [
+          {
+            learnerProfileId: 'mia',
+            enrollment: {
+              id: 'enrollment-a',
+              familyName: 'Rivera family',
+              paymentOption: 'pay_after',
+              billingStartDate: '2026-12-01',
+            },
+            tutorPay: { current: null, upcoming: null },
+          },
+        ],
         tutor: { profileId: 'tutor-a', name: 'Ana' },
         rateCurrency: 'USD',
         billingCurrency: 'USD',
@@ -1188,8 +1203,9 @@ describe('BillingPricingService', () => {
     it('lists audited changes for the classroom with who made them', async () => {
       queryTutor
         .mockResolvedValueOnce([classroomRow])
+        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([{ accountId: 'staff-account', name: 'Sam' }]);
-      findMany.mockResolvedValueOnce([{ id: 'setting-a' }]);
+      findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'setting-a' }]);
       findAuditEvents.mockResolvedValueOnce([
         {
           id: 'event-a',
@@ -1235,6 +1251,7 @@ describe('BillingPricingService', () => {
           effectiveFrom: '2027-01-05',
           requestedFrom: '2026-12-21',
           tutorAgreement: null,
+          learnerName: null,
         },
       ]);
       expect(findAuditEvents).toHaveBeenCalledWith(
@@ -1252,14 +1269,11 @@ describe('BillingPricingService', () => {
     });
 
     it('has no prices for a classroom without a tutor', async () => {
-      queryTutor.mockResolvedValueOnce([
-        {
-          ...classroomRow,
-          enrollmentId: null,
-          tutorProfileId: null,
-          tutorName: null,
-        },
-      ]);
+      queryTutor
+        .mockResolvedValueOnce([
+          { ...classroomRow, tutorProfileId: null, tutorName: null },
+        ])
+        .mockResolvedValueOnce([]);
       const result = await service.getClassroomBilling(
         'auth-user',
         'org-a',
@@ -1267,7 +1281,7 @@ describe('BillingPricingService', () => {
         '2026-12-20',
       );
       expect(result).toMatchObject({
-        enrollment: null,
+        students: [],
         tutor: null,
         rates: null,
         rateCurrency: null,

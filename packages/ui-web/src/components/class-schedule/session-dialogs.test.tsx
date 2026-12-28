@@ -93,6 +93,22 @@ describe('CancelSessionDialog', () => {
     );
   });
 
+  it('cancels a group lesson for every student, without asking who (ADR-042)', async () => {
+    const { onConfirm } = open({ ...booked, group: true, familyCancellation: null });
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      LESSON_CHANGE_COPY.staffGroupCancelled,
+    );
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Snow day' } });
+    fireEvent.click(confirmButton());
+    await waitFor(() =>
+      expect(onConfirm).toHaveBeenCalledWith({
+        reason: 'Snow day',
+        booking: expect.objectContaining({ cancelledBy: 'tutor' }),
+      }),
+    );
+  });
+
   it('keeps the same operation key when a cancellation is tried again', async () => {
     const { onConfirm, onOpenChange } = open(booked);
     onConfirm.mockRejectedValueOnce(new Error('Network'));

@@ -249,6 +249,11 @@ jest.mock('@/hooks/use-upcoming-sessions', () => ({
   }),
 }));
 
+const mockMenuFor = jest.fn();
+jest.mock('@/components/lessons/lesson-changes', () => ({
+  useLessonChanges: () => ({ menuFor: mockMenuFor, sheets: null }),
+}));
+
 jest.mock('@/hooks/use-completed-sessions', () => ({
   useCompletedSessions: () => ({
     sessions: [{ id: 'completion-1' }],

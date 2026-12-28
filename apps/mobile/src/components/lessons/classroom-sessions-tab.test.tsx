@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   LATE_CANCEL_ALLOWANCE_COPY,
@@ -34,13 +34,36 @@ jest.mock(
     ),
 );
 jest.mock('@/components/sheets/native-sheet', () => ({
-  NativeSheet: ({
+  NativeSheet: function MockSheet({
     visible,
     children,
+    onDidDismiss,
   }: {
     visible: boolean;
     children: React.ReactNode;
-  }) => (visible ? children : null),
+    onDidDismiss?: () => void;
+  }) {
+    const { useEffect, useRef } = require('react');
+    const shown = useRef(false);
+    useEffect(() => {
+      if (shown.current && !visible) onDidDismiss?.();
+      shown.current = visible;
+    }, [visible, onDidDismiss]);
+    return visible ? children : null;
+  },
+}));
+let mockPickTime: ((date: Date) => void) | undefined;
+jest.mock('@/components/messages/schedule-date-time-picker', () => ({
+  ScheduleDateTimePicker: ({
+    visible,
+    onConfirm,
+  }: {
+    visible: boolean;
+    onConfirm: (date: Date) => void;
+  }) => {
+    mockPickTime = visible ? onConfirm : undefined;
+    return null;
+  },
 }));
 
 const mockApi: Record<string, jest.Mock> = {
@@ -53,6 +76,10 @@ const mockApi: Record<string, jest.Mock> = {
   previewFamilyMove: jest.fn(),
   fetchFamilyRescheduleOptions: jest.fn(),
   confirmFamilyReschedule: jest.fn(),
+  fetchTutorRescheduleOptions: jest.fn(),
+  checkTutorReschedule: jest.fn(),
+  cancelTutorLesson: jest.fn(),
+  rescheduleTutorLesson: jest.fn(),
 };
 jest.mock(
   '@/lib/api/billing',
@@ -129,6 +156,12 @@ function renderTab(schedules = [schedule]) {
 const press = async (name: string | RegExp) =>
   fireEvent.press(await screen.findByRole('button', { name }));
 
+/** Opens the session's ⋯ menu and chooses from it. */
+const choose = async (name: string) => {
+  await press(/^Change /);
+  await press(name);
+};
+
 beforeEach(() => {
   mockViewingAsChild = false;
   Object.values(mockApi).forEach((mock) => mock.mockReset());
@@ -167,7 +200,7 @@ afterEach(() => {
 
 it('cancels a session with the reason the parent gave', async () => {
   const invalidate = renderTab();
-  await press(/^Cancel, /);
+  await choose('Cancel lesson');
   expect(await screen.findByText('Estimated credit returned: $40.00.')).toBeTruthy();
   expect(screen.getByText(LESSON_CHANGE_COPY.familyReasonNote)).toBeTruthy();
   fireEvent.changeText(screen.getByLabelText('Reason (optional)'), '  Away that week ');
@@ -185,7 +218,8 @@ it('cancels a session with the reason the parent gave', async () => {
     reason: 'Away that week',
   });
   for (const queryKey of [
-    ['space-sessions', 'channel-1', 'org-1'],
+    ['space-sessions'],
+    ['my-lessons', 'org-1'],
     ['org-sessions', 'org-1'],
     ['family-billing-summary', 'org-1'],
   ])
@@ -196,7 +230,7 @@ it('cancels without a reason, after saying the lesson is still charged', async (
   mockApi.previewFamilyLessonSkip.mockResolvedValue({ ...skipPreview, billable: true });
   mockApi.confirmFamilyLessonSkip.mockResolvedValue({ billingStatus: 'settled' });
   renderTab();
-  await press(/^Cancel, /);
+  await choose('Cancel lesson');
   expect(await screen.findByText('This lesson will still be charged.')).toBeTruthy();
   await press('Cancel lesson');
   expect(await screen.findByText('Lesson cancelled.')).toBeTruthy();
@@ -208,7 +242,7 @@ it('cancels without a reason, after saying the lesson is still charged', async (
 it('keeps the reason and says what went wrong when cancelling fails', async () => {
   mockApi.confirmFamilyLessonSkip.mockRejectedValue(new Error('The terms changed.'));
   renderTab();
-  await press(/^Cancel, /);
+  await choose('Cancel lesson');
   fireEvent.changeText(await screen.findByLabelText('Reason (optional)'), 'Unwell');
   await press('Cancel lesson');
   expect(await screen.findByText('The terms changed.')).toBeTruthy();
@@ -217,7 +251,7 @@ it('keeps the reason and says what went wrong when cancelling fails', async () =
 
 it('moves a session only once the new time is confirmed', async () => {
   renderTab();
-  await press(/^Reschedule, /);
+  await choose('Reschedule');
   await press(lessonMoment(newTime));
   expect(mockApi.confirmFamilyReschedule).not.toHaveBeenCalled();
   await press('Confirm new time');
@@ -235,7 +269,7 @@ it('moves a session only once the new time is confirmed', async () => {
 it('says when a late move is no longer possible (ADR-020)', async () => {
   mockApi.previewFamilyMove.mockResolvedValue({ allowed: false, usesAllowance: false });
   renderTab();
-  await press(/^Reschedule, /);
+  await choose('Reschedule');
   expect(await screen.findByText(LATE_CANCEL_ALLOWANCE_COPY.moveRefused)).toBeTruthy();
   expect(screen.queryByRole('button', { name: lessonMoment(newTime) })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Confirm new time' })).toBeNull();
@@ -247,8 +281,9 @@ it('offers another time or a free cancellation after the tutor moved the lesson'
   });
   renderTab();
   expect(await screen.findByText(LESSON_CHANGE_COPY.familyTutorMoved(true))).toBeTruthy();
-  expect(screen.getByRole('button', { name: /^Pick another time, / })).toBeTruthy();
-  expect(screen.getByRole('button', { name: /^Cancel free, / })).toBeTruthy();
+  await press(/^Change /);
+  expect(screen.getByRole('button', { name: 'Pick another time' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Cancel free' })).toBeTruthy();
 });
 
 it('offers a make-up and an extra lesson even with no upcoming sessions (#370)', async () => {
@@ -271,11 +306,126 @@ it('offers nothing to a guardian who does not manage billing (#366)', async () =
     families: [{ familyId: 'family-1', displayName: 'Lee', canManageBilling: false }],
     orgSlug: 'academy',
   });
+  mockApi.fetchMyLessons.mockResolvedValue({ lessons: [], until: newTime });
   renderTab();
-  await waitFor(() => expect(mockApi.fetchMyBillingFamilies).toHaveBeenCalled());
-  expect(screen.queryByRole('button', { name: /^Cancel, / })).toBeNull();
+  await waitFor(() => expect(mockApi.fetchMyLessons).toHaveBeenCalled());
+  expect(screen.queryByRole('button', { name: /^Change / })).toBeNull();
   expect(screen.queryByText('Book an extra lesson')).toBeNull();
-  expect(mockApi.fetchMyLessons).not.toHaveBeenCalled();
+});
+
+it('finds the lesson in any of the classroom’s channels', async () => {
+  mockApi.fetchMyLessons.mockResolvedValue({
+    lessons: [{ ...lesson, classroomChannelId: 'another-channel' }],
+  });
+  renderTab();
+  expect(await screen.findByRole('button', { name: /^Change / })).toBeTruthy();
+});
+
+it('leaves out what the academy changes, and the whole menu when that is everything', async () => {
+  mockApi.fetchMyLessons.mockResolvedValue({
+    lessons: [{ ...lesson, canReschedule: false, academyHandles: ['move'] }],
+  });
+  renderTab();
+  await press(/^Change /);
+  expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Cancel lesson' })).toBeTruthy();
+  screen.unmount();
+
+  mockApi.fetchMyLessons.mockClear();
+  mockApi.fetchMyLessons.mockResolvedValue({
+    lessons: [
+      {
+        ...lesson,
+        canReschedule: false,
+        canCancel: false,
+        academyHandles: ['move', 'cancel'],
+      },
+    ],
+  });
+  renderTab();
+  await waitFor(() => expect(mockApi.fetchMyLessons).toHaveBeenCalled());
+  expect(screen.queryByRole('button', { name: /^Change / })).toBeNull();
+});
+
+it('says when a lesson was already moved once', async () => {
+  mockApi.fetchMyLessons.mockResolvedValue({
+    lessons: [{ ...lesson, moved: true, canReschedule: false }],
+  });
+  renderTab();
+  await press(/^Change /);
+  expect(screen.getByText(LESSON_CHANGE_COPY.movedOnce)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Reschedule' })).toBeDisabled();
+});
+
+describe('for the tutor (ADR-042 §6)', () => {
+  beforeEach(() => {
+    mockApi.fetchMyBillingFamilies.mockResolvedValue({ families: [], orgSlug: null });
+    mockApi.fetchMyLessons.mockResolvedValue({ lessons: [{ ...lesson, role: 'tutor' }] });
+    mockApi.fetchTutorRescheduleOptions.mockResolvedValue([
+      { startAt: newTime, endAt: newTime },
+    ]);
+    mockApi.cancelTutorLesson.mockResolvedValue({});
+    mockApi.rescheduleTutorLesson.mockResolvedValue({});
+  });
+
+  it('cancels only with a reason', async () => {
+    renderTab();
+    await choose('Cancel lesson');
+    expect(await screen.findByText(LESSON_CHANGE_COPY.tutorCancelTerms)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancel lesson' })).toBeDisabled();
+    fireEvent.changeText(screen.getByLabelText('Reason for the family'), 'Unwell');
+    await press('Cancel lesson');
+    expect(
+      await screen.findByText('Lesson cancelled. The family has been told.'),
+    ).toBeTruthy();
+    expect(mockApi.cancelTutorLesson).toHaveBeenCalledWith('org-1', 'enrollment-1', {
+      occurrenceKey,
+      reason: 'Unwell',
+      operationKey: expect.any(String),
+    });
+    expect(mockApi.previewFamilyLessonSkip).not.toHaveBeenCalled();
+  });
+
+  it('moves a lesson to a time they pick outside their hours, once told', async () => {
+    mockApi.checkTutorReschedule.mockResolvedValue({
+      refusal: null,
+      outsideAvailability: true,
+    });
+    renderTab();
+    await choose('Reschedule');
+    await press('Pick another time');
+    fireEvent.changeText(screen.getByLabelText('Reason for the family'), 'A conference');
+    expect(screen.getByRole('button', { name: 'Confirm new time' })).toBeDisabled();
+    await act(async () => mockPickTime?.(new Date(newTime)));
+    expect(await screen.findByText(LESSON_CHANGE_COPY.tutorOutsideHours)).toBeTruthy();
+    await press('Confirm new time');
+    await waitFor(() =>
+      expect(mockApi.rescheduleTutorLesson).toHaveBeenCalledWith(
+        'org-1',
+        'enrollment-1',
+        {
+          occurrenceKey,
+          startAt: newTime,
+          reason: 'A conference',
+          operationKey: expect.any(String),
+          expectedOutsideAvailability: true,
+        },
+      ),
+    );
+  });
+
+  it('says why a picked time cannot be used', async () => {
+    mockApi.checkTutorReschedule.mockResolvedValue({
+      refusal: 'The student has another lesson then.',
+      outsideAvailability: false,
+    });
+    renderTab();
+    await choose('Reschedule');
+    await press('Pick another time');
+    await act(async () => mockPickTime?.(new Date(newTime)));
+    expect(await screen.findByText('The student has another lesson then.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Confirm new time' })).toBeDisabled();
+  });
 });
 
 it('offers nothing in the child view', () => {

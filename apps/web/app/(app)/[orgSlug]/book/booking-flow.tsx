@@ -3,17 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import {
-  ArrowRight,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Moon,
-  MoonStar,
-  Sun,
-  Sunset,
-  UserPlus,
-} from 'lucide-react';
+import { ArrowRight, Check, UserPlus } from 'lucide-react';
 import {
   AUTOPAY_CONSENT_TEXT,
   classRequestSubjectFields,
@@ -47,8 +37,9 @@ import {
   RadioGroupItem,
   toast,
 } from '@iconicedu/ui-web';
-import { useIsMobile } from '@iconicedu/ui-web/hooks/use-mobile';
 import { cn } from '@iconicedu/ui-web/lib/utils';
+import { dateOfWeekday } from '@iconicedu/utils';
+import { DayTimes } from '@iconicedu/web/components/lessons/day-times';
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
@@ -198,7 +189,6 @@ export function BookingFlow({
   // A finished step the family reopened with "Change"; null follows the natural order.
   const [editing, setEditing] = React.useState<'student' | 'subject' | null>(null);
   // The empty week the search skipped to reach the first week with openings.
-  const [skippedWeek, setSkippedWeek] = React.useState<string | null>(null);
   // A class nobody can book yet: the family asks the team for it from here.
   const [classRequest, setClassRequest] = React.useState<{
     subject: string;
@@ -421,28 +411,30 @@ export function BookingFlow({
       week?: string;
       after?: string;
       tutorCode?: string;
-      /** When these 7 days are empty, open the first later 7 days that have times. */
-      skipEmptyWeek?: boolean;
     } = {},
   ) =>
     run('search', async () => {
       const tutorCode = opts.tutorCode ?? (tutor ? code.trim() : undefined);
-      const result = await api.searchSlots({
-        learnerProfileId: opts.learnerProfileId ?? learnerId,
-        subjectId: opts.subjectId ?? subjectId,
-        weekStart: opts.week ?? weekStart,
-        displayTimezone: timezone,
-        tutorCode,
-        tutorProfileId: undefined,
-        afterTutorProfileId: opts.after,
-      });
+      const read = (afterTutorProfileId?: string) =>
+        api.searchSlots({
+          learnerProfileId: opts.learnerProfileId ?? learnerId,
+          subjectId: opts.subjectId ?? subjectId,
+          weekStart: opts.week ?? weekStart,
+          displayTimezone: timezone,
+          tutorCode,
+          tutorProfileId: undefined,
+          afterTutorProfileId,
+        });
+      let result = await read(opts.after);
+      // These 7 days are only empty once every tutor has been read.
+      while (result.status === 'ready' && !result.slots.length && result.nextTutorCursor)
+        result = await read(result.nextTutorCursor);
       setSearch(result);
       setAvailabilityUpdatedAt(new Date());
       const requestId = ++nextAvailabilityRequest.current;
       setNextAvailability(null);
       setNextAvailabilityLoading(false);
       if (opts.week) setWeekStart(opts.week);
-      if (!opts.after) setSkippedWeek(null);
       setSlots((current) =>
         result.status !== 'ready'
           ? []
@@ -477,26 +469,6 @@ export function BookingFlow({
                     weekStart: candidateWeek,
                     startAt: first.lessons[0]!.startAt,
                   });
-                  if (opts.skipEmptyWeek) {
-                    const emptyWeek = opts.week ?? weekStart;
-                    if (!afterTutorProfileId) {
-                      // The first page of that week is already here: show it as is.
-                      setSearch(future);
-                      setSlots(future.slots);
-                      setWeekStart(candidateWeek);
-                      setAvailabilityUpdatedAt(new Date());
-                      setSkippedWeek(emptyWeek);
-                      return;
-                    }
-                    await find({
-                      learnerProfileId: opts.learnerProfileId,
-                      subjectId: opts.subjectId,
-                      tutorCode,
-                      week: candidateWeek,
-                    });
-                    if (requestId + 1 === nextAvailabilityRequest.current)
-                      setSkippedWeek(emptyWeek);
-                  }
                   return;
                 }
                 if (!future.nextTutorCursor) break;
@@ -524,12 +496,12 @@ export function BookingFlow({
       void applyCode(linkCode).then((applied) => {
         if (!applied) {
           setCodeOpen(true);
-          void find({ tutorCode: '', skipEmptyWeek: true });
+          void find({ tutorCode: '' });
         }
       });
       return;
     }
-    void find({ skipEmptyWeek: true });
+    void find();
     // The current inputs are represented by key; this effect intentionally owns search.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [learnerId, options, subjectId, tutor?.tutorProfileId]);
@@ -560,7 +532,7 @@ export function BookingFlow({
       automaticSearchKey.current = `${learnerId}:${subjectId}:${found.tutorProfileId}`;
       setTutor(found);
       applied = true;
-      await find({ tutorCode: value, skipEmptyWeek: true });
+      await find({ tutorCode: value });
     }).then(() => applied);
   };
 
@@ -880,6 +852,8 @@ export function BookingFlow({
     setPreviousSlot(null);
     setSearch(null);
     setSlots([]);
+    // A new choice starts from today again.
+    setWeekStart(searchStartOf(new Date(), timezone));
   };
   const chooseLearner = (value: string) => {
     if (value !== learnerId) {
@@ -1235,7 +1209,6 @@ export function BookingFlow({
                     availabilityUpdatedAt={availabilityUpdatedAt}
                     nextAvailability={nextAvailability}
                     nextAvailabilityLoading={nextAvailabilityLoading}
-                    skippedWeek={skippedWeek}
                     onHold={(slot) => void holdSlot(slot)}
                     onWeek={(offset) => {
                       setPreviousSlot(null);
@@ -1255,7 +1228,7 @@ export function BookingFlow({
                       setCode('');
                       setCodeOpen(false);
                       setPreviousSlot(null);
-                      void find({ tutorCode: '', skipEmptyWeek: true });
+                      void find({ tutorCode: '' });
                     }}
                   />
                 ) : (
@@ -1296,7 +1269,6 @@ function SlotResults({
   availabilityUpdatedAt,
   nextAvailability,
   nextAvailabilityLoading,
-  skippedWeek,
   onHold,
   onWeek,
   onNextAvailability,
@@ -1313,18 +1285,14 @@ function SlotResults({
   availabilityUpdatedAt: Date | null;
   nextAvailability: { weekStart: string; startAt: string } | null;
   nextAvailabilityLoading: boolean;
-  skippedWeek: string | null;
   onHold: (slot: WeeklySlotVM) => void;
   onWeek: (offset: number) => void;
   onNextAvailability: (weekStart: string) => void;
   onMore: (afterTutorProfileId: string) => void;
   onClearTutor: () => void;
-  /** Asks the team for this subject when nothing opens for months. */
+  /** Asks the team for this subject when these 7 days have nothing. */
   onRequestClass: () => void;
 }) {
-  const [showLateNight, setShowLateNight] = React.useState(false);
-  // Seven columns do not fit a phone: small screens list the days instead.
-  const compact = useIsMobile();
   if (search.status === 'grade_required')
     return (
       <p className="text-sm text-muted-foreground">
@@ -1344,42 +1312,20 @@ function SlotResults({
       </div>
     );
   const last = slots[slots.length - 1];
-  const slotsByDayAndTime = new Map<string, WeeklySlotVM[]>();
+  // One button per weekly time, whoever teaches it, cheapest first.
+  const byTime = new Map<string, { startAt: string; slots: WeeklySlotVM[] }>();
   for (const slot of slots) {
-    const key = `${slot.displayWeekday}:${slot.displayLocalTime}`;
-    slotsByDayAndTime.set(
-      key,
-      [...(slotsByDayAndTime.get(key) ?? []), slot].sort(
+    // Weekly times are already in the family's timezone, so the clock is read as is.
+    const startAt = `${dateOfWeekday(search.weekStart, slot.displayWeekday)}T${slot.displayLocalTime}:00Z`;
+    const sameTime = byTime.get(startAt)?.slots ?? [];
+    byTime.set(startAt, {
+      startAt,
+      slots: [...sameTime, slot].sort(
         (left, right) => left.firstLessonPriceMinor - right.firstLessonPriceMinor,
       ),
-    );
+    });
   }
-  // Late-night times sort after the evening, so 11:30 PM comes before 12:30 AM.
-  const displayedTimes = Array.from(
-    new Set(slots.map((slot) => slot.displayLocalTime)),
-  ).sort((left, right) => dayOrderMinutes(left) - dayOrderMinutes(right));
-  const allGroups = BOOKING_TIME_GROUPS.map((group) => {
-    const times = displayedTimes.filter((time) => group.includes(time));
-    const availableCellCount = times.reduce(
-      (count, time) =>
-        count +
-        BOOKING_WEEKDAYS.filter((day) => slotsByDayAndTime.has(`${day.key}:${time}`))
-          .length,
-      0,
-    );
-    return { ...group, times, availableCellCount };
-  }).filter((group) => group.times.length > 0);
-  const daytimeCount = allGroups
-    .filter((group) => !group.lateNight)
-    .reduce((count, group) => count + group.availableCellCount, 0);
-  const lateNight = allGroups.find((group) => group.lateNight);
-  // Late-night times are rarely wanted for a lesson; they stay one click away, and
-  // show straight away when they are the only times in these 7 days.
-  const timeGroups = allGroups.filter(
-    (group) => !group.lateNight || showLateNight || daytimeCount === 0,
-  );
   const today = searchStartOf(new Date(), timezone);
-  const days = daysFrom(search.weekStart);
   const weekRange = `${weekDateLabel(search.weekStart, 0)} – ${weekDateLabel(search.weekStart, 6)}`;
   const savings = [
     ...new Map(
@@ -1392,32 +1338,11 @@ function SlotResults({
         <p className="text-sm text-success">{OFFER_COPY.pricesInclude(savings)}</p>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1" role="group" aria-label="Days shown">
-          <Button
-            size="icon"
-            variant="outline"
-            aria-label="Previous 7 days"
-            disabled={busy !== null || search.weekStart <= today}
-            onClick={() => onWeek(-1)}
-          >
-            <ChevronLeft className="size-4" />
-          </Button>
-          <p
-            className="min-w-36 text-center text-sm font-semibold tabular-nums"
-            aria-live="polite"
-          >
+        <div className="flex items-center gap-1">
+          <p className="text-sm font-semibold tabular-nums" aria-live="polite">
             {search.weekStart === today ? 'Next 7 days · ' : ''}
             {weekRange}
           </p>
-          <Button
-            size="icon"
-            variant="outline"
-            aria-label="Next 7 days"
-            disabled={busy !== null}
-            onClick={() => onWeek(1)}
-          >
-            <ChevronRight className="size-4" />
-          </Button>
           {busy === 'search' ? (
             <Loader2
               className="ml-1 size-4 animate-spin text-muted-foreground"
@@ -1443,199 +1368,69 @@ function SlotResults({
         timezone ({search.displayTimezone}) and repeat every week. Choosing one holds it
         for you while you review.
       </p>
-      {skippedWeek && slots.length ? (
-        <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm">
-          Nothing was open {weekDateLabel(skippedWeek, 0)} –{' '}
-          {weekDateLabel(skippedWeek, 6)}, so here are the first 7 days with times.
-        </p>
-      ) : null}
-      {!slots.length ? (
-        <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-          <p>
-            {tutorCodeUsed
-              ? 'This tutor has no open times in these 7 days.'
-              : 'No open times in these 7 days.'}
-          </p>
-          {nextAvailabilityLoading ? (
-            <p role="status" className="flex items-center gap-2 text-xs">
-              <Loader2 className="size-3.5 animate-spin" />
-              Finding the next opening…
+      <DayTimes
+        key={search.weekStart}
+        times={[...byTime.values()]}
+        timeZone="UTC"
+        from={search.weekStart}
+        today={today}
+        disabled={busy !== null}
+        onEarlier={search.weekStart > today ? () => onWeek(-1) : null}
+        onLater={() => onWeek(1)}
+        timesClassName="grid grid-cols-3 gap-2 sm:grid-cols-4"
+        renderTime={(time) => (
+          <WeeklySlotButton
+            key={time.startAt}
+            slot={time.slots[0]!}
+            openingCount={time.slots.length}
+            pricesVary={time.slots.some(
+              (slot) =>
+                slot.firstLessonPriceMinor !== time.slots[0]!.firstLessonPriceMinor,
+            )}
+            selectedTutorName={selectedTutorName}
+            timezone={timezone}
+            disabled={busy !== null}
+            onChoose={onHold}
+          />
+        )}
+        empty={
+          <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+            <p>
+              {tutorCodeUsed
+                ? 'This tutor has no open times in these 7 days.'
+                : 'No open times in these 7 days.'}{' '}
+              Request this class and our team will find a tutor.
             </p>
-          ) : null}
-          {nextAvailability && nextAvailability.weekStart !== search.weekStart ? (
-            <Button
-              size="sm"
-              onClick={() => onNextAvailability(nextAvailability.weekStart)}
-            >
-              Next opening: {lessonDateLabel(nextAvailability.startAt, timezone)}
-              <ArrowRight className="size-4" />
-            </Button>
-          ) : null}
-          {!nextAvailabilityLoading && !nextAvailability ? (
-            <>
-              <p className="text-xs">
-                No openings in the next few months. Request this class and our team will
-                find a tutor.
-              </p>
+            <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" onClick={onRequestClass}>
                 Request this class
               </Button>
-            </>
-          ) : null}
-          {tutorCodeUsed ? (
-            <Button variant="outline" size="sm" onClick={onClearTutor}>
-              See other tutors
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {slots.length && compact ? (
-        <ul
-          aria-label={`Available weekly times in ${search.displayTimezone}`}
-          className="flex flex-col divide-y rounded-lg border"
-        >
-          {days.map((day, index) => {
-            const dayTimes = timeGroups
-              .flatMap((group) => group.times)
-              .filter((time) => slotsByDayAndTime.has(`${day.key}:${time}`));
-            if (!dayTimes.length) return null;
-            return (
-              <li key={day.key} className="flex flex-col gap-2 p-3">
-                <p className="text-sm font-semibold">
-                  {day.short}{' '}
-                  <span className="font-normal text-muted-foreground">
-                    {weekDateLabel(search.weekStart, index)}
-                  </span>
-                </p>
-                <div className="grid grid-cols-3 gap-2">
-                  {dayTimes.map((time) => {
-                    const cellSlots = slotsByDayAndTime.get(`${day.key}:${time}`)!;
-                    return (
-                      <WeeklySlotButton
-                        key={time}
-                        slot={cellSlots[0]!}
-                        openingCount={cellSlots.length}
-                        pricesVary={cellSlots.some(
-                          (slot) =>
-                            slot.firstLessonPriceMinor !==
-                            cellSlots[0]!.firstLessonPriceMinor,
-                        )}
-                        selectedTutorName={selectedTutorName}
-                        timezone={timezone}
-                        disabled={busy !== null}
-                        onChoose={onHold}
-                      />
-                    );
-                  })}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-      {slots.length && !compact ? (
-        <div className="overflow-x-auto rounded-lg border" aria-label="Weekly times">
-          <div
-            role="grid"
-            aria-label={`Available weekly times in ${search.displayTimezone}`}
-            className="min-w-[52.5rem]"
-          >
-            <div role="row" className="grid grid-cols-7 border-b bg-muted/40">
-              {days.map((day, index) => {
-                const dayDate = addDays(search.weekStart, index);
-                const isPast = dayDate < today;
-                return (
-                  <div
-                    key={day.key}
-                    role="columnheader"
-                    className={cn(
-                      'px-2 py-2.5 text-center',
-                      index > 0 && 'border-l',
-                      isPast && 'text-muted-foreground',
-                    )}
-                  >
-                    <span className="block text-sm font-semibold">{day.short}</span>
-                    <span className="block text-xs font-normal text-muted-foreground">
-                      {weekDateLabel(search.weekStart, index)}
-                    </span>
-                  </div>
-                );
-              })}
+              {nextAvailability && nextAvailability.weekStart !== search.weekStart ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onNextAvailability(nextAvailability.weekStart)}
+                >
+                  Next opening: {lessonDateLabel(nextAvailability.startAt, timezone)}
+                  <ArrowRight className="size-4" />
+                </Button>
+              ) : null}
+              {tutorCodeUsed ? (
+                <Button variant="outline" size="sm" onClick={onClearTutor}>
+                  See other tutors
+                </Button>
+              ) : null}
             </div>
-            {timeGroups.map((group) => (
-              <React.Fragment key={group.label}>
-                <div role="row" className="border-b bg-muted/20">
-                  <div
-                    role="rowheader"
-                    aria-colspan={7}
-                    className="flex items-center gap-2 px-3 py-2 text-sm font-semibold text-foreground"
-                  >
-                    <group.Icon
-                      className="size-4 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    {group.label}
-                    <span className="text-xs font-normal text-muted-foreground">
-                      ({group.availableCellCount}{' '}
-                      {group.availableCellCount === 1 ? 'time' : 'times'})
-                    </span>
-                  </div>
-                </div>
-                {group.times.map((time) => (
-                  <div
-                    key={time}
-                    role="row"
-                    className="grid grid-cols-7 border-b last:border-b-0"
-                  >
-                    {days.map((day, index) => {
-                      const cellSlots = slotsByDayAndTime.get(`${day.key}:${time}`) ?? [];
-                      return (
-                        <div
-                          key={day.key}
-                          role="gridcell"
-                          className={cn('p-1', index > 0 && 'border-l')}
-                        >
-                          {cellSlots.length ? (
-                            <WeeklySlotButton
-                              slot={cellSlots[0]!}
-                              openingCount={cellSlots.length}
-                              pricesVary={cellSlots.some(
-                                (slot) =>
-                                  slot.firstLessonPriceMinor !==
-                                  cellSlots[0]!.firstLessonPriceMinor,
-                              )}
-                              selectedTutorName={selectedTutorName}
-                              timezone={timezone}
-                              disabled={busy !== null}
-                              onChoose={onHold}
-                            />
-                          ) : (
-                            <span className="block min-h-9" aria-hidden="true" />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
-              </React.Fragment>
-            ))}
+            {nextAvailabilityLoading ? (
+              <p role="status" className="flex items-center gap-2 text-xs">
+                <Loader2 className="size-3.5 animate-spin" />
+                Finding the next opening…
+              </p>
+            ) : null}
           </div>
-        </div>
-      ) : null}
+        }
+      />
       <div className="flex flex-wrap gap-2">
-        {lateNight && daytimeCount > 0 ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-expanded={showLateNight}
-            onClick={() => setShowLateNight((shown) => !shown)}
-          >
-            <MoonStar className="size-4" />
-            {showLateNight
-              ? 'Hide late-night times'
-              : `Show late-night times (${lateNight.availableCellCount})`}
-          </Button>
-        ) : null}
         {search.nextTutorCursor && last ? (
           <Button
             variant="outline"
@@ -1705,7 +1500,7 @@ function ClassRequestForm({
     >
       <p className="text-muted-foreground">
         {request.reason === 'no_openings'
-          ? `No ${request.subject} tutor has an opening in the next few months. `
+          ? `No ${request.subject} tutor has an opening in these 7 days. `
           : ''}
         Tell us what {learnerName} needs and our team will find a tutor. You will get a
         reply in a Class Requests conversation; nothing is booked or charged.
@@ -1844,73 +1639,6 @@ function BookingStep({
     </li>
   );
 }
-
-function dayOrderMinutes(localTime: string) {
-  const [hours, minutes] = localTime.split(':').map(Number) as [number, number];
-  // The day runs from 6 AM; earlier times belong to the night before.
-  return ((hours + 24 - 6) % 24) * 60 + minutes;
-}
-
-function addDays(isoDate: string, days: number) {
-  const date = new Date(`${isoDate}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
-/** The 7 weekdays from `start` (YYYY-MM-DD) in date order, so today comes first. */
-function daysFrom(start: string) {
-  const first = (new Date(`${start}T00:00:00Z`).getUTCDay() + 6) % 7;
-  return BOOKING_WEEKDAYS.map((_, index) => BOOKING_WEEKDAYS[(first + index) % 7]!);
-}
-
-const BOOKING_WEEKDAYS = [
-  { key: 'MO', short: 'Mon' },
-  { key: 'TU', short: 'Tue' },
-  { key: 'WE', short: 'Wed' },
-  { key: 'TH', short: 'Thu' },
-  { key: 'FR', short: 'Fri' },
-  { key: 'SA', short: 'Sat' },
-  { key: 'SU', short: 'Sun' },
-] as const;
-
-const BOOKING_TIME_GROUPS = [
-  {
-    label: 'Morning',
-    lateNight: false,
-    Icon: Sun,
-    includes: (time: string) => {
-      const hour = Number(time.slice(0, 2));
-      return hour >= 6 && hour < 12;
-    },
-  },
-  {
-    label: 'Afternoon',
-    lateNight: false,
-    Icon: Sunset,
-    includes: (time: string) => {
-      const hour = Number(time.slice(0, 2));
-      return hour >= 12 && hour < 17;
-    },
-  },
-  {
-    label: 'Evening',
-    lateNight: false,
-    Icon: Moon,
-    includes: (time: string) => {
-      const hour = Number(time.slice(0, 2));
-      return hour >= 17 && hour < 22;
-    },
-  },
-  {
-    label: 'Late night',
-    Icon: MoonStar,
-    lateNight: true,
-    includes: (time: string) => {
-      const hour = Number(time.slice(0, 2));
-      return hour < 6 || hour >= 22;
-    },
-  },
-] as const;
 
 function displayTimeLabel(localTime: string) {
   const [hours, minutes] = localTime.split(':').map(Number) as [number, number];

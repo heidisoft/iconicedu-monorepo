@@ -6,8 +6,9 @@ import { enqueueBillingNotice } from './billing-notice-event';
 import { familyPayableMinor } from './effective-lesson-quote';
 import { enrollmentTermsOn, readEnrollmentChanges } from './lesson-change-terms';
 import { parsePricingDate, readEffectiveLessonQuotes } from './tutoring-pricing-reader';
-import { payOn, readTutorPay, type PayModels } from './tutor-pay-fx';
-import { academyCurrencyOf, familyPricingForBooked } from './family-currency';
+import { readTutorPay, type PayModels } from './tutor-pay-fx';
+import { familyPricingForBooked } from './family-currency';
+import { studentPricingOn } from './class-pay-share';
 
 type Db = Pick<
   Prisma.TransactionClient,
@@ -34,22 +35,34 @@ export interface ClassroomRateCandidate {
   currency: string;
   amount: number;
   marginUnit?: string | null;
+  /** ADR-042: set when the price is one student's rather than the whole class's. */
+  learnerProfileId?: string | null;
+  /** ADR-042: other prices of the same class or student saved with it, for the same date. */
+  alongside?: Array<
+    Pick<ClassroomRateCandidate, 'kind' | 'currency' | 'amount' | 'marginUnit'>
+  >;
   /** The date asked for, YYYY-MM-DD. */
   effectiveFrom: string;
 }
 
-export interface ClassroomRateChange {
+/** One family whose price a change moves. */
+export interface FamilyRateChange {
   enrollmentId: string;
   familyId: string;
-  classroomTitle: string | null;
   /** The currency of `before` and `after`: the family's billing currency on the date. */
   currency: string;
+  before: ClassroomRatePriceVM;
+  after: ClassroomRatePriceVM;
+}
+
+export interface ClassroomRateChange extends FamilyRateChange {
+  /** Every family whose price changes; a group class can have several (ADR-042 §4). */
+  families: FamilyRateChange[];
+  classroomTitle: string | null;
   noticeDays: number;
   requestedFrom: string;
   /** When the change starts: the requested date, or the notice date for an increase. */
   effectiveFrom: string;
-  before: ClassroomRatePriceVM;
-  after: ClassroomRatePriceVM;
   /** An existing classroom rate that starts between the two dates and blocks the move. */
   blockedBy: string | null;
   scheduleIds: string[];
@@ -63,6 +76,7 @@ interface EnrolledClassroom {
   id: string;
   classroomTitle: string | null;
   tutorProfileId: string;
+  learnerProfileId: string;
   subjectId: string;
   billingFamilyId: string;
   billingStartDate: string;
@@ -99,20 +113,23 @@ export function noticeEffectiveFrom(input: {
 }
 
 /**
- * What a classroom rate or margin does to the price of the family already
- * enrolled there (#369). Null when no family is enrolled or their price stays
+ * What a classroom rate or price does to the price of each family already
+ * enrolled there (#369). Null when no family is enrolled or every price stays
  * the same: then nobody needs notice and the row applies as dated. A paused
- * family counts: they come back to the new price.
+ * family counts: they come back to the new price. In a group class the change
+ * has one start for everyone: the latest any family needs (ADR-042 §4). With
+ * several families `before` and `after` are the first one's.
  */
 export async function readClassroomRateChange(
   db: Db,
   candidate: ClassroomRateCandidate,
   now: Date,
 ): Promise<ClassroomRateChange | null> {
-  const { orgId, classroomId } = candidate;
-  const [enrollment] = await db.$queryRaw<EnrolledClassroom[]>`
+  const { orgId, classroomId, learnerProfileId = null } = candidate;
+  const enrollments = await db.$queryRaw<EnrolledClassroom[]>`
     select enrollment.id, space.title as "classroomTitle",
            enrollment.tutor_profile_id as "tutorProfileId",
+           enrollment.learner_profile_id as "learnerProfileId",
            enrollment.subject_id as "subjectId",
            enrollment.billing_family_id as "billingFamilyId",
            to_char(enrollment.billing_start_date, 'YYYY-MM-DD') as "billingStartDate",
@@ -137,29 +154,53 @@ export async function readClassroomRateChange(
         on space.org_id = enrollment.org_id and space.id = enrollment.classroom_id
      where enrollment.org_id = ${orgId}::uuid and enrollment.classroom_id = ${classroomId}::uuid
        and enrollment.status in ('active', 'paused')
-     limit 1
+       and (${learnerProfileId}::uuid is null
+         or enrollment.learner_profile_id = ${learnerProfileId}::uuid)
+     order by enrollment.created_at, enrollment.id
   `;
-  if (!enrollment) return null;
-  // Prices and margins are in the billing currency; a rate may be in the
-  // tutor's pay currency instead (ADR-026), which is set by the month.
-  if (candidate.currency !== enrollment.billingCurrency) {
-    if (
-      candidate.kind === 'classroom_margin' ||
-      candidate.kind === 'classroom_family_price'
-    )
-      return null;
-    const pay = await payOn(db, {
-      orgId,
-      tutorProfileId: candidate.tutorProfileId ?? enrollment.tutorProfileId,
-      billingCurrency: enrollment.billingCurrency,
-      // ADR-035: a tutor with no pay currency of their own is paid in the academy's.
-      academyCurrency: (await academyCurrencyOf(db, orgId, now)) ?? undefined,
-      lessonDate: now.toISOString().slice(0, 10),
-      now,
-    });
-    if (pay?.payCurrency !== candidate.currency) return null;
-  }
+  const read = async (startsBy?: string) => {
+    const changes: ClassroomRateChange[] = [];
+    for (const enrollment of enrollments) {
+      const change = await readEnrollmentRateChange(
+        db,
+        candidate,
+        enrollment,
+        now,
+        startsBy,
+      );
+      if (change) changes.push(change);
+    }
+    return changes;
+  };
+  let changes = await read();
+  const latest = changes
+    .map((change) => change.effectiveFrom)
+    .sort()
+    .at(-1);
+  if (changes.some((change) => change.effectiveFrom !== latest))
+    changes = await read(latest);
+  const [first] = changes;
+  if (!first) return null;
+  return {
+    ...first,
+    families: changes.flatMap((change) => change.families),
+    blockedBy:
+      changes
+        .flatMap((change) => (change.blockedBy ? [change.blockedBy] : []))
+        .sort()[0] ?? null,
+    lockedStarts: new Set(changes.flatMap((change) => [...change.lockedStarts])),
+  };
+}
 
+/** `startsBy` holds the change until another family's notice is over. */
+async function readEnrollmentRateChange(
+  db: Db,
+  candidate: ClassroomRateCandidate,
+  enrollment: EnrolledClassroom,
+  now: Date,
+  startsBy?: string,
+): Promise<ClassroomRateChange | null> {
+  const { orgId, classroomId, learnerProfileId = null } = candidate;
   const billingTimezone = enrollment.policySnapshot.billingTimezone ?? 'UTC';
   const today = getLocalDate(now.toISOString(), billingTimezone);
   if (!today) throw new RangeError('Invalid billing timezone');
@@ -173,6 +214,13 @@ export async function readClassroomRateChange(
     (await readEnrollmentChanges(db, orgId, [enrollment.id])).get(enrollment.id) ?? [];
 
   const pricesOn = async (date: string, startsOn: string) => {
+    const { share } = await studentPricingOn(db, {
+      orgId,
+      classroomId,
+      enrollmentId: enrollment.id,
+      learnerProfileId: enrollment.learnerProfileId,
+      billingDate: date,
+    });
     const terms = enrollmentTermsOn(enrollment, changes, date);
     // ADR-035: an enrollment billed in a family currency is priced as its
     // charges will be, with the academy's rules converted at the month's rate.
@@ -194,20 +242,23 @@ export async function readClassroomRateChange(
         if (!withCandidate || !applies) return others;
         return [
           ...others,
-          {
-            id: candidate.id ?? 'candidate',
-            kind: candidate.kind,
-            currency: candidate.currency,
-            amount: candidate.amount,
-            marginUnit: candidate.marginUnit ?? null,
+          ...[candidate, ...(candidate.alongside ?? [])].map((row, index) => ({
+            id: (index === 0 && candidate.id) || `candidate-${index}`,
+            kind: row.kind,
+            currency: row.currency,
+            amount: row.amount,
+            marginUnit: row.marginUnit ?? null,
             effectiveFrom: parsePricingDate(startsOn),
             approvedAt: now,
             subjectId: null,
             classroomId,
+            learnerProfileId,
             billingFamilyId: null,
             label: null,
             taxInclusive: null,
-          },
+            // Saved after every row there is, so it wins on its own date.
+            createdAt: now,
+          })),
         ];
       }) as unknown as Db['tutoringPricingSetting']['findMany'];
       const minutes =
@@ -226,6 +277,8 @@ export async function readClassroomRateChange(
           subjectId: terms.pricingSubjectId,
           qualifiedTutorProfileId: terms.pricingTutorProfileId,
           classroomId,
+          learnerProfileId: enrollment.learnerProfileId,
+          ...(share ? { payShares: new Map([[date, share]]) } : {}),
           quotedAt: terms.repricedAt ?? enrollment.pricedAt,
           classroomSettingsAsOf: now,
           billingFamilyId: terms.billingFamilyId,
@@ -258,12 +311,13 @@ export async function readClassroomRateChange(
   const asked = await pricesOn(requestedFrom, requestedFrom);
   if (!asked.before || !asked.after) return null;
   if (asked.before.familyMinor === asked.after.familyMinor) return null;
-  const effectiveFrom = noticeEffectiveFrom({
+  const own = noticeEffectiveFrom({
     requestedFrom,
     today,
     noticeDays,
     increases: asked.after.familyMinor > asked.before.familyMinor,
   });
+  const effectiveFrom = startsBy && startsBy > own ? startsBy : own;
   const moved = effectiveFrom !== requestedFrom;
   // Moving past another classroom rate would silently replace it, so staff decide.
   const [between] = moved
@@ -271,22 +325,28 @@ export async function readClassroomRateChange(
         where: {
           orgId,
           classroomId,
-          currency: candidate.currency,
+          learnerProfileId,
           ...(candidate.id ? { id: { not: candidate.id } } : {}),
-          ...(candidate.kind === 'classroom_margin' ||
-          candidate.kind === 'classroom_family_price'
-            ? // The classroom's margin and family price compete at one level (ADR-026).
-              { kind: { in: ['classroom_margin', 'classroom_family_price'] } }
-            : {
-                OR: [
-                  { kind: 'classroom_rate' },
-                  {
-                    kind: 'tutor_classroom_rate',
-                    tutorProfileId: asked.terms.pricingTutorProfileId,
-                    approvedAt: { not: null },
-                  },
-                ],
-              }),
+          OR: [candidate, ...(candidate.alongside ?? [])].flatMap(
+            ({ kind, currency }): Prisma.TutoringPricingSettingWhereInput[] =>
+              kind === 'classroom_margin' || kind === 'classroom_family_price'
+                ? // The classroom's margin and family price compete at one level (ADR-026).
+                  [
+                    {
+                      currency,
+                      kind: { in: ['classroom_margin', 'classroom_family_price'] },
+                    },
+                  ]
+                : [
+                    { currency, kind: 'classroom_rate' },
+                    {
+                      currency,
+                      kind: 'tutor_classroom_rate',
+                      tutorProfileId: asked.terms.pricingTutorProfileId,
+                      approvedAt: { not: null },
+                    },
+                  ],
+          ),
           effectiveFrom: {
             gt: parsePricingDate(requestedFrom),
             lte: parsePricingDate(effectiveFrom),
@@ -298,16 +358,20 @@ export async function readClassroomRateChange(
       })
     : [];
   const applied = moved ? await pricesOn(effectiveFrom, effectiveFrom) : asked;
-  return {
+  const family: FamilyRateChange = {
     enrollmentId: enrollment.id,
     familyId: applied.terms.billingFamilyId,
-    classroomTitle: enrollment.classroomTitle,
     currency: applied.terms.currency,
+    before: applied.before ?? asked.before,
+    after: applied.after ?? asked.after,
+  };
+  return {
+    ...family,
+    families: [family],
+    classroomTitle: enrollment.classroomTitle,
     noticeDays,
     requestedFrom,
     effectiveFrom,
-    before: applied.before ?? asked.before,
-    after: applied.after ?? asked.after,
     blockedBy: between?.effectiveFrom.toISOString().slice(0, 10) ?? null,
     scheduleIds: enrollment.scheduleIds,
     billingTimezone,
@@ -337,7 +401,7 @@ export function movedStart(change: ClassroomRateChange | null) {
 }
 
 /**
- * Tells the family once per pricing row, in the transaction that puts the new
+ * Tells each family once per pricing row, in the transaction that puts the new
  * rate in force. Off while the organization gives no rate-change notice.
  */
 export async function notifyClassroomRateChange(
@@ -345,23 +409,24 @@ export async function notifyClassroomRateChange(
   orgId: string,
   settingId: string,
   classroomId: string,
-  currency: string,
   change: ClassroomRateChange | null,
 ) {
   if (!change || change.noticeDays === 0) return;
-  if (change.before.familyMinor === change.after.familyMinor) return;
-  await enqueueBillingNotice(tx, {
-    orgId,
-    familyId: change.familyId,
-    verb: 'billing.classroom.price_changed',
-    dedupeKey: `billing_notice:rate_change:${settingId}`,
-    amountMinor: change.after.familyMinor,
-    previousAmountMinor: change.before.familyMinor,
-    // The amounts are the family's, in its billing currency, whatever the
-    // pricing row's own currency.
-    currency: change.currency ?? currency,
-    effectiveFrom: change.effectiveFrom,
-    classroomTitle: change.classroomTitle,
-    classroomId,
-  });
+  for (const [index, family] of change.families.entries()) {
+    if (family.before.familyMinor === family.after.familyMinor) continue;
+    await enqueueBillingNotice(tx, {
+      orgId,
+      familyId: family.familyId,
+      verb: 'billing.classroom.price_changed',
+      dedupeKey: `billing_notice:rate_change:${settingId}${index ? `:${family.enrollmentId}` : ''}`,
+      amountMinor: family.after.familyMinor,
+      previousAmountMinor: family.before.familyMinor,
+      // The amounts are the family's, in its billing currency, whatever the
+      // pricing row's own currency.
+      currency: family.currency,
+      effectiveFrom: change.effectiveFrom,
+      classroomTitle: change.classroomTitle,
+      classroomId,
+    });
+  }
 }

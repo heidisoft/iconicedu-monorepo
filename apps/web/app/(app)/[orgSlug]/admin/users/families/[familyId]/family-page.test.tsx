@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { AdminFamilyDetailVM } from '@iconicedu/shared-types';
@@ -8,8 +8,16 @@ import { FamilyPage } from './family-page';
 const refresh = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 const restore = vi.fn();
+const people = vi.hoisted(() => ({
+  updatePerson: vi.fn(),
+  addPeople: vi.fn(),
+  removePerson: vi.fn(),
+  setRelation: vi.fn(),
+  searchPeople: vi.fn(),
+}));
 vi.mock('@iconicedu/web/lib/api/admin-families', () => ({
   adminFamiliesApi: {
+    ...people,
     archive: vi.fn(),
     rename: vi.fn(),
     restore: (...args: unknown[]) => restore(...args),
@@ -56,6 +64,39 @@ const family: AdminFamilyDetailVM = {
     unpaidBills: 1,
     nextDueDate: '2027-01-15',
   },
+  people: [
+    {
+      accountId: 'g1',
+      role: 'guardian',
+      displayName: 'Ana Rivera',
+      firstName: 'Ana',
+      lastName: 'Rivera',
+      email: 'ana@example.test',
+      phoneE164: null,
+      gradeLevel: null,
+      signsIn: true,
+    },
+    {
+      accountId: 'c1',
+      role: 'child',
+      displayName: 'Maya Rivera',
+      firstName: 'Maya',
+      lastName: 'Rivera',
+      email: null,
+      phoneE164: null,
+      gradeLevel: 'grade_3',
+      signsIn: false,
+    },
+  ],
+  classes: [
+    {
+      classroomId: 'math',
+      title: 'Math with Sam',
+      learnerName: 'Maya Rivera',
+      billingStatus: 'active',
+      archived: false,
+    },
+  ],
 };
 
 function renderPage(overrides: Partial<AdminFamilyDetailVM> = {}) {
@@ -90,9 +131,9 @@ it('shows who is in the family, how they are linked, and its invites', () => {
     'href',
     '/i/admin/users/g1',
   );
-  expect(screen.getByRole('region', { name: 'Children' })).toHaveTextContent(
-    'Legal guardian: Ana Rivera',
-  );
+  expect(
+    screen.getByRole('combobox', { name: 'How Ana Rivera is related to Maya Rivera' }),
+  ).toHaveValue('legal_guardian');
   expect(screen.getByRole('region', { name: 'Invites' })).toHaveTextContent(
     'grandma@example.test',
   );
@@ -151,4 +192,124 @@ it('shows the family history', async () => {
   expect(
     screen.getByText('History from /audit/org-1/history/family/family-1'),
   ).toBeInTheDocument();
+});
+
+it('edits a person and sends only what changed', async () => {
+  people.updatePerson.mockResolvedValue({ changed: true });
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(screen.getByRole('button', { name: 'Edit Maya Rivera' }));
+  const dialog = screen.getByRole('dialog');
+  const save = within(dialog).getByRole('button', { name: 'Save' });
+  expect(save).toBeDisabled();
+  await user.clear(within(dialog).getByLabelText('First name'));
+  await user.type(within(dialog).getByLabelText('First name'), 'Mia');
+  await user.selectOptions(within(dialog).getByLabelText('Grade'), 'grade_4');
+  await user.click(save);
+  expect(people.updatePerson).toHaveBeenCalledWith('api', 'org-1', 'family-1', 'c1', {
+    firstName: 'Mia',
+    gradeLevel: 'grade_4',
+  });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(refresh).toHaveBeenCalled();
+});
+
+it('keeps the email of someone who signs in with it', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(screen.getByRole('button', { name: 'Edit Ana Rivera' }));
+  await user.clear(screen.getByLabelText(/^Email/));
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+it('changes how two people are related, or unlinks them', async () => {
+  people.setRelation.mockResolvedValue({ changed: true });
+  const user = userEvent.setup();
+  renderPage();
+  const relation = screen.getByRole('combobox', {
+    name: 'How Ana Rivera is related to Maya Rivera',
+  });
+  await user.selectOptions(relation, 'Caregiver');
+  expect(people.setRelation).toHaveBeenLastCalledWith('api', 'org-1', 'family-1', {
+    guardianId: 'g1',
+    childId: 'c1',
+    relation: 'caregiver',
+  });
+  await waitFor(() => expect(relation).toBeEnabled());
+  await user.selectOptions(relation, 'Not linked');
+  expect(people.setRelation).toHaveBeenLastCalledWith(
+    'api',
+    'org-1',
+    'family-1',
+    expect.objectContaining({ relation: null }),
+  );
+});
+
+it('adds someone found by name, leaving out who is already here', async () => {
+  people.searchPeople.mockResolvedValue({
+    rows: [
+      { id: 'g1', displayName: 'Ana Rivera', status: 'active' },
+      {
+        id: 'g2',
+        displayName: 'Leo Rivera',
+        email: 'leo@example.test',
+        status: 'active',
+      },
+    ],
+  });
+  people.addPeople.mockResolvedValue({ changed: true });
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(screen.getByRole('button', { name: 'Add guardian' }));
+  const dialog = screen.getByRole('dialog');
+  await user.click(await within(dialog).findByRole('radio', { name: /Leo Rivera/ }));
+  expect(within(dialog).queryByRole('radio', { name: /Ana/ })).not.toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+  expect(people.addPeople).toHaveBeenCalledWith('api', 'org-1', 'family-1', {
+    guardianId: 'g2',
+    relation: 'guardian',
+  });
+});
+
+it('asks for a guardian and a child when nobody is in the family', async () => {
+  people.searchPeople.mockResolvedValue({ rows: [] });
+  const user = userEvent.setup();
+  renderPage({ guardians: [], children: [], links: [], people: [], classes: [] });
+  await user.click(screen.getByRole('button', { name: 'Add child' }));
+  expect(
+    screen.getByRole('heading', { name: 'Add a guardian and a child' }),
+  ).toBeInTheDocument();
+  expect(await screen.findByText('No guardians found.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+});
+
+it('asks before removing someone', async () => {
+  people.removePerson.mockResolvedValue({ changed: true });
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(screen.getByRole('button', { name: 'Remove Ana Rivera' }));
+  expect(people.removePerson).not.toHaveBeenCalled();
+  await user.click(
+    within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove' }),
+  );
+  expect(people.removePerson).toHaveBeenCalledWith('api', 'org-1', 'family-1', 'g1');
+});
+
+it('links each class to its billing for billing staff', () => {
+  const { unmount } = renderPage();
+  const link = () => screen.getByRole('link', { name: 'Math with Sam' });
+  expect(link()).toHaveAttribute('href', '/i/admin/classrooms/math?from=all&tab=billing');
+  unmount();
+  renderPage({ billing: null });
+  expect(link()).toHaveAttribute('href', '/i/admin/classrooms/math?from=all');
+});
+
+it('shows people without edit controls to a reader who may not change them', () => {
+  renderPage({ people: null });
+  expect(
+    screen.queryByRole('button', { name: /Edit|Remove|Add/ }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Children' })).toHaveTextContent(
+    'Legal guardian: Ana Rivera',
+  );
 });

@@ -17,7 +17,9 @@ import {
   type WeeklySlotSearchVM,
   type WeeklySlotVM,
 } from '@iconicedu/shared-types';
+import { dateOfWeekday } from '@iconicedu/utils';
 import { asksForCard, BookingCardOffer } from '@/components/billing/booking-card-offer';
+import { DayTimes, TimeChip } from '@/components/lessons/day-times';
 import { AddChildSheet } from '@/components/billing/add-child-sheet';
 import { BookingSkeleton } from '@/components/skeletons';
 import { useBillingFamilies } from '@/hooks/use-billing-families';
@@ -43,7 +45,6 @@ import {
   operationKey,
   webReturnPath,
   searchStartOf,
-  sevenDaysLabel,
   weeklyLabel,
 } from '@/lib/billing/billing-format';
 import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
@@ -52,11 +53,30 @@ import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
 
 const GRADE_OPTIONS = optionsForCountry('global');
-/** How far ahead empty days look for the first 7 days with times (same as web). */
+/** How far ahead empty days look for the next opening (same as web). */
 const WEEKS_AHEAD = 16;
 
 function messageOf(error: unknown, fallback: string) {
   return error instanceof ApiError && error.status < 500 ? error.message : fallback;
+}
+
+/** One entry per weekly time, whoever teaches it, with the cheapest tutor first. */
+function weeklyTimes({ weekStart, slots }: { weekStart: string; slots: WeeklySlotVM[] }) {
+  const byTime = new Map<string, WeeklySlotVM[]>();
+  for (const slot of slots) {
+    // Already in the family's timezone, so the clock is read as is.
+    const startAt = `${dateOfWeekday(weekStart, slot.displayWeekday)}T${slot.displayLocalTime}:00Z`;
+    byTime.set(startAt, [...(byTime.get(startAt) ?? []), slot]);
+  }
+  return [...byTime]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([startAt, sameTime], index) => ({
+      startAt,
+      index,
+      slots: sameTime.sort(
+        (left, right) => left.firstLessonPriceMinor - right.firstLessonPriceMinor,
+      ),
+    }));
 }
 
 /**
@@ -114,8 +134,8 @@ export default function BookScreen() {
   const [weekStart, setWeekStart] = useState(() => searchStartOf(new Date()));
   const [slots, setSlots] = useState<WeeklySlotSearchVM>();
   // The empty week "Find times" started from, when a later week is shown instead.
-  const [skippedWeek, setSkippedWeek] = useState<string>();
-  const [lookAhead, setLookAhead] = useState<'searching' | 'none'>();
+  /** The first later opening, looked for while these 7 days are empty. */
+  const [nextOpening, setNextOpening] = useState<{ week: string; startAt: string }>();
   const [hold, setHold] = useState<BookingHoldVM>();
   const [addingChild, setAddingChild] = useState(false);
   // The time a hold was made for, and the one that stopped being available
@@ -230,6 +250,8 @@ export default function BookScreen() {
   const currentSelection = useRef(selection);
   currentSelection.current = selection;
 
+  const lookAheadRequest = useRef(0);
+
   /** One week's times, reading past tutors who have none. */
   const readWeek = async (
     week: string,
@@ -253,11 +275,11 @@ export default function BookScreen() {
     }
   };
 
-  const search = async (week: string, skipEmptyWeek = false) => {
+  const search = async (week: string) => {
     if (!learnerId || !subjectId) return;
+    lookAheadRequest.current += 1;
     setWeekStart(week);
-    setSkippedWeek(undefined);
-    setLookAhead(undefined);
+    setNextOpening(undefined);
     let code = linkCode;
     let expected = selection;
     let result: WeeklySlotSearchVM;
@@ -275,29 +297,38 @@ export default function BookScreen() {
     }
     if (currentSelection.current !== expected) return;
     setSlots(result);
-    if (!skipEmptyWeek || result.status !== 'ready' || result.slots.length) return;
-    setLookAhead('searching');
-    try {
-      for (let offset = 1; offset <= WEEKS_AHEAD; offset += 1) {
-        const later = addWeeks(week, offset);
-        const future = await readWeek(later, learnerId, subjectId, code);
-        if (currentSelection.current !== expected) return;
-        if (future.status !== 'ready') return;
-        if (future.slots.length) {
-          setWeekStart(later);
-          setSlots(future);
-          setSkippedWeek(week);
-          return;
-        }
+    if (result.status !== 'ready' || result.slots.length) return;
+    // These 7 days can be read, and the class requested, while this looks ahead.
+    void findNextOpening(week, learnerId, subjectId, code, expected).catch(
+      () => undefined,
+    );
+  };
+  const findNextOpening = async (
+    week: string,
+    learnerProfileId: string,
+    subject: string,
+    code: string | undefined,
+    expected: string,
+  ) => {
+    const request = ++lookAheadRequest.current;
+    for (let offset = 1; offset <= WEEKS_AHEAD; offset += 1) {
+      const later = addWeeks(week, offset);
+      const future = await readWeek(later, learnerProfileId, subject, code);
+      if (currentSelection.current !== expected || request !== lookAheadRequest.current)
+        return;
+      if (future.status !== 'ready') return;
+      const [first] = future.slots
+        .flatMap((slot) => slot.lessons[0]?.startAt ?? [])
+        .sort();
+      if (first) {
+        setNextOpening({ week: later, startAt: first });
+        return;
       }
-      setLookAhead('none');
-    } finally {
-      setLookAhead((current) => (current === 'searching' ? undefined : current));
     }
   };
-  const find = (week: string, skipEmptyWeek = false) => {
+  const find = (week: string) => {
     setPreviousSlot(undefined);
-    return act(() => search(week, skipEmptyWeek), 'Could not find times. Try again.');
+    return act(() => search(week), 'Could not find times. Try again.');
   };
 
   const startRequest = (
@@ -1073,8 +1104,7 @@ export default function BookScreen() {
                   disabled={
                     busy || !learnerId || !subjectId || Boolean(learner?.gradeRequired)
                   }
-                  // After a skip, a new search starts from the week that was skipped.
-                  onPress={() => void find(skippedWeek ?? weekStart, true)}
+                  onPress={() => void find(searchStartOf(new Date()))}
                   style={[
                     s.button,
                     (busy || !learnerId || !subjectId || learner?.gradeRequired) &&
@@ -1152,66 +1182,6 @@ export default function BookScreen() {
                       )}
                     </View>
                   )}
-                  <View style={s.row}>
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      disabled={busy || weekStart <= searchStartOf(new Date())}
-                      onPress={() => void find(addWeeks(weekStart, -1))}
-                      style={[
-                        s.secondaryButton,
-                        weekStart <= searchStartOf(new Date()) && s.disabled,
-                      ]}
-                    >
-                      <Text style={s.secondaryButtonText}>Earlier</Text>
-                    </TouchableOpacity>
-                    <Text style={s.muted}>
-                      {weekStart === searchStartOf(new Date()) ? 'Next 7 days · ' : ''}
-                      {sevenDaysLabel(weekStart)}
-                    </Text>
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      disabled={busy}
-                      onPress={() => void find(addWeeks(weekStart, 1))}
-                      style={s.secondaryButton}
-                    >
-                      <Text style={s.secondaryButtonText}>Later</Text>
-                    </TouchableOpacity>
-                  </View>
-                  {skippedWeek && slots.slots.length > 0 && (
-                    <Text accessibilityLiveRegion="polite" style={s.muted}>
-                      Nothing was open {sevenDaysLabel(skippedWeek)}, so here are the
-                      first 7 days with times.
-                    </Text>
-                  )}
-                  {slots.slots.length === 0 && lookAhead === 'searching' && (
-                    <Text accessibilityLiveRegion="polite" style={s.body}>
-                      No times are free in these 7 days. Looking for the first days with
-                      times…
-                    </Text>
-                  )}
-                  {slots.slots.length === 0 && lookAhead !== 'searching' && (
-                    <>
-                      <Text style={s.body}>
-                        {lookAhead === 'none'
-                          ? 'No times are free in the next few months. Request this class and our team will find a tutor.'
-                          : 'No times are free in these 7 days. Try later days, or request this class and our team will find a tutor.'}
-                      </Text>
-                      <TouchableOpacity
-                        accessibilityRole="button"
-                        onPress={() =>
-                          startRequest(
-                            options.data?.subjects.find(
-                              (item) => item.subjectId === subjectId,
-                            )?.name ?? '',
-                            'no_openings',
-                          )
-                        }
-                        style={s.secondaryButton}
-                      >
-                        <Text style={s.secondaryButtonText}>Request this class</Text>
-                      </TouchableOpacity>
-                    </>
-                  )}
                   {(() => {
                     const savings = [
                       ...new Map(
@@ -1226,27 +1196,98 @@ export default function BookScreen() {
                       </View>
                     ) : null;
                   })()}
-                  {slots.slots.map((slot, index) => (
-                    <TouchableOpacity
-                      key={`${slot.tutor.profileId}:${slot.lessons[0]?.startAt}`}
-                      testID={`booking-slot-${index}`}
-                      accessibilityRole="button"
-                      disabled={busy}
-                      onPress={() => void holdSlot(slot)}
-                      style={s.card}
-                    >
-                      <Text style={s.title}>
-                        {weeklyLabel(slot.displayWeekday, slot.displayLocalTime)}
-                      </Text>
-                      <Text style={s.muted}>
-                        {slot.tutor.displayName} · {slot.durationMinutes} min ·{' '}
-                        {formatMinor(slot.firstLessonPriceMinor, slot.currency)} a lesson
-                        {slot.displayTimeVaries
-                          ? ' · time shifts with daylight saving'
-                          : ''}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
+                  <DayTimes
+                    key={weekStart}
+                    times={weeklyTimes(slots)}
+                    timeZone="UTC"
+                    from={slots.weekStart}
+                    today={searchStartOf(new Date())}
+                    disabled={busy}
+                    onEarlier={
+                      weekStart > searchStartOf(new Date())
+                        ? () => void find(addWeeks(weekStart, -1))
+                        : null
+                    }
+                    onLater={() => void find(addWeeks(weekStart, 1))}
+                    colors={colors}
+                    renderTime={({ startAt, slots: [slot, ...others], index }) => {
+                      const price = formatMinor(
+                        slot!.firstLessonPriceMinor,
+                        slot!.currency,
+                      );
+                      const from = others.some(
+                        (other) =>
+                          other.firstLessonPriceMinor !== slot!.firstLessonPriceMinor,
+                      );
+                      return (
+                        <TimeChip
+                          key={startAt}
+                          testID={`booking-slot-${index}`}
+                          label={new Date(startAt).toLocaleTimeString('en-US', {
+                            hour: 'numeric',
+                            minute: '2-digit',
+                            timeZone: 'UTC',
+                          })}
+                          detail={from ? `from ${price}` : price}
+                          accessibilityLabel={`${weeklyLabel(
+                            slot!.displayWeekday,
+                            slot!.displayLocalTime,
+                          )}, ${slot!.durationMinutes} minutes, ${from ? 'from ' : ''}${price} a lesson`}
+                          disabled={busy}
+                          onPress={() => void holdSlot(slot!)}
+                          colors={colors}
+                        />
+                      );
+                    }}
+                    empty={
+                      <View style={s.card}>
+                        <Text style={s.body}>
+                          No times are free in these 7 days. Request this class and our
+                          team will find a tutor.
+                        </Text>
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          onPress={() =>
+                            startRequest(
+                              options.data?.subjects.find(
+                                (item) => item.subjectId === subjectId,
+                              )?.name ?? '',
+                              'no_openings',
+                            )
+                          }
+                          style={s.button}
+                        >
+                          <Text style={s.buttonText}>Request this class</Text>
+                        </TouchableOpacity>
+                        {nextOpening ? (
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            disabled={busy}
+                            onPress={() => void find(nextOpening.week)}
+                            style={s.secondaryButton}
+                          >
+                            <Text style={s.secondaryButtonText}>
+                              Next opening:{' '}
+                              {new Date(nextOpening.startAt).toLocaleDateString(
+                                undefined,
+                                { weekday: 'short', month: 'short', day: 'numeric' },
+                              )}
+                            </Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
+                    }
+                  />
+                  {slots.slots.length > 0 && (
+                    <Text style={s.muted}>
+                      {slots.slots[0]!.durationMinutes}-minute lessons, every week at the
+                      time you choose
+                      {slots.slots.some((slot) => slot.displayTimeVaries)
+                        ? '. Some times shift with daylight saving'
+                        : ''}
+                      .
+                    </Text>
+                  )}
                 </>
               )}
             </>

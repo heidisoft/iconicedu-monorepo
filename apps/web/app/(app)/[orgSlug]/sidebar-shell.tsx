@@ -185,6 +185,7 @@ export function SidebarShell({
   teachingEnabled = false,
   preferredCurrencyEnabled = false,
   familyContacts = [],
+  browseChannels = false,
 }: {
   children: ReactNode;
   data: SidebarLeftDataVM;
@@ -209,6 +210,8 @@ export function SidebarShell({
   preferredCurrencyEnabled?: boolean;
   /** A parent's contacts, shown above the account menu (ADR-029). */
   familyContacts?: FamilyContactVM[];
+  /** Offers Browse channels: the Community channels add-on (ADR-042 §8). */
+  browseChannels?: boolean;
 }) {
   const pathname = usePathname();
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
@@ -2524,7 +2527,9 @@ export function SidebarShell({
         isPersonaSwitchEnabled={Boolean(isPersonaSwitchEnabled)}
         isPersonaAddEnabled={Boolean(isPersonaAddEnabled)}
         workspace={workspace}
-        channelDirectoryHref={`${dashboardBasePath.replace(/\/$/, '')}/channels`}
+        channelDirectoryHref={
+          browseChannels ? `${dashboardBasePath.replace(/\/$/, '')}/channels` : null
+        }
         footerContent={
           familyContacts.length ? (
             <FamilyContactChip

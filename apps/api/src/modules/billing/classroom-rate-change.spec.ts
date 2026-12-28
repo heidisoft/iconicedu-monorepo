@@ -225,7 +225,7 @@ describe('readClassroomRateChange', () => {
   it('announces one notice per pricing row, and none while the notice is off', async () => {
     const tx = {} as Prisma.TransactionClient;
     const change = await read();
-    await notifyClassroomRateChange(tx, 'org', 'setting', 'class', 'USD', change);
+    await notifyClassroomRateChange(tx, 'org', 'setting', 'class', change);
     expect(enqueueBillingNotice).toHaveBeenCalledTimes(1);
     expect(enqueueBillingNotice).toHaveBeenCalledWith(
       tx,
@@ -237,11 +237,11 @@ describe('readClassroomRateChange', () => {
         effectiveFrom: '2027-01-12',
       }),
     );
-    await notifyClassroomRateChange(tx, 'org', 'setting', 'class', 'USD', {
+    await notifyClassroomRateChange(tx, 'org', 'setting', 'class', {
       ...change!,
       noticeDays: 0,
     });
-    await notifyClassroomRateChange(tx, 'org', 'setting', 'class', 'USD', null);
+    await notifyClassroomRateChange(tx, 'org', 'setting', 'class', null);
     expect(enqueueBillingNotice).toHaveBeenCalledTimes(1);
   });
 });
