@@ -209,6 +209,9 @@ jobs:
           restore-keys: |
             turbo-test-${{ runner.os }}-
 
+      - name: Generate Prisma client
+        run: pnpm --filter api db:generate
+
       - name: Build shared packages
         run: pnpm build:packages
 

@@ -5,6 +5,7 @@ select no_plan();
 create function pg_temp.id(name text) returns uuid language sql immutable as
   $$ select md5('community-test:' || name)::uuid $$;
 insert into public.orgs (id, name, slug) values (pg_temp.id('org'), 'Community', 'community-test');
+insert into public.org_add_ons (org_id, add_on, enabled) values (pg_temp.id('org'), 'community_channels', true);
 create temp table people (n text, k public.profile_kind);
 insert into people values ('owner', 'staff'), ('mod', 'staff'), ('staff', 'staff'), ('ann', 'guardian'),
   ('ben', 'guardian'), ('tutor', 'educator'), ('unconfirmed', 'guardian'), ('newbie', 'guardian'),

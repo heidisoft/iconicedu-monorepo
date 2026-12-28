@@ -5,6 +5,7 @@ select plan(28);
 create function pg_temp.id(name text) returns uuid language sql immutable as
   $$ select md5('dedicated-routing-test:' || name)::uuid $$;
 insert into public.orgs (id, name, slug) values (pg_temp.id('org'), 'Routing', 'dedicated-routing-test');
+insert into public.org_add_ons (org_id, add_on, enabled) values (pg_temp.id('org'), 'dedicated_staff', true);
 create temp table people(n text, k text, r text);
 insert into people values
   ('mum', 'guardian', null), ('dad', 'guardian', null), ('child', 'child', null),

@@ -7,6 +7,7 @@ create function pg_temp.id(name text) returns uuid language sql immutable as
 insert into public.orgs (id, name, slug) values
   (pg_temp.id('org'), 'New families', 'new-family-leads-test'),
   (pg_temp.id('other-org'), 'Elsewhere', 'new-family-leads-other');
+insert into public.org_add_ons (org_id, add_on, enabled) values (pg_temp.id('org'), 'dedicated_staff', true);
 create temp table people(n text, k text, r text);
 insert into people values ('mum', 'guardian', null), ('dad', 'guardian', null), ('kid', 'child', null),
   ('lead', 'staff', 'staff'), ('second', 'staff', 'staff'), ('admin', 'staff', 'admin');

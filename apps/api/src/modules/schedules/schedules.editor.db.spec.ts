@@ -508,9 +508,9 @@ describeDb('classroom editor schedule saves (database)', () => {
       await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`set local session_replication_role = replica`;
         await tx.$executeRaw`insert into public.tutoring_enrollments (id, org_id, hold_id, billing_family_id, learner_profile_id, tutor_profile_id,
-            subject_id, offering_id, payment_option, first_purchase, billing_start_date, policy_snapshot, quote, confirmed_by_kind, confirmation_method, classroom_id, status)
+            subject_id, offering_id, payment_option, first_purchase, billing_start_date, policy_snapshot, quote, confirmed_by_kind, confirmation_method, classroom_id, status, billing_currency)
           values (${randomUUID()}::uuid, ${ids.org}::uuid, ${randomUUID()}::uuid, ${randomUUID()}::uuid, ${randomUUID()}::uuid, ${randomUUID()}::uuid,
-            ${randomUUID()}::uuid, ${randomUUID()}::uuid, 'lesson_credit', 'first_lesson', '2037-12-01', '{}', '{}', 'stripe', 'credit_payment', ${space}::uuid, 'active')`;
+            ${randomUUID()}::uuid, ${randomUUID()}::uuid, 'lesson_credit', 'first_lesson', '2037-12-01', '{}', '{}', 'stripe', 'credit_payment', ${space}::uuid, 'active', 'USD')`;
       });
     });
     afterEach(() =>

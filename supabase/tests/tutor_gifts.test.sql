@@ -18,9 +18,9 @@ union all select tutor, org, tutor_account, 'educator'::public.profile_kind from
 insert into public.educator_profiles (profile_id, org_id) select tutor, org from ids;
 
 insert into public.tutor_gifts (id, org_id, family_id, giver_account_id, giver_profile_id,
-  tutor_profile_id, currency, gift_minor, fee_minor, card_design, message, stripe_account_id,
+  tutor_profile_id, currency, gift_minor, card_design, message, stripe_account_id,
   operation_key)
-select gift, org, family, guardian_account, guardian, tutor, 'USD', 2500, 103, 'festive',
+select gift, org, family, guardian_account, guardian, tutor, 'USD', 2500, 'festive',
        'Merry Christmas!', 'acct_1', 'op-' || gift from ids;
 
 select ok(not has_table_privilege('authenticated', 'public.tutor_gifts', 'SELECT'),
@@ -49,8 +49,8 @@ select throws_ok(
 
 select throws_ok(
   $$insert into public.tutor_gifts (org_id, family_id, giver_account_id, giver_profile_id, tutor_profile_id,
-      currency, gift_minor, fee_minor, card_design, stripe_account_id, operation_key)
-    select org, family, guardian_account, guardian, tutor, 'USD', 2500, 0, 'balloons', 'acct_1', 'op-2' from ids$$,
+      currency, gift_minor, card_design, stripe_account_id, operation_key)
+    select org, family, guardian_account, guardian, tutor, 'USD', 2500, 'balloons', 'acct_1', 'op-2' from ids$$,
   '23514', null, 'Only the offered card designs are accepted');
 select throws_ok(
   $$insert into public.gift_moments (org_id, title, starts_on, ends_on, created_by_account_id)

@@ -27,8 +27,8 @@ jest.mock('@iconicedu/api/lib/supabase/session', () => ({
     },
   }),
 }));
-jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
-  requireOrgPermission: jest.fn(async () => ({})),
+jest.mock('@iconicedu/api/lib/auth/team-access', () => ({
+  requireOrgPermissionOn: jest.fn(async () => ({})),
 }));
 jest.mock('@iconicedu/api/lib/activity-feed/activity-publisher', () => ({
   publishActivityEvent: jest.fn(async () => null),

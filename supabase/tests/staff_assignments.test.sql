@@ -7,6 +7,7 @@ create function pg_temp.id(name text) returns uuid language sql immutable as
 insert into public.orgs (id, name, slug) values
   (pg_temp.id('org'), 'Staffing', 'staff-assignments-test'),
   (pg_temp.id('org2'), 'Elsewhere', 'staff-assignments-test-2');
+insert into public.org_add_ons (org_id, add_on, enabled) values (pg_temp.id('org'), 'dedicated_staff', true);
 insert into auth.users (id)
 select pg_temp.id(n || '-user') from unnest(array['ann', 'ben', 'cat', 'tutor', 'far']) n;
 insert into public.accounts (id, org_id, auth_user_id, status, onboarding_completed_at)

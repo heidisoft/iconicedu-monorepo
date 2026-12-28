@@ -4,6 +4,8 @@ const jestExpoPreset = require('jest-expo/jest-preset');
 module.exports = {
   ...jestExpoPreset,
   resolver: require.resolve('./jest.resolver.js'),
+  // Screen tests that take a second locally can pass Jest's 5 seconds on a CI runner.
+  testTimeout: 15_000,
   testMatch: ['**/__tests__/**/*.test.{ts,tsx}', '**/*.test.{ts,tsx}'],
   setupFiles: [
     // 1. React Native's jest setup (mocks NativeModules, etc.)

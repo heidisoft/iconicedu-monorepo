@@ -76,7 +76,7 @@ const withSupabase =
 const ALL_HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
 // Some tests create a real classroom, which can take several seconds.
-jest.setTimeout(30_000);
+jest.setTimeout(60_000);
 
 describeDb('booking holds (database)', () => {
   let prisma: PrismaClient;
@@ -1435,7 +1435,7 @@ describeDb('booking holds (database)', () => {
       await setCommitment(0);
       await holds.release(ids.guardianUsers[0]!, ids.org, hold.holdId);
     }
-  }, 30_000);
+  }, 60_000);
 
   it('lets staff book for a family, send the link, and confirm pay-after with recorded consent (TASK-033)', async () => {
     requireBillingStaff.mockResolvedValue(ids.staff);
