@@ -72,6 +72,19 @@ export class FamilyCurrencySettingsController {
   }
 }
 
+/** ADR-043 §3: the currencies a parent chooses from at sign-up. */
+@Controller('billing/:orgId/currency-choices')
+@UseGuards(AuthGuard)
+export class FamilyCurrencyChoicesController {
+  constructor(private readonly currencies: FamilyCurrenciesService) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  get(@Req() req: AuthenticatedRequest, @Param('orgId', ParseUUIDPipe) orgId: string) {
+    return this.currencies.choices(req.user.id, orgId);
+  }
+}
+
 /** ADR-035 phase 3: a family's billing currency, for its guardian. */
 @Controller('billing/:orgId/families/:familyId/currency')
 @UseGuards(AuthGuard)

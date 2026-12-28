@@ -54,18 +54,27 @@ import { forgetOnboardingStatus } from '@/lib/onboarding/onboarding-status-cache
 import {
   AnalyticsEvent,
   currencyForCountry,
+  formatMinorMoney,
   getTimezoneLocationHint,
-  isCurrencyCode,
   majorToMinor,
   normalizeTimezone,
   timezoneForCountry,
 } from '@iconicedu/utils';
-import { submitOwnPayRequest } from '@/lib/api/tutor-booking';
+import { fetchOwnPayOptions, submitOwnPayRequest } from '@/lib/api/tutor-booking';
+import { fetchFamilyCurrencyChoices, savePreferredCurrency } from '@/lib/api/billing';
+import { FamilyCurrencyField } from '@/components/auth/family-currency-field';
 import {
+  buildPayRequest,
   getCountryAddressFields,
+  gradeChoices,
   normalizeCountryCode,
   optionsForCountry,
+  type GradeChoice,
+  type PayAskDraft,
+  type FamilyCurrencyChoicesVM,
+  type TutorPayOptionsVM,
 } from '@iconicedu/shared-types';
+import { EducatorPayFields } from '@/components/auth/educator-pay-fields';
 import type { AppColors } from '@/lib/theme';
 import {
   fetchOnboardingStatus,
@@ -1279,10 +1288,10 @@ export function EducatorProfileStep({
   setSubjects,
   gradeLevels,
   setGradeLevels,
-  payCurrency,
-  setPayCurrency,
-  payRate,
-  setPayRate,
+  pay,
+  setPay,
+  payOptions,
+  payChoices,
   s,
   colors,
 }: {
@@ -1290,10 +1299,10 @@ export function EducatorProfileStep({
   setSubjects: (v: string[]) => void;
   gradeLevels: string[];
   setGradeLevels: (v: string[]) => void;
-  payCurrency: string;
-  setPayCurrency: (v: string) => void;
-  payRate: string;
-  setPayRate: (v: string) => void;
+  pay: PayAskDraft;
+  setPay: (v: PayAskDraft) => void;
+  payOptions: TutorPayOptionsVM | null;
+  payChoices: readonly GradeChoice[];
   s: S;
   colors: AppColors;
 }) {
@@ -1368,38 +1377,13 @@ export function EducatorProfileStep({
           </TouchableOpacity>
         );
       })}
-      <Text style={[s.sectionLabel, { marginTop: 8 }]}>Your pay</Text>
-      <Text style={s.sectionHint}>
-        What you expect to earn for an hour of teaching. The academy confirms your rate
-        with you before your first lesson.
-      </Text>
-      <Text style={s.label}>Paid in (currency code)</Text>
-      <View style={[s.inputWrap, { marginBottom: 12 }]}>
-        <TextInput
-          style={s.input}
-          testID="onboarding-pay-currency"
-          accessibilityLabel="Paid in"
-          value={payCurrency}
-          onChangeText={(value) => setPayCurrency(value.toUpperCase())}
-          placeholder="e.g. LKR"
-          placeholderTextColor={s.placeholderColor}
-          autoCapitalize="characters"
-          maxLength={3}
-        />
-      </View>
-      <Text style={s.label}>Expected hourly rate</Text>
-      <View style={s.inputWrap}>
-        <TextInput
-          style={s.input}
-          testID="onboarding-pay-rate"
-          accessibilityLabel="Expected hourly rate"
-          value={payRate}
-          onChangeText={setPayRate}
-          placeholder={payCurrency ? `e.g. 2000 ${payCurrency}` : 'Amount per hour'}
-          placeholderTextColor={s.placeholderColor}
-          keyboardType="decimal-pad"
-        />
-      </View>
+      <EducatorPayFields
+        draft={pay}
+        options={payOptions}
+        subjects={subjects}
+        choices={payChoices}
+        onChange={setPay}
+      />
       <Text style={s.inputHint}>
         At least one subject and one grade level, and your pay, are required.
       </Text>
@@ -1614,13 +1598,26 @@ export default function ProfileSetupScreen() {
   // Educator-specific
   const [subjects, setSubjects] = useState<string[]>([]);
   const [gradeLevels, setGradeLevels] = useState<string[]>([]);
-  // ADR-026 step 2c: the pay the tutor expects, in their own currency.
-  const [payCurrency, setPayCurrency] = useState('');
-  const [payRate, setPayRate] = useState('');
-  const payCurrencyCode = payCurrency.trim().toUpperCase();
-  const payRateMinor = isCurrencyCode(payCurrencyCode)
-    ? majorToMinor(payRate, payCurrencyCode)
-    : null;
+  // ADR-043 §2: the pay the tutor asks for, checked against the academy's range.
+  const [pay, setPay] = useState<PayAskDraft>({ currency: '', rate: '', lines: [] });
+  const [payOptions, setPayOptions] = useState<TutorPayOptionsVM | null>(null);
+  const payChoices = useMemo(
+    () => gradeChoices(gradeLevels, normalizeCountryCode(countryCode)),
+    [gradeLevels, countryCode],
+  );
+  const asked = useMemo(
+    () =>
+      buildPayRequest(
+        { ...pay, lines: pay.lines.filter((line) => subjects.includes(line.subject)) },
+        {
+          options: payOptions,
+          choices: payChoices,
+          toMinor: majorToMinor,
+          money: formatMinorMoney,
+        },
+      ),
+    [pay, payOptions, payChoices, subjects],
+  );
   const [classTypes, setClassTypes] = useState<string[]>([]);
   const [weeklyHours, setWeeklyHours] = useState('');
   const [daySlots, setDaySlots] = useState<
@@ -1796,9 +1793,44 @@ export default function ProfileSetupScreen() {
   const currentStep = steps[stepIdx] as WizardStepId | undefined;
 
   useEffect(() => {
-    if (currentStep === 'educator-profile' && !payCurrency)
-      setPayCurrency(currencyForCountry(countryCode) ?? '');
-  }, [currentStep, countryCode, payCurrency]);
+    if (currentStep === 'educator-profile' && !pay.currency) {
+      const currency = currencyForCountry(countryCode);
+      if (currency) setPay((current) => ({ ...current, currency }));
+    }
+  }, [currentStep, countryCode, pay.currency]);
+  const payOrgId = onboarding?.orgId;
+  // ADR-043 §3: a parent's currency. It follows their country until they choose, and
+  // isn't asked for when the list can't be read or billing isn't set up.
+  const [currencyChoices, setCurrencyChoices] = useState<FamilyCurrencyChoicesVM | null>(
+    null,
+  );
+  const [chosenCurrency, setChosenCurrency] = useState('');
+  const familyCurrency = currencyChoices?.academyCurrency
+    ? chosenCurrency || currencyForCountry(countryCode) || currencyChoices.academyCurrency
+    : '';
+  useEffect(() => {
+    if (currentStep !== 'location' || kind !== 'guardian' || !payOrgId) return;
+    let live = true;
+    fetchFamilyCurrencyChoices(payOrgId).then(
+      (choices) => live && setCurrencyChoices(choices),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [currentStep, kind, payOrgId]);
+  useEffect(() => {
+    if (currentStep !== 'educator-profile' || !payOrgId) return;
+    let current = true;
+    // Without the range the server still checks the rate.
+    fetchOwnPayOptions(payOrgId).then(
+      (options) => current && setPayOptions(options),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [currentStep, payOrgId]);
   useEffect(() => {
     if (currentStep !== 'location' || city.trim()) return;
     handleTimezoneLocation(timezone);
@@ -1904,6 +1936,8 @@ export default function ProfileSetupScreen() {
             postalCode,
             countryCode,
           );
+          if (familyCurrency)
+            await savePreferredCurrency(onboarding.profileId, familyCurrency);
         } else if (currentStep === 'student-profile') {
           await saveStudentStep(
             onboarding.profileId,
@@ -1918,11 +1952,8 @@ export default function ProfileSetupScreen() {
             subjects,
             gradeLevels,
           );
-          if (onboarding.orgId && payRateMinor)
-            await submitOwnPayRequest(onboarding.orgId, {
-              currency: payCurrencyCode,
-              hourlyRateMinor: payRateMinor,
-            });
+          if (onboarding.orgId && 'payRequest' in asked)
+            await submitOwnPayRequest(onboarding.orgId, asked.payRequest);
         } else if (currentStep === 'educator-availability') {
           const availability: Record<string, Array<{ start: string; end: string }>> = {};
           Object.entries(daySlots).forEach(([day, slot]) => {
@@ -2045,7 +2076,7 @@ export default function ProfileSetupScreen() {
       case 'student-profile':
         return !!grade;
       case 'educator-profile':
-        return subjects.length > 0 && gradeLevels.length > 0 && Boolean(payRateMinor);
+        return subjects.length > 0 && gradeLevels.length > 0 && Boolean(pay.rate.trim());
       case 'educator-availability':
         return classTypes.length > 0 && Object.keys(daySlots).length > 0;
       case 'first-child':
@@ -2064,7 +2095,7 @@ export default function ProfileSetupScreen() {
     }
   }, [
     saving,
-    payRateMinor,
+    pay.rate,
     currentStep,
     firstName,
     lastName,
@@ -2147,10 +2178,8 @@ export default function ProfileSetupScreen() {
           setError('Please select at least one grade level.');
           return;
         }
-        if (!payRateMinor) {
-          setError(
-            'Please enter the currency you are paid in and your expected hourly rate.',
-          );
+        if ('error' in asked) {
+          setError(asked.error);
           return;
         }
         break;
@@ -2183,7 +2212,7 @@ export default function ProfileSetupScreen() {
     }
     advance({ isSkip: false, isLast: isLastStep });
   }, [
-    payRateMinor,
+    asked,
     currentStep,
     firstName,
     lastName,
@@ -2414,6 +2443,14 @@ export default function ProfileSetupScreen() {
                 onTimezoneChange={setTimezone}
               />
             )}
+            {currentStep === 'location' && currencyChoices && familyCurrency ? (
+              <FamilyCurrencyField
+                choices={currencyChoices}
+                currency={familyCurrency}
+                onChange={setChosenCurrency}
+                s={s}
+              />
+            ) : null}
             {currentStep === 'student-profile' && (
               <StudentProfileStep
                 birthYear={birthYear}
@@ -2431,10 +2468,10 @@ export default function ProfileSetupScreen() {
                 setSubjects={setSubjects}
                 gradeLevels={gradeLevels}
                 setGradeLevels={setGradeLevels}
-                payCurrency={payCurrency}
-                setPayCurrency={setPayCurrency}
-                payRate={payRate}
-                setPayRate={setPayRate}
+                pay={pay}
+                setPay={setPay}
+                payOptions={payOptions}
+                payChoices={payChoices}
                 s={s}
                 colors={colors}
               />

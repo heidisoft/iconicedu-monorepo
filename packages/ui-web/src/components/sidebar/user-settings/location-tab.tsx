@@ -6,7 +6,11 @@ import { reportObservedError } from '@iconicedu/utils';
 
 import { State } from 'country-state-city';
 import { getProfileCountryOptions } from './profile-country-options';
-import type { UserProfileVM } from '@iconicedu/shared-types';
+import type { FamilyCurrencyChoicesVM, UserProfileVM } from '@iconicedu/shared-types';
+import {
+  FamilyCurrencyQuestion,
+  useFamilyCurrencyQuestion,
+} from './family-currency-question';
 import { Button } from '@iconicedu/ui-web/ui/button';
 import { Input } from '@iconicedu/ui-web/ui/input';
 import { Label } from '@iconicedu/ui-web/ui/label';
@@ -44,7 +48,11 @@ type LocationTabProps = {
     countryCode?: string | null;
     countryName?: string | null;
     streetAddress?: string | null;
+    currency?: string;
   }) => Promise<void> | void;
+  /** Only at a parent's sign-up: asks which currency they would like to pay in. */
+  loadCurrencyChoices?: () => Promise<FamilyCurrencyChoicesVM>;
+  preferredCurrency?: string | null;
 };
 
 export function LocationTab({
@@ -53,6 +61,8 @@ export function LocationTab({
   scrollToRequired = false,
   scrollToken = 0,
   onLocationContinue,
+  loadCurrencyChoices,
+  preferredCurrency,
 }: LocationTabProps) {
   const [cityValue, setCityValue] = React.useState(location?.city ?? '');
   const [regionValue, setRegionValue] = React.useState(location?.region ?? '');
@@ -82,6 +92,16 @@ export function LocationTab({
       return location.countryCode;
     }
     return 'US';
+  });
+  const {
+    ask: askCurrency,
+    choices: currencyChoices,
+    currency,
+    setCurrency,
+  } = useFamilyCurrencyQuestion({
+    countryCode: countryValue,
+    preferredCurrency,
+    loadChoices: loadCurrencyChoices,
   });
   const isLocationRequiredMissing =
     !countryValue || !cityValue.trim() || !regionValue.trim() || !postalValue.trim();
@@ -199,6 +219,8 @@ export function LocationTab({
 
           if (
             onLocationContinue &&
+            // The parent still has a currency to look at.
+            !loadCurrencyChoices &&
             isLocationComplete({
               countryCode: normalized.countryCode,
               city: normalized.city,
@@ -217,9 +239,7 @@ export function LocationTab({
             });
             setLocationError(null);
           } else if (onLocationContinue) {
-            setLocationError(
-              'Location found. Please complete any missing fields, then click Save.',
-            );
+            setLocationError('Location found. Check the details, then click Save.');
           }
         } catch (error) {
           reportObservedError({
@@ -239,7 +259,7 @@ export function LocationTab({
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
     );
-  }, [countries, onLocationContinue]);
+  }, [countries, loadCurrencyChoices, onLocationContinue]);
 
   const handleLocationContinue = React.useCallback(async () => {
     if (!onLocationContinue) {
@@ -271,12 +291,15 @@ export function LocationTab({
         countryCode: countryValue,
         countryName,
         streetAddress: streetAddress || undefined,
+        ...(askCurrency && currency ? { currency } : {}),
       });
     } finally {
       setIsSaving(false);
     }
   }, [
+    askCurrency,
     countryValue,
+    currency,
     onLocationContinue,
     postalValue,
     regionValue,
@@ -485,6 +508,14 @@ export function LocationTab({
                   <p className="text-xs text-destructive">{fieldErrors.postalCode}</p>
                 ) : null}
               </div>
+
+              {askCurrency && currencyChoices ? (
+                <FamilyCurrencyQuestion
+                  choices={currencyChoices}
+                  currency={currency}
+                  onChange={setCurrency}
+                />
+              ) : null}
 
               <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="relative inline-flex rounded-full">

@@ -11,6 +11,7 @@ import type { GradeLevel } from '@iconicedu/shared-types/shared/grades';
 import type { DayAvailability } from '@iconicedu/shared-types/shared/availability';
 import type { EducatorAvailabilityVM } from '@iconicedu/shared-types/vm/availability';
 import type { FamilyLinkInviteVM } from '@iconicedu/shared-types/vm/family-link-invite';
+import type { SubmitTutorPayRequestPayload } from '@iconicedu/shared-types/vm/tutor-pricing';
 
 export interface AvatarVM {
   source: AvatarSource;
@@ -218,6 +219,9 @@ export interface EducatorProfileVM extends BaseUserProfileVM {
   totalReviews?: number | null;
 
   featuredVideoIntroUrl?: string | null;
+
+  /** Own profile only: false until they ask for a rate or staff set one (ADR-043 §2). */
+  payAsked?: boolean;
 }
 
 export interface ChildProfileVM extends BaseUserProfileVM {
@@ -312,8 +316,8 @@ export type EducatorProfileSaveInput = {
   badges?: string[] | null;
   ageGroups?: string[] | null;
   curriculumTags?: string[] | null;
-  /** Asked at sign-up (ADR-026 step 2c): the pay the tutor expects, for staff to approve. */
-  payRequest?: { currency: string; hourlyRateMinor: number } | null;
+  /** Asked at sign-up (ADR-043 §2): the pay the tutor would like. */
+  payRequest?: SubmitTutorPayRequestPayload | null;
 };
 
 export type StaffProfileSaveInput = {

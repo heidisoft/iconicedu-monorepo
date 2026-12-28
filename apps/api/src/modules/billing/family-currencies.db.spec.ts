@@ -13,12 +13,17 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { ensureBillingAccount } from './credit-ledger.repository';
 import { FamilyCurrenciesService } from './family-currencies.service';
+import { FamilyCurrencyRequestsService } from './family-currency-requests.service';
+import { readBillingStaffProfileIds } from './tutor-rate-notices';
 import {
   familyBillingCurrency,
   familyPricingFor,
+  assertFamilyCurrencyAvailable,
+  familyWaitingFor,
   setFamilyCurrencyAtSignUp,
 } from './family-currency';
 
+jest.mock('./tutor-rate-notices', () => ({ readBillingStaffProfileIds: jest.fn() }));
 jest.mock('./require-billing-staff', () => ({ requireBillingStaff: jest.fn() }));
 const { requireBillingStaff } = jest.requireMock('./require-billing-staff') as {
   requireBillingStaff: jest.Mock;
@@ -250,8 +255,23 @@ describeDb('family currencies (database)', () => {
           select: { currency: true, changedByKind: true },
         });
 
-      // A regional preference never applies on its own: the country decides.
+      // A preference the family can't use yet waits; their country never replaces it.
+      const waiting = () =>
+        familyWaitingFor(tx, {
+          orgId: ids.org,
+          familyId: ids.family,
+          academyCurrency: 'USD',
+        });
       await setProfile('LKR', 'AU');
+      await expect(resolve()).resolves.toBe('USD');
+      await expect(waiting()).resolves.toEqual({ currency: 'LKR', regional: true });
+      await setProfile('CHF', 'AU');
+      await expect(waiting()).resolves.toEqual({ currency: 'CHF', regional: false });
+      expect(await rows()).toEqual([]);
+
+      // With no preference, the country decides.
+      await setProfile(null, 'AU');
+      await expect(waiting()).resolves.toBeNull();
       await expect(resolve()).resolves.toBe('AUD');
       expect(await rows()).toEqual([{ currency: 'AUD', changedByKind: 'country' }]);
 
@@ -311,6 +331,147 @@ describeDb('family currencies (database)', () => {
           now: new Date(),
         }),
       ).resolves.toBeNull();
+    }));
+
+  it('keeps a family waiting for its currency out of booking until it is settled (ADR-043 §3)', () =>
+    inRollback(async (service, tx, ids) => {
+      await tx.$executeRaw`update public.profiles set preferred_currency = 'LKR', country_code = 'LK' where id = ${ids.guardianProfile}::uuid`;
+      const family = {
+        orgId: ids.org,
+        familyId: ids.family,
+        academyCurrency: 'USD',
+      };
+      const refused = (forStaff: boolean) =>
+        assertFamilyCurrencyAvailable(tx, { ...family, forStaff });
+      await expect(refused(false)).rejects.toMatchObject({
+        response: {
+          code: 'family_currency_unavailable',
+          currency: 'LKR',
+          message: expect.stringContaining('You can request a class now'),
+        },
+      });
+      await expect(refused(true)).rejects.toMatchObject({
+        response: { message: expect.stringContaining('Choose their billing currency') },
+      });
+      await expect(
+        service.forGuardian(ids.guardianAuth, ids.org, ids.family),
+      ).resolves.toMatchObject({
+        currency: 'USD',
+        waitingFor: { currency: 'LKR', regional: false },
+      });
+
+      // Choosing the academy's currency settles it too, though it was the fallback.
+      await service.setByStaff('auth', ids.org, ids.family, {
+        currency: 'USD',
+        reason: 'Agreed by phone',
+      });
+      await expect(refused(false)).resolves.toBeUndefined();
+
+      // Or staff offer it.
+      await tx.familyBillingCurrency.deleteMany({
+        where: { orgId: ids.org, familyId: ids.family },
+      });
+      await expect(familyWaitingFor(tx, family)).resolves.not.toBeNull();
+      const offer = (regional: boolean) =>
+        service.publish('auth', ids.org, {
+          currency: 'LKR',
+          enabled: true,
+          roundingStepMinor: null,
+          regional,
+          reason: 'Sri Lankan families',
+        });
+      await offer(false);
+      await expect(familyWaitingFor(tx, family)).resolves.toBeNull();
+      await expect(familyBillingCurrency(tx, family)).resolves.toBe('LKR');
+
+      // Or, when it is regional, they save a card from a country that uses it. Opening an
+      // account for the card isn't a payment, so it doesn't settle on the academy's.
+      await tx.familyBillingCurrency.deleteMany({
+        where: { orgId: ids.org, familyId: ids.family },
+      });
+      await offer(true);
+      const account = await ensureBillingAccount(tx, {
+        orgId: ids.org,
+        familyId: ids.family,
+        currency: 'USD',
+      });
+      await expect(familyWaitingFor(tx, family)).resolves.toEqual({
+        currency: 'LKR',
+        regional: true,
+      });
+      await tx.familyPaymentMethod.create({
+        data: {
+          orgId: ids.org,
+          billingAccountId: account.id,
+          currency: 'USD',
+          provider: 'stripe',
+          stripeAccountId: 'acct_spec',
+          stripeCustomerId: 'cus_spec',
+          stripePaymentMethodId: 'pm_LK',
+          status: 'removed',
+          cardCountry: 'LK',
+        },
+      });
+      await expect(familyWaitingFor(tx, family)).resolves.toBeNull();
+      await expect(familyBillingCurrency(tx, family)).resolves.toBe('LKR');
+    }));
+
+  it('tells staff and opens a case once when a parent asks for a currency that isn’t offered', () =>
+    inRollback(async (service, tx, ids) => {
+      const open = jest.fn().mockResolvedValue(true);
+      const requests = new FamilyCurrencyRequestsService(
+        tx as unknown as PrismaService,
+        { open } as never,
+      );
+      const choose = (currency: string | null, authUserId = ids.guardianAuth) =>
+        requests.chosen({
+          authUserId,
+          accessToken: 'token',
+          profileId: ids.guardianProfile,
+          currency,
+        });
+      const prefer = (currency: string) =>
+        tx.$executeRaw`update public.profiles set preferred_currency = ${currency} where id = ${ids.guardianProfile}::uuid`;
+      const notices = () =>
+        tx.$queryRaw<Array<{ payload: Record<string, unknown> }>>`
+          select payload from public.event_outbox
+           where org_id = ${ids.org}::uuid and dedupe_key like 'family_currency:%'`;
+      jest.mocked(readBillingStaffProfileIds).mockResolvedValue([randomUUID()]);
+
+      await prefer('USD');
+      await expect(choose('USD')).resolves.toBeNull();
+      await expect(choose(null)).resolves.toBeNull();
+      await prefer('LKR');
+      // Someone else's save says nothing about what the parent wants.
+      await expect(choose('LKR', randomUUID())).resolves.toBeNull();
+      expect(open).not.toHaveBeenCalled();
+
+      const answer = { currency: 'LKR', regional: false };
+      await expect(choose('LKR')).resolves.toEqual(answer);
+      await expect(choose('LKR')).resolves.toEqual(answer);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith(
+        expect.objectContaining({
+          category: 'billing',
+          profileId: ids.guardianProfile,
+          content: expect.stringContaining('I’d like to pay in LKR'),
+        }),
+      );
+      const [notice, ...more] = await notices();
+      expect(more).toEqual([]);
+      expect(notice!.payload).toMatchObject({
+        verb: 'billing.family_currency.unavailable',
+        currency: 'LKR',
+      });
+
+      // A family already billed in another currency isn't waiting: nobody is told.
+      await service.setByStaff('auth', ids.org, ids.family, {
+        currency: 'USD',
+        reason: 'Agreed by phone',
+      });
+      await prefer('CHF');
+      await expect(choose('CHF')).resolves.toBeNull();
+      expect(open).toHaveBeenCalledTimes(1);
     }));
 
   it('lets a guardian choose a regional currency only with a card from a country using it', () =>

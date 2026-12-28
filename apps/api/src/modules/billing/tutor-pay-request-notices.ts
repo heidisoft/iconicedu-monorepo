@@ -7,12 +7,16 @@ interface PayRequest {
   id: string;
   tutorProfileId: string;
   currency: string;
-  hourlyRateMinor: bigint;
+  /** Null when only different rates by subject or grade were asked for. */
+  hourlyRateMinor: bigint | null;
+  needsReview: boolean;
   approvedCurrency: string | null;
   approvedHourlyRateMinor: bigint | null;
   approvedEffectiveMonth: Date | null;
   decisionReason: string | null;
 }
+
+const minorOf = (amount: bigint | null) => (amount === null ? null : Number(amount));
 
 /** Tells the staff who can approve it that a tutor's pay request is waiting (ADR-026 step 2c). */
 export async function notifyPayRequestSubmitted(
@@ -39,7 +43,8 @@ export async function notifyPayRequestSubmitted(
     notice: {
       verb: 'billing.tutor_pay_request.submitted',
       recipientProfileIds,
-      amountMinor: Number(request.hourlyRateMinor),
+      amountMinor: minorOf(request.hourlyRateMinor),
+      needsReview: request.needsReview,
       currency: request.currency,
       tutorName: tutor?.name ?? null,
     },
@@ -61,8 +66,8 @@ export async function notifyPayRequestDecided(
     notice: {
       verb: `billing.tutor_pay_request.${decision}`,
       recipientProfileIds: [request.tutorProfileId],
-      amountMinor: Number(
-        approved ? (request.approvedHourlyRateMinor ?? 0n) : request.hourlyRateMinor,
+      amountMinor: minorOf(
+        approved ? request.approvedHourlyRateMinor : request.hourlyRateMinor,
       ),
       currency: approved ? request.approvedCurrency : request.currency,
       effectiveFrom: approved

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { HandCoins, History, Users } from 'lucide-react';
-import { rateStartMessage } from '@iconicedu/shared-types';
+import { describeGrades, rateStartMessage } from '@iconicedu/shared-types';
 import type {
   ClassroomBillingAuditEventVM,
   ClassroomBillingVM,
@@ -25,6 +25,10 @@ import {
   ClassPricesRow,
   classTutorPay,
   ownPrice,
+  PAY_SOURCE_LABEL,
+  PRICE_SOURCE_LABEL,
+  type ClassFamilyPrice,
+  type ClassPrice,
   type ClassPricesInput,
 } from '@iconicedu/web/components/rates/class-prices';
 
@@ -104,13 +108,17 @@ function HistoryRow({ event }: { event: ClassroomBillingAuditEventVM }) {
 /** Who pays for one student, how, and since when. */
 function EnrollmentLine({ student }: { student: ClassroomStudentBillingVM }) {
   const { enrollment } = student;
+  const grade = student.gradeId ? describeGrades([student.gradeId]) : 'No grade';
   if (!enrollment)
-    return <>Not in billing yet. Start it under Billing → Existing classrooms.</>;
+    return (
+      <>{grade} · Not in billing yet. Start it under Billing → Existing classrooms.</>
+    );
   return (
     <>
       {[
         enrollment.familyName ?? 'Family',
         enrollment.subject,
+        grade,
         PAYMENT_OPTION_LABEL[enrollment.paymentOption],
         `billing since ${enrollment.billingStartDate}`,
       ]
@@ -130,6 +138,46 @@ function StatusBadge({ student }: { student: ClassroomStudentBillingVM }) {
       {status ? ENROLLMENT_STATUS_LABEL[status] : 'Not in billing'}
     </Badge>
   );
+}
+
+/** One hour with a student: the exchange rate, what the academy keeps and the usual price. */
+function StudentMoneyLine({ student }: { student: ClassroomStudentBillingVM }) {
+  const { hourlyPrice: hour, billingCurrency, usualHourlyMinor: usual } = student;
+  if (!billingCurrency || student.hourlyPrice === undefined) return null;
+  if (!hour)
+    return (
+      <>This hour can’t be priced yet. Check the tutor’s rate and the exchange rate.</>
+    );
+  const money = (minor: number) => formatMinor(minor, billingCurrency);
+  return (
+    <>
+      <span className={hour.marginMinor < 0 ? 'text-warning' : undefined}>
+        {hour.marginMinor < 0
+          ? `The academy loses ${money(-hour.marginMinor)} an hour.`
+          : `The academy keeps ${money(hour.marginMinor)} an hour.`}
+      </span>
+      {hour.payCurrency && hour.rate
+        ? ` ${hour.rate} ${hour.payCurrency} to 1 ${billingCurrency}${hour.rateEstimated ? ', estimated until this month’s rate is locked' : ''}.`
+        : ''}
+      {typeof usual === 'number' && usual !== hour.familyMinor
+        ? ` The usual price is now ${money(usual)}.`
+        : ''}
+    </>
+  );
+}
+
+/** What the family pays when the student (or their class) has no price of its own. */
+function withoutOwnPrice(student: ClassroomStudentBillingVM) {
+  const { hourlyPrice: hour, agreedHourlyMinor, usualHourlyMinor } = student;
+  if (typeof agreedHourlyMinor === 'number')
+    return { minor: agreedHourlyMinor, label: PRICE_SOURCE_LABEL.agreed_family_price };
+  if (
+    hour &&
+    hour.source !== 'student_family_price' &&
+    hour.source !== 'classroom_family_price'
+  )
+    return { minor: hour.familyMinor, label: PRICE_SOURCE_LABEL[hour.source] };
+  return { minor: usualHourlyMinor ?? null, label: 'Usual price' };
 }
 
 /**
@@ -172,7 +220,6 @@ export function ClassroomBillingPanel({
   }, [load]);
 
   const rateCurrency = billing?.rateCurrency ?? '';
-  const billingCurrency = billing?.billingCurrency ?? '';
   const rates = billing?.rates ?? null;
 
   const save = async (input: ClassPricesInput, learnerProfileId?: string) => {
@@ -189,20 +236,101 @@ export function ClassroomBillingPanel({
     }
   };
 
-  const usual = billing?.hourlyPrice ?? null;
   const students = billing?.students ?? [];
+  const current = students.filter(
+    (student) => student.enrollment?.status !== 'withdrawn',
+  );
   const billed = students.filter((student) => student.enrollment?.status === 'active');
-  const tutorPay = rates ? classTutorPay(rates, billing?.subjectRate ?? null) : null;
-  const familyPrice = ownPrice(rates?.familyPrice, 'Set for this class', {
-    minor: usual?.familyMinor ?? null,
-    label: 'Usual price',
-  });
-  const classPay = tutorPay?.own?.amountMinor ?? tutorPay?.fallbackMinor ?? null;
+  const only = billing && !billing.group ? (current[0] ?? students[0]) : undefined;
+  const fromElsewhere =
+    only?.tutorHourly &&
+    only.tutorHourly.source !== 'classroom' &&
+    only.tutorHourly.source !== 'student'
+      ? only.tutorHourly
+      : null;
+  // A group's tutor earns each student's share (ADR-043 §6).
+  const shares = billed.map((student) => student.tutorHourly?.amountMinor ?? null);
+  const ofGroup =
+    billing?.group && shares.length && !shares.includes(null)
+      ? shares.reduce<number>((sum, share) => sum + (share ?? 0), 0)
+      : null;
+  const elsewhereMinor = fromElsewhere?.amountMinor ?? ofGroup;
+  const tutorPay = rates
+    ? classTutorPay(
+        rates,
+        elsewhereMinor === null
+          ? (billing?.subjectRate ?? null)
+          : { amountMinor: elsewhereMinor, effectiveFrom: billing!.asOf },
+        fromElsewhere
+          ? PAY_SOURCE_LABEL[fromElsewhere.source]
+          : ofGroup === null
+            ? 'Usual rate'
+            : 'All students together',
+      )
+    : null;
+
+  /** The class's price for each currency its families pay in (ADR-043 §5). */
+  const familyPrices: ClassFamilyPrice[] | undefined = billing?.familyPrices?.map(
+    ({ currency, price }) => {
+      const paying = current.filter((student) => student.billingCurrency === currency);
+      const without = paying.map(withoutOwnPrice);
+      const same = without.every(({ minor }) => minor === without[0]?.minor);
+      const usual = paying.map((student) => student.usualHourlyMinor ?? null);
+      return {
+        currency,
+        price: ownPrice(price, 'Set for this class', {
+          minor: without.length
+            ? same
+              ? without[0]!.minor
+              : null
+            : (billing.hourlyPrice?.familyMinor ?? null),
+          label: without[0]?.label ?? 'Usual price',
+        }),
+        count: Math.max(
+          1,
+          billed.filter((student) => student.billingCurrency === currency).length,
+        ),
+        usualMinor: usual.every((minor) => minor === usual[0]) ? usual[0] : null,
+        exchangeRate: (paying[0]?.hourlyPrice ?? billing.hourlyPrice)?.rate,
+      };
+    },
+  );
+
+  const studentPay = (student: ClassroomStudentBillingVM): ClassPrice => {
+    const hourly = student.tutorHourly;
+    return ownPrice(student.tutorPay, 'Set for this student', {
+      minor: hourly && hourly.source !== 'student' ? hourly.amountMinor : null,
+      label:
+        billed.length > 1
+          ? 'Share of the class'
+          : hourly
+            ? PAY_SOURCE_LABEL[hourly.source]
+            : 'Usual rate',
+    });
+  };
+  const studentPrice = (
+    student: ClassroomStudentBillingVM,
+  ): ClassFamilyPrice[] | undefined => {
+    const currency = student.billingCurrency;
+    if (!student.familyPrice || !currency) return undefined;
+    const ofClass = familyPrices?.find((entry) => entry.currency === currency)?.price.own;
+    return [
+      {
+        currency,
+        price: ownPrice(
+          student.familyPrice,
+          'Set for this student',
+          ofClass
+            ? { minor: ofClass.amountMinor, label: 'Class price' }
+            : withoutOwnPrice(student),
+        ),
+        usualMinor: student.usualHourlyMinor,
+        exchangeRate: student.hourlyPrice?.rate,
+      },
+    ];
+  };
   const rowProps = (key: string) => ({
     rateCurrency,
-    billingCurrency,
-    baseMinutes: billing?.baseMinutes ?? null,
-    exchangeRate: usual?.rate,
     busy,
     editing: editing === key,
     onToggle: () => {
@@ -237,8 +365,8 @@ export function ClassroomBillingPanel({
           title="Prices for this class"
           description={
             billing.group
-              ? 'Each student’s family pays the family price. The tutor’s pay is for the whole class, split between the students in billing. A student can have their own prices below.'
-              : 'What the tutor is paid and the family pays in this class. Without a price here, the tutor’s, subject’s or academy’s applies.'
+              ? 'A price here replaces every family’s own price. The tutor’s pay is for the whole class, split between the students in billing. A student can have their own prices below.'
+              : 'What the tutor is paid and the family pays for an hour in this class. The family’s price stays as agreed at booking until you change it here.'
           }
         >
           <ClassPricesRow
@@ -250,9 +378,9 @@ export function ClassroomBillingPanel({
                 : 'These prices apply once the class is in billing.'
             }
             tutorPay={tutorPay}
-            familyPrice={familyPrice}
+            familyPrices={familyPrices}
+            summary={only ? <StudentMoneyLine student={only} /> : null}
             pendingRate={rates.pendingRate}
-            familyCount={Math.max(1, billed.length)}
             canEdit={canEdit && billing.priceable}
             onSubmit={(input) => void save(input)}
             {...rowProps('class')}
@@ -284,17 +412,9 @@ export function ClassroomBillingPanel({
               title={title}
               badge={<StatusBadge student={student} />}
               detail={<EnrollmentLine student={student} />}
-              tutorPay={ownPrice(student.tutorPay, 'Set for this student', {
-                minor:
-                  classPay === null
-                    ? null
-                    : Math.round(classPay / Math.max(1, billed.length)),
-                label: billed.length > 1 ? 'Share of the class' : 'Class rate',
-              })}
-              familyPrice={ownPrice(student.familyPrice, 'Set for this student', {
-                minor: familyPrice.own?.amountMinor ?? familyPrice.fallbackMinor,
-                label: familyPrice.own ? 'Class price' : 'Usual price',
-              })}
+              tutorPay={studentPay(student)}
+              familyPrices={studentPrice(student)}
+              summary={<StudentMoneyLine student={student} />}
               canEdit={
                 canEdit &&
                 Boolean(billing?.priceable) &&

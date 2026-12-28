@@ -14,23 +14,21 @@ import type {
   RateBoundsRowVM,
 } from '@iconicedu/shared-types';
 import {
-  adjustment,
   amountInput,
   amountOf,
   Check,
-  currentOf,
   dated,
   Field,
   fromMinor,
   Section,
   Select,
   text,
-  toMinor,
 } from './effective-settings';
 import {
   AdminField,
   AdminNativeSelect,
 } from '@iconicedu/web/components/admin/admin-form';
+import { amountValue } from '@iconicedu/web/components/rates/amounts';
 import type { PublishBillingSetting } from './use-billing-settings';
 import { currencyMinorDigits, currencyOptions, minorToMajor } from '@iconicedu/utils';
 import {
@@ -86,19 +84,17 @@ function inForce(rows: readonly PricingDefaultRowVM[]) {
 }
 
 /**
- * The academy's family pricing rule (`subjectId` null), or one subject's in
- * its place (ADR-035): a fixed rate per hour, the tutor's rate plus a fixed
- * amount a lesson, or the tutor's rate plus a percentage.
+ * The academy's family pricing rule (ADR-035): a fixed rate per hour, the tutor's rate
+ * plus a fixed amount a lesson, or the tutor's rate plus a percentage. A subject's own
+ * is in its price table (ADR-043).
  */
-export function FamilyPricingSection({
+function FamilyPricingSection({
   data,
   currency,
-  subjectId,
   publish,
   readOnly,
   academyCurrency = currency,
 }: PricingSectionProps & {
-  subjectId: string | null;
   /**
    * ADR-035 phase 3b: the academy currency when `currency` is a family
    * currency. Without a rule of its own there, the academy's rule is converted.
@@ -107,18 +103,9 @@ export function FamilyPricingSection({
 }) {
   const prices = data.pricingDefaults.filter(inCurrency(currency));
   const converted = currency !== academyCurrency;
-  const own = subjectId !== null;
-  const rows = prices.filter((row) =>
-    own
-      ? (row.kind === 'subject_margin' || row.kind === 'subject_family_price') &&
-        row.subjectId === subjectId
-      : row.kind === 'organization_margin' || row.kind === 'organization_family_price',
-  );
-  const academy = inForce(
-    prices.filter(
-      (row) =>
-        row.kind === 'organization_margin' || row.kind === 'organization_family_price',
-    ),
+  const rows = prices.filter(
+    (row) =>
+      row.kind === 'organization_margin' || row.kind === 'organization_family_price',
   );
   const money = (minor: number) => `${currency} ${fromMinor(minor)}`;
   const describe = (row: PricingDefaultRowVM) => {
@@ -131,12 +118,8 @@ export function FamilyPricingSection({
   return (
     <Section<PricingDefaultRowVM>
       title="Family pricing"
-      description={
-        own
-          ? 'How families are charged for this subject: a fixed rate per hour whoever teaches, or the tutor’s rate plus a fixed amount a lesson or a percentage. Families see only the final price, less discounts, then tax. Once a subject has its own rule, changes to the academy’s no longer reach it. A tutor’s own override comes before it.'
-          : 'How families are charged for every subject without its own rule: a fixed rate per hour whoever teaches, or the tutor’s rate plus a fixed amount a lesson or a percentage. Families see only the final price, less discounts, then tax. Switching method replaces the rule from its date.'
-      }
-      addLabel={rows.length || !own ? 'Change rule' : 'Set its own rule'}
+      description="How families are charged for every subject without its own price: a fixed rate per hour whoever teaches, or the tutor’s rate plus a fixed amount a lesson or a percentage. Families see only the final price, less discounts, then tax. Switching method replaces the rule from its date."
+      addLabel="Change rule"
       changeTitle="Change family pricing"
       submitLabel="Publish rule"
       today={data.today}
@@ -146,12 +129,8 @@ export function FamilyPricingSection({
       readOnly={readOnly}
       empty={
         converted
-          ? `No ${currency} rule ${own ? 'for this subject ' : ''}yet. Families billed in ${currency} pay the ${academyCurrency} rule that applies, converted at each month’s locked rate and rounded up.`
-          : !own
-            ? 'No family pricing yet. Booking stays closed until you publish a rule.'
-            : academy
-              ? `Uses the academy rule: ${describe(academy)}.`
-              : 'Nothing set for this subject, and nothing for the academy yet.'
+          ? `No ${currency} rule yet. Families billed in ${currency} pay the ${academyCurrency} rule that applies, converted at each month’s locked rate and rounded up.`
+          : 'No family pricing yet. Booking stays closed until you publish a rule.'
       }
       columns={[{ header: 'Families pay', cell: describe }]}
       onSubmit={(fields) => {
@@ -159,7 +138,6 @@ export function FamilyPricingSection({
         return publish('/pricing/family-pricing', {
           ...dated(fields),
           currency,
-          subjectId: subjectId ?? undefined,
           method,
           amount: amountOf(fields, method === 'plus_percent' ? 'percentage' : 'fixed'),
         });
@@ -198,14 +176,12 @@ export function FamilyPricingSection({
 }
 
 /**
- * Family pricing for the academy or a subject, in the currency staff pick.
+ * The academy's family pricing, in the currency staff pick.
  * While family currencies are on (ADR-035 phase 3b), the academy currency and
  * every enabled family currency can each have their own rule; a rule in a
  * family currency prices that currency's families.
  */
-export function FamilyPricingByCurrency(
-  props: PricingSectionProps & { subjectId: string | null },
-) {
+export function FamilyPricingByCurrency(props: PricingSectionProps) {
   const { data, currency } = props;
   const id = useId();
   const [selected, setSelected] = useState(currency);
@@ -323,98 +299,48 @@ export function AcademyRateSection({
   );
 }
 
-/** What tutors of a subject earn unless they have an approved rate of their own. */
-export function DefaultRateSection({
-  data,
-  currency,
-  subjectId,
-  publish,
-  readOnly,
-}: PricingSectionProps & { subjectId: string }) {
-  const rates = data.pricingDefaults.filter(inCurrency(currency));
-  const rows = rates.filter(
-    (row) => row.kind === 'subject_rate' && row.subjectId === subjectId,
-  );
-  const academy = currentOf(rates.filter((row) => row.kind === 'organization_rate'));
-  return (
-    <Section<PricingDefaultRowVM>
-      title="Default tutor rate"
-      description="What tutors earn for this subject unless they have their own approved rate. Without it, the academy’s default rate applies."
-      addLabel={rows.length ? 'Change rate' : 'Set rate'}
-      changeTitle="Change rate"
-      submitLabel="Publish rate"
-      today={data.today}
-      rows={rows}
-      newSeed={currentOf(rows)}
-      rowName={(row) => `default rate from ${row.effectiveFrom}`}
-      readOnly={readOnly}
-      empty={
-        academy?.amount
-          ? `Uses the academy default: ${adjustment(currency, 'fixed', academy.amount)}.`
-          : 'No default rate yet, and none for the academy. Booking needs one of them.'
-      }
-      columns={[
-        { header: 'Rate', cell: (row) => adjustment(currency, 'fixed', row.amount) },
-      ]}
-      onSubmit={(fields) =>
-        publish('/pricing/defaults', {
-          ...dated(fields),
-          currency,
-          kind: 'subject_rate',
-          subjectId,
-          amount: amountOf(fields, 'fixed'),
-        })
-      }
-    >
-      {(seed) => (
-        <Field
-          label="Rate"
-          name="amount"
-          type="number"
-          min="0"
-          step="0.01"
-          suffix={currency}
-          required
-          defaultValue={seed ? fromMinor(seed.amount) : undefined}
-        />
-      )}
-    </Section>
-  );
-}
-
-/** The limits tutors' own rates must fall within, and whether they may propose one. */
+/**
+ * The lowest and highest hourly pay tutors can have, and whether they can propose their
+ * own (ADR-043 §2): the academy's range for each currency (`subjectId` null), or a
+ * subject's in its place.
+ */
 export function RateRangeSection({
   data,
   currency,
   subjectId,
   publish,
   readOnly,
-}: PricingSectionProps & { subjectId: string }) {
-  const bounds = data.rateBounds.filter(inCurrency(currency));
-  const rows = bounds.filter((row) => row.subjectId === subjectId);
-  // Set before limits were per subject; still applies where a subject has none.
-  const academy = currentOf(bounds.filter((row) => !row.subjectId));
+}: PricingSectionProps & { subjectId: string | null }) {
+  const own = subjectId !== null;
+  const rows = data.rateBounds.filter((row) => (row.subjectId ?? null) === subjectId);
+  const academy = data.rateBounds.filter((row) => row.current && !row.subjectId);
   const range = (row: RateBoundsRowVM) =>
-    `${currency} ${fromMinor(row.minimum)} to ${fromMinor(row.maximum)}`;
+    `${formatMinor(row.minimum, row.currency)} to ${formatMinor(row.maximum, row.currency)}`;
   return (
     <Section<RateBoundsRowVM>
       title="Tutor rate range"
-      description="The lowest and highest rate a tutor can have for this subject, and whether they can propose their own."
-      addLabel={rows.length ? 'Change range' : 'Set range'}
+      description={
+        own
+          ? 'The lowest and highest hourly rate a tutor can have for this subject, in each currency, and whether they can propose their own.'
+          : 'The lowest and highest hourly rate for each currency you pay tutors in. New tutors see it when they sign up, and can’t ask for a rate outside it. A tutor who picks a currency without a range can still sign up, and you’re told to review their rate. A subject can have its own.'
+      }
+      addLabel="Set range"
       changeTitle="Change range"
       submitLabel="Publish range"
       today={data.today}
       rows={rows}
-      newSeed={currentOf(rows)}
-      rowName={(row) => `rate range from ${row.effectiveFrom}`}
+      rowName={(row) => `${row.currency} rate range from ${row.effectiveFrom}`}
       readOnly={readOnly}
       empty={
-        academy
-          ? `Uses the academy range: ${range(academy)}.`
-          : 'No range yet. Tutors can’t propose their own rate until you set one.'
+        !own
+          ? 'No range yet, so every new tutor’s rate needs your review.'
+          : academy.length
+            ? `Uses the academy range: ${academy.map(range).join(', ')} an hour.`
+            : 'No range yet. Tutors can’t propose their own rate until you set one.'
       }
       columns={[
-        { header: 'Range', cell: range },
+        { header: 'Currency', cell: (row) => row.currency },
+        { header: 'Range per hour', cell: range },
         {
           header: 'Tutor proposals',
           cell: (row) =>
@@ -425,39 +351,42 @@ export function RateRangeSection({
                 : 'Allowed, no approval needed',
         },
       ]}
-      onSubmit={(fields) =>
-        publish('/pricing/rate-bounds', {
+      onSubmit={(fields) => {
+        const code = text(fields, 'currency');
+        const minimum = parseMajorToMinor(text(fields, 'minimum'), code);
+        const maximum = parseMajorToMinor(text(fields, 'maximum'), code);
+        if (minimum === null || maximum === null)
+          throw new Error(`Enter amounts in ${code}.`);
+        return publish('/pricing/rate-bounds', {
           ...dated(fields),
-          subjectId,
-          currency,
-          minimum: toMinor(text(fields, 'minimum')),
-          maximum: toMinor(text(fields, 'maximum')),
+          subjectId: subjectId ?? undefined,
+          currency: code,
+          minimum,
+          maximum,
           allowTutorSubmission: text(fields, 'allowTutorSubmission') === 'true',
           requireStaffApproval: text(fields, 'requireStaffApproval') === 'true',
-        })
-      }
+        });
+      }}
     >
       {(seed) => (
         <>
-          <Field
-            label="Minimum"
-            name="minimum"
-            type="number"
-            min="0"
-            step="0.01"
-            suffix={currency}
-            required
-            defaultValue={seed ? fromMinor(seed.minimum) : undefined}
+          <Select
+            label="Currency"
+            name="currency"
+            defaultValue={seed?.currency ?? currency}
+            options={currencyOptions()}
           />
           <Field
-            label="Maximum"
-            name="maximum"
-            type="number"
-            min="0"
-            step="0.01"
-            suffix={currency}
+            label="Minimum per hour"
+            name="minimum"
             required
-            defaultValue={seed ? fromMinor(seed.maximum) : undefined}
+            defaultValue={amountValue(seed?.minimum, seed?.currency ?? '')}
+          />
+          <Field
+            label="Maximum per hour"
+            name="maximum"
+            required
+            defaultValue={amountValue(seed?.maximum, seed?.currency ?? '')}
           />
           <Check
             label="Tutors can propose their own rate"

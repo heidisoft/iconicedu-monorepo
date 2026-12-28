@@ -70,6 +70,10 @@ import {
   billingAction,
   recordBillingAudit,
 } from '@iconicedu/api/modules/audit/billing-audit';
+import {
+  agreedHourlyOf,
+  readUsualPrice,
+} from '@iconicedu/api/modules/billing/usual-price';
 import { studentPricingOn } from '@iconicedu/api/modules/billing/class-pay-share';
 
 type Tx = Prisma.TransactionClient;
@@ -89,6 +93,19 @@ const AWAY_KINDS: ReadonlySet<EnrollmentChangeKind> = new Set([
 
 const changesWholeClass = (kind: EnrollmentChangeKind) =>
   kind === 'tutor' || kind === 'time' || kind === 'subject';
+
+/** Changes after which staff can keep the class's price or use the new usual one. */
+const mayApplyNewRate = (kind: EnrollmentChangeKind) =>
+  kind === 'tutor' || kind === 'subject' || kind === 'grade';
+
+/** Reads prices as if nothing were set for what the class pays its tutor. */
+function withoutClassPay(
+  reader: Tx['tutoringPricingSetting'],
+): Pick<Tx['tutoringPricingSetting'], 'findMany'> {
+  const findMany = async (args: Prisma.TutoringPricingSettingFindManyArgs) =>
+    (await reader.findMany(args)).filter((row) => row.kind !== 'classroom_rate');
+  return { findMany } as unknown as Pick<Tx['tutoringPricingSetting'], 'findMany'>;
+}
 
 interface PricingBasis {
   pricedAt: Date;
@@ -194,6 +211,38 @@ export class EnrollmentChangesService {
     };
   }
 
+  /**
+   * ADR-043 §5: records a student's new grade for one class, with or without its usual
+   * price. A retry with the same operation key records nothing more.
+   */
+  async recordGrade(
+    orgId: string,
+    enrollmentId: string,
+    staffId: string,
+    input: {
+      gradeId: string;
+      applyNewRate: boolean;
+      effectiveFrom: string;
+      reason: string;
+      operationKey: string;
+    },
+  ) {
+    await this.prisma.$transaction(
+      async (tx) => {
+        const replay = await tx.tutoringEnrollmentChange.findUnique({
+          where: { orgId_operationKey: { orgId, operationKey: input.operationKey } },
+          select: { id: true },
+        });
+        if (!replay)
+          await this.commit(tx, orgId, enrollmentId, { kind: 'grade', ...input }, '', {
+            kind: 'staff',
+            id: staffId,
+          });
+      },
+      { timeout: 120_000, maxWait: 10_000 },
+    );
+  }
+
   /** Plans, applies and records one change inside the caller's transaction. */
   private async commit(
     tx: Tx,
@@ -226,6 +275,8 @@ export class EnrollmentChangesService {
         conflicts: preview.conflicts,
       });
     await this.applySchedule(tx, accessToken, planned, input);
+    if (input.kind === 'tutor' && input.endClassPay)
+      await this.endClassPay(tx, planned.context, input.effectiveFrom);
     // The class is on one calendar: its students share the change made above.
     for (const classmate of classmates) {
       classmate.replacements = planned.replacements;
@@ -260,8 +311,9 @@ export class EnrollmentChangesService {
         tutorProfileId: input.kind === 'tutor' ? input.tutorProfileId : null,
         subjectId: input.kind === 'subject' ? input.subjectId : null,
         billingFamilyId: input.kind === 'billing_family' ? input.billingFamilyId : null,
-        applyNewRate:
-          (input.kind === 'tutor' || input.kind === 'subject') && !!input.applyNewRate,
+        applyNewRate: mayApplyNewRate(input.kind) && !!input.applyNewRate,
+        gradeId: input.kind === 'grade' ? input.gradeId! : null,
+        agreedHourlyMinor: preview.agreedHourlyMinor ?? null,
         newStartAt: input.kind === 'time' ? new Date(input.newStartAt!) : null,
         newEndAt: input.kind === 'time' ? new Date(input.newEndAt!) : null,
         resumeOn:
@@ -326,6 +378,7 @@ export class EnrollmentChangesService {
         subjectId: context.subjectId,
         billingFamilyId: context.familyId,
         currency: context.currency,
+        gradeId: context.gradeId,
       },
       afterValues: {
         changeId: change.id,
@@ -336,6 +389,8 @@ export class EnrollmentChangesService {
         subjectId: change.subjectId,
         billingFamilyId: change.billingFamilyId,
         applyNewRate: change.applyNewRate,
+        gradeId: change.gradeId,
+        agreedHourlyMinor: change.agreedHourlyMinor,
         releasedCreditMinor: preview.releasedCreditMinor,
         movedCredit: moved,
         slotReleasedOn: preview.slotReleasedOn,
@@ -346,7 +401,10 @@ export class EnrollmentChangesService {
     const families =
       input.kind === 'billing_family'
         ? [context.familyId, input.billingFamilyId!]
-        : [context.familyId];
+        : // Recording a grade without a new price changes nothing for the family.
+          input.kind === 'grade' && !change.applyNewRate
+          ? []
+          : [context.familyId];
     for (const familyId of families)
       await enqueueBillingNotice(tx, {
         orgId,
@@ -614,6 +672,8 @@ export class EnrollmentChangesService {
           subjectId: context.subjectId,
           billingFamilyId: context.familyId,
           currency: context.bookedCurrency,
+          gradeId: context.gradeId,
+          agreedHourlyMinor: context.agreedHourlyMinor,
         },
         changes,
         today,
@@ -707,6 +767,8 @@ export class EnrollmentChangesService {
         subjectId: context.subjectId,
         billingFamilyId: context.familyId,
         currency: context.bookedCurrency,
+        gradeId: context.gradeId,
+        agreedHourlyMinor: context.agreedHourlyMinor,
       },
       changes,
       input.effectiveFrom,
@@ -716,6 +778,7 @@ export class EnrollmentChangesService {
       subjectId: terms.subjectId,
       familyId: terms.billingFamilyId,
       currency: terms.currency,
+      gradeId: terms.gradeId,
     };
     const scheduleTimezone = await this.scheduleTimezone(db, context);
     const newStartLocalDate =
@@ -771,7 +834,8 @@ export class EnrollmentChangesService {
       !affected.length &&
       input.kind !== 'billing_family' &&
       input.kind !== 'billing_currency' &&
-      input.kind !== 'subject'
+      input.kind !== 'subject' &&
+      input.kind !== 'grade'
     )
       refusal = 'no_lessons_affected';
 
@@ -824,16 +888,32 @@ export class EnrollmentChangesService {
       if (conflicts.length) refusal = 'schedule_conflict';
     }
 
-    // Prices before and after, for tutor, subject and currency changes.
+    // Who teaches what to whom from the date, and what the family then agrees to pay.
+    const next = {
+      tutorProfileId:
+        input.kind === 'tutor' ? input.tutorProfileId! : terms.tutorProfileId,
+      subjectId: input.kind === 'subject' ? input.subjectId! : terms.subjectId,
+      gradeId: input.kind === 'grade' ? input.gradeId! : terms.gradeId,
+      currency: input.kind === 'billing_currency' ? input.currency! : terms.currency,
+    };
+    let agreedHourlyMinor: number | null = null;
+
+    // Prices before and after, for tutor, subject, grade and currency changes.
     const prices = new Map<number, { current: number | null; next: number | null }>();
-    if (
-      !refusal &&
-      (input.kind === 'tutor' ||
-        input.kind === 'subject' ||
-        input.kind === 'billing_currency')
-    ) {
+    if (!refusal && (mayApplyNewRate(input.kind) || input.kind === 'billing_currency')) {
       const basis = await this.pricingBasis(db, context);
+      // ADR-043 §6: without the amount set for this class, when that ends with the change.
+      const newPrices = input.endClassPay
+        ? withoutClassPay(db.tutoringPricingSetting)
+        : db.tutoringPricingSetting;
       try {
+        if (input.applyNewRate || input.kind === 'billing_currency')
+          agreedHourlyMinor = await this.newAgreedPrice(db, context, {
+            ...next,
+            baseMinutes: basis.baseMinutes,
+            lesson: affected[0],
+            effectiveFrom: input.effectiveFrom,
+          });
         for (const lesson of affected.slice(0, PREVIEW_WEEKS)) {
           const billingDate = localDateOf(lesson.startAt, tz);
           const minutes = Math.round(
@@ -845,7 +925,7 @@ export class EnrollmentChangesService {
             repriced: boolean,
             currency = context.currency,
           ) =>
-            priceEnrolledLesson(db.tutoringPricingSetting, {
+            priceEnrolledLesson(repriced ? newPrices : db.tutoringPricingSetting, {
               ...(await this.familyPricingAndPay(db, {
                 orgId,
                 currency,
@@ -855,6 +935,9 @@ export class EnrollmentChangesService {
               orgId,
               currency,
               subjectId,
+              // The new price isn't agreed until the change is made.
+              gradeId: repriced ? next.gradeId : terms.pricingGradeId,
+              agreedHourlyMinor: repriced ? null : terms.agreedHourlyMinor,
               tutorProfileId,
               classroomId: context.classroomId,
               // A rate staff applied earlier, or a currency change, already
@@ -887,13 +970,9 @@ export class EnrollmentChangesService {
           );
           const after =
             input.kind === 'billing_currency'
-              ? await price(terms.tutorProfileId, terms.subjectId, true, input.currency!)
+              ? await price(next.tutorProfileId, next.subjectId, true, next.currency)
               : input.applyNewRate
-                ? await price(
-                    input.kind === 'tutor' ? input.tutorProfileId! : terms.tutorProfileId,
-                    input.kind === 'subject' ? input.subjectId! : terms.subjectId,
-                    true,
-                  )
+                ? await price(next.tutorProfileId, next.subjectId, true)
                 : before;
           prices.set(lesson.occurrenceKey.getTime(), { current: before, next: after });
         }
@@ -950,6 +1029,10 @@ export class EnrollmentChangesService {
         ...(input.kind === 'billing_currency' && input.currency
           ? { newCurrency: input.currency }
           : {}),
+        ...(input.kind === 'tutor'
+          ? { classPay: await this.classPayOn(db, context, input.effectiveFrom) }
+          : {}),
+        ...(agreedHourlyMinor ? { agreedHourlyMinor } : {}),
         lessons,
         releasedCreditMinor,
         refundableCreditMinor,
@@ -960,6 +1043,82 @@ export class EnrollmentChangesService {
         history: db === this.prisma ? await this.history(orgId, enrollmentId) : [],
       },
     };
+  }
+
+  /** ADR-043 §5: the family's hourly price from a change that applies new rates. */
+  private async newAgreedPrice(
+    db: Tx | PrismaService,
+    context: ClassroomContext,
+    next: {
+      tutorProfileId: string;
+      subjectId: string;
+      gradeId: string | null;
+      currency: string;
+      baseMinutes?: number;
+      lesson?: { startAt: Date; endAt: Date };
+      effectiveFrom: string;
+    },
+  ) {
+    const lessonMinutes = next.lesson
+      ? Math.round((next.lesson.endAt.getTime() - next.lesson.startAt.getTime()) / 60_000)
+      : (next.baseMinutes ?? 60);
+    const usual = await readUsualPrice(db, {
+      orgId: context.orgId,
+      currency: next.currency,
+      subjectId: next.subjectId,
+      tutorProfileId: next.tutorProfileId,
+      gradeId: next.gradeId,
+      baseMinutes: next.baseMinutes ?? lessonMinutes,
+      lessonMinutes,
+      date: next.effectiveFrom,
+      now: this.now(),
+    });
+    return agreedHourlyOf(usual?.snapshot, { group: context.group });
+  }
+
+  /** What staff set for the class to pay its tutor on a date; null for their usual rate. */
+  private async classPayOn(
+    db: Tx | PrismaService,
+    context: ClassroomContext,
+    date: string,
+  ) {
+    const row = await db.tutoringPricingSetting.findFirst({
+      where: {
+        orgId: context.orgId,
+        kind: 'classroom_rate',
+        classroomId: context.classroomId,
+        effectiveFrom: { lte: new Date(`${date}T00:00:00.000Z`) },
+      },
+      orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }],
+      select: { amount: true, currency: true },
+    });
+    return row?.amount ? { amountMinor: row.amount, currency: row.currency } : null;
+  }
+
+  /** Ends every amount set for the class's tutor, for the class and for one student. */
+  private async endClassPay(tx: Tx, context: ClassroomContext, date: string) {
+    const effectiveFrom = new Date(`${date}T00:00:00.000Z`);
+    const rows = await tx.tutoringPricingSetting.findMany({
+      where: {
+        orgId: context.orgId,
+        kind: 'classroom_rate',
+        classroomId: context.classroomId,
+        amount: { gt: 0 },
+      },
+      distinct: ['currency', 'learnerProfileId'],
+      select: { currency: true, learnerProfileId: true },
+    });
+    if (rows.length)
+      await tx.tutoringPricingSetting.createMany({
+        data: rows.map((row) => ({
+          ...row,
+          orgId: context.orgId,
+          kind: 'classroom_rate',
+          classroomId: context.classroomId,
+          amount: 0,
+          effectiveFrom,
+        })),
+      });
   }
 
   /** ADR-035: a family currency reads academy settings, and pays a tutor in the academy's. */
@@ -1098,6 +1257,7 @@ export class EnrollmentChangesService {
         return;
       }
       case 'subject':
+      case 'grade':
       case 'billing_family':
       case 'billing_currency':
         return;

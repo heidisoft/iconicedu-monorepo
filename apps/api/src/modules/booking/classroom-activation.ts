@@ -9,6 +9,8 @@ export type ClassroomActivationIssue =
   /** More than one tutor: a lesson's pay goes to one. */
   | 'several_tutors'
   | 'no_learner'
+  /** ADR-043: the student's grade decides their price. */
+  | 'no_grade'
   | 'no_tutor'
   /** No family with a billing-permitted guardian for the learner. */
   | 'no_billing_family'
@@ -25,6 +27,7 @@ export type ClassroomActivationIssue =
 export interface ClassroomActivationFacts {
   /** The student being started; a group class is checked once for each (ADR-042 §4). */
   learnerProfileId: string | null;
+  gradeId: string | null;
   tutorProfileIds: string[];
   billingFamilyIds: string[];
   scheduleCount: number;
@@ -40,6 +43,7 @@ export function classroomActivationIssues(
   const issues: ClassroomActivationIssue[] = [];
   if (facts.tutorProfileIds.length > 1) issues.push('several_tutors');
   if (!facts.learnerProfileId) issues.push('no_learner');
+  else if (!facts.gradeId) issues.push('no_grade');
   if (!facts.tutorProfileIds.length) issues.push('no_tutor');
   if (facts.learnerProfileId) {
     if (!facts.billingFamilyIds.length) issues.push('no_billing_family');

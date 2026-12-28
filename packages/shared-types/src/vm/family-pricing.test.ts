@@ -11,7 +11,7 @@ describe('family pricing rules (ADR-035)', () => {
     const from = '2026-01-01';
     expect(
       familyPricingRuleOf({
-        kind: 'tutor_family_price',
+        kind: 'tutor_subject_family_price',
         amount: 2500,
         effectiveFrom: from,
       }),
@@ -33,22 +33,25 @@ describe('family pricing rules (ADR-035)', () => {
       }).method,
     ).toBe('plus_percent');
     expect(
-      familyPricingRuleOf({ kind: 'tutor_family_price', amount: 0, effectiveFrom: from })
-        .method,
+      familyPricingRuleOf({
+        kind: 'tutor_subject_family_price',
+        amount: 0,
+        effectiveFrom: from,
+      }).method,
     ).toBe('none');
   });
 
   it('takes the newer of a family price and a margin as the rule', () => {
     const versions = familyPricingVersions(
       [
-        { kind: 'tutor_family_price', amount: 3000, effectiveFrom: '2026-01-01' },
+        { kind: 'tutor_subject_family_price', amount: 3000, effectiveFrom: '2026-01-01' },
         {
-          kind: 'tutor_margin',
+          kind: 'tutor_subject_margin',
           amount: 2000,
           marginUnit: 'percentage',
           effectiveFrom: '2026-02-01',
         },
-        { kind: 'tutor_family_price', amount: 0, effectiveFrom: '2026-04-01' },
+        { kind: 'tutor_subject_family_price', amount: 0, effectiveFrom: '2026-04-01' },
       ],
       '2026-03-01',
     );
@@ -68,12 +71,12 @@ describe('family pricing rules (ADR-035)', () => {
     const versions = familyPricingVersions(
       [
         {
-          kind: 'tutor_margin',
+          kind: 'tutor_subject_margin',
           amount: 500,
           marginUnit: 'fixed',
           effectiveFrom: '2026-01-01',
         },
-        { kind: 'tutor_family_price', amount: 0, effectiveFrom: '2026-02-01' },
+        { kind: 'tutor_subject_family_price', amount: 0, effectiveFrom: '2026-02-01' },
       ],
       '2026-03-01',
     );

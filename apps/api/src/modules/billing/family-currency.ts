@@ -1,7 +1,11 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { currencyForCountry, currencyMinorDigits } from '@iconicedu/utils';
-import { defaultFamilyRoundingStepMinor } from '@iconicedu/shared-types';
+import {
+  defaultFamilyRoundingStepMinor,
+  unavailableCurrencyMessage,
+  type UnavailableFamilyCurrencyVM,
+} from '@iconicedu/shared-types';
 import { readAcademyFx, type FxLookup, type PayFx } from './tutor-pay-fx';
 
 /**
@@ -89,39 +93,62 @@ type ResolveDb = Pick<
   'familyBillingCurrency' | 'familyCurrencySetting' | '$queryRaw' | '$executeRaw'
 >;
 
+interface FamilyCurrencyState {
+  currency: string;
+  /** Not stored yet: write it once, so it stays put if staff change the currencies later. */
+  record: { kind: 'guardian' | 'country'; accountId: string } | null;
+  /** ADR-043 §3: what the family asked for and can't use yet. */
+  waitingFor: UnavailableFamilyCurrencyVM | null;
+}
+
+type StateInput = { orgId: string; familyId: string; academyCurrency: string };
+
 /**
- * A family's billing currency (ADR-035), in this order:
+ * A family's billing currency (ADR-035, ADR-043 §3), in this order:
  *
  * 1. its newest stored choice (a guardian's, staff's or an earlier default);
  * 2. the currency it first had a billing account or booking hold in, so a
  *    family that has paid or booked never moves on its own;
- * 3. for a family with neither, its first guardian's preferred currency, or
- *    else their country's currency, when the academy has enabled it and it
- *    isn't regional. It is recorded once, as a `guardian` row for a preferred
- *    currency (their own choice) or a `country` row, so it stays put if staff
- *    change the currencies later;
- * 4. the academy currency.
+ * 3. for a family that has done neither, its first guardian's preferred
+ *    currency. When the academy doesn't offer it, or it is regional and the
+ *    family has no matching card, the family waits: nothing is stored, and
+ *    booking is by class request until it can be used or another is chosen;
+ * 4. with no preference, their country's currency when the academy has
+ *    enabled it and it isn't regional;
+ * 5. the academy currency.
  */
-export async function resolveFamilyCurrency(
+async function readFamilyCurrencyState(
   db: ResolveDb,
-  input: { orgId: string; familyId: string; academyCurrency: string },
-) {
-  const stored = await storedFamilyCurrency(db, input.orgId, input.familyId);
-  if (stored) return stored;
-  const [first] = await db.$queryRaw<Array<{ currency: string }>>`
-    select currency from (
-      select account.currency, account.created_at
+  input: StateInput,
+): Promise<FamilyCurrencyState> {
+  const { orgId, familyId, academyCurrency } = input;
+  const settled = (currency: string) => ({ currency, record: null, waitingFor: null });
+  const stored = await storedFamilyCurrency(db, orgId, familyId);
+  if (stored) return settled(stored);
+  // An account opened only to save a card isn't a payment or a booking.
+  const history = await db.$queryRaw<Array<{ currency: string; used: boolean }>>`
+    select currency, used from (
+      select account.currency, account.created_at,
+             (exists (select 1 from public.billing_ledger_postings posting
+                       where posting.org_id = account.org_id
+                         and posting.billing_account_id = account.id)
+              or exists (select 1 from public.billing_documents document
+                          where document.org_id = account.org_id
+                            and document.billing_account_id = account.id)
+              or exists (select 1 from public.family_payments payment
+                          where payment.org_id = account.org_id
+                            and payment.billing_account_id = account.id)) as used
         from public.family_billing_accounts account
-       where account.org_id = ${input.orgId}::uuid and account.family_id = ${input.familyId}::uuid
+       where account.org_id = ${orgId}::uuid and account.family_id = ${familyId}::uuid
       union all
-      select hold.currency, hold.created_at
+      select hold.currency, hold.created_at, true
         from public.booking_holds hold
-       where hold.org_id = ${input.orgId}::uuid and hold.billing_family_id = ${input.familyId}::uuid
+       where hold.org_id = ${orgId}::uuid and hold.billing_family_id = ${familyId}::uuid
     ) history
     order by created_at
-    limit 1
   `;
-  if (first) return first.currency;
+  const first = history[0]?.currency;
+  if (first && history.some((row) => row.used)) return settled(first);
   const [guardian] = await db.$queryRaw<
     Array<{
       accountId: string;
@@ -136,41 +163,93 @@ export async function resolveFamilyCurrency(
       join public.profiles profile on profile.org_id = link.org_id
        and profile.account_id = link.guardian_account_id
        and profile.kind = 'guardian' and profile.deleted_at is null
-     where link.org_id = ${input.orgId}::uuid and link.family_id = ${input.familyId}::uuid
+     where link.org_id = ${orgId}::uuid and link.family_id = ${familyId}::uuid
        and link.deleted_at is null and link.child_account_id <> link.guardian_account_id
        and (profile.preferred_currency is not null or profile.country_code is not null)
      order by link.created_at, link.id
      limit 1
   `;
-  if (!guardian) return input.academyCurrency;
-  const settings = await readFamilyCurrencySettings(
-    db,
-    input.orgId,
-    input.academyCurrency,
-  );
-  // A self-declared currency or country never unlocks regional prices: those
-  // need a card. An academy-currency preference needs no row.
-  const usable = (currency: string | null | undefined) => {
-    const setting = currency ? settings.get(currency) : undefined;
-    return setting?.enabled && !setting.regional ? currency! : null;
-  };
-  const preferred = usable(guardian.preferredCurrency?.toUpperCase());
-  const defaultCurrency = preferred ?? usable(currencyForCountry(guardian.countryCode));
-  if (!defaultCurrency || defaultCurrency === input.academyCurrency)
-    return input.academyCurrency;
+  if (!guardian) return settled(first ?? academyCurrency);
+  const settings = await readFamilyCurrencySettings(db, orgId, academyCurrency);
+  const { accountId } = guardian;
+  const preferred = guardian.preferredCurrency?.toUpperCase();
+  const unavailable = preferred ? unavailableCurrencyOf(settings, preferred) : null;
+  if (preferred && unavailable) {
+    // A self-declared currency never unlocks regional prices: those need a card.
+    if (
+      unavailable.regional &&
+      cardMatchesCurrency(await familyCardCountries(db, orgId, familyId), preferred)
+    )
+      return {
+        currency: preferred,
+        record: { kind: 'guardian', accountId },
+        waitingFor: null,
+      };
+    return { ...settled(first ?? academyCurrency), waitingFor: unavailable };
+  }
+  if (first) return settled(first);
+  const country = currencyForCountry(guardian.countryCode);
+  const currency =
+    preferred ??
+    (country && !unavailableCurrencyOf(settings, country) ? country : academyCurrency);
+  // The academy currency needs no row.
+  return currency === academyCurrency
+    ? settled(academyCurrency)
+    : {
+        currency,
+        record: { kind: preferred ? 'guardian' : 'country', accountId },
+        waitingFor: null,
+      };
+}
+
+/** Why families can't pay in a currency without staff or a card; null when they can. */
+export function unavailableCurrencyOf(
+  settings: ReadonlyMap<string, FamilyCurrencySettingState>,
+  currency: string,
+): UnavailableFamilyCurrencyVM | null {
+  const setting = settings.get(currency);
+  if (setting?.enabled && !setting.regional) return null;
+  return { currency, regional: Boolean(setting?.enabled) };
+}
+
+/** `readFamilyCurrencyState`'s currency, stored the first time it is worked out. */
+export async function resolveFamilyCurrency(db: ResolveDb, input: StateInput) {
+  const { currency, record } = await readFamilyCurrencyState(db, input);
+  if (!record) return currency;
   // Recorded once; a concurrent first read finds the other's row.
   await db.$executeRaw`
     insert into public.family_billing_currencies
       (org_id, family_id, currency, changed_by_kind, created_by_account_id)
-    select ${input.orgId}::uuid, ${input.familyId}::uuid, ${defaultCurrency},
-           ${preferred ? 'guardian' : 'country'}, ${guardian.accountId}::uuid
+    select ${input.orgId}::uuid, ${input.familyId}::uuid, ${currency},
+           ${record.kind}, ${record.accountId}::uuid
      where not exists (
        select 1 from public.family_billing_currencies existing
         where existing.org_id = ${input.orgId}::uuid
           and existing.family_id = ${input.familyId}::uuid
      )
   `;
-  return (await storedFamilyCurrency(db, input.orgId, input.familyId)) ?? defaultCurrency;
+  return (await storedFamilyCurrency(db, input.orgId, input.familyId)) ?? currency;
+}
+
+/** ADR-043 §3: the currency a family waits for, or null when it can book. */
+export async function familyWaitingFor(db: ResolveDb, input: StateInput) {
+  return (await readFamilyCurrencyState(db, input)).waitingFor;
+}
+
+/** Refuses to price or book for a family that waits for its currency. */
+export async function assertFamilyCurrencyAvailable(
+  db: ResolveDb,
+  input: StateInput & { forStaff: boolean },
+) {
+  const waiting = await familyWaitingFor(db, input);
+  if (!waiting) return;
+  throw new ConflictException({
+    code: 'family_currency_unavailable',
+    currency: waiting.currency,
+    message: input.forStaff
+      ? `This family asked to pay in ${waiting.currency}, which ${waiting.regional ? 'needs a matching card' : 'the academy doesn’t offer'}. Choose their billing currency first, or offer ${waiting.currency} under Settings → Payments.`
+      : unavailableCurrencyMessage(waiting),
+  });
 }
 
 /**

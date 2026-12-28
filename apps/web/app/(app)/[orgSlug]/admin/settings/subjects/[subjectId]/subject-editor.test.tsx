@@ -5,15 +5,17 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type {
   BillingSettingsOverviewVM,
   OrgPermissionKey,
+  PriceTableVM,
 } from '@iconicedu/shared-types';
 import { AdminMenuProvider } from '@iconicedu/web/components/admin/admin-area-menu';
 import { SubjectCatalogSettingsDashboard } from '../subject-catalog-settings-dashboard';
 import { SubjectEditor } from './subject-editor';
 
-const { get, post, push, subjects } = vi.hoisted(() => ({
+const { get, post, push, priceTable, subjects } = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   push: vi.fn(),
+  priceTable: vi.fn(),
   subjects: { get: vi.fn(), post: vi.fn(), patch: vi.fn() },
 }));
 // Subject catalog calls go to their own mocks so the billing assertions
@@ -22,7 +24,11 @@ const SUBJECTS = '/admin/settings/subjects';
 vi.mock('@iconicedu/web/lib/api/http-client', () => ({
   createApiClient: () => ({
     get: (path: string, query?: unknown) =>
-      path === SUBJECTS ? subjects.get(path, query) : get(path, query),
+      path === SUBJECTS
+        ? subjects.get(path, query)
+        : path.endsWith('/price-table')
+          ? priceTable(path, query)
+          : get(path, query),
     post: (path: string, body?: unknown) =>
       path === SUBJECTS ? subjects.post(path, body) : post(path, body),
     patch: (path: string, body?: unknown) => subjects.patch(path, body),
@@ -90,6 +96,31 @@ const overview: BillingSettingsOverviewVM = {
   receiptDefaults: null,
 };
 
+const table: PriceTableVM = {
+  asOf: '2026-12-14',
+  payCurrency: 'AUD',
+  academyCurrency: 'AUD',
+  familyCurrency: 'AUD',
+  familyCurrencies: ['AUD'],
+  showsFamilyPrices: true,
+  gradeIds: [],
+  subjects: [
+    {
+      subjectId: 'maths',
+      subject: 'Maths',
+      range: null,
+      rows: [
+        {
+          gradeId: null,
+          tutorPay: { current: null, upcoming: null },
+          tutorHourly: null,
+          familyPricing: { current: null, upcoming: null },
+          hourlyPrice: null,
+        },
+      ],
+    },
+  ],
+};
 let items = [maths];
 const sent = (method: 'POST' | 'PATCH') =>
   (method === 'POST' ? subjects.post : subjects.patch).mock.calls
@@ -99,6 +130,7 @@ const sent = (method: 'POST' | 'PATCH') =>
 beforeEach(() => {
   items = [maths];
   push.mockReset();
+  priceTable.mockReset().mockResolvedValue(table);
   get.mockReset().mockResolvedValue(overview);
   post.mockReset().mockResolvedValue({ id: 'new' });
   subjects.get.mockReset().mockImplementation(async () => ({ items }));
@@ -160,152 +192,69 @@ it('shows inherited settings as inherited, and does not copy them into a new one
   const user = userEvent.setup();
   renderIn(editor);
   expect(
-    await screen.findByText('Uses the academy rule: Tutor rate + AUD 12.00 a lesson.'),
+    await screen.findByText('Uses the academy range: A$30.00 to A$90.00 an hour.'),
   ).toBeVisible();
-  expect(screen.getByText('Uses the academy range: AUD 30.00 to 90.00.')).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Set range' }));
   const form = within(screen.getByRole('form', { name: 'Set range' }));
-  expect(form.getByLabelText(/Minimum/)).toHaveValue(null);
+  expect(form.getByLabelText(/Minimum/)).toHaveValue('');
+  await user.selectOptions(form.getByLabelText('Currency'), 'LKR');
+  await user.type(form.getByLabelText(/Minimum/), '1000');
+  await user.type(form.getByLabelText(/Maximum/), '4000');
+  await user.type(form.getByLabelText(/Reason for the change/), 'Sri Lanka');
+  await user.click(form.getByRole('button', { name: 'Publish range' }));
+  expect(post).toHaveBeenCalledExactlyOnceWith(
+    '/billing/org-a/pricing/rate-bounds',
+    expect.objectContaining({
+      subjectId: 'maths',
+      currency: 'LKR',
+      minimum: 100000,
+      maximum: 400000,
+    }),
+  );
 });
 
-it('publishes the default rate for this subject only', async () => {
+it('saves this subject’s default prices by grade (ADR-043)', async () => {
   const user = userEvent.setup();
+  post.mockResolvedValue({ saved: 1, classes: [] });
   renderIn(editor);
-  await user.click(await screen.findByRole('button', { name: 'Set rate' }));
-  const form = within(screen.getByRole('form', { name: 'Set rate' }));
-  await user.type(form.getByLabelText(/^Rate/), '45.50');
-  await user.type(form.getByLabelText(/Reason for the change/), 'Launch');
-  await user.click(form.getByRole('button', { name: 'Publish rate' }));
-  expect(post).toHaveBeenCalledExactlyOnceWith('/billing/org-a/pricing/defaults', {
-    effectiveFrom: '2026-12-14',
-    reason: 'Launch',
-    currency: 'AUD',
-    kind: 'subject_rate',
-    subjectId: 'maths',
-    amount: 4550,
-  });
-});
-
-it('publishes a fixed rate per hour for this subject (ADR-035)', async () => {
-  const user = userEvent.setup();
-  renderIn(editor);
-  await user.click(await screen.findByRole('button', { name: 'Set its own rule' }));
-  const form = within(screen.getByRole('form', { name: 'Set its own rule' }));
-  await user.selectOptions(form.getByLabelText('Families pay'), 'fixed_rate');
-  await user.clear(form.getByLabelText('Amount'));
-  await user.type(form.getByLabelText('Amount'), '15');
-  await user.type(form.getByLabelText(/Reason for the change/), 'Sri Lanka tutors');
-  await user.click(form.getByRole('button', { name: 'Publish rule' }));
-  expect(post).toHaveBeenCalledExactlyOnceWith('/billing/org-a/pricing/family-pricing', {
-    effectiveFrom: '2026-12-14',
-    reason: 'Sri Lanka tutors',
-    currency: 'AUD',
-    subjectId: 'maths',
-    method: 'fixed_rate',
-    amount: 1500,
-  });
-});
-
-it('sets this subject’s rule in an enabled family currency (ADR-035 phase 3b)', async () => {
-  const user = userEvent.setup();
-  const family = (currency: string, enabled: boolean) => ({
-    currency,
-    academy: currency === 'AUD',
-    enabled,
-    roundingStepMinor: 100,
-    roundingStepIsDefault: true,
-    regional: false,
-    familyCount: 0,
-  });
-  get.mockResolvedValue({
-    ...overview,
-    familyCurrencies: {
-      academyCurrency: 'AUD',
-      currencies: [family('AUD', true), family('LKR', true)],
-      review: [],
-    },
-  });
-  renderIn(editor);
-  await user.selectOptions(await screen.findByLabelText('Pricing currency'), 'LKR');
-  expect(
-    screen.getByText(
-      /No LKR rule for this subject yet\. Families billed in LKR pay the AUD rule/,
+  await user.click(await screen.findByRole('button', { name: 'Edit prices' }));
+  const form = within(await screen.findByRole('form', { name: 'Edit prices' }));
+  await user.type(form.getByLabelText('Tutor is paid (AUD)'), '45.50');
+  await user.type(form.getByLabelText('Family pays (AUD)'), '60');
+  await user.type(form.getByLabelText(/^Reason/), 'Launch');
+  await user.click(form.getByRole('button', { name: 'Save prices' }));
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      '/billing/org-a/pricing/subjects/maths/price-table',
+      expect.objectContaining({
+        payCurrency: 'AUD',
+        reason: 'Launch',
+        rows: [
+          {
+            subjectId: 'maths',
+            gradeIds: null,
+            tutorPayMinor: 4550,
+            familyPricing: { method: 'fixed_rate', amount: 6000 },
+          },
+        ],
+      }),
     ),
-  ).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Set its own rule' }));
-  const form = within(screen.getByRole('form', { name: 'Set its own rule' }));
-  await user.selectOptions(form.getByLabelText('Families pay'), 'fixed_rate');
-  await user.type(form.getByLabelText('Amount'), '5000');
-  await user.type(form.getByLabelText(/Reason for the change/), 'Sri Lanka families');
-  await user.click(form.getByRole('button', { name: 'Publish rule' }));
-  expect(post).toHaveBeenCalledExactlyOnceWith(
-    '/billing/org-a/pricing/family-pricing',
-    expect.objectContaining({ currency: 'LKR', subjectId: 'maths', amount: 500000 }),
   );
-});
-
-it('publishes the tutor’s rate plus a percentage for this subject', async () => {
-  const user = userEvent.setup();
-  renderIn(editor);
-  await user.click(await screen.findByRole('button', { name: 'Set its own rule' }));
-  const form = within(screen.getByRole('form', { name: 'Set its own rule' }));
-  await user.selectOptions(form.getByLabelText('Families pay'), 'plus_percent');
-  await user.clear(form.getByLabelText('Amount'));
-  await user.type(form.getByLabelText('Amount'), '20');
-  await user.type(form.getByLabelText(/Reason for the change/), 'Standard split');
-  await user.click(form.getByRole('button', { name: 'Publish rule' }));
-  expect(post).toHaveBeenCalledExactlyOnceWith(
-    '/billing/org-a/pricing/family-pricing',
-    expect.objectContaining({ method: 'plus_percent', amount: 2000, subjectId: 'maths' }),
-  );
-});
-
-it('shows the subject’s rule: the newer of a fixed rate and a margin', async () => {
-  get.mockResolvedValue({
-    ...overview,
-    pricingDefaults: [
-      ...overview.pricingDefaults,
-      {
-        ...row,
-        id: 'old-margin',
-        kind: 'subject_margin',
-        subjectId: 'maths',
-        amount: 1000,
-        marginUnit: 'fixed',
-        effectiveFrom: '2026-11-01',
-      },
-      {
-        ...row,
-        id: 'price',
-        kind: 'subject_family_price',
-        subjectId: 'maths',
-        amount: 1500,
-        marginUnit: null,
-      },
-    ],
-  });
-  const user = userEvent.setup();
-  renderIn(editor);
-  expect(await screen.findByText('AUD 15.00 an hour')).toBeVisible();
-  expect(screen.getByText('Tutor rate + AUD 10.00 a lesson')).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Change rule' }));
-  const form = within(screen.getByRole('form', { name: 'Change rule' }));
-  expect(form.getByLabelText('Families pay')).toHaveValue('fixed_rate');
-  expect(form.getByLabelText('Amount')).toHaveValue(15);
 });
 
 it('shows only the details to people without billing settings access', async () => {
   renderIn(editor, ['settings.subjects', 'billing.view']);
   expect(await screen.findByRole('form', { name: 'Subject details' })).toBeVisible();
-  expect(screen.queryByText('Default tutor rate')).not.toBeInTheDocument();
+  expect(screen.queryByText('Default prices')).not.toBeInTheDocument();
   expect(get).not.toHaveBeenCalled();
 });
 
 it('keeps a hidden subject’s prices read-only', async () => {
   items = [{ ...maths, isActive: false }];
   renderIn(editor);
-  expect(await screen.findByText('Default tutor rate')).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Set rate' })).not.toBeInTheDocument();
+  expect(await screen.findByText('Tutor rate range')).toBeVisible();
+  expect(screen.queryByText('Default prices')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Set range' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Restore' })).toBeVisible();
 });
 

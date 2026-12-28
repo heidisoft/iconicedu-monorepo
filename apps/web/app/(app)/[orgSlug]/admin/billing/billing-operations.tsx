@@ -14,6 +14,7 @@ import { resolveBillingSection, type BillingOperationSection } from './billing-s
 import { ActivationPanel } from './activation-panel';
 import { DocumentsPanel } from './documents-panel';
 import { EnrollmentToolsPanel } from './enrollment-tools-panel';
+import { GradeChangesPanel } from './grade-changes-panel';
 import { LegacyPaymentsPanel } from './legacy-payments-panel';
 import { RefundsPanel } from './refunds-panel';
 import { ReviewPanel } from './review-panel';
@@ -51,6 +52,7 @@ const OPERATION_PANELS = {
   payouts: PayoutsPanel,
   reports: ReportsPanel,
   activation: ActivationPanel,
+  'grade-changes': GradeChangesPanel,
   tools: EnrollmentToolsPanel,
 } satisfies Partial<Record<BillingOperationSection, unknown>>;
 

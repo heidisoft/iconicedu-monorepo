@@ -79,6 +79,7 @@ export type ClassroomActivationIssue =
   | 'no_schedule'
   | 'subject_not_in_catalog'
   | 'not_offered'
+  | 'no_grade'
   | 'no_rate';
 
 /** What staff read for each issue: in the activation list and when activating is refused. */
@@ -91,6 +92,7 @@ export const ACTIVATION_ISSUE_LABELS: Record<ClassroomActivationIssue, string> =
   no_schedule: 'No schedule',
   subject_not_in_catalog: 'Subject not in the catalog',
   not_offered: 'Subject not offered for booking',
+  no_grade: 'Add the student’s grade in their profile first',
   no_rate: 'No rate in effect',
 };
 

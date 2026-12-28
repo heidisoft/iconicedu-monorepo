@@ -1429,12 +1429,12 @@ INSERT INTO public.tutoring_pricing_settings (id, org_id, subject_id, tutor_prof
   -- Families pay $15 an hour for Math with Denise, whatever the exchange rate.
   ('b4000000-0000-0000-0000-000000000013', '6d121c93-6deb-4130-8fb0-fb449999d21b', '391c8024-5fd4-41ce-afd2-8b2cd90cf22e', '20153b53-c8b9-4558-8472-146bedb9f76b',
    'tutor_subject_family_price', 'USD', '2026-01-01', 1500, NULL, NULL, '2026-01-01'),
-  -- Barbara: $45 an hour for English, and a 20% margin on all her subjects.
+  -- Barbara: $45 an hour for English, and a 20% margin on it.
   ('b4000000-0000-0000-0000-000000000014', '6d121c93-6deb-4130-8fb0-fb449999d21b', '3d320137-d9a4-4242-b007-250508d6253c', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b',
    'tutor_rate', 'USD', '2026-01-01', 4500, NULL, '2026-01-01', '2026-01-01'),
-  ('b4000000-0000-0000-0000-000000000015', '6d121c93-6deb-4130-8fb0-fb449999d21b', NULL, 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b',
-   'tutor_margin', 'USD', '2026-01-01', 2000, 'percentage', NULL, '2026-01-01'),
-  -- Families pay $50 an hour for Study Skills with Barbara, ahead of her margin.
+  ('b4000000-0000-0000-0000-000000000015', '6d121c93-6deb-4130-8fb0-fb449999d21b', '3d320137-d9a4-4242-b007-250508d6253c', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b',
+   'tutor_subject_margin', 'USD', '2026-01-01', 2000, 'percentage', NULL, '2026-01-01'),
+  -- Families pay $50 an hour for Study Skills with Barbara.
   ('b4000000-0000-0000-0000-000000000016', '6d121c93-6deb-4130-8fb0-fb449999d21b', '59423a61-6742-4783-b349-3eba6c5e976c', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b',
    'tutor_subject_family_price', 'USD', '2026-01-01', 5000, NULL, NULL, '2026-01-01')
 ON CONFLICT DO NOTHING;

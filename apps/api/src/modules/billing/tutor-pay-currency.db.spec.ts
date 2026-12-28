@@ -13,6 +13,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { BillingPricingService } from './billing-pricing.service';
+import { PriceTableService } from './price-table.service';
 import { ensureBillingAccount } from './credit-ledger.repository';
 import { LessonChargesService } from './lesson-charges.service';
 import { TutorEarningsService } from './tutor-earnings.service';
@@ -28,10 +29,10 @@ const { requireBillingStaff } = jest.requireMock('./require-billing-staff') as {
   requireBillingStaff: jest.Mock;
 };
 
-// Staff who set prices (ADR-040 §3): who gets family prices is tested live.
-beforeEach(() => {
-  jest.spyOn(BillingPricingService.prototype, 'seesFamilyPrices').mockResolvedValue(true);
-});
+jest.mock('./staff-profile', () => ({
+  hasStaffProfile: async () => true,
+  seesFamilyPrices: async () => true,
+}));
 
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
 const describeDb = databaseUrl ? describe : describe.skip;
@@ -61,6 +62,7 @@ describeDb('tutors paid in their own currency (database)', () => {
       services: {
         charges: LessonChargesService;
         pricing: BillingPricingService;
+        table: PriceTableService;
         earnings: TutorEarningsService;
       },
       tx: Prisma.TransactionClient,
@@ -91,7 +93,12 @@ describeDb('tutors paid in their own currency (database)', () => {
             )
             .mockResolvedValue(ids.tutor);
           await run(
-            { charges, pricing: new BillingPricingService(scoped), earnings },
+            {
+              charges,
+              pricing: new BillingPricingService(scoped),
+              table: new PriceTableService(scoped),
+              earnings,
+            },
             tx,
             ids,
           );
@@ -266,7 +273,7 @@ describeDb('tutors paid in their own currency (database)', () => {
     inRollback(async (_services, tx, ids) => {
       // LKR 2,000 at today's 320 is $6.25; with the $5 margin $11.25, so $12.
       expect(
-        await quoteFor(tx, ids, (kind) => kind !== 'tutor_family_price'),
+        await quoteFor(tx, ids, (kind) => kind !== 'tutor_subject_family_price'),
       ).toMatchObject({
         marginSource: 'organization',
         tutorPayLocalMinor: 200_000,
@@ -278,51 +285,45 @@ describeDb('tutors paid in their own currency (database)', () => {
     }));
 
   it('lets staff give the tutor their own margin, newer than their family price (ADR-027)', () =>
-    inRollback(async ({ pricing }, _tx, ids) => {
-      await pricing.publishTutorFamilyPricing('staff-auth', ids.org, ids.tutor, {
-        currency: 'USD',
-        method: 'plus_percent',
-        amount: 1000,
-        effectiveFrom: '2038-01-01',
-        reason: 'Standard 10% for this tutor',
-      });
+    inRollback(async ({ table }, tx, ids) => {
+      const save = (
+        familyPricing: { method: 'plus_percent' | 'none'; amount: number },
+        effectiveFrom: string,
+        reason: string,
+      ) =>
+        table.saveForTutor('staff-auth', ids.org, ids.tutor, {
+          payCurrency: 'LKR',
+          familyCurrency: 'USD',
+          rows: [{ subjectId: ids.subject, gradeIds: null, familyPricing }],
+          effectiveFrom,
+          reason,
+        });
+      await save(
+        { method: 'plus_percent', amount: 1000 },
+        '2038-01-01',
+        'Standard 10% for this tutor',
+      );
       // 10% of $6.25 is $0.63, so $6.88, rounded up to $7.00.
-      expect(await quoteFor(_tx, ids)).toMatchObject({
-        marginSource: 'tutor_margin',
+      expect(await quoteFor(tx, ids)).toMatchObject({
+        marginSource: 'tutor_subject_margin',
         tutorPayMinor: 625,
         marginMinor: 75,
         familySubtotalMinor: 700,
       });
-      const rates = await pricing.listTutorRates(
-        'staff-auth',
-        ids.org,
-        ids.tutor,
-        undefined,
-        '2038-01-05',
-      );
-      expect(rates.familyPricing).toEqual({
-        current: { method: 'plus_percent', amount: 1000, effectiveFrom: '2038-01-01' },
-        upcoming: null,
+      const view = await table.readForTutor('staff-auth', ids.org, ids.tutor, {
+        asOf: '2038-01-05',
       });
-      expect(rates.subjects[0]).toMatchObject({
-        familyPricing: { current: null, upcoming: null },
-        hourlyPrice: { familyMinor: 700, source: 'tutor_margin' },
+      expect(view.subjects[0]!.rows[0]).toMatchObject({
+        familyPricing: {
+          current: { method: 'plus_percent', amount: 1000, effectiveFrom: '2038-01-01' },
+          upcoming: null,
+        },
+        hourlyPrice: { familyMinor: 700, source: 'tutor_subject_margin' },
       });
-      expect(
-        await billingAudit(_tx).findFirst({
-          where: { orgId: ids.org, action: 'tutor_margin_published' },
-        }),
-      ).toMatchObject({ reason: 'Standard 10% for this tutor' });
 
       // "None": a newer family price of 0 sends the tutor back to the academy margin.
-      await pricing.publishTutorFamilyPricing('staff-auth', ids.org, ids.tutor, {
-        currency: 'USD',
-        method: 'none',
-        amount: 0,
-        effectiveFrom: '2038-01-02',
-        reason: 'Back to academy pricing',
-      });
-      expect(await quoteFor(_tx, ids)).toMatchObject({
+      await save({ method: 'none', amount: 0 }, '2038-01-02', 'Back to academy pricing');
+      expect(await quoteFor(tx, ids)).toMatchObject({
         marginSource: 'organization',
         familySubtotalMinor: 1200,
       });
@@ -350,7 +351,7 @@ describeDb('tutors paid in their own currency (database)', () => {
           {
             findMany: async (args) =>
               (await tx.tutoringPricingSetting.findMany(args)).filter(
-                (row) => withFamilyPrice || row.kind !== 'tutor_family_price',
+                (row) => withFamilyPrice || row.kind !== 'tutor_subject_family_price',
               ),
           },
           {
@@ -379,25 +380,14 @@ describeDb('tutors paid in their own currency (database)', () => {
     }));
 
   it('shows staff the LKR rates, the USD family price and the estimated hourly split', () =>
-    inRollback(async ({ pricing }, tx, ids) => {
-      // One family agreed $14 for this classroom, rising to $16 in March.
-      await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, classroom_id, kind, currency, effective_from, amount)
-        values (${ids.org}::uuid, ${ids.classroom}::uuid, 'classroom_family_price', 'USD', '2037-12-01', 1400),
-               (${ids.org}::uuid, ${ids.classroom}::uuid, 'classroom_family_price', 'USD', '2038-03-01', 1600)`;
-      const rates = await pricing.listTutorRates(
-        'staff-auth',
-        ids.org,
-        ids.tutor,
-        undefined,
-        '2038-01-05',
-      );
-      expect(rates).toMatchObject({
-        currency: 'LKR',
-        billingCurrency: 'USD',
-        familyPricing: { current: { method: 'fixed_rate', amount: 1500 } },
+    inRollback(async ({ table }, _tx, ids) => {
+      const view = await table.readForTutor('staff-auth', ids.org, ids.tutor, {
+        asOf: '2038-01-05',
       });
-      expect(rates.subjects[0]).toMatchObject({
-        currentRate: { amountMinor: 200_000 },
+      expect(view).toMatchObject({ payCurrency: 'LKR', academyCurrency: 'USD' });
+      expect(view.subjects[0]!.rows[0]).toMatchObject({
+        tutorPay: { current: { amountMinor: 200_000 } },
+        familyPricing: { current: { method: 'fixed_rate', amount: 1500 } },
         hourlyPrice: {
           familyMinor: 1500,
           tutorPayMinor: 625,
@@ -408,15 +398,6 @@ describeDb('tutors paid in their own currency (database)', () => {
           rateEstimated: true,
         },
       });
-      expect(rates.classrooms).toEqual([
-        expect.objectContaining({
-          classroomId: ids.classroom,
-          familyPrice: {
-            current: { amountMinor: 1400, effectiveFrom: '2037-12-01' },
-            upcoming: { amountMinor: 1600, effectiveFrom: '2038-03-01' },
-          },
-        }),
-      ]);
     }));
 
   it('shows the tutor LKR earnings, and staff the USD equivalent in the report and payroll', () =>
@@ -748,8 +729,8 @@ async function seed(tx: Prisma.TransactionClient) {
   await tx.$executeRaw`insert into public.tutoring_pricing_settings
       (org_id, subject_id, tutor_profile_id, kind, currency, effective_from, amount, approved_at)
     values (${ids.org}::uuid, ${ids.subject}::uuid, ${ids.tutor}::uuid, 'tutor_rate', 'LKR', '2037-12-01', 200000, now())`;
-  await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, tutor_profile_id, kind, currency, effective_from, amount)
-    values (${ids.org}::uuid, ${ids.tutor}::uuid, 'tutor_family_price', 'USD', '2037-12-01', 1500)`;
+  await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, tutor_profile_id, subject_id, kind, currency, effective_from, amount)
+    values (${ids.org}::uuid, ${ids.tutor}::uuid, ${ids.subject}::uuid, 'tutor_subject_family_price', 'USD', '2037-12-01', 1500)`;
   await tx.$executeRaw`insert into public.tutor_pay_currencies (org_id, tutor_profile_id, currency, effective_month, reason, created_by_account_id)
     values (${ids.org}::uuid, ${ids.tutor}::uuid, 'LKR', '2038-01-01', 'Paid in Sri Lanka', ${ids.staff}::uuid)`;
   // Today's cached feed: 320 LKR per USD.

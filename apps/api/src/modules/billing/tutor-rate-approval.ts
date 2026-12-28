@@ -7,7 +7,11 @@ import {
   notifyClassroomRateChange,
   readClassroomRateChange,
 } from './classroom-rate-change';
-import { assertTutorRateWithinBounds, readClassroomSubjectId } from './tutor-rate-bounds';
+import {
+  assertTutorRateWithinBounds,
+  readClassroomSubjectId,
+  readSubjectBaseMinutes,
+} from './tutor-rate-bounds';
 import { notifyTutorRateDecided } from './tutor-rate-notices';
 import { parsePricingDate } from './tutoring-pricing-reader';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
@@ -91,12 +95,19 @@ export async function approveTutorRateWithAudit(
     const effectiveFrom = moved.effectiveFrom
       ? parsePricingDate(moved.effectiveFrom)
       : pending.effectiveFrom;
+    const subjectId = classroomId
+      ? await readClassroomSubjectId(tx, input.orgId, classroomId)
+      : rate.subjectId;
     await assertTutorRateWithinBounds(tx.tutoringRateBound, {
       ...rate,
-      subjectId: classroomId
-        ? await readClassroomSubjectId(tx, input.orgId, classroomId)
-        : rate.subjectId,
+      subjectId,
       effectiveFrom,
+      baseMinutes: await readSubjectBaseMinutes(
+        tx,
+        input.orgId,
+        subjectId,
+        effectiveFrom,
+      ),
     });
     const outcome = await approvePendingTutorRate(tx.tutoringPricingSetting, {
       orgId: input.orgId,

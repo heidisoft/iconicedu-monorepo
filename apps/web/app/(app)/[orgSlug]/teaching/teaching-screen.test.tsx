@@ -9,7 +9,12 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyLessonTallyCounts, type TutorCalendarVM } from '@iconicedu/shared-types';
+import {
+  emptyLessonTallyCounts,
+  type PriceTableVM,
+  type TutorCalendarVM,
+  type TutorPayRequestVM,
+} from '@iconicedu/shared-types';
 
 import {
   AvailabilityPanel,
@@ -173,80 +178,113 @@ describe('AwayTimesPanel', () => {
 });
 
 describe('RatesPanel', () => {
-  const rateBounds = {
-    effectiveFrom: '2026-01-01',
-    minimumMinor: 3000,
-    maximumMinor: 6000,
-    allowTutorSubmission: true,
-    requireStaffApproval: true,
-  };
-  const pricing = {
-    currency: 'USD',
-    asOf: '2026-12-07',
-    bounds: null,
+  const table: PriceTableVM = {
+    asOf: '2026-12-28',
+    payCurrency: 'USD',
+    academyCurrency: 'USD',
+    familyCurrency: 'USD',
+    familyCurrencies: [],
+    showsFamilyPrices: false,
+    gradeIds: ['grade_6'],
     subjects: [
       {
         subjectId: 'math',
         subject: 'Math',
-        defaultRate: { amountMinor: 4000, effectiveFrom: '2026-01-01' },
-        currentRate: null,
-        upcomingRate: null,
-        pendingRate: { amountMinor: 4500, effectiveFrom: '2027-01-01' },
-        rateBounds,
+        range: { minimumMinor: 3000, maximumMinor: 6000 },
+        rows: [
+          {
+            gradeId: null,
+            tutorPay: {
+              current: { amountMinor: 4000, effectiveFrom: '2026-01-01' },
+              upcoming: null,
+            },
+            tutorHourly: { amountMinor: 4000, source: 'tutor' },
+          },
+        ],
       },
     ],
   };
-
-  it('shows the pending rate and keeps a new rate within the academy bounds', async () => {
-    const api = fakeApi({
-      rates: vi.fn().mockResolvedValue(pricing),
-      submitRate: vi.fn().mockResolvedValue({ id: 'rate-2' }),
+  const request: TutorPayRequestVM = {
+    id: 'request-1',
+    tutorProfileId: 'tutor-1',
+    tutorDisplayName: 'Nimal',
+    currency: 'USD',
+    hourlyRateMinor: 4500,
+    lines: [],
+    needsReview: false,
+    note: null,
+    status: 'pending',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    decidedAt: null,
+    decisionReason: null,
+    approvedCurrency: null,
+    approvedHourlyRateMinor: null,
+    approvedEffectiveMonth: null,
+    billingCurrency: 'USD',
+  };
+  const ratesApi = (overrides: Parameters<typeof fakeApi>[0] = {}) =>
+    fakeApi({
+      priceTable: vi.fn().mockResolvedValue(table),
+      priceTableClasses: vi.fn().mockResolvedValue([]),
+      payRequest: vi.fn().mockResolvedValue(null),
+      payOptions: vi.fn().mockResolvedValue({ ranges: [], canAsk: true }),
+      askForPay: vi.fn().mockResolvedValue(request),
+      ...overrides,
     });
-    render(<RatesPanel api={api} />);
-
-    expect(await screen.findByText('Awaiting approval')).toBeInTheDocument();
-    expect(screen.getByText(/waiting for staff approval/)).toBeInTheDocument();
-    expect(screen.getByText(/\$30\.00 to \$60\.00/)).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Change rate' }));
-    await userEvent.type(screen.getByLabelText('New rate (USD)'), '75');
-    await userEvent.click(screen.getByRole('button', { name: 'Send for approval' }));
-    expect(
-      await screen.findByText(/Choose a rate from \$30\.00 to \$60\.00/),
-    ).toBeInTheDocument();
-    expect(api.submitRate).not.toHaveBeenCalled();
-
-    await userEvent.clear(screen.getByLabelText('New rate (USD)'));
-    await userEvent.type(screen.getByLabelText('New rate (USD)'), '50');
-    await userEvent.click(screen.getByRole('button', { name: 'Send for approval' }));
-    await waitFor(() =>
-      expect(api.submitRate).toHaveBeenCalledWith(
-        expect.objectContaining({ subjectId: 'math', currency: 'USD', amount: 5000 }),
-      ),
+  const ask = async () => {
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Ask for new rates' }),
     );
-    expect(await screen.findByText(/Sent for approval/)).toBeInTheDocument();
+    return within(screen.getByRole('form', { name: 'Ask for new rates' }));
+  };
+
+  it('asks for a new rate inside the academy’s range, and says it waits for approval', async () => {
+    const api = ratesApi();
+    render(<RatesPanel api={api} />);
+    const form = await ask();
+    const rate = form.getByLabelText('Your rate (USD)');
+    await userEvent.clear(rate);
+    await userEvent.type(rate, '75');
+    await userEvent.click(form.getByRole('button', { name: 'Send to the academy' }));
+    expect(form.getByText(/Math pays \$30\.00 to \$60\.00 an hour/)).toBeVisible();
+    expect(api.askForPay).not.toHaveBeenCalled();
+
+    await userEvent.clear(rate);
+    await userEvent.type(rate, '50');
+    await userEvent.type(
+      form.getByLabelText('Anything the academy should know?'),
+      'Ten years teaching',
+    );
+    await userEvent.click(form.getByRole('button', { name: 'Send to the academy' }));
+    await waitFor(() =>
+      expect(api.askForPay).toHaveBeenCalledWith({
+        currency: 'USD',
+        lines: [{ subjectId: 'math', gradeIds: null, hourlyRateMinor: 5000 }],
+        note: 'Ten years teaching',
+      }),
+    );
+    expect(await screen.findByText(/Sent to the academy/)).toBeInTheDocument();
   });
 
-  it('shows where the pay asked for at sign-up stands', async () => {
-    const api = fakeApi({
-      rates: vi.fn().mockResolvedValue({
-        ...pricing,
-        payRequest: {
-          id: 'request-1',
-          tutorProfileId: 'tutor-1',
-          tutorDisplayName: 'Nimal',
-          currency: 'USD',
-          hourlyRateMinor: 4500,
-          note: null,
-          status: 'declined',
-          createdAt: '2026-12-01T00:00:00.000Z',
-          decidedAt: '2026-12-02T00:00:00.000Z',
-          decisionReason: 'Above the range for Math',
-          approvedCurrency: null,
-          approvedHourlyRateMinor: null,
-          approvedEffectiveMonth: null,
-          billingCurrency: 'USD',
-        },
+  it('says so when the academy accepts the rate at once', async () => {
+    const api = ratesApi({
+      askForPay: vi.fn().mockResolvedValue({ ...request, status: 'approved' }),
+    });
+    render(<RatesPanel api={api} />);
+    const form = await ask();
+    const rate = form.getByLabelText('Your rate (USD)');
+    await userEvent.clear(rate);
+    await userEvent.type(rate, '50');
+    await userEvent.click(form.getByRole('button', { name: 'Send to the academy' }));
+    expect(await screen.findByText(/Your new rates are set/)).toBeInTheDocument();
+  });
+
+  it('shows where the pay asked for stands', async () => {
+    const api = ratesApi({
+      payRequest: vi.fn().mockResolvedValue({
+        ...request,
+        status: 'declined',
+        decisionReason: 'Above the range for Math',
       }),
     });
     render(<RatesPanel api={api} />);
@@ -255,70 +293,45 @@ describe('RatesPanel', () => {
     );
   });
 
-  it('hides rate changes when the academy sets rates', async () => {
-    const api = fakeApi({
-      rates: vi.fn().mockResolvedValue({
-        ...pricing,
-        subjects: [
-          {
-            ...pricing.subjects[0],
-            rateBounds: { ...rateBounds, allowTutorSubmission: false },
-          },
-        ],
-      }),
+  it('hides asking when the academy sets rates', async () => {
+    const api = ratesApi({
+      payOptions: vi.fn().mockResolvedValue({ ranges: [], canAsk: false }),
     });
     render(<RatesPanel api={api} />);
-    expect(await screen.findByText(/Set by the academy/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Change rate' })).not.toBeInTheDocument();
+    expect(await screen.findByText(/The academy sets tutors’ rates/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Ask for new rates' }),
+    ).not.toBeInTheDocument();
   });
 
-  it('applies each subject’s own rules, and shows why a rate was declined', async () => {
-    const api = fakeApi({
-      rates: vi.fn().mockResolvedValue({
-        ...pricing,
-        subjects: [
-          {
-            ...pricing.subjects[0],
-            pendingRate: null,
-            rateBounds: { ...rateBounds, allowTutorSubmission: false },
-          },
-          {
-            ...pricing.subjects[0],
-            subjectId: 'art',
-            subject: 'Art',
-            pendingRate: null,
-            declinedRate: {
-              amountMinor: 8000,
-              effectiveFrom: '2027-01-01',
-              reason: 'Above our range',
-            },
-            rateBounds: {
-              ...rateBounds,
-              maximumMinor: 9000,
-              requireStaffApproval: false,
-            },
-          },
-        ],
-      }),
-      submitRate: vi.fn().mockResolvedValue({ id: 'rate-3' }),
+  it('lists what each class pays, to read only', async () => {
+    const api = ratesApi({
+      priceTableClasses: vi.fn().mockResolvedValue([
+        {
+          classroomId: 'class-a',
+          classroom: 'Maya · Algebra',
+          subjectId: 'math',
+          gradeIds: ['grade_6'],
+          tutorHourlyMinor: 5500,
+        },
+        {
+          classroomId: 'class-b',
+          classroom: 'Noah · Algebra',
+          subjectId: 'math',
+          gradeIds: [null],
+          tutorHourlyMinor: null,
+        },
+      ]),
     });
     render(<RatesPanel api={api} />);
-
-    expect(await screen.findByText(/Set by the academy/)).toBeInTheDocument();
-    expect(screen.getByText(/was declined: Above our range/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Change rate' }));
-    await userEvent.type(screen.getByLabelText('New rate (USD)'), '75');
-    await userEvent.click(screen.getByRole('button', { name: 'Save rate' }));
-    await waitFor(() =>
-      expect(api.submitRate).toHaveBeenCalledWith(
-        expect.objectContaining({ subjectId: 'art', amount: 7500 }),
-      ),
-    );
+    const group = within(await screen.findByRole('group', { name: 'Your classes' }));
+    expect(group.getByText('$55.00 an hour')).toBeInTheDocument();
+    expect(group.getByText('No rate set yet')).toBeInTheDocument();
+    expect(group.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('opens on Rates from a rate notice', async () => {
-    const api = fakeApi({ rates: vi.fn().mockResolvedValue(pricing) });
-    render(<TeachingScreen orgId="org-1" api={api} initialTab="rates" />);
+    render(<TeachingScreen orgId="org-1" api={ratesApi()} initialTab="rates" />);
     expect(await screen.findByText('Your rates')).toBeInTheDocument();
   });
 
@@ -361,144 +374,12 @@ describe('RatesPanel', () => {
   });
 
   it('reports an API refusal', async () => {
-    const api = fakeApi({
-      rates: vi
+    const api = ratesApi({
+      priceTable: vi
         .fn()
         .mockRejectedValue(new ApiHttpError(403, 'Active tutor account required')),
     });
     render(<RatesPanel api={api} />);
     expect(await screen.findByText('Active tutor account required')).toBeInTheDocument();
-  });
-
-  describe('classroom rates', () => {
-    const withClassrooms = {
-      ...pricing,
-      subjects: [
-        {
-          ...pricing.subjects[0],
-          currentRate: { amountMinor: 4200, effectiveFrom: '2026-06-01' },
-          pendingRate: null,
-        },
-      ],
-      classrooms: [
-        {
-          classroomId: 'class-a',
-          classroom: 'Maya — Algebra',
-          learnerDisplayName: 'Maya',
-          subjectId: 'math',
-          subject: 'Math',
-          inBilling: true,
-          academyRate: null,
-          currentRate: null,
-          upcomingRate: null,
-          pendingRate: null,
-          rateBounds,
-        },
-      ],
-    };
-
-    it('shows each classroom with the subject rate it falls back to and submits an override', async () => {
-      const api = fakeApi({
-        rates: vi.fn().mockResolvedValue(withClassrooms),
-        submitClassroomRate: vi.fn().mockResolvedValue({ id: 'c-1', approved: false }),
-      });
-      render(<RatesPanel api={api} />);
-
-      const group = await screen.findByRole('group', { name: 'Classroom rates' });
-      expect(within(group).getByText('Maya — Algebra')).toBeInTheDocument();
-      expect(within(group).getByText('Maya · Math')).toBeInTheDocument();
-      expect(within(group).getByText('$42.00')).toBeInTheDocument();
-      expect(within(group).getByText('Your subject rate')).toBeInTheDocument();
-
-      await userEvent.click(within(group).getByRole('button', { name: 'Change rate' }));
-      await userEvent.type(within(group).getByLabelText('New rate (USD)'), '55');
-      await userEvent.click(
-        within(group).getByRole('button', { name: 'Send for approval' }),
-      );
-      await waitFor(() =>
-        expect(api.submitClassroomRate).toHaveBeenCalledWith(
-          'class-a',
-          expect.objectContaining({ currency: 'USD', amount: 5500 }),
-        ),
-      );
-      expect(api.submitRate).not.toHaveBeenCalled();
-      expect(await screen.findByText(/Sent for approval/)).toBeInTheDocument();
-    });
-
-    const openWithPreview = async (preview: () => Promise<unknown>) => {
-      const api = fakeApi({
-        rates: vi.fn().mockResolvedValue(withClassrooms),
-        previewClassroomRate: vi.fn().mockImplementation(preview),
-      });
-      render(<RatesPanel api={api} />);
-      const group = await screen.findByRole('group', { name: 'Classroom rates' });
-      await userEvent.click(within(group).getByRole('button', { name: 'Change rate' }));
-      const date = within(group).getByLabelText('Takes effect on');
-      fireEvent.change(date, { target: { value: '2099-01-01' } });
-      await userEvent.type(within(group).getByLabelText('New rate (USD)'), '55');
-      return { api, group };
-    };
-    const change = {
-      effectiveFrom: '2099-01-31',
-      noticeDays: 30,
-      tutorPayBeforeMinor: 4200,
-      tutorPayAfterMinor: 5500,
-      firstLessonAt: '2099-02-03T17:00:00.000Z',
-      billingTimezone: 'UTC',
-      blockedBy: null,
-    };
-    const preview = {
-      currency: 'USD',
-      requestedFrom: '2099-01-01',
-      requiresApproval: true,
-      change,
-    };
-
-    it('previews the tutor’s pay and the real start date before they send it (#369)', async () => {
-      const { api, group } = await openWithPreview(() => Promise.resolve(preview));
-      expect(
-        await within(group).findByText(
-          /You earn \$42\.00 → \$55\.00 per lesson\..*30 days' notice\. If staff approve it today, it starts 2099-01-31.*First lesson at this rate: Feb 3, 2099/,
-        ),
-      ).toBeInTheDocument();
-      expect(api.previewClassroomRate).toHaveBeenCalledWith('class-a', {
-        currency: 'USD',
-        amount: 5500,
-        effectiveFrom: '2099-01-01',
-      });
-      // 5 alone is below the allowed range, so it is never asked about.
-      expect(api.previewClassroomRate).not.toHaveBeenCalledWith(
-        'class-a',
-        expect.objectContaining({ amount: 500 }),
-      );
-    });
-
-    it('says when another rate stands in the way, and when no family is affected', async () => {
-      const first = await openWithPreview(() =>
-        Promise.resolve({ ...preview, change: { ...change, blockedBy: '2099-01-20' } }),
-      );
-      expect(
-        await within(first.group).findByText(/another rate for this classroom starts on/),
-      ).toHaveTextContent('2099-01-20');
-      cleanup();
-      const second = await openWithPreview(() =>
-        Promise.resolve({ ...preview, change: null }),
-      );
-      expect(
-        await within(second.group).findByText(/doesn't change what a family pays now/),
-      ).toBeInTheDocument();
-    });
-
-    it('keeps the form usable when the preview fails', async () => {
-      const { group } = await openWithPreview(() => Promise.reject(new Error('offline')));
-      expect(
-        await within(group).findByText(
-          'Could not preview this rate. You can still send it.',
-        ),
-      ).toBeInTheDocument();
-      expect(
-        within(group).getByRole('button', { name: 'Send for approval' }),
-      ).toBeEnabled();
-    });
   });
 });

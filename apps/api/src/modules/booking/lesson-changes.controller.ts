@@ -462,6 +462,10 @@ class EnrollmentChangeQuery implements EnrollmentChangeInput {
   @Transform(({ value }) => value === true || value === 'true')
   @IsBoolean()
   applyNewRate?: boolean;
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  endClassPay?: boolean;
   @IsOptional() @IsISO8601({ strict: true }) @Matches(INSTANT) newStartAt?: string;
   @IsOptional() @IsISO8601({ strict: true }) @Matches(INSTANT) newEndAt?: string;
   @IsOptional() @Matches(DATE) resumeOn?: string;

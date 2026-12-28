@@ -5,6 +5,7 @@ import {
   type DiscountSetting,
   type QuoteInput,
 } from './effective-lesson-quote';
+import { parseGradeLevel } from '@iconicedu/shared-types';
 import { payToBillingMinor, type PayFx } from './tutor-pay-fx';
 
 interface PricingRequest extends Omit<QuoteInput, 'curriculum' | 'offerRules'> {
@@ -15,6 +16,17 @@ interface PricingRequest extends Omit<QuoteInput, 'curriculum' | 'offerRules'> {
   classroomId?: string;
   /** ADR-042: the student the lesson is priced for, so their own prices in the class apply. */
   learnerProfileId?: string;
+  /**
+   * ADR-043: the student's grade, whose subject and tutor prices come before those for
+   * every grade. Always given, so no caller leaves it out by accident: null means there is
+   * no student yet, or their grade isn't known.
+   */
+  gradeId: string | null;
+  /**
+   * ADR-043 §5: the hourly price the family agreed to, in `currency`. It comes before the
+   * tutor's, subject's and academy's prices, and after a price set for the class.
+   */
+  agreedHourlyMinor?: number | null;
   /**
    * ADR-042: how a group lesson's tutor pay is split on each lesson date, from
    * `readClassShares`. Dates without one aren't split.
@@ -80,6 +92,12 @@ export async function readEffectiveLessonQuotes(
   const latestDate = [...lessonDates].sort().at(-1)!;
   for (const date of lessonDates) parsePricingDate(date);
   const effectiveDate = parsePricingDate(latestDate);
+  // ADR-043: prices for the student's grade, and those for every grade.
+  // Older profiles hold a label ("Grade 6") or another spelling, so the grade is read first.
+  const gradeId = parseGradeLevel(request.gradeId) ?? request.gradeId;
+  const forGrade = gradeId
+    ? { AND: [{ OR: [{ gradeId: null }, { gradeId }] }] }
+    : { gradeId: null };
   const lockedAt = { createdAt: { lte: request.quotedAt } };
   // Discounts and tax follow their effective dates for existing classrooms
   // (REQ-014, REQ-017), so they are read as of the same time as classroom overrides.
@@ -91,6 +109,7 @@ export async function readEffectiveLessonQuotes(
     {
       kind: { in: ['subject_rate', 'subject_margin', 'subject_family_price'] },
       subjectId: request.subjectId,
+      ...forGrade,
       ...lockedAt,
     },
     { kind: 'organization_rate', ...lockedAt },
@@ -100,25 +119,21 @@ export async function readEffectiveLessonQuotes(
   if (request.qualifiedTutorProfileId) {
     // A family price for the tutor (ADR-026) is known before any classroom
     // exists, so it prices the first booking. Locked at booking like the margin.
-    scopes.push(
-      {
-        // ADR-027: a margin for the tutor sits at the same levels.
-        kind: { in: ['tutor_family_price', 'tutor_margin'] },
-        tutorProfileId: request.qualifiedTutorProfileId,
-        ...lockedAt,
-      },
-      {
-        kind: { in: ['tutor_subject_family_price', 'tutor_subject_margin'] },
-        subjectId: request.subjectId,
-        tutorProfileId: request.qualifiedTutorProfileId,
-        ...lockedAt,
-      },
-    );
+    scopes.push({
+      // ADR-027: a margin for the tutor sits at the same level. ADR-043 §8: rows for
+      // all their subjects (`tutor_family_price`, `tutor_margin`) are only history.
+      kind: { in: ['tutor_subject_family_price', 'tutor_subject_margin'] },
+      subjectId: request.subjectId,
+      tutorProfileId: request.qualifiedTutorProfileId,
+      ...forGrade,
+      ...lockedAt,
+    });
     scopes.push({
       kind: 'tutor_rate',
       subjectId: request.subjectId,
       tutorProfileId: request.qualifiedTutorProfileId,
       approvedAt: { lte: request.quotedAt },
+      ...forGrade,
       ...lockedAt,
     });
   }
@@ -193,6 +208,7 @@ export async function readEffectiveLessonQuotes(
       classroomId: true,
       billingFamilyId: true,
       learnerProfileId: true,
+      gradeId: true,
       label: true,
       taxInclusive: true,
       createdAt: true,
@@ -226,7 +242,17 @@ export async function readEffectiveLessonQuotes(
     );
     const own = inScope.filter((row) => row.currency === request.currency);
     if (!academy) return own;
-    const fromAcademy = inScope.filter((row) => row.currency === academy.currency);
+    // ADR-043 §5: a class has one price per currency, so once it has one in the family's,
+    // a later one in the academy's is for other families.
+    const ownSince =
+      kind === 'classroom_family_price'
+        ? own.map((row) => dateOf(row.effectiveFrom)).sort()[0]
+        : undefined;
+    const fromAcademy = inScope.filter(
+      (row) =>
+        row.currency === academy.currency &&
+        (!ownSince || dateOf(row.effectiveFrom) < ownSince),
+    );
     if (!fromAcademy.length) return own;
     // Fixed amounts are converted; percentages and the tax rate carry over as they are.
     const converts = (row: Row) =>
@@ -271,11 +297,9 @@ export async function readEffectiveLessonQuotes(
       organizationMargins: margins('organization_margin'),
       subjectMargins: margins('subject_margin'),
       classroomMargins: margins('classroom_margin'),
-      tutorMargins: margins('tutor_margin'),
       tutorSubjectMargins: margins('tutor_subject_margin'),
       organization: prices('organization_family_price'),
       subject: prices('subject_family_price'),
-      tutor: prices('tutor_family_price'),
       tutorSubject: prices('tutor_subject_family_price'),
       classroom: prices('classroom_family_price'),
       student: familyRows('classroom_family_price', fx, true)?.map(rateOf) ?? null,
@@ -288,12 +312,10 @@ export async function readEffectiveLessonQuotes(
       organizationMargins: parts.organizationMargins!,
       subjectMargins: parts.subjectMargins!,
       classroomMargins: parts.classroomMargins!,
-      tutorMargins: parts.tutorMargins!,
       tutorSubjectMargins: parts.tutorSubjectMargins!,
       familyPrices: {
         organization: parts.organization!,
         subject: parts.subject!,
-        tutor: parts.tutor!,
         tutorSubject: parts.tutorSubject!,
         classroom: parts.classroom!,
         student: parts.student!,
@@ -335,6 +357,7 @@ export async function readEffectiveLessonQuotes(
             curriculum,
             offerRules: request.offerRules?.get(lessonDate),
             payFx,
+            agreedHourlyMinor: request.agreedHourlyMinor ?? null,
             payShare: request.payShares?.get(lessonDate) ?? null,
             ...(academy
               ? {
@@ -370,6 +393,7 @@ type SettingRow = {
   label: string | null;
   taxInclusive: boolean | null;
   createdAt: Date;
+  gradeId?: string | null;
 };
 
 const dateOf = (date: Date) => date.toISOString().slice(0, 10);
@@ -381,13 +405,14 @@ function rateOf(row: SettingRow) {
     value: row.amount,
     approvedAt: row.approvedAt,
     createdAt: row.createdAt,
+    gradeId: row.gradeId ?? null,
   };
 }
 
 function marginOf(
   row: SettingRow,
 ): QuoteInput['curriculum']['organizationMargins'][number] {
-  const { id, effectiveFrom, marginUnit, amount, createdAt } = row;
+  const { id, effectiveFrom, marginUnit, amount, createdAt, gradeId = null } = row;
   if (marginUnit !== 'fixed' && marginUnit !== 'percentage') {
     throw new Error('Invalid persisted margin unit');
   }
@@ -395,6 +420,7 @@ function marginOf(
     id,
     effectiveFrom: dateOf(effectiveFrom),
     createdAt,
+    gradeId,
     value:
       marginUnit === 'fixed'
         ? { kind: marginUnit, minorUnits: amount }

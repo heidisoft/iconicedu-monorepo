@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { describeOwnPayRequest, type TutorPayRequestVM } from './tutor-pricing';
+import {
+  describeOwnPayRequest,
+  payRequestSummary,
+  type TutorPayRequestVM,
+} from './tutor-pricing';
 
 const money = (amount: number, currency: string) => `${currency} ${amount / 100}`;
 const request = (overrides: Partial<TutorPayRequestVM> = {}): TutorPayRequestVM => ({
@@ -8,6 +12,8 @@ const request = (overrides: Partial<TutorPayRequestVM> = {}): TutorPayRequestVM 
   tutorDisplayName: 'Nimal',
   currency: 'LKR',
   hourlyRateMinor: 200_000,
+  lines: [],
+  needsReview: false,
   note: null,
   status: 'pending',
   createdAt: '2037-12-10T12:00:00.000Z',
@@ -27,27 +33,20 @@ describe('describeOwnPayRequest', () => {
     );
   });
 
-  it('shows the approved pay and month, and what was asked when staff changed it', () => {
-    const decided = {
-      status: 'approved' as const,
-      approvedCurrency: 'LKR',
-      approvedEffectiveMonth: '2038-01',
-    };
-    expect(
-      describeOwnPayRequest(
-        request({ ...decided, approvedHourlyRateMinor: 180_000 }),
-        money,
-      ),
-    ).toBe(
-      "Your pay of LKR 1800 an hour was approved from January 2038 (you asked for LKR 2000 an hour). Each subject's rate below is that for its lesson length.",
+  it('says why a rate with no range waits for the academy (ADR-043 §2)', () => {
+    expect(describeOwnPayRequest(request({ needsReview: true }), money)).toContain(
+      'as it has no range in this currency yet',
     );
+  });
+
+  it('shows the month the approved pay starts', () => {
     expect(
       describeOwnPayRequest(
-        request({ ...decided, approvedHourlyRateMinor: 200_000 }),
+        request({ status: 'approved', approvedEffectiveMonth: '2038-01' }),
         money,
       ),
     ).toBe(
-      "Your pay of LKR 2000 an hour was approved from January 2038. Each subject's rate below is that for its lesson length.",
+      "Your pay was approved from January 2038. The rates below are what you're paid.",
     );
   });
 
@@ -61,5 +60,29 @@ describe('describeOwnPayRequest', () => {
       'Your request to be paid LKR 2000 an hour was declined: Above the range for Algebra. Talk to the academy about your pay.',
     );
     expect(describeOwnPayRequest(request({ status: 'replaced' }), money)).toBeNull();
+  });
+});
+
+describe('payRequestSummary', () => {
+  it('lists the general rate, then each different one', () => {
+    const middleSchool = {
+      subjectId: 'math',
+      subject: 'Math',
+      gradeIds: ['grade_6', 'grade_7', 'grade_8'],
+      hourlyRateMinor: 300_000,
+    };
+    expect(payRequestSummary(request({ lines: [middleSchool] }), money)).toEqual([
+      'LKR 2000 an hour',
+      'Math, Middle school (Grade 6 to Grade 8): LKR 3000 an hour',
+    ]);
+    expect(
+      payRequestSummary(
+        request({
+          hourlyRateMinor: null,
+          lines: [{ ...middleSchool, gradeIds: null }],
+        }),
+        money,
+      ),
+    ).toEqual(['Math, all grades: LKR 3000 an hour']);
   });
 });

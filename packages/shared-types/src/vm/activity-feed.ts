@@ -78,6 +78,7 @@ export type BillingNoticeVerbVM =
   | 'billing.tutor_pay_request.submitted'
   | 'billing.tutor_pay_request.approved'
   | 'billing.tutor_pay_request.declined'
+  | 'billing.family_currency.unavailable'
   | 'billing.cancellation_terms.submitted'
   | 'billing.cancellation_terms.approved'
   | 'billing.cancellation_terms.declined'

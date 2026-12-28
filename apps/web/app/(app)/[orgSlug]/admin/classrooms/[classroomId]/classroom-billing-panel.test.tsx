@@ -16,11 +16,17 @@ const billing: ClassroomBillingVM = {
   asOf: '2026-12-20',
   priceable: true,
   group: false,
+  showsFamilyPrices: true,
   baseMinutes: 60,
   students: [
     {
       learnerProfileId: 'mia',
       learnerName: 'Mia',
+      gradeId: 'grade_6',
+      billingCurrency: 'USD',
+      tutorHourly: { amountMinor: 4000, source: 'classroom' },
+      agreedHourlyMinor: 5000,
+      usualHourlyMinor: 5200,
       enrollment: {
         id: 'enrollment-a',
         status: 'active',
@@ -33,7 +39,12 @@ const billing: ClassroomBillingVM = {
       },
       tutorPay: { current: null, upcoming: null },
       familyPrice: { current: null, upcoming: null },
-      hourlyPrice: null,
+      hourlyPrice: {
+        familyMinor: 5500,
+        tutorPayMinor: 4000,
+        marginMinor: 1500,
+        source: 'classroom_family_price',
+      },
     },
   ],
   tutor: { profileId: 'tutor-a', name: 'Ana' },
@@ -50,18 +61,18 @@ const billing: ClassroomBillingVM = {
     currentRate: null,
     upcomingRate: null,
     pendingRate: null,
-    familyPrice: {
-      current: { amountMinor: 5500, effectiveFrom: '2026-12-01' },
-      upcoming: null,
+  },
+  familyPrices: [
+    {
+      currency: 'USD',
+      price: {
+        current: { amountMinor: 5500, effectiveFrom: '2026-12-01' },
+        upcoming: null,
+      },
     },
-  },
+  ],
   subjectRate: { amountMinor: 3500, effectiveFrom: '2026-06-01' },
-  hourlyPrice: {
-    familyMinor: 5000,
-    tutorPayMinor: 3500,
-    marginMinor: 1500,
-    source: 'organization',
-  },
+  hourlyPrice: null,
   history: [
     {
       id: 'event-a',
@@ -115,11 +126,15 @@ describe('ClassroomBillingPanel', () => {
     expect(within(pay).getByText('Set for this class')).toBeInTheDocument();
     const family = within(prices).getByRole('group', { name: 'Family pays' });
     expect(within(family).getByText('$55.00')).toBeInTheDocument();
+    expect(within(prices).getByText(/The academy keeps \$15\.00/)).toBeInTheDocument();
+    expect(
+      within(prices).getByText(/The usual price is now \$52\.00/),
+    ).toBeInTheDocument();
 
     const student = await section('Student');
     expect(
       within(student).getByText(
-        'Rivera family · Maths · Postpaid monthly · billing since 2026-12-01',
+        'Rivera family · Maths · Grade 6 · Postpaid monthly · billing since 2026-12-01',
       ),
     ).toBeInTheDocument();
     expect(within(student).queryByRole('button')).toBeNull();
@@ -149,7 +164,7 @@ describe('ClassroomBillingPanel', () => {
     await waitFor(() =>
       expect(api.setClassroomPrices).toHaveBeenCalledWith('room-a', {
         tutorPay: { currency: 'USD', amountMinor: 4500 },
-        familyPrice: { currency: 'USD', amountMinor: 7000 },
+        familyPrices: [{ currency: 'USD', amountMinor: 7000 }],
         effectiveFrom: new Date().toISOString().slice(0, 10),
         reason: 'Exam prep',
         learnerProfileId: undefined,
@@ -219,10 +234,93 @@ describe('ClassroomBillingPanel', () => {
         'room-a',
         expect.objectContaining({
           learnerProfileId: 'leo',
-          familyPrice: { currency: 'USD', amountMinor: 4800 },
+          familyPrices: [{ currency: 'USD', amountMinor: 4800 }],
         }),
       ),
     );
+  });
+
+  it('prices a family in their own currency, with the tutor paid in another (ADR-043 §5)', async () => {
+    const [mia] = billing.students;
+    const none = { current: null, upcoming: null };
+    const { api, prices } = await open({
+      ...billing,
+      rateCurrency: 'LKR',
+      rates: { ...billing.rates!, academyRate: null },
+      familyPrices: [{ currency: 'AUD', price: none }],
+      students: [
+        {
+          ...mia!,
+          billingCurrency: 'AUD',
+          tutorHourly: { amountMinor: 240000, source: 'tutor' },
+          agreedHourlyMinor: 6000,
+          usualHourlyMinor: 6600,
+          hourlyPrice: {
+            familyMinor: 6000,
+            tutorPayMinor: 1200,
+            marginMinor: 4800,
+            source: 'agreed_family_price',
+            payCurrency: 'LKR',
+            tutorPayLocalMinor: 240000,
+            rate: '200',
+            rateEstimated: true,
+          },
+        },
+      ],
+    });
+    const family = within(prices).getByRole('group', { name: 'Family pays' });
+    expect(within(family).getByText('A$60.00')).toBeInTheDocument();
+    expect(within(family).getByText('Agreed at booking')).toBeInTheDocument();
+    expect(within(prices).getByText(/200 LKR to 1 AUD, estimated/)).toBeInTheDocument();
+    await userEvent.click(within(prices).getByRole('button', { name: 'Change prices' }));
+    await userEvent.click(
+      within(prices).getByRole('button', { name: /Use the usual price now, A\$66\.00/ }),
+    );
+    expect(
+      within(prices).getByText(/tutor gets about A\$12\.00, the academy keeps A\$54\.00/),
+    ).toBeInTheDocument();
+    await userEvent.type(within(prices).getByLabelText(/^Reason/), 'Grade 7');
+    await userEvent.click(within(prices).getByRole('button', { name: 'Save prices' }));
+    await waitFor(() =>
+      expect(api.setClassroomPrices).toHaveBeenCalledWith(
+        'room-a',
+        expect.objectContaining({
+          familyPrices: [{ currency: 'AUD', amountMinor: 6600 }],
+        }),
+      ),
+    );
+    expect(api.setClassroomPrices!.mock.calls[0]![1]).not.toHaveProperty('tutorPay');
+  });
+
+  it('leaves the family side out for readers who may not see it', async () => {
+    const { prices } = await open({
+      ...billing,
+      showsFamilyPrices: false,
+      familyPrices: undefined,
+      students: billing.students.map(
+        ({
+          learnerProfileId,
+          learnerName,
+          gradeId,
+          enrollment,
+          tutorPay,
+          tutorHourly,
+        }) => ({
+          learnerProfileId,
+          learnerName,
+          gradeId,
+          enrollment,
+          tutorPay,
+          tutorHourly,
+          billingCurrency: 'USD',
+        }),
+      ),
+    });
+    expect(
+      within(prices).getByRole('group', { name: 'Tutor is paid' }),
+    ).toBeInTheDocument();
+    expect(within(prices).queryByRole('group', { name: 'Family pays' })).toBeNull();
+    expect(within(prices).queryByText(/academy keeps/)).toBeNull();
   });
 
   it('is read-only without billing.settings', async () => {

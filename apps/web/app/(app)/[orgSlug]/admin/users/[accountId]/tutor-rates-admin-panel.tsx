@@ -1,11 +1,13 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { rateStartMessage } from '@iconicedu/shared-types';
+import { payRequestSummary, rateStartMessage } from '@iconicedu/shared-types';
 import type {
+  PriceTableClassVM,
+  TutorClassroomRateVM,
   TutorPayRequestVM,
   TutorPricingWithBoundsVM,
-  TutorRateBoundsVM,
   TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
 import { Badge, Button, Input } from '@iconicedu/ui-web';
@@ -15,10 +17,7 @@ import {
   AdminNativeSelect,
 } from '@iconicedu/web/components/admin/admin-form';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
-import {
-  formatMinor,
-  parseMajorToMinor,
-} from '@iconicedu/web/lib/billing/family-billing.api';
+import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
   tutorRatesAdminApi,
   type TutorRatesAdminApi,
@@ -29,42 +28,12 @@ import {
   useStaffAction,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
 import { BookOpen, Coins, HandCoins, Pencil, School } from 'lucide-react';
-import { FamilyPricingRow, type FamilyPricingChoice } from './family-pricing-row';
-import {
-  RateNotice,
-  RateRow,
-  RateSection,
-} from '@iconicedu/web/components/rates/rate-list';
-import {
-  ClassPricesRow,
-  classTutorPay,
-  ownPrice,
-} from '@iconicedu/web/components/rates/class-prices';
+import { PriceTableSection } from '@iconicedu/web/app/(app)/[orgSlug]/admin/price-table-section';
+import { RateNotice, RateSection } from '@iconicedu/web/components/rates/rate-list';
 
 function today() {
   return new Date().toISOString().slice(0, 10);
 }
-
-/** Which rule prices a subject for this tutor, in staff's words (ADR-035). */
-const PRICE_SOURCE: Record<
-  NonNullable<TutorSubjectRateVM['hourlyPrice']>['source'],
-  string
-> = {
-  student_family_price: "the student's price",
-  classroom_family_price: "the class's price",
-  classroom_margin: "the class's price",
-  tutor_subject_family_price: "this tutor's override for the subject",
-  tutor_subject_margin: "this tutor's override for the subject",
-  tutor_family_price: "this tutor's override",
-  tutor_margin: "this tutor's override",
-  subject_family_price: "the subject's rule",
-  subject: "the subject's rule",
-  organization_family_price: "the academy's rule",
-  organization: "the academy's rule",
-};
-
-/** Sources that mean the tutor's all-subjects override prices a subject. */
-const TUTOR_WIDE_SOURCES = new Set<string>(['tutor_family_price', 'tutor_margin']);
 
 function BookingTermsRow({
   subject,
@@ -216,17 +185,19 @@ function BookingTermsRow({
 }
 
 /**
- * Billing staff: what one tutor is paid for each subject and each classroom.
- * A subject rate staff set applies at once, within the academy's bounds; a
- * classroom rate is a staff agreement with the tutor for that classroom.
+ * Billing staff: what one tutor is paid and what families pay for them, by subject and
+ * grade (ADR-043 §1), with their pay currency, booking terms and classes. A price saved
+ * here applies from its date without approval, within the academy's range.
  */
 export function TutorRatesAdminPanel({
   orgId,
+  orgSlug,
   tutorProfileId,
   api,
   canEdit = true,
 }: {
   orgId: string;
+  orgSlug: string;
   tutorProfileId: string;
   api?: TutorRatesAdminApi;
   /** Setting rates needs `billing.settings`; without it the rates are read-only. */
@@ -237,11 +208,12 @@ export function TutorRatesAdminPanel({
       api ?? tutorRatesAdminApi(createApiClient(createSupabaseBrowserClient()), orgId),
     [api, orgId],
   );
+  const classHref = (classroomId: string) =>
+    `/${orgSlug}/admin/classrooms/${classroomId}`;
   const [pricing, setPricing] = useState<TutorPricingWithBoundsVM>();
   const [editing, setEditing] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
-  // ADR-035 phase 3b: the currency of the family pricing overrides shown.
-  const [familyCurrency, setFamilyCurrency] = useState('');
+  const [classes, setClasses] = useState<PriceTableClassVM[]>([]);
   const { busy, error, notice, run } = useStaffAction();
 
   const load = useCallback(async () => {
@@ -249,66 +221,27 @@ export function TutorRatesAdminPanel({
       fallback: "Could not load this tutor's rates.",
       keepMessages: true,
     });
-    if (result) setPricing(result);
+    if (!result) return;
+    setPricing(result);
+    if (!result.classrooms.length) return;
+    const money = await run(() => client.priceTableClasses(tutorProfileId, today()), {
+      fallback: "Could not load what this tutor's classes pay.",
+      keepMessages: true,
+    });
+    if (money) setClasses(money);
   }, [client, run, tutorProfileId]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const money = (amount: number) =>
-    pricing ? formatMinor(amount, pricing.currency) : '';
-  // Family prices and the hourly split are in the billing currency; the tutor's
-  // rates may be in their own pay currency (ADR-026).
+  // The tutor's rates may be in their own pay currency (ADR-026).
   const billingCurrency = pricing ? (pricing.billingCurrency ?? pricing.currency) : '';
-  const billingMoney = (amount: number) =>
-    pricing ? formatMinor(amount, billingCurrency) : '';
   const paidInOther = Boolean(pricing && pricing.currency !== billingCurrency);
-  const subjectRates = new Map(
-    pricing?.subjects.map((subject) => [subject.subjectId, subject]) ?? [],
-  );
-
-  const readForm = (
-    event: FormEvent<HTMLFormElement>,
-    bounds: TutorRateBoundsVM | null,
-    currency = pricing?.currency ?? '',
-  ) => {
-    event.preventDefault();
-    if (!pricing) return null;
-    const data = new FormData(event.currentTarget);
-    const amount = parseMajorToMinor(String(data.get('amount') ?? ''), currency);
-    const effectiveFrom = String(data.get('effectiveFrom') ?? '');
-    const reason = String(data.get('reason') ?? '').trim();
-    if (amount === null) {
-      setFormError('Enter the rate as an amount, like 45.00.');
-      return null;
-    }
-    if (bounds && (amount < bounds.minimumMinor || amount > bounds.maximumMinor)) {
-      setFormError(
-        `Choose a rate from ${money(bounds.minimumMinor)} to ${money(bounds.maximumMinor)}.`,
-      );
-      return null;
-    }
-    setFormError('');
-    return {
-      currency,
-      amount,
-      effectiveFrom,
-      reason,
-    };
-  };
-
-  const save = async (
-    send: () => Promise<unknown>,
-    effectiveFrom: string,
-    warning?: string | null,
-  ) => {
+  const save = async (send: () => Promise<unknown>, effectiveFrom: string) => {
     const saved = await run(send, {
       fallback: 'Could not save the rate.',
-      done: (result) =>
-        [`Saved. ${rateStartMessage(effectiveFrom, result)}`, warning]
-          .filter(Boolean)
-          .join(' '),
+      done: (result) => `Saved. ${rateStartMessage(effectiveFrom, result)}`,
     });
     if (saved) {
       setEditing(null);
@@ -344,40 +277,6 @@ export function TutorRatesAdminPanel({
     );
   };
 
-  /** One hour as a new booking costs now: what families pay, the tutor gets and the academy keeps. */
-  const hourlyDetail = (subject: TutorSubjectRateVM) => {
-    const price = subject.hourlyPrice;
-    if (!price)
-      return paidInOther
-        ? `Not priced yet: a tutor paid in ${pricing?.currency} needs a rate in ${pricing?.currency}, and the month needs a ${pricing?.currency} exchange rate.`
-        : 'Not priced yet: the subject needs a default rate and a class offering.';
-    // ADR-026 step 2: the tutor's pay in their own currency, and the rate used.
-    const tutor =
-      price.payCurrency && price.tutorPayLocalMinor !== undefined
-        ? `${formatMinor(price.tutorPayLocalMinor, price.payCurrency)} (${billingMoney(price.tutorPayMinor)} at ${price.rate} ${price.payCurrency} per ${billingCurrency}${price.rateEstimated ? ', estimated' : ''})`
-        : billingMoney(price.tutorPayMinor);
-    const split = `Families pay ${billingMoney(price.familyMinor)} an hour · tutor ${tutor} · academy ${billingMoney(price.marginMinor)}, from ${PRICE_SOURCE[price.source]}.`;
-    return price.marginMinor < 0
-      ? `${split} The tutor costs more than the price, so each hour loses ${billingMoney(-price.marginMinor)}.`
-      : split;
-  };
-
-  /** Warn only (ADR-026): a price below the tutor's pay is saved, and staff are told. */
-  const belowPay = (amount: number, tutorPayMinor: number) =>
-    amount > 0 && amount < tutorPayMinor
-      ? `This is below the tutor's pay of ${billingMoney(tutorPayMinor)} an hour, so the academy loses ${billingMoney(tutorPayMinor - amount)} on each hour.`
-      : null;
-
-  const rowProps = (key: string, inBilling = false) => ({
-    money: inBilling ? billingMoney : money,
-    currency: inBilling ? billingCurrency : (pricing?.currency ?? ''),
-    canSubmit: canEdit,
-    requireStaffApproval: false,
-    busy,
-    editing: editing === key,
-    onToggle: () => setEditing(editing === key ? null : key),
-  });
-
   /** ADR-026 step 2: pay the tutor in another currency from the first of a month. */
   const savePayCurrency = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -393,35 +292,6 @@ export function TutorRatesAdminPanel({
       `${effectiveMonth}-01`,
     );
   };
-
-  /** ADR-035: a tutor's family pricing rule, for all subjects or one, or removing it. */
-  const inCurrency = pricing?.familyPricingInCurrencies?.find(
-    (entry) => entry.currency === familyCurrency,
-  );
-  const pricingCurrency = inCurrency?.currency ?? billingCurrency;
-  const saveFamilyPricing = (
-    choice: FamilyPricingChoice,
-    subjectId: string | undefined,
-    tutorPayMinor: number,
-  ) => {
-    setFormError('');
-    void save(
-      () =>
-        client.setFamilyPricing(tutorProfileId, {
-          ...(subjectId ? { subjectId } : {}),
-          currency: pricingCurrency,
-          method: choice.method,
-          amount: choice.amount,
-          effectiveFrom: choice.effectiveFrom,
-          reason: choice.reason,
-        }),
-      choice.effectiveFrom,
-      choice.method === 'fixed_rate' ? belowPay(choice.amount, tutorPayMinor) : null,
-    );
-  };
-
-  /** Family prices came with the rates: the reader sets prices (ADR-040 §3). */
-  const seesFamilyPrices = pricing?.familyPricing !== undefined;
 
   const reasonField = (id: string) => (
     <AdminField id={`reason-${id}`} label="Reason" required>
@@ -441,7 +311,7 @@ export function TutorRatesAdminPanel({
         <RateSection
           icon={Coins}
           title="Pay currency"
-          description={`What this tutor is paid in. Families are always billed in ${billingCurrency}. A tutor paid in another currency gets the same amount in it every month and needs their rates in it. With a rule built on the tutor's rate, families pay that pay converted at the month's rate plus the amount or percentage, rounded up to the next half ${billingCurrency}; a fixed rate keeps the price fixed whatever the exchange rate. A booked class keeps its price either way.`}
+          description="What this tutor is paid in. Their rates below are in it, and a booked class keeps its family’s price whatever the exchange rate does."
         >
           <li className="space-y-3 px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -461,11 +331,11 @@ export function TutorRatesAdminPanel({
                       ? `Each month's ${pricing.currency} rate is under Settings → Payments → Billing rules.`
                       : 'The billing currency.'}
                 </p>
-                {pricing.payRequest ? (
-                  <p className="text-sm text-muted-foreground">
-                    {payRequestLine(pricing.payRequest)}
-                  </p>
-                ) : null}
+                <p className="text-sm text-muted-foreground">
+                  {pricing.payRequest
+                    ? payRequestLine(pricing.payRequest)
+                    : 'No rate asked for.'}
+                </p>
               </div>
               {canEdit ? (
                 <Button
@@ -522,59 +392,32 @@ export function TutorRatesAdminPanel({
           </li>
         </RateSection>
       ) : null}
-      <RateSection
-        icon={BookOpen}
-        title="Subjects"
-        count={pricing?.subjects.length}
-        empty={
-          pricing && !pricing.subjects.length
-            ? {
-                title: 'No subjects yet',
-                description: 'This tutor has no subjects set up for booking yet.',
-              }
-            : null
-        }
-      >
-        {pricing?.subjects.map((subject) => (
-          <RateRow
-            key={subject.subjectId}
-            id={`admin-${subject.subjectId}`}
-            title={subject.subject}
-            rates={subject}
-            fallback={subject.defaultRate}
-            startsToday
-            fallbackLabel={
-              subject.defaultRateSource === 'academy'
-                ? 'Academy default'
-                : 'Subject default'
+      <section className="space-y-3" aria-label="Prices by subject and grade">
+        <div className="space-y-1">
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
+            <HandCoins className="size-4 text-muted-foreground" aria-hidden />
+            Prices by subject and grade
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            What this tutor is paid and what families pay for an hour with them. Without a
+            price here, the subject’s or academy’s applies.
+          </p>
+        </div>
+        {pricing ? (
+          <PriceTableSection
+            // A new pay currency changes what the table starts on.
+            key={`${pricing.currency}|${pricing.upcomingPayCurrency?.currency ?? ''}`}
+            of={{ tutorProfileId }}
+            client={client}
+            canEdit={canEdit}
+            payCurrencies={
+              pricing.upcomingPayCurrency ? [pricing.upcomingPayCurrency.currency] : []
             }
-            currentLabel="Tutor's rate"
-            detail={
-              subject.rateBounds
-                ? `Allowed tutor rate: ${money(subject.rateBounds.minimumMinor)}–${money(subject.rateBounds.maximumMinor)}`
-                : 'No tutor rate range configured for this subject'
-            }
-            extraFields={reasonField(`subject-${subject.subjectId}`)}
-            {...rowProps(`subject:${subject.subjectId}`)}
-            onSubmit={(event) => {
-              const input = readForm(event, subject.rateBounds ?? null);
-              if (!input) return;
-              void save(
-                () =>
-                  client.setSubjectRate({
-                    subjectId: subject.subjectId,
-                    tutorProfileId,
-                    currency: input.currency,
-                    amount: input.amount,
-                    effectiveFrom: input.effectiveFrom,
-                    reason: input.reason,
-                  }),
-                input.effectiveFrom,
-              );
-            }}
+            classHref={classHref}
+            onSaved={load}
           />
-        ))}
-      </RateSection>
+        ) : null}
+      </section>
 
       <RateSection
         icon={BookOpen}
@@ -602,155 +445,10 @@ export function TutorRatesAdminPanel({
         ))}
       </RateSection>
 
-      {/* ADR-040 §3: the API sends family prices only to staff who set prices. */}
-      {seesFamilyPrices ? (
-        <RateSection
-          icon={HandCoins}
-          title="Family pricing for this tutor"
-          description={`How families are charged for an hour with this tutor. Without an override, the subject's or academy's rule applies (Settings → Payments → Family pricing). Override with a fixed rate per hour, the tutor's rate plus a fixed amount a lesson, or the tutor's rate plus a percentage. ${paidInOther ? `Their ${pricing?.currency} pay is converted at the month's rate and a price built on it is rounded up to the next half ${billingCurrency}. ` : ''}One subject's override comes before all subjects. Applies to new bookings from its date. Families only ever see the final price.`}
-          count={pricing ? pricing.subjects.length + 1 : undefined}
-        >
-          {pricing?.familyPricingInCurrencies?.length ? (
-            <li className="px-4 py-4 sm:px-5">
-              <AdminField id="tutor-family-pricing-currency" label="Pricing currency">
-                <AdminNativeSelect
-                  id="tutor-family-pricing-currency"
-                  value={pricingCurrency}
-                  onChange={(event) => {
-                    setEditing(null);
-                    setFamilyCurrency(event.target.value);
-                  }}
-                >
-                  <option
-                    value={billingCurrency}
-                  >{`${billingCurrency} (academy currency)`}</option>
-                  {pricing.familyPricingInCurrencies.map((entry) => (
-                    <option key={entry.currency} value={entry.currency}>
-                      {entry.currency}
-                    </option>
-                  ))}
-                </AdminNativeSelect>
-              </AdminField>
-              {inCurrency ? (
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {`An override in ${inCurrency.currency} prices this tutor's lessons for families billed in ${inCurrency.currency}. Without one, the ${billingCurrency} override or rule applies, converted at each month's locked rate and rounded up. The newer override at a level wins.`}
-                </p>
-              ) : null}
-            </li>
-          ) : null}
-          {pricing && inCurrency ? (
-            <>
-              <FamilyPricingRow
-                key={`family-all-${inCurrency.currency}`}
-                id={`admin-family-pricing-all-${inCurrency.currency}`}
-                title="All subjects"
-                detail="Used for every subject without its own override."
-                rule={inCurrency.familyPricing}
-                currency={inCurrency.currency}
-                canEdit={canEdit}
-                busy={busy}
-                editing={editing === 'family:all'}
-                onToggle={() =>
-                  setEditing(editing === 'family:all' ? null : 'family:all')
-                }
-                onError={setFormError}
-                onSubmit={(choice) => saveFamilyPricing(choice, undefined, 0)}
-              />
-              {pricing.subjects.map((subject) => (
-                <FamilyPricingRow
-                  key={`family-${subject.subjectId}-${inCurrency.currency}`}
-                  id={`admin-family-pricing-${subject.subjectId}-${inCurrency.currency}`}
-                  title={subject.subject}
-                  rule={
-                    inCurrency.subjects.find((row) => row.subjectId === subject.subjectId)
-                      ?.familyPricing
-                  }
-                  currency={inCurrency.currency}
-                  canEdit={canEdit}
-                  busy={busy}
-                  editing={editing === `family:${subject.subjectId}`}
-                  onToggle={() =>
-                    setEditing(
-                      editing === `family:${subject.subjectId}`
-                        ? null
-                        : `family:${subject.subjectId}`,
-                    )
-                  }
-                  onError={setFormError}
-                  onSubmit={(choice) => saveFamilyPricing(choice, subject.subjectId, 0)}
-                />
-              ))}
-            </>
-          ) : null}
-          {pricing && !inCurrency ? (
-            <FamilyPricingRow
-              id="admin-family-pricing-all"
-              title="All subjects"
-              detail={(() => {
-                const using = pricing.subjects.filter((subject) =>
-                  TUTOR_WIDE_SOURCES.has(subject.hourlyPrice?.source ?? ''),
-                ).length;
-                return using
-                  ? `Prices ${using} of ${pricing.subjects.length} subjects now.`
-                  : 'Used for every subject without its own override.';
-              })()}
-              rule={pricing.familyPricing}
-              currency={billingCurrency}
-              canEdit={canEdit}
-              busy={busy}
-              editing={editing === 'family:all'}
-              onToggle={() => setEditing(editing === 'family:all' ? null : 'family:all')}
-              onError={setFormError}
-              onSubmit={(choice) =>
-                saveFamilyPricing(
-                  choice,
-                  undefined,
-                  Math.max(
-                    0,
-                    ...pricing.subjects.map(
-                      (subject) => subject.hourlyPrice?.tutorPayMinor ?? 0,
-                    ),
-                  ),
-                )
-              }
-            />
-          ) : null}
-          {(inCurrency ? [] : (pricing?.subjects ?? [])).map((subject) => (
-            <FamilyPricingRow
-              key={`family-${subject.subjectId}`}
-              id={`admin-family-pricing-${subject.subjectId}`}
-              title={subject.subject}
-              detail={hourlyDetail(subject)}
-              rule={subject.familyPricing}
-              currency={billingCurrency}
-              tutorPayMinor={subject.hourlyPrice?.tutorPayMinor ?? null}
-              canEdit={canEdit}
-              busy={busy}
-              editing={editing === `family:${subject.subjectId}`}
-              onToggle={() =>
-                setEditing(
-                  editing === `family:${subject.subjectId}`
-                    ? null
-                    : `family:${subject.subjectId}`,
-                )
-              }
-              onError={setFormError}
-              onSubmit={(choice) =>
-                saveFamilyPricing(
-                  choice,
-                  subject.subjectId,
-                  subject.hourlyPrice?.tutorPayMinor ?? 0,
-                )
-              }
-            />
-          ))}
-        </RateSection>
-      ) : null}
-
       <RateSection
         icon={School}
         title="Classrooms"
-        description="A price set for a class replaces the usual one there. Between a rate set here and one the tutor set, the newer one applies."
+        description="What each class pays for an hour now. Change one on the class’s page, under Billing."
         count={pricing?.classrooms.length}
         empty={
           pricing && !pricing.classrooms.length
@@ -761,65 +459,92 @@ export function TutorRatesAdminPanel({
             : null
         }
       >
-        {pricing?.classrooms.map((classroom) => {
-          const subjectRate = classroom.subjectId
-            ? subjectRates.get(classroom.subjectId)
-            : undefined;
-          const key = `classroom:${classroom.classroomId}`;
-          return (
-            <ClassPricesRow
-              key={classroom.classroomId}
-              id={`admin-classroom-${classroom.classroomId}`}
-              title={classroom.classroom}
-              detail={[
-                classroom.learnerDisplayName,
-                classroom.subject,
-                classroom.inBilling ? null : 'Not in billing yet',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-              tutorPay={classTutorPay(
-                classroom,
-                subjectRate?.currentRate ?? subjectRate?.defaultRate ?? null,
-                subjectRate?.currentRate ? "Tutor's rate" : 'Default rate',
-              )}
-              familyPrice={
-                seesFamilyPrices
-                  ? ownPrice(classroom.familyPrice, 'Set for this class', {
-                      minor: subjectRate?.hourlyPrice?.familyMinor ?? null,
-                      label: 'Usual price',
-                    })
-                  : undefined
-              }
-              pendingRate={classroom.pendingRate}
-              rateCurrency={pricing.currency}
-              billingCurrency={billingCurrency}
-              baseMinutes={null}
-              canEdit={canEdit}
-              busy={busy}
-              editing={editing === key}
-              onToggle={() => setEditing(editing === key ? null : key)}
-              onError={setFormError}
-              onSubmit={(input) =>
-                void save(
-                  () => client.setClassroomPrices(classroom.classroomId, input),
-                  input.effectiveFrom,
-                )
-              }
-            />
-          );
-        })}
+        {pricing?.classrooms.map((classroom) => (
+          <ClassMoneyRow
+            key={classroom.classroomId}
+            classroom={classroom}
+            money={classes.find((room) => room.classroomId === classroom.classroomId)}
+            currency={pricing.currency}
+            href={classHref(classroom.classroomId)}
+          />
+        ))}
       </RateSection>
     </section>
   );
 }
 
-/** ADR-026 step 2c: what the tutor asked for at sign-up, and what was decided. */
+/** One of the tutor's classes, read-only: its prices change on its own page (ADR-043 §1). */
+function ClassMoneyRow({
+  classroom,
+  money,
+  currency,
+  href,
+}: {
+  classroom: TutorClassroomRateVM;
+  money?: PriceTableClassVM;
+  currency: string;
+  href: string;
+}) {
+  const { pendingRate } = classroom;
+  const families = money?.families
+    ?.map(
+      (family) =>
+        `${family.count > 1 ? `${family.count} families pay` : 'Family pays'} ${formatMinor(family.hourlyMinor, family.currency)}`,
+    )
+    .join(' · ');
+  const margin = money?.margin;
+  return (
+    <li className="space-y-1 px-4 py-4 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link className="font-medium hover:underline" href={href}>
+          {classroom.classroom}
+        </Link>
+        <p className="text-sm tabular-nums">
+          {money?.tutorHourlyMinor != null
+            ? `Tutor gets ${formatMinor(money.tutorHourlyMinor, currency)} an hour`
+            : 'Not priced yet'}
+        </p>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        {[
+          classroom.learnerDisplayName,
+          classroom.subject,
+          classroom.inBilling ? null : 'Not in billing yet',
+          families,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        {margin ? (
+          <span className={margin.amountMinor < 0 ? 'text-warning' : undefined}>
+            {margin.amountMinor < 0
+              ? ` · Academy loses ${formatMinor(-margin.amountMinor, margin.currency)}`
+              : ` · Academy keeps ${formatMinor(margin.amountMinor, margin.currency)}`}
+          </span>
+        ) : null}
+      </p>
+      {pendingRate ? (
+        <p className="text-xs text-muted-foreground">
+          The tutor asked for {formatMinor(pendingRate.amountMinor, currency)} a lesson
+          from {pendingRate.effectiveFrom}. Decide it under Billing → Tutor rates.
+        </p>
+      ) : null}
+    </li>
+  );
+}
+
+/** What the tutor last asked to be paid (ADR-043 §2), and what was decided. */
 export function payRequestLine(request: TutorPayRequestVM) {
-  const asked = `${formatMinor(request.hourlyRateMinor, request.currency)} an hour`;
-  if (request.status === 'approved' && request.approvedCurrency)
-    return `Asked for ${asked} at sign-up; approved ${formatMinor(request.approvedHourlyRateMinor ?? 0, request.approvedCurrency)} an hour from ${request.approvedEffectiveMonth}.`;
+  const asked = `Asked for ${payRequestSummary(request, formatMinor).join('; ')}`;
+  if (request.status === 'approved')
+    return `Pay approved from ${request.approvedEffectiveMonth}: ${payRequestSummary(
+      {
+        ...request,
+        currency: request.approvedCurrency ?? request.currency,
+        hourlyRateMinor: request.approvedHourlyRateMinor,
+      },
+      formatMinor,
+    ).join('; ')}.`;
   if (request.status === 'declined')
-    return `Asked for ${asked} at sign-up; declined: ${request.decisionReason ?? 'no reason given'}.`;
-  return `Asked for ${asked} at sign-up. Review it under Billing → Tutor rates.`;
+    return `${asked}; declined: ${request.decisionReason ?? 'no reason given'}.`;
+  return `${asked}${request.needsReview ? `, with no range in ${request.currency} to check it against` : ''}. Review it under Billing → Tutor rates.`;
 }

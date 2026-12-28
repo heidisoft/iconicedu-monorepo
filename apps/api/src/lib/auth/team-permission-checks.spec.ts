@@ -86,6 +86,10 @@ const ROLE_ONLY: Record<string, Entry> = {
     reason: ACADEMY_MONEY,
     checks: { 'billing.view': 1, 'billing.operate': 1 },
   },
+  'modules/billing/price-table.service.ts': {
+    reason: `${ACADEMY_SETTING} A subject's defaults; one tutor's table checks with { tutorProfileId }.`,
+    checks: { 'billing.view': 1 },
+  },
   'modules/billing/provider-reconciliation.service.ts': {
     reason: ACADEMY_MONEY,
     checks: { 'billing.view': 1, 'billing.operate': 1 },
@@ -129,6 +133,10 @@ const ROLE_ONLY: Record<string, Entry> = {
   'modules/booking/extra-lessons.service.ts': {
     reason: BOOKING_MONEY,
     checks: { 'billing.operate': 2 },
+  },
+  'modules/booking/grade-changes.service.ts': {
+    reason: BOOKING_MONEY,
+    checks: { 'billing.operate': 1 },
   },
   'modules/booking/lesson-changes.service.ts': {
     reason: BOOKING_MONEY,

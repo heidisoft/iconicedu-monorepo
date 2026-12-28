@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
+import type { TutorPayRequestVM } from '@iconicedu/shared-types';
 import { TutorPayRequestsPanel } from './tutor-pay-requests-panel';
 
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
@@ -14,6 +15,8 @@ const request = {
   tutorDisplayName: 'Nimal',
   currency: 'LKR',
   hourlyRateMinor: 200_000,
+  lines: [],
+  needsReview: false,
   note: 'Colombo',
   status: 'pending' as const,
   createdAt: '2026-12-18T10:00:00.000Z',
@@ -29,22 +32,22 @@ const request = {
   ],
 };
 
-const api = () => ({
-  listPending: vi.fn().mockResolvedValueOnce([request]).mockResolvedValueOnce([]),
+const api = (asked: TutorPayRequestVM = request) => ({
+  listPending: vi.fn().mockResolvedValueOnce([asked]).mockResolvedValueOnce([]),
   approve: vi.fn().mockResolvedValue({
     request: { ...request, status: 'approved' },
     rates: [
       {
         subjectId: 's1',
         subject: 'Elementary Math',
+        gradeIds: null,
         hourlyRateMinor: 180_000,
-        amount: 180_000,
       },
       {
         subjectId: 's2',
         subject: 'Middle School Math',
+        gradeIds: null,
         hourlyRateMinor: 180_000,
-        amount: 180_000,
       },
     ],
     paidInOtherCurrency: true,
@@ -86,14 +89,14 @@ it('sets a different hourly rate for one subject, such as middle school', async 
       {
         subjectId: 's1',
         subject: 'Elementary Math',
+        gradeIds: null,
         hourlyRateMinor: 200_000,
-        amount: 200_000,
       },
       {
         subjectId: 's2',
         subject: 'Middle School Math',
+        gradeIds: null,
         hourlyRateMinor: 300_000,
-        amount: 300_000,
       },
     ],
     paidInOtherCurrency: false,
@@ -101,7 +104,7 @@ it('sets a different hourly rate for one subject, such as middle school', async 
   render(<TutorPayRequestsPanel orgId="org-1" api={client} now={NOW} />);
   await screen.findByText(/Asked for/);
   // Elementary left empty uses the hourly rate above; the same amount as it isn't sent.
-  await userEvent.type(screen.getByLabelText('Middle School Math (60 min)'), '3000');
+  await userEvent.type(screen.getByLabelText('Middle School Math'), '3000');
   await userEvent.type(screen.getByLabelText(/Reason/), 'Agreed by level');
   await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
   expect(
@@ -110,9 +113,42 @@ it('sets a different hourly rate for one subject, such as middle school', async 
   expect(client.approve).toHaveBeenCalledWith('request-1', {
     currency: 'LKR',
     hourlyRateMinor: 200_000,
-    subjectHourlyRates: [{ subjectId: 's2', hourlyRateMinor: 300_000 }],
+    lines: [{ subjectId: 's2', gradeIds: null, hourlyRateMinor: 300_000 }],
     effectiveMonth: '2026-12',
     reason: 'Agreed by level',
+  });
+});
+
+it('shows rates by grade that need review, and lets staff correct one (ADR-043 §2)', async () => {
+  const client = api({
+    ...request,
+    needsReview: true,
+    lines: [
+      {
+        subjectId: 's1',
+        subject: 'Elementary Math',
+        gradeIds: ['grade_1', 'grade_2'],
+        hourlyRateMinor: 150_000,
+      },
+    ],
+  });
+  render(<TutorPayRequestsPanel orgId="org-1" api={client} now={NOW} />);
+  expect(await screen.findByText('Needs review')).toBeInTheDocument();
+  expect(screen.getByText(/no tutor rate range in LKR/)).toBeInTheDocument();
+  const line = screen.getByLabelText('Elementary Math, Grade 1 to Grade 2');
+  expect(line).toHaveValue('1500');
+  await userEvent.clear(line);
+  await userEvent.type(line, '1600');
+  await userEvent.type(screen.getByLabelText(/Reason/), 'Agreed');
+  await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  expect(client.approve).toHaveBeenCalledWith('request-1', {
+    currency: 'LKR',
+    hourlyRateMinor: 200_000,
+    lines: [
+      { subjectId: 's1', gradeIds: ['grade_1', 'grade_2'], hourlyRateMinor: 160_000 },
+    ],
+    effectiveMonth: '2026-12',
+    reason: 'Agreed',
   });
 });
 

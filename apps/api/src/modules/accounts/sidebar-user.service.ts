@@ -16,6 +16,8 @@ import {
   mapAccountRowToVM,
   mapUserRoles,
 } from '@iconicedu/utils';
+import { readPayAsked } from '@iconicedu/api/lib/profile/pay-asked';
+import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import {
   PROFILE_SELECT,
@@ -119,6 +121,13 @@ export class SidebarUserService {
       familyInvites: true,
       privateDetails: true,
     });
+    if (profileVM?.kind === 'educator') {
+      profileVM.payAsked = await readPayAsked(
+        createSupabaseServiceClient(),
+        profileRow.org_id,
+        profileRow.id,
+      );
+    }
 
     return {
       accountVM,

@@ -12,6 +12,7 @@ import { bookableTutorExistsSql, subjectSetupGaps } from './subject-setup';
 import { parsePricingDate } from './tutoring-pricing-reader';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 import { academyCurrencyOf } from './family-currency';
+import { rangePerHour } from './tutor-rate-bounds';
 import { readFamilyCurrenciesVM } from './family-currencies.service';
 
 export interface DiscountSubmission {
@@ -306,6 +307,8 @@ export class BillingAdjustmentsService {
       this.prisma.tutoringPricingSetting.findMany({
         where: {
           orgId,
+          // A subject's prices for one grade are in its price table (ADR-043).
+          gradeId: null,
           kind: {
             in: [
               'organization_rate',
@@ -432,6 +435,15 @@ export class BillingAdjustmentsService {
       today,
     );
     const currency = settingRows.find((row) => row.current)?.currency ?? null;
+    /** People read and type ranges per hour (ADR-043 §8). */
+    const hourlyRange = (row: (typeof bounds)[number]) => {
+      const lengths = offeringRows.filter((offering) => offering.current);
+      const offering =
+        lengths.find(({ subjectId }) => subjectId === row.subjectId) ??
+        lengths.find(({ subjectId }) => !subjectId);
+      const range = rangePerHour(row, offering?.baseMinutes ?? 60);
+      return { minimum: range.minimumMinor, maximum: range.maximumMinor };
+    };
     const setup = {
       currency,
       settings: settingRows,
@@ -452,12 +464,11 @@ export class BillingAdjustmentsService {
       families,
       rateBounds: currentAndScheduled(
         bounds.map((row) => ({
+          ...hourlyRange(row),
           id: row.id,
           effectiveFrom: isoDate(row.effectiveFrom),
           subjectId: row.subjectId,
           currency: row.currency,
-          minimum: row.minimum,
-          maximum: row.maximum,
           allowTutorSubmission: row.allowTutorSubmission,
           requireStaffApproval: row.requireStaffApproval,
         })),

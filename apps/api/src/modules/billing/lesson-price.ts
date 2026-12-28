@@ -57,10 +57,9 @@ export type MarginSource =
   | 'student_family_price'
   | 'classroom_family_price'
   | 'classroom'
+  | 'agreed_family_price'
   | 'tutor_subject_family_price'
   | 'tutor_subject_margin'
-  | 'tutor_family_price'
-  | 'tutor_margin'
   | 'subject_family_price'
   | 'subject'
   | 'organization_family_price'
@@ -77,15 +76,15 @@ interface LessonPricingSettings {
   /** ADR-042: the academy's default in the tutor's pay currency. */
   organizationTutorRateMinor?: number;
   classroomMargin?: LessonMargin;
-  /** ADR-027: a margin for the tutor in this subject, or in all subjects. */
+  /** ADR-027: a margin for the tutor in this subject. */
   tutorSubjectMargin?: LessonMargin;
-  tutorMargin?: LessonMargin;
   subjectMargin?: LessonMargin;
   organizationMargin?: LessonMargin;
   /** Family prices per hour (ADR-026), each already effective on the lesson date. */
   classroomFamilyPriceMinor?: number;
+  /** ADR-043: what the family agreed to pay per hour when they booked. */
+  agreedFamilyPriceMinor?: number;
   tutorSubjectFamilyPriceMinor?: number;
-  tutorFamilyPriceMinor?: number;
   subjectFamilyPriceMinor?: number;
   organizationFamilyPriceMinor?: number;
 }
@@ -113,10 +112,9 @@ export function resolveLessonPricing(settings: LessonPricingSettings) {
     ['student_family_price', price(settings.studentFamilyPriceMinor)],
     ['classroom_family_price', price(settings.classroomFamilyPriceMinor)],
     ['classroom', settings.classroomMargin],
+    ['agreed_family_price', price(settings.agreedFamilyPriceMinor)],
     ['tutor_subject_family_price', price(settings.tutorSubjectFamilyPriceMinor)],
     ['tutor_subject_margin', settings.tutorSubjectMargin],
-    ['tutor_family_price', price(settings.tutorFamilyPriceMinor)],
-    ['tutor_margin', settings.tutorMargin],
     ['subject_family_price', price(settings.subjectFamilyPriceMinor)],
     ['subject', settings.subjectMargin],
     ['organization_family_price', price(settings.organizationFamilyPriceMinor)],
@@ -166,6 +164,39 @@ function toMinorUnits(value: bigint): number {
     throw new RangeError('Lesson price exceeds the supported range');
   }
   return result;
+}
+
+/**
+ * ADR-043 §5: the hourly family price that gives this lesson exactly its price before
+ * discounts and tax, so later lessons cost what the family accepted. Null when no whole
+ * number of minor units does (very long lessons in tiny rounding steps).
+ */
+export function agreedHourlyPrice(lesson: {
+  tutorPayMinor: number;
+  marginMinor: number;
+  lessonMinutes: number;
+  roundingStepMinor?: number;
+  margin?: LessonPricedMargin;
+}): number | null {
+  if (lesson.margin?.kind === 'family_price') return lesson.margin.hourlyMinor;
+  const price = lesson.tutorPayMinor + lesson.marginMinor;
+  if (price <= 0) return null;
+  const exact = (price * 60) / lesson.lessonMinutes;
+  for (const hourlyMinor of [Math.floor(exact), Math.round(exact), Math.ceil(exact)]) {
+    if (hourlyMinor <= 0) continue;
+    const again = calculateLessonPrice({
+      tutorRateMinor: 0,
+      baseMinutes: 60,
+      lessonMinutes: lesson.lessonMinutes,
+      margin: { kind: 'family_price', hourlyMinor },
+      discountMinor: 0,
+      ...(lesson.roundingStepMinor
+        ? { roundingStepMinor: lesson.roundingStepMinor }
+        : {}),
+    });
+    if (again.familySubtotalMinor === price) return hourlyMinor;
+  }
+  return null;
 }
 
 /** Calculates the pre-tax price from already resolved rate and margin settings. */

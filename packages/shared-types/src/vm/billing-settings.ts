@@ -114,8 +114,10 @@ export interface PricingDefaultRowVM extends EffectiveRowVM {
 }
 
 export interface RateBoundsRowVM extends EffectiveRowVM {
+  /** Null for the academy's range, used where a subject has none in the currency. */
   subjectId?: string | null;
   currency: string;
+  /** Per hour, like `maximum`. */
   minimum: number;
   maximum: number;
   allowTutorSubmission: boolean;

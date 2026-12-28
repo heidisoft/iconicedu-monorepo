@@ -140,7 +140,6 @@ describe('family prices (ADR-026)', () => {
   const noPrices = {
     organization: [],
     subject: [],
-    tutor: [],
     tutorSubject: [],
     classroom: [],
   };
@@ -157,19 +156,21 @@ describe('family prices (ADR-026)', () => {
   it('prices a tutor’s lessons at their family price, whatever the tutor is paid', () => {
     // Tutor paid 45.00 an hour; families pay 15.00 more than the 5.00 margin would give.
     expect(
-      withPrices({ tutor: [price('tutor-price', '2026-12-01', 6000)] }),
+      withPrices({ tutorSubject: [price('tutor-price', '2026-12-01', 6000)] }),
     ).toMatchObject({
       tutorPayMinor: 4500,
       marginMinor: 1500,
       familySubtotalMinor: 6000,
       margin: { kind: 'family_price', hourlyMinor: 6000 },
-      marginSource: 'tutor_family_price',
+      marginSource: 'tutor_subject_family_price',
       marginSettingId: 'tutor-price',
     });
   });
 
   it('lets the margin go negative when the tutor costs more than the price', () => {
-    expect(withPrices({ tutor: [price('cheap', '2026-12-01', 4000)] })).toMatchObject({
+    expect(
+      withPrices({ tutorSubject: [price('cheap', '2026-12-01', 4000)] }),
+    ).toMatchObject({
       tutorPayMinor: 4500,
       marginMinor: -500,
       familySubtotalMinor: 4000,
@@ -196,18 +197,14 @@ describe('family prices (ADR-026)', () => {
     });
   });
 
-  it('uses the most specific level: tutor in subject, then tutor, then subject, then academy', () => {
+  it('uses the most specific level: tutor in the subject, then subject, then academy', () => {
     const all = {
       organization: [price('org', '2026-12-01', 5000)],
       subject: [price('subject', '2026-12-01', 5500)],
-      tutor: [price('tutor', '2026-12-01', 6000)],
       tutorSubject: [price('tutor-subject', '2026-12-01', 6500)],
     };
     expect(withPrices(all)?.marginSettingId).toBe('tutor-subject');
-    expect(withPrices({ ...all, tutorSubject: [] })?.marginSettingId).toBe('tutor');
-    expect(withPrices({ ...all, tutorSubject: [], tutor: [] })?.marginSettingId).toBe(
-      'subject',
-    );
+    expect(withPrices({ ...all, tutorSubject: [] })?.marginSettingId).toBe('subject');
     // A classroom margin is more specific than any family price but the classroom's own.
     expect(
       withPrices(all, {
@@ -248,7 +245,7 @@ describe('family prices (ADR-026)', () => {
   it('ends a family price with a zero, falling back to the margin', () => {
     expect(
       withPrices({
-        tutor: [
+        tutorSubject: [
           price('tutor-price', '2026-12-01', 6000),
           price('ended', '2026-12-10', 0),
         ],
@@ -269,7 +266,7 @@ describe('family prices (ADR-026)', () => {
   it('keeps the family price when discounts apply, taking them from the margin', () => {
     expect(
       withPrices(
-        { tutor: [price('tutor-price', '2026-12-01', 6000)] },
+        { tutorSubject: [price('tutor-price', '2026-12-01', 6000)] },
         {
           discounts: [
             {
@@ -297,8 +294,7 @@ describe('a tutor paid in another currency (ADR-026 step 2)', () => {
   const tutorPrice = {
     organization: [],
     subject: [],
-    tutor: [{ id: 'tutor-price', effectiveFrom: '2026-12-01', value: 2000 }],
-    tutorSubject: [],
+    tutorSubject: [{ id: 'tutor-price', effectiveFrom: '2026-12-01', value: 2000 }],
     classroom: [],
   };
 
@@ -394,12 +390,15 @@ describe('a margin for one tutor (ADR-027)', () => {
     ...(createdAt ? { createdAt } : {}),
   });
   const prices = (
-    tutor: Array<{ id: string; effectiveFrom: string; value: number; createdAt?: Date }>,
-    tutorSubject: typeof tutor = [],
+    tutorSubject: Array<{
+      id: string;
+      effectiveFrom: string;
+      value: number;
+      createdAt?: Date;
+    }>,
   ) => ({
     organization: [],
     subject: [],
-    tutor,
     tutorSubject,
     classroom: [],
   });
@@ -413,51 +412,43 @@ describe('a margin for one tutor (ADR-027)', () => {
     expect(
       quote({
         subjectMargins: [margin('subject-margin', '2026-12-01', 700)],
-        tutorMargins: [margin('tutor-margin', '2026-12-01', 1000)],
+        tutorSubjectMargins: [margin('tutor-margin', '2026-12-01', 1000)],
       }),
     ).toMatchObject({
-      marginSource: 'tutor_margin',
+      marginSource: 'tutor_subject_margin',
       marginSettingId: 'tutor-margin',
       marginMinor: 1000,
       familySubtotalMinor: 5500,
     });
   });
 
-  it('for one subject comes before the tutor’s price for all subjects', () => {
-    expect(
-      quote({
-        tutorSubjectMargins: [margin('tutor-subject-margin', '2026-12-01', 800)],
-        familyPrices: prices([
-          { id: 'tutor-price', effectiveFrom: '2026-12-05', value: 7000 },
-        ]),
-      }),
-    ).toMatchObject({ marginSource: 'tutor_subject_margin', familySubtotalMinor: 5300 });
-  });
-
   it('gives way to a newer family price for the tutor, and the other way round', () => {
-    const tutorMargins = [margin('tutor-margin', '2026-12-01', 1000)];
+    const tutorSubjectMargins = [margin('tutor-margin', '2026-12-01', 1000)];
     expect(
       quote({
-        tutorMargins,
+        tutorSubjectMargins,
         familyPrices: prices([
           { id: 'tutor-price', effectiveFrom: '2026-12-05', value: 6000 },
         ]),
       }),
-    ).toMatchObject({ marginSource: 'tutor_family_price', familySubtotalMinor: 6000 });
+    ).toMatchObject({
+      marginSource: 'tutor_subject_family_price',
+      familySubtotalMinor: 6000,
+    });
     expect(
       quote({
-        tutorMargins,
+        tutorSubjectMargins,
         familyPrices: prices([
           { id: 'tutor-price', effectiveFrom: '2026-11-01', value: 6000 },
         ]),
       }),
-    ).toMatchObject({ marginSource: 'tutor_margin', familySubtotalMinor: 5500 });
+    ).toMatchObject({ marginSource: 'tutor_subject_margin', familySubtotalMinor: 5500 });
   });
 
   it('ends with a newer family price of 0, so the academy pricing applies again', () => {
     expect(
       quote({
-        tutorMargins: [margin('tutor-margin', '2026-12-01', 1000)],
+        tutorSubjectMargins: [margin('tutor-margin', '2026-12-01', 1000)],
         familyPrices: prices([{ id: 'ended', effectiveFrom: '2026-12-05', value: 0 }]),
       }),
     ).toMatchObject({ marginSource: 'organization', familySubtotalMinor: 5000 });
@@ -468,7 +459,7 @@ describe('a margin for one tutor (ADR-027)', () => {
     const later = new Date('2026-12-01T10:00:00Z');
     expect(
       quote({
-        tutorMargins: [margin('tutor-margin', '2026-12-01', 1000, later)],
+        tutorSubjectMargins: [margin('tutor-margin', '2026-12-01', 1000, later)],
         familyPrices: prices([
           {
             id: 'tutor-price',
@@ -478,10 +469,10 @@ describe('a margin for one tutor (ADR-027)', () => {
           },
         ]),
       }),
-    ).toMatchObject({ marginSource: 'tutor_margin' });
+    ).toMatchObject({ marginSource: 'tutor_subject_margin' });
     expect(
       quote({
-        tutorMargins: [margin('tutor-margin', '2026-12-01', 1000, earlier)],
+        tutorSubjectMargins: [margin('tutor-margin', '2026-12-01', 1000, earlier)],
         familyPrices: prices([
           {
             id: 'tutor-price',
@@ -491,13 +482,13 @@ describe('a margin for one tutor (ADR-027)', () => {
           },
         ]),
       }),
-    ).toMatchObject({ marginSource: 'tutor_family_price' });
+    ).toMatchObject({ marginSource: 'tutor_subject_family_price' });
   });
 
   it('is not rounded for a tutor paid in the billing currency', () => {
     expect(
       quote({
-        tutorMargins: [
+        tutorSubjectMargins: [
           {
             id: 'pct',
             effectiveFrom: '2026-12-01',

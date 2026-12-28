@@ -10,7 +10,10 @@ function apiThat(answer: () => Promise<never>) {
   return {
     calendar: vi.fn(answer),
     listAway: vi.fn(answer),
-    rates: vi.fn(answer),
+    priceTable: vi.fn(answer),
+    priceTableClasses: vi.fn(answer),
+    payRequest: vi.fn(answer),
+    payOptions: vi.fn(answer),
     cancellationTerms: vi.fn(answer),
   } as unknown as TutorBookingApi;
 }

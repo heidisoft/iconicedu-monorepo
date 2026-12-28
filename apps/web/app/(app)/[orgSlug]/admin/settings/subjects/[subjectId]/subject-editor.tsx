@@ -7,6 +7,7 @@ import { Badge, Button, Input, toast } from '@iconicedu/ui-web';
 import {
   ADMIN_EDITOR_FIELD_GRID,
   AdminEditorCard,
+  AdminEditorPanel,
 } from '@iconicedu/web/components/admin/admin-editor-tabs';
 import {
   AdminField,
@@ -16,13 +17,13 @@ import {
 } from '@iconicedu/web/components/admin/admin-form';
 import { AdminPageHeading } from '@iconicedu/web/components/admin/admin-page-layout';
 import { AdminListSkeleton } from '@iconicedu/web/components/admin/admin-skeletons';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { tutorRatesAdminApi } from '@iconicedu/web/lib/booking/tutor-booking.api';
+import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { normalizeSubjectKey } from '@iconicedu/web/lib/subjects/utils';
+import { PriceTableSection } from '../../../price-table-section';
 import { ClassOfferingSection } from '../../payments/class-offering-section';
-import {
-  DefaultRateSection,
-  FamilyPricingByCurrency,
-  RateRangeSection,
-} from '../../payments/pricing-sections';
+import { RateRangeSection } from '../../payments/pricing-sections';
 import { useBillingSettings } from '../../payments/use-billing-settings';
 import { useCanPriceSubjects } from '../subject-access';
 import { listSubjects, updateSubject } from '../subject-catalog-client';
@@ -48,6 +49,10 @@ export function SubjectEditor({
   const admin = `/${orgSlug}/admin`;
   const canPrice = useCanPriceSubjects();
   const { load, publish, refresh } = useBillingSettings(orgId, canPrice);
+  const prices = React.useMemo(
+    () => tutorRatesAdminApi(createApiClient(createSupabaseBrowserClient()), orgId),
+    [orgId],
+  );
   /** Undefined while loading; null when the subject does not exist. */
   const [subject, setSubject] = React.useState<OrgSubjectCatalogItemVM | null>();
   const [error, setError] = React.useState<string | null>(null);
@@ -87,6 +92,20 @@ export function SubjectEditor({
   };
   const data = load.kind === 'ready' ? load.data : null;
   const missing = data?.subjects.find(({ id }) => id === subjectId)?.missing ?? [];
+  /** The currencies this academy pays tutors in or bills families in. */
+  const payCurrencies = data
+    ? [
+        ...new Set([
+          ...data.pricingDefaults
+            .filter((row) => row.kind.endsWith('_rate'))
+            .map((row) => row.currency),
+          ...data.rateBounds.map((row) => row.currency),
+          ...(data.familyCurrencies?.currencies ?? [])
+            .filter((row) => row.enabled)
+            .map((row) => row.currency),
+        ]),
+      ]
+    : [];
   const pricing = data?.currency
     ? { data, currency: data.currency, subjectId, publish, readOnly: !subject.isActive }
     : null;
@@ -139,10 +158,22 @@ export function SubjectEditor({
       {pricing && (
         <>
           <div id="tutor-pay" className="grid scroll-mt-6 gap-8">
-            <DefaultRateSection {...pricing} />
+            {subject.isActive && (
+              <AdminEditorPanel
+                title="Default prices"
+                description="What tutors of this subject are paid and what families pay for an hour, for tutors without their own prices. Add rows where some grades cost something else. A class already booked keeps its price."
+              >
+                <PriceTableSection
+                  of={{ subjectId }}
+                  client={prices}
+                  canEdit
+                  payCurrencies={payCurrencies}
+                  onSaved={refresh}
+                />
+              </AdminEditorPanel>
+            )}
             <RateRangeSection {...pricing} />
           </div>
-          <FamilyPricingByCurrency {...pricing} />
         </>
       )}
       {data && (

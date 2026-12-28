@@ -383,6 +383,54 @@ it('moves a family and its booked classes to another currency, and says how many
   ).toBeInTheDocument();
 });
 
+it('shows staff the currency a family is waiting for (ADR-043 §3)', async () => {
+  const currency = {
+    familyId: 'family-1',
+    currency: 'USD',
+    academyCurrency: 'USD',
+    options: ['USD'],
+    blockedBy: [],
+    waitingFor: { currency: 'NZD', regional: false },
+  };
+  const ops = fakeOps({
+    searchFamilies: vi.fn().mockResolvedValue({
+      families: [
+        {
+          familyId: 'family-1',
+          familyName: 'Rivera family',
+          learnerNames: [],
+          flags: [],
+        },
+      ],
+    }),
+    familyDetail: vi.fn().mockResolvedValue({
+      familyId: 'family-1',
+      familyName: 'Rivera family',
+      learners: [],
+      classrooms: [],
+      optionHistory: [],
+      ledger: [],
+      documents: [],
+      payments: [],
+      refunds: [],
+      summary: {
+        familyId: 'family-1',
+        classrooms: [],
+        accounts: [],
+        onlinePayments: false,
+      },
+    }),
+    familyCurrency: vi.fn().mockResolvedValue(currency),
+  });
+  const user = userEvent.setup();
+  render(<FamiliesPanel ops={ops} />);
+  await user.click(await screen.findByRole('button', { name: 'Open' }));
+  expect(
+    await screen.findByText(/Asked to pay in NZD, which can’t be used yet/),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Change currency' })).toBeEnabled();
+});
+
 it('shows one queue with the family status and the allowed next action', async () => {
   const ops = fakeOps({
     exceptionQueue: vi

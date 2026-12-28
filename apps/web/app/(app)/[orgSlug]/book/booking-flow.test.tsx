@@ -1456,6 +1456,26 @@ describe('BookingFlow', () => {
     );
   });
 
+  it('takes only requests until the family’s currency is settled (ADR-043 §3)', async () => {
+    const api = fakeApi({
+      options: vi.fn().mockResolvedValue({
+        learners: [
+          { learnerProfileId: 'maya', displayName: 'Maya', gradeRequired: false },
+        ],
+        currency: 'USD',
+        subjects: [],
+        requestableSubjects: [{ subjectId: 'algebra', name: 'Algebra' }],
+        unavailableCurrency: { currency: 'NZD', regional: false },
+      }),
+    });
+    render(<BookingFlow orgId="org-1" orgSlug="iconic" api={api} timezone="UTC" />);
+    expect(await screen.findByText(/We can’t take payments in NZD yet/)).toBeTruthy();
+    expect(screen.queryByText(/No subjects have tutors/)).toBeNull();
+    expect(screen.queryByText(/No tutor teaches these yet/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Algebra' }));
+    expect(screen.getByRole('form', { name: 'Class request' })).toBeTruthy();
+  });
+
   it('asks which subject for "Something else" before sending', async () => {
     const api = fakeApi({
       requestClass: vi.fn().mockResolvedValue({ success: true, channelId: 'chan-2' }),

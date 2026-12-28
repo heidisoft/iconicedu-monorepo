@@ -8,7 +8,7 @@ import {
   liveTestsEnabled,
   type Person,
 } from '../../../test/live-conversations';
-import { BillingPricingService } from './billing-pricing.service';
+import { PriceTableService } from './price-table.service';
 import { BillingStaffAreaService } from './billing-staff-area.service';
 import { CreditRefundsService } from './credit-refunds.service';
 import { FamilyBillingService } from './family-billing.service';
@@ -39,7 +39,7 @@ describeLive('billing by team permission (live)', () => {
   let area: BillingStaffAreaService;
   let family: FamilyBillingService;
   let refunds: CreditRefundsService;
-  let pricing: BillingPricingService;
+  let prices: PriceTableService;
   let earnings: TutorEarningsService;
 
   const must = <T extends { error: { message: string } | null }>(result: T) => {
@@ -68,7 +68,7 @@ describeLive('billing by team permission (live)', () => {
     family = new FamilyBillingService(db, {} as never, {} as never, {} as never);
     area = new BillingStaffAreaService(db, {} as never, family);
     refunds = new CreditRefundsService(db, {} as never, {} as never);
-    pricing = new BillingPricingService(db);
+    prices = new PriceTableService(db);
     earnings = new TutorEarningsService(db);
     [owner, sam, rae, tia, tom, mum, kid, dad, kid2] = await Promise.all([
       world.person('staff', { role: 'owner', name: 'Olive' }),
@@ -190,35 +190,27 @@ describeLive('billing by team permission (live)', () => {
   it('shows a tutor’s rates only to the team that looks after the tutor', async () => {
     const asOf = new Date().toISOString().slice(0, 10);
     await expect(
-      pricing.listTutorRates(sam.authUserId, world.orgId, tia.profileId, 'USD', asOf),
+      prices.readForTutor(sam.authUserId, world.orgId, tia.profileId, { asOf }),
     ).resolves.toBeTruthy();
     await refused(
-      pricing.listTutorRates(sam.authUserId, world.orgId, tom.profileId, 'USD', asOf),
+      prices.readForTutor(sam.authUserId, world.orgId, tom.profileId, { asOf }),
     );
   });
 
   it('sends family prices only to staff who set prices, never through a team (ADR-040 §3)', async () => {
     const asOf = new Date().toISOString().slice(0, 10);
-    const forOwner = await pricing.listTutorRates(
-      owner.authUserId,
-      world.orgId,
-      tia.profileId,
-      'USD',
-      asOf,
-    );
-    expect(forOwner.familyPricing).toBeDefined();
+    const table = (authUserId: string) =>
+      prices.readForTutor(authUserId, world.orgId, tia.profileId, { asOf });
+    expect(await table(owner.authUserId)).toMatchObject({ showsFamilyPrices: true });
 
     // Sam reads Tia's rates through the team's billing.view: no family price.
-    const forTeam = await pricing.listTutorRates(
-      sam.authUserId,
-      world.orgId,
-      tia.profileId,
-      'USD',
-      asOf,
-    );
-    expect(forTeam.familyPricing).toBeUndefined();
-    expect(forTeam.subjects.every((subject) => !subject.familyPricing)).toBe(true);
-    expect(forTeam.classrooms.every((classroom) => !classroom.familyPrice)).toBe(true);
+    const forTeam = await table(sam.authUserId);
+    expect(forTeam.showsFamilyPrices).toBe(false);
+    for (const { rows } of forTeam.subjects)
+      for (const row of rows) {
+        expect(row).not.toHaveProperty('familyPricing');
+        expect(row).not.toHaveProperty('hourlyPrice');
+      }
 
     // A tutor given the staff role and a role that sets prices has no staff profile,
     // so gets none either.
@@ -249,15 +241,7 @@ describeLive('billing by team permission (live)', () => {
     expect((await loadOrgAccess(tom.authUserId, world.orgId)).permissions).toContain(
       'billing.settings',
     );
-    expect(await pricing.seesFamilyPrices(tom.authUserId, world.orgId)).toBe(false);
-    const forTutor = await pricing.listTutorRates(
-      tom.authUserId,
-      world.orgId,
-      tia.profileId,
-      'USD',
-      asOf,
-    );
-    expect(forTutor.familyPricing).toBeUndefined();
+    expect(await table(tom.authUserId)).toMatchObject({ showsFamilyPrices: false });
   });
 
   it('shows a tutor’s earnings to the team that looks after them, without family prices', async () => {

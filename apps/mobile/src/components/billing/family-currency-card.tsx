@@ -38,12 +38,14 @@ export function FamilyCurrencyCard({
     if (state) setChoice(state.currency);
   }, [state]);
 
-  // Nothing to choose from: only the academy currency is enabled.
-  if (!state || state.options.length < 2) return null;
+  // Nothing to choose from: only the academy currency is enabled. A family waiting for
+  // another one can still settle for it (ADR-043 §3).
+  if (!state || (state.options.length < 2 && !state.waitingFor)) return null;
   const blocked = state.blockedBy.length > 0;
   // ADR-035: a regional currency needs a saved card from a country that uses it.
   const needsCard = state.cardRequired.includes(choice);
-  const cannotSave = busy || choice === state.currency || needsCard;
+  const cannotSave =
+    busy || (choice === state.currency && !state.waitingFor) || needsCard;
 
   const save = async () => {
     setBusy(true);
@@ -66,7 +68,11 @@ export function FamilyCurrencyCard({
   return (
     <View style={s.card}>
       <Text style={s.title}>{COPY.title}</Text>
-      <Text style={s.muted}>{COPY.explainer(state.currency)}</Text>
+      <Text style={s.muted}>
+        {state.waitingFor
+          ? COPY.waiting(state.waitingFor.currency)
+          : COPY.explainer(state.currency)}
+      </Text>
       {blocked ? (
         <Text style={s.muted}>{COPY.blocked(state.blockedBy)}</Text>
       ) : (

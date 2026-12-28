@@ -1,4 +1,5 @@
 import {
+  assertFamilyCurrencyAvailable,
   familyBillingCurrency,
   familyPricingFor,
 } from '@iconicedu/api/modules/billing/family-currency';
@@ -24,6 +25,10 @@ import {
   listScheduledOccurrences,
   type OccurrenceLister,
 } from '@iconicedu/api/modules/billing/lesson-charge.reader';
+import {
+  agreedHourlyOf,
+  readUsualPrice,
+} from '@iconicedu/api/modules/billing/usual-price';
 import { readEffectiveLessonQuotes } from '@iconicedu/api/modules/billing/tutoring-pricing-reader';
 import { familyPayableMinor } from '@iconicedu/api/modules/billing/effective-lesson-quote';
 import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
@@ -79,6 +84,8 @@ export interface ClassroomActivationPreview {
   title: string;
   learnerProfileId: string | null;
   learnerName: string | null;
+  /** ADR-043: the student's grade, which decides their price. */
+  gradeId: string | null;
   group: boolean;
   tutorProfileId: string | null;
   subjectId: string | null;
@@ -208,6 +215,7 @@ export class ClassroomActivationService {
           now,
         })),
         subjectId: preview.subjectId,
+        gradeId: preview.gradeId,
         qualifiedTutorProfileId: preview.tutorProfileId ?? undefined,
         classroomId: learningSpaceId,
         learnerProfileId: preview.learnerProfileId ?? undefined,
@@ -296,6 +304,12 @@ export class ClassroomActivationService {
       onDate: utcDay(now),
     }))!;
     const { settings, offering } = config;
+    await assertFamilyCurrencyAvailable(this.prisma, {
+      orgId,
+      familyId: input.billingFamilyId,
+      academyCurrency: settings.currency,
+      forStaff: true,
+    });
     const paymentOption =
       input.paymentOption ?? (offering.defaultPaymentOption as TutoringPaymentOption);
     const today = getLocalDate(now.toISOString(), settings.billingTimezone)!;
@@ -355,6 +369,24 @@ export class ClassroomActivationService {
       familyId: input.billingFamilyId,
       academyCurrency: settings.currency,
     });
+    // ADR-043 §5: from now the family pays this for an hour, whatever happens to the
+    // prices it came from. A price set for the class still comes before it.
+    const agreedHourlyMinor = agreedHourlyOf(
+      (
+        await readUsualPrice(this.prisma, {
+          orgId,
+          currency,
+          subjectId: preview.subjectId!,
+          tutorProfileId: preview.tutorProfileId!,
+          gradeId: preview.gradeId,
+          baseMinutes: offering.baseMinutes,
+          lessonMinutes: preview.lessonMinutes ?? offering.durationMinutes,
+          date: billingStartDate,
+          now,
+        })
+      )?.snapshot,
+      { group: preview.group },
+    );
     try {
       return await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`
@@ -397,6 +429,8 @@ export class ClassroomActivationService {
             tutorLocalTime,
             tutorTimezone,
             currency: currency,
+            gradeId: preview.gradeId,
+            agreedHourlyMinor,
             quoteVersion,
             quote: quote as unknown as Prisma.InputJsonValue,
             status: 'confirmed',
@@ -597,13 +631,19 @@ export class ClassroomActivationService {
         `
       : [];
 
-    const learnerNames = new Map(
+    const learners = new Map(
       learnerIds.length
         ? (
-            await this.prisma.$queryRaw<Array<{ id: string; name: string | null }>>`
-              select id, display_name as name from public.profiles
-               where org_id = ${orgId}::uuid and id = any(${learnerIds}::uuid[])`
-          ).map((row) => [row.id, row.name] as const)
+            await this.prisma.$queryRaw<
+              Array<{ id: string; name: string | null; gradeId: string | null }>
+            >`
+              select profile.id, profile.display_name as name, grade.grade_id as "gradeId"
+                from public.profiles profile
+                left join public.child_profile_grade_level grade
+                  on grade.org_id = profile.org_id and grade.profile_id = profile.id
+                 and grade.deleted_at is null
+               where profile.org_id = ${orgId}::uuid and profile.id = any(${learnerIds}::uuid[])`
+          ).map((row) => [row.id, row] as const)
         : [],
     );
 
@@ -613,7 +653,7 @@ export class ClassroomActivationService {
         (id) => !row.billedLearnerIds.includes(id),
       );
       const names = waiting.sort((a, b) =>
-        (learnerNames.get(a) ?? '').localeCompare(learnerNames.get(b) ?? ''),
+        (learners.get(a)?.name ?? '').localeCompare(learners.get(b)?.name ?? ''),
       );
       return (names.length ? names : [null]).map((learnerProfileId) => ({
         row,
@@ -621,6 +661,8 @@ export class ClassroomActivationService {
       }));
     });
     for (const { row, learnerProfileId } of students) {
+      const gradeId =
+        (learnerProfileId && learners.get(learnerProfileId)?.gradeId) || null;
       const tutorProfileId =
         row.tutorProfileIds.length === 1 ? row.tutorProfileIds[0]! : null;
       const billingFamilyIds = learnerProfileId
@@ -661,6 +703,7 @@ export class ClassroomActivationService {
               now,
             })),
             subjectId: row.subjectId,
+            gradeId,
             qualifiedTutorProfileId: tutorProfileId ?? undefined,
             classroomId: row.learningSpaceId,
             learnerProfileId: learnerProfileId ?? undefined,
@@ -703,6 +746,7 @@ export class ClassroomActivationService {
       }
       const issues = classroomActivationIssues({
         learnerProfileId,
+        gradeId,
         tutorProfileIds: row.tutorProfileIds,
         billingFamilyIds,
         scheduleCount: row.scheduleCount,
@@ -714,7 +758,8 @@ export class ClassroomActivationService {
         learningSpaceId: row.learningSpaceId,
         title: row.title,
         learnerProfileId,
-        learnerName: (learnerProfileId && learnerNames.get(learnerProfileId)) ?? null,
+        learnerName: (learnerProfileId && learners.get(learnerProfileId)?.name) || null,
+        gradeId,
         group: new Set([...row.learnerProfileIds, ...row.billedLearnerIds]).size > 1,
         tutorProfileId,
         subjectId: row.subjectId,

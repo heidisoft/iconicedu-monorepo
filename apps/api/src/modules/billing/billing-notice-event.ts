@@ -54,6 +54,8 @@ export interface BillingNoticeEventV1 {
   tutorName?: string | null;
   rateFor?: string | null;
   declineReason?: string | null;
+  /** ADR-043 §2: a rate asked for in a currency the academy has no range in. */
+  needsReview?: boolean;
   /** Tutor cancellation terms (ADR-020): the terms asked for. */
   lateCancelAllowancePerMonth?: number | null;
   lateMovesCount?: boolean | null;
@@ -283,6 +285,8 @@ export async function publishBillingNoticeActivity(
           : event.verb.startsWith('billing.tutor_pay_request.')
             ? event.verb.slice('billing.tutor_pay_request.'.length)
             : null,
+        familyCurrency:
+          event.verb === 'billing.family_currency.unavailable' ? 'unavailable' : null,
         cancellationTerms: event.verb.startsWith('billing.cancellation_terms.')
           ? event.verb.slice('billing.cancellation_terms.'.length)
           : null,
@@ -291,6 +295,7 @@ export async function publishBillingNoticeActivity(
         tutorName: event.tutorName ?? null,
         rateFor: event.rateFor ?? null,
         declineReason: event.declineReason ?? null,
+        needsReview: event.needsReview ?? false,
         giftId: event.giftId ?? null,
         giftFor: event.giftFor ?? null,
         fromName: event.fromName ?? null,

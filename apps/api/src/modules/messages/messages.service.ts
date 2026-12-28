@@ -1654,10 +1654,15 @@ export class MessagesService {
     );
   }
 
+  /**
+   * `supportCategory` is for the app itself, when it asks support something for the sender
+   * (ADR-043 §4): the request starts in that category, or joins the one still open there.
+   */
   async sendTextMessage(
     authUserId: string,
     accessToken: string,
     input: MessageSendTextInput,
+    supportCategory: 'tutor_pay' | 'billing' | null = null,
   ) {
     try {
       const content = input.content.trim();
@@ -1853,6 +1858,7 @@ export class MessagesService {
           thread_id: threadId,
           thread_parent_id: input.threadParentId ?? null,
           is_confidential: input.confidential === true,
+          ...(supportCategory ? { support_category: supportCategory } : {}),
           reply_to_message_id: replyReference?.messageId ?? null,
           is_urgent: input.urgent === true,
           asks_acknowledgement: input.askAcknowledgement === true,

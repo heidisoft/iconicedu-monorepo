@@ -131,6 +131,18 @@ describe('billing notices', () => {
     ).toContain('Reason: Above the range');
   });
 
+  it('tells staff a parent wants to pay in a currency that isn’t offered (ADR-043 §3)', () => {
+    const item = render('billing.family_currency.unavailable', {
+      orgSlug: 'acme',
+      fromName: 'Dilani',
+      currency: 'LKR',
+      familyCurrency: 'unavailable',
+    });
+    expect(item.headline.primary).toBe('Dilani would like to pay in LKR');
+    expect(item.summary).toContain('only request classes until families can pay in LKR');
+    expect(item.actionButton?.href).toBe('/acme/admin/settings/payments/currencies');
+  });
+
   it('tells an approved family to choose another time after their hold ended', () => {
     const item = render('billing.booking.past_due_approved', {
       ...notice,

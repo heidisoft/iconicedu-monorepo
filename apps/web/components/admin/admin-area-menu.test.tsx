@@ -47,7 +47,7 @@ it('lists every billing operations section once, grouped by category', () => {
     sections.map(({ id }) => id),
   );
   expect(new Set(ids).size).toBe(ids.length);
-  expect(ids).toHaveLength(20);
+  expect(ids).toHaveLength(21);
   expect(resolveBillingSection('tutor-rates')).toBe('tutor-rates');
   expect(resolveBillingSection('nope')).toBe('overview');
   expect(billingSectionHref('i', 'overview')).toBe('/i/admin/billing');

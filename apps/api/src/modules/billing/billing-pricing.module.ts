@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@iconicedu/api/modules/auth/auth.module';
+import { SupportModule } from '@iconicedu/api/modules/support/support.module';
 import { FxModule } from '@iconicedu/api/modules/fx/fx.module';
 import { PaymentProvidersModule } from '@iconicedu/api/modules/payments/payment-providers.module';
 import {
@@ -15,6 +16,8 @@ import { AutomaticOffersService } from './automatic-offers.service';
 import { StripeTaxRateService } from './stripe-tax-rate.service';
 import { BillingAuditController } from './billing-audit.controller';
 import { BillingPricingController } from './billing-pricing.controller';
+import { PriceTableController } from './price-table.controller';
+import { PriceTableService } from './price-table.service';
 import { BillingPricingService } from './billing-pricing.service';
 import { BillingSettingsController } from './billing-settings.controller';
 import { BillingSettingsService } from './billing-settings.service';
@@ -54,14 +57,16 @@ import { TutorCancellationTermsController } from './tutor-cancellation-terms.con
 import { TutorCancellationTermsService } from './tutor-cancellation-terms.service';
 import { TutorPayRequestsController } from './tutor-pay-requests.controller';
 import {
+  FamilyCurrencyChoicesController,
   FamilyCurrencyController,
   FamilyCurrencySettingsController,
 } from './family-currencies.controller';
 import { FamilyCurrenciesService } from './family-currencies.service';
+import { FamilyCurrencyRequestsService } from './family-currency-requests.service';
 import { TutorPayRequestsService } from './tutor-pay-requests.service';
 
 @Module({
-  imports: [AuthModule, PaymentProvidersModule, FxModule],
+  imports: [AuthModule, PaymentProvidersModule, FxModule, SupportModule],
   controllers: [
     MyTutorEarningsController,
     StaffTutorEarningsController,
@@ -78,6 +83,7 @@ import { TutorPayRequestsService } from './tutor-pay-requests.service';
     JoinCoverageController,
     BillingAuditController,
     BillingPricingController,
+    PriceTableController,
     BillingStaffAreaController,
     BillingSettingsController,
     LessonBillingOutcomeController,
@@ -90,6 +96,7 @@ import { TutorPayRequestsService } from './tutor-pay-requests.service';
     StaffFamilyPaymentsController,
     FamilyCurrencySettingsController,
     FamilyCurrencyController,
+    FamilyCurrencyChoicesController,
   ],
   providers: [
     AutomaticOffersService,
@@ -105,6 +112,7 @@ import { TutorPayRequestsService } from './tutor-pay-requests.service';
     PastDueService,
     JoinCoverageService,
     BillingPricingService,
+    PriceTableService,
     BillingStaffAreaService,
     BillingSettingsService,
     LessonChargesService,
@@ -112,9 +120,11 @@ import { TutorPayRequestsService } from './tutor-pay-requests.service';
     BillingDocumentsService,
     FamilyBillingService,
     FamilyCurrenciesService,
+    FamilyCurrencyRequestsService,
   ],
   exports: [
     FamilyCurrenciesService,
+    FamilyCurrencyRequestsService,
     BillingAdjustmentsService,
     BillingStaffAreaService,
     BillingSettingsService,

@@ -785,6 +785,7 @@ export class TutorEarningsService {
           learnerProfileId: string;
           classroomId: string | null;
           subjectId: string;
+          gradeId: string | null;
           billingDate: string;
           baseMinutes: number | null;
           scheduledMinutes: number;
@@ -803,6 +804,7 @@ export class TutorEarningsService {
                cover.enrollment_id as "enrollmentId", cover.occurrence_key as "occurrenceKey",
                charge.learner_profile_id as "learnerProfileId", charge.classroom_id as "classroomId",
                enrollment.subject_id as "subjectId",
+               enrollment.grade_id as "gradeId",
                (enrollment.policy_snapshot ->> 'baseMinutes')::int as "baseMinutes",
                to_char(charge.billing_date, 'YYYY-MM-DD') as "billingDate",
                charge.scheduled_minutes as "scheduledMinutes",
@@ -883,6 +885,7 @@ export class TutorEarningsService {
               orgId,
               ...familyPricing,
               subjectId: cover.subjectId,
+              gradeId: cover.gradeId,
               qualifiedTutorProfileId: covering,
               quotedAt: now,
               baseMinutes,

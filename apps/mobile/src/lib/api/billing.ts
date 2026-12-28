@@ -11,6 +11,7 @@ import type {
   CheckoutUi,
   FamilyBillingCurrencyVM,
   FamilyBillingSummaryVM,
+  FamilyCurrencyChoicesVM,
   ConfirmFamilySkipPayload,
   ConfirmFamilyReschedulePayload,
   FamilyMakeUpVM,
@@ -29,6 +30,7 @@ import type {
   TutorRescheduleLessonPayload,
   SetAutoReloadPayload,
   SetFamilyBillingCurrencyPayload,
+  UnavailableFamilyCurrencyVM,
   WeeklySlotSearchVM,
   WeeklySlotVM,
 } from '@iconicedu/shared-types';
@@ -194,6 +196,16 @@ export const fetchFamilyBillingCurrency = (orgId: string, familyId: string) =>
   apiGet<FamilyBillingCurrencyVM>(
     `${billing(orgId)}/families/${encodeURIComponent(familyId)}/currency`,
   );
+
+/** ADR-043 §3: what a parent chooses from at sign-up. */
+export const fetchFamilyCurrencyChoices = (orgId: string) =>
+  apiGet<FamilyCurrencyChoicesVM>(`${billing(orgId)}/currency-choices`);
+
+export const savePreferredCurrency = (profileId: string, currency: string) =>
+  apiPut<{
+    preferredCurrency: string | null;
+    unavailable: UnavailableFamilyCurrencyVM | null;
+  }>(`/profiles/${encodeURIComponent(profileId)}/preferred-currency`, { currency });
 
 export const setFamilyBillingCurrency = (
   orgId: string,

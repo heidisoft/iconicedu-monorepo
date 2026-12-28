@@ -1,4 +1,6 @@
 import {
+  academyCurrencyOf,
+  assertFamilyCurrencyAvailable,
   familyBillingCurrency,
   familyPricingFor,
 } from '@iconicedu/api/modules/billing/family-currency';
@@ -26,6 +28,7 @@ import {
   postLedgerOperation,
   readBalances,
 } from '@iconicedu/api/modules/billing/credit-ledger.repository';
+import { agreedHourlyOf } from '@iconicedu/api/modules/billing/usual-price';
 import { readEffectiveLessonQuotes } from '@iconicedu/api/modules/billing/tutoring-pricing-reader';
 import {
   appliedOffersOf,
@@ -348,6 +351,14 @@ export class BookingHoldsService {
         message: 'You cannot book for that family.',
       });
     }
+    const academyCurrency = await academyCurrencyOf(this.prisma, orgId, new Date());
+    if (academyCurrency)
+      await assertFamilyCurrencyAvailable(this.prisma, {
+        orgId,
+        familyId: billingFamilyId,
+        academyCurrency,
+        forStaff: Boolean(staffAccountId),
+      });
 
     const replay = await this.prisma.bookingHold.findUnique({
       where: { orgId_operationKey: { orgId, operationKey: input.operationKey } },
@@ -576,6 +587,7 @@ export class BookingHoldsService {
               orgId,
               ...familyPricing,
               subjectId: input.subjectId,
+              gradeId: learner.gradeId,
               qualifiedTutorProfileId: tutor.tutorProfileId,
               quotedAt: now,
               baseMinutes: offering.baseMinutes,
@@ -680,6 +692,9 @@ export class BookingHoldsService {
               tutorCodeId,
               classOfferId: fromOffer?.offerId ?? null,
               quote: quote as unknown as Prisma.InputJsonValue,
+              // ADR-043 §5: every later lesson costs what the family is quoted now.
+              gradeId: learner.gradeId,
+              agreedHourlyMinor: agreedHourlyOf(pricing[0]?.snapshot),
               expiresAt: new Date(
                 Math.max(
                   now.getTime() +

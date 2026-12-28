@@ -12,6 +12,7 @@ import type {
   ChildProfileVM,
   EducatorAvailabilityInput,
   EducatorProfileSaveInput,
+  FamilyCurrencyChoicesVM,
   FamilyLinkInviteRole,
   GradeLevel,
   NotificationChannelVM,
@@ -20,16 +21,17 @@ import type {
   SidebarLeftDataVM,
   StaffProfileSaveInput,
   ThemeKey,
+  UnavailableFamilyCurrencyVM,
   UserOnboardingStatusVM,
   AdminMenuSectionVM,
 } from '@iconicedu/shared-types';
+import { unavailableCurrencyMessage } from '@iconicedu/shared-types';
 import { FamilyContactChip } from '@iconicedu/web/components/family/family-contact-chip';
 import { SidebarLeft, SidebarInset } from '@iconicedu/ui-web';
 import { toast } from '@iconicedu/ui-web';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
-import { tutorPayRequestsApi } from '@iconicedu/web/lib/booking/tutor-booking.api';
-import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { tutorBookingApi } from '@iconicedu/web/lib/booking/tutor-booking.api';
+import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { RatesPanel } from '@iconicedu/web/app/(app)/[orgSlug]/teaching/teaching-screen';
 import { initPostHog, posthog } from '@iconicedu/web/lib/analytics/posthog-browser';
 import {
@@ -1717,9 +1719,9 @@ export function SidebarShell({
           { ...input, payRequest: undefined },
         );
 
-        // ADR-026 step 2c: the pay asked for at sign-up goes to staff for approval.
+        // ADR-043 §2: the pay asked for at sign-up. The server checks it against the range.
         if (input.payRequest) {
-          await tutorPayRequestsApi(createApiClient(supabase), input.orgId).submit(
+          await tutorBookingApi(createApiClient(supabase), input.orgId).askForPay(
             input.payRequest,
           );
         }
@@ -1752,6 +1754,7 @@ export function SidebarShell({
                 gradesSupported: gradeOptions,
                 curriculumTags: curriculumTags.length ? curriculumTags : null,
                 badges: badges.length ? badges : null,
+                payAsked: input.payRequest ? true : profile.payAsked,
               },
             },
           };
@@ -2212,6 +2215,7 @@ export function SidebarShell({
       postalCode: string;
       countryCode?: string | null;
       countryName?: string | null;
+      currency?: string;
     }) => {
       try {
         if (!input.countryCode) {
@@ -2228,6 +2232,16 @@ export function SidebarShell({
             postalCode: input.postalCode,
           },
         );
+        // ADR-043 §3: the parent's currency. One the academy can't take yet never stops
+        // sign-up; the API tells staff.
+        const asked = input.currency
+          ? await createApiClient(supabase).put<{
+              preferredCurrency: string | null;
+              unavailable: UnavailableFamilyCurrencyVM | null;
+            }>(`/profiles/${input.profileId}/preferred-currency`, {
+              currency: input.currency,
+            })
+          : null;
 
         setSidebarData((prev) => ({
           ...prev,
@@ -2235,6 +2249,14 @@ export function SidebarShell({
             ...prev.user,
             profile: {
               ...prev.user.profile,
+              ...(asked
+                ? {
+                    prefs: {
+                      ...prev.user.profile.prefs,
+                      preferredCurrency: asked.preferredCurrency,
+                    },
+                  }
+                : {}),
               location: {
                 ...prev.user.profile.location,
                 city: input.city,
@@ -2247,7 +2269,11 @@ export function SidebarShell({
           },
         }));
 
-        showSuccessToast('Location saved');
+        showSuccessToast(
+          asked?.unavailable
+            ? unavailableCurrencyMessage(asked.unavailable)
+            : 'Location saved',
+        );
       } catch (error) {
         showErrorToast('Unable to save location', error);
         throw error;
@@ -2420,12 +2446,27 @@ export function SidebarShell({
     [supabase],
   );
 
+  const sidebarOrgId = sidebarData.user.profile.ids.orgId;
+  const loadTutorPayOptions = React.useCallback(
+    () => tutorBookingApi(createApiClient(supabase), sidebarOrgId).payOptions(),
+    [supabase, sidebarOrgId],
+  );
+
+  const loadCurrencyChoices = React.useCallback(
+    () =>
+      createApiClient(supabase).get<FamilyCurrencyChoicesVM>(
+        `/billing/${encodeURIComponent(sidebarOrgId)}/currency-choices`,
+      ),
+    [supabase, sidebarOrgId],
+  );
+
   const handlePreferredCurrencySave = React.useCallback(
     async (input: { profileId: string; orgId: string; currency: string | null }) => {
       try {
         const saved = await createApiClient(supabase).put<{
           id: string;
           preferredCurrency: string | null;
+          unavailable: UnavailableFamilyCurrencyVM | null;
         }>(`/profiles/${input.profileId}/preferred-currency`, {
           currency: input.currency,
         });
@@ -2443,9 +2484,11 @@ export function SidebarShell({
         }));
 
         showSuccessToast(
-          preferredCurrency
-            ? `Preferred currency set to ${preferredCurrency}`
-            : 'Preferred currency set to the academy’s',
+          saved?.unavailable
+            ? unavailableCurrencyMessage(saved.unavailable)
+            : preferredCurrency
+              ? `Preferred currency set to ${preferredCurrency}`
+              : 'Preferred currency set to the academy’s',
         );
       } catch (error) {
         showErrorToast('Unable to save your currency', error);
@@ -2455,7 +2498,6 @@ export function SidebarShell({
     [supabase],
   );
 
-  const sidebarOrgId = sidebarData.user.profile.ids.orgId;
   const educatorRatesContent = React.useMemo(
     () =>
       teachingEnabled && sidebarOrgId ? (
@@ -2513,6 +2555,8 @@ export function SidebarShell({
         onChildProfileCreate={handleChildProfileCreate}
         onFamilyMemberRemove={handleFamilyMemberRemove}
         onEducatorProfileSave={handleEducatorProfileSave}
+        loadTutorPayOptions={loadTutorPayOptions}
+        loadCurrencyChoices={preferredCurrencyEnabled ? loadCurrencyChoices : undefined}
         onEducatorAvailabilitySave={handleEducatorAvailabilitySave}
         educatorRatesContent={educatorRatesContent}
         activityContent={activityContent}

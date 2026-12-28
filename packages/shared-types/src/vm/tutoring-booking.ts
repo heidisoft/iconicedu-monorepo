@@ -1,3 +1,4 @@
+import type { UnavailableFamilyCurrencyVM } from './family-currency';
 import type { WeekdayVM } from './class-schedule';
 
 export const TUTORING_PAYMENT_OPTIONS = ['lesson_credit', 'pay_after'] as const;
@@ -241,6 +242,8 @@ export interface BookingOptionsVM {
    * family asks for one with a class request from booking instead.
    */
   requestableSubjects: Array<{ subjectId: string; name: string }>;
+  /** The family waits for its currency (ADR-043 §3): every subject is a class request. */
+  unavailableCurrency?: UnavailableFamilyCurrencyVM | null;
   /** The academy-wide family offer, for the add-a-child prompt; absent when off. */
   familyOffer?: { label: string; basisPoints: number; minChildren: number } | null;
 }

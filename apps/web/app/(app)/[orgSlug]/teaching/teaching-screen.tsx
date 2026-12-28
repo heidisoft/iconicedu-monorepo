@@ -8,21 +8,18 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import {
-  describeOwnPayRequest,
-  describeTutorRatePreview,
-  rateStartMessage,
-} from '@iconicedu/shared-types';
+import { describeGrades, describeOwnPayRequest } from '@iconicedu/shared-types';
 import type {
   LessonTallyVM,
+  PriceTableClassVM,
+  PriceTableVM,
+  SavePriceTablePayload,
   DayAvailability,
   TutorAwayPeriodInput,
   TutorAwayPeriodVM,
   TutorAwayPreviewVM,
   TutorCalendarVM,
-  TutorOwnRatePreviewVM,
-  TutorPricingWithBoundsVM,
-  TutorRateBoundsVM,
+  TutorPayRequestVM,
 } from '@iconicedu/shared-types';
 import {
   Badge,
@@ -36,8 +33,9 @@ import {
   TabsTrigger,
   Textarea,
 } from '@iconicedu/ui-web';
-import { BookOpen, School } from 'lucide-react';
-import { RateRow, RateSection } from '@iconicedu/web/components/rates/rate-list';
+import { School } from 'lucide-react';
+import { PriceTable } from '@iconicedu/web/components/rates/price-table';
+import { RateSection } from '@iconicedu/web/components/rates/rate-list';
 import { AvailabilityScheduler } from '@iconicedu/ui-web/components/shared/availability-scheduler';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { tutorInvitesApi } from '@iconicedu/web/lib/api/tutor-invites';
@@ -486,292 +484,158 @@ export function AwayTimesPanel({ api }: { api: TutorBookingApi }) {
   );
 }
 
-interface RateDraft {
-  amount: number;
-  effectiveFrom: string;
-}
-
-/** #369: the tutor's pay and the real start date, before they send a classroom rate. */
-function ClassroomRatePreview({
-  api,
-  classroomId,
-  currency,
-  draft,
-}: {
-  api: TutorBookingApi;
-  classroomId: string;
-  currency: string;
-  draft: RateDraft | null;
-}) {
-  const amount = draft?.amount;
-  const effectiveFrom = draft?.effectiveFrom;
-  const [result, setResult] = useState<TutorOwnRatePreviewVM | 'failed'>();
-
-  useEffect(() => {
-    setResult(undefined);
-    if (amount === undefined || !effectiveFrom) return;
-    let current = true;
-    const timer = setTimeout(() => {
-      api.previewClassroomRate(classroomId, { currency, amount, effectiveFrom }).then(
-        (preview) => current && setResult(preview),
-        () => current && setResult('failed'),
-      );
-    }, 400);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [api, classroomId, currency, amount, effectiveFrom]);
-
-  let content: ReactNode = null;
-  if (result === 'failed') {
-    content = 'Could not preview this rate. You can still send it.';
-  } else if (result) {
-    const { blocked, text } = describeTutorRatePreview(result, (value) =>
-      formatMinor(value, currency),
-    );
-    content = blocked ? <span className="text-destructive">{text}</span> : text;
-  }
-  return (
-    <p role="status" className="text-sm text-muted-foreground empty:hidden">
-      {content}
-    </p>
-  );
-}
-
 /**
- * TASK-029: the tutor's rate for each subject they teach, within the academy's
- * bounds, and their own rate for each classroom, which overrides the subject
- * rate there.
+ * ADR-043 §2: what the tutor is paid by subject and grade, what each class pays them, and
+ * a form to ask the academy for new rates.
  */
 export function RatesPanel({ api }: { api: TutorBookingApi }) {
-  const [pricing, setPricing] = useState<TutorPricingWithBoundsVM>();
-  const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState<RateDraft | null>(null);
-  const [formError, setFormError] = useState('');
+  const [rates, setRates] = useState<{
+    table: PriceTableVM;
+    classes: PriceTableClassVM[];
+    request: TutorPayRequestVM | null;
+    canAsk: boolean;
+  }>();
   const { busy, error, notice, run } = useStaffAction();
 
   const load = useCallback(async () => {
-    const result = await run(() => api.rates(today()), {
-      fallback: 'Could not load your rates.',
-      keepMessages: true,
-    });
-    if (result) setPricing(result);
+    const result = await run(
+      () =>
+        Promise.all([
+          api.priceTable(today()),
+          api.priceTableClasses(today()),
+          api.payRequest(),
+          api.payOptions(),
+        ]),
+      { fallback: 'Could not load your rates.', keepMessages: true },
+    );
+    if (!result) return;
+    const [table, classes, request, { canAsk }] = result;
+    setRates({ table, classes, request, canAsk });
   }, [api, run]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const money = (amount: number) =>
-    pricing ? formatMinor(amount, pricing.currency) : '';
-  // ADR-026 step 2c: where the pay the tutor asked for at sign-up stands.
-  const payRequestText = pricing?.payRequest
-    ? describeOwnPayRequest(pricing.payRequest, formatMinor)
-    : null;
-  const subjectRates = new Map(
-    pricing?.subjects.map((subject) => [subject.subjectId, subject]) ?? [],
-  );
-  const classrooms = pricing?.classrooms ?? null;
-  // Each subject has its own policy, and a classroom follows the subject taught there.
-  const policy = (bounds: TutorRateBoundsVM | null | undefined) =>
-    bounds?.allowTutorSubmission
-      ? `The academy allows ${money(bounds.minimumMinor)} to ${money(bounds.maximumMinor)}.${
-          bounds.requireStaffApproval
-            ? ' Staff approve each change before it applies.'
-            : ''
-        }`
-      : 'Set by the academy; contact staff to change it.';
-
-  /** A rate worth previewing: a real amount inside the range, starting today or later. */
-  const validDraft = (
-    next: { amount: string; effectiveFrom: string },
-    bounds: TutorRateBoundsVM | null | undefined,
-  ): RateDraft | null => {
-    const amount = pricing ? parseMajorToMinor(next.amount, pricing.currency) : null;
-    if (amount === null || !next.effectiveFrom || next.effectiveFrom < today())
-      return null;
-    if (bounds && (amount < bounds.minimumMinor || amount > bounds.maximumMinor))
-      return null;
-    return { amount, effectiveFrom: next.effectiveFrom };
-  };
-
-  const submit = async (
-    event: FormEvent<HTMLFormElement>,
-    send: (input: {
-      currency: string;
-      amount: number;
-      effectiveFrom: string;
-      reason: string;
-    }) => Promise<unknown>,
-    reason: string,
-    bounds: TutorRateBoundsVM | null | undefined,
-  ) => {
-    event.preventDefault();
-    if (!pricing) return;
-    const data = new FormData(event.currentTarget);
-    const amount = parseMajorToMinor(String(data.get('amount') ?? ''), pricing.currency);
-    const effectiveFrom = String(data.get('effectiveFrom') ?? '');
-    if (amount === null) return setFormError('Enter the rate as an amount, like 45.00.');
-    if (bounds && (amount < bounds.minimumMinor || amount > bounds.maximumMinor)) {
-      return setFormError(
-        `Choose a rate from ${money(bounds.minimumMinor)} to ${money(bounds.maximumMinor)}.`,
-      );
-    }
-    setFormError('');
-    const saved = await run(
-      () => send({ currency: pricing.currency, amount, effectiveFrom, reason }),
+  const ask = async (input: SavePriceTablePayload) => {
+    const sent = await run(
+      () =>
+        api.askForPay({
+          currency: input.payCurrency,
+          lines: input.rows.map((row) => ({
+            subjectId: row.subjectId,
+            gradeIds: row.gradeIds,
+            hourlyRateMinor: row.tutorPayMinor!,
+          })),
+          ...(input.reason ? { note: input.reason } : {}),
+        }),
       {
-        fallback: 'Could not submit your rate.',
-        done: bounds?.requireStaffApproval
-          ? `Sent for approval. It applies from ${effectiveFrom} once staff approve it.`
-          : (result) => `Saved. ${rateStartMessage(effectiveFrom, result)}`,
+        fallback: 'Could not send your rates.',
+        done: (request) =>
+          request.status === 'approved'
+            ? 'Your new rates are set. Classes you already teach keep theirs.'
+            : 'Sent to the academy. Your current rates apply until they approve it.',
       },
     );
-    if (saved) {
-      setEditing(null);
-      await load();
-    }
+    if (!sent) return false;
+    await load();
+    return true;
   };
 
-  const rowProps = (key: string, bounds: TutorRateBoundsVM | null | undefined) => ({
-    money,
-    currency: pricing?.currency ?? '',
-    policy: policy(bounds),
-    canSubmit: !!bounds?.allowTutorSubmission,
-    requireStaffApproval: !!bounds?.requireStaffApproval,
-    busy,
-    editing: editing === key,
-    onToggle: () => {
-      setDraft(null);
-      setEditing(editing === key ? null : key);
-    },
-  });
+  const requestText = rates?.request
+    ? describeOwnPayRequest(rates.request, formatMinor)
+    : null;
+  const money = (amount: number) => formatMinor(amount, rates!.table.payCurrency);
+  const subjects = new Map(
+    rates?.table.subjects.map(({ subjectId, subject }) => [subjectId, subject]),
+  );
 
   return (
     <section className="space-y-6" aria-label="Your rates">
       <div className="space-y-1">
         <h2 className="text-lg font-semibold">Your rates</h2>
         <p className="text-sm text-muted-foreground">
-          What you are paid per lesson for each subject and classroom you teach.
+          What you are paid per hour for each subject and grade you teach.
         </p>
       </div>
-      <ActionStatus error={error || formError} notice={notice} />
-      {payRequestText ? (
+      <ActionStatus error={error} notice={notice} />
+      {requestText ? (
         <p
           className="rounded-lg border bg-muted/40 px-3 py-2 text-sm"
           aria-label="Your pay request"
         >
-          {payRequestText}
+          {requestText}
         </p>
       ) : null}
-      {pricing || error ? (
-        <RateSection
-          icon={BookOpen}
-          title="Subjects"
-          count={pricing?.subjects.length}
-          empty={
-            pricing && !pricing.subjects.length
-              ? {
-                  title: 'No subjects yet',
-                  description: 'You have no subjects set up for booking yet.',
-                }
-              : null
-          }
-        >
-          {pricing?.subjects.map((subject) => (
-            <RateRow
-              key={subject.subjectId}
-              id={subject.subjectId}
-              title={subject.subject}
-              rates={subject}
-              fallback={subject.defaultRate}
-              fallbackLabel="Academy default"
-              currentLabel="Your rate"
-              {...rowProps(`subject:${subject.subjectId}`, subject.rateBounds)}
-              onSubmit={(event) =>
-                void submit(
-                  event,
-                  (input) => api.submitRate({ ...input, subjectId: subject.subjectId }),
-                  'Tutor rate update',
-                  subject.rateBounds,
-                )
-              }
+      {rates ? (
+        <>
+          {rates.table.subjects.length ? (
+            <PriceTable
+              table={rates.table}
+              asking
+              canEdit={rates.canAsk}
+              busy={busy}
+              onCurrency={() => undefined}
+              onSave={ask}
             />
-          ))}
-        </RateSection>
-      ) : (
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              You have no subjects set up for booking yet.
+            </p>
+          )}
+          {rates.canAsk ? null : (
+            <p className="text-sm text-muted-foreground">
+              The academy sets tutors’ rates. Contact them if you’d like yours changed.
+            </p>
+          )}
+          <RateSection
+            icon={School}
+            title="Your classes"
+            aria-label="Your classes"
+            role="group"
+            description="What each class pays you. The academy sets it for the class, so it can differ from your rate."
+            count={rates.classes.length}
+            empty={
+              rates.classes.length
+                ? null
+                : {
+                    title: 'No classes yet',
+                    description: 'Classes appear here once you teach them.',
+                  }
+            }
+          >
+            {rates.classes.map((room) => (
+              <li
+                key={room.classroomId}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium">{room.classroom ?? 'Class'}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {[
+                      subjects.get(room.subjectId),
+                      ...new Set(
+                        room.gradeIds.flatMap((grade) =>
+                          grade ? [describeGrades([grade])] : [],
+                        ),
+                      ),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </div>
+                <p className="text-sm font-medium tabular-nums">
+                  {room.tutorHourlyMinor === null
+                    ? 'No rate set yet'
+                    : `${money(room.tutorHourlyMinor)} an hour`}
+                </p>
+              </li>
+            ))}
+          </RateSection>
+        </>
+      ) : error ? null : (
         <RatesSkeleton />
       )}
-
-      {classrooms ? (
-        <RateSection
-          icon={School}
-          title="Classroom rates"
-          aria-label="Classroom rates"
-          role="group"
-          description="A different rate for one classroom. It replaces your subject rate for that classroom's lessons from the date you choose."
-          count={classrooms.length}
-          empty={
-            classrooms.length
-              ? null
-              : {
-                  title: 'No one-to-one classrooms yet',
-                  description:
-                    'You are not teaching any one-to-one classrooms yet. They appear here once you do.',
-                }
-          }
-        >
-          {classrooms.map((classroom) => {
-            const subjectRate = classroom.subjectId
-              ? subjectRates.get(classroom.subjectId)
-              : undefined;
-            const fallback =
-              classroom.academyRate ??
-              subjectRate?.currentRate ??
-              subjectRate?.defaultRate ??
-              null;
-            return (
-              <RateRow
-                key={classroom.classroomId}
-                id={`classroom-${classroom.classroomId}`}
-                title={classroom.classroom}
-                detail={[
-                  classroom.learnerDisplayName,
-                  classroom.subject,
-                  classroom.inBilling ? null : 'Not in billing yet',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-                rates={classroom}
-                fallback={fallback}
-                fallbackLabel={
-                  classroom.academyRate ? 'Agreed with the academy' : 'Your subject rate'
-                }
-                currentLabel="Your classroom rate"
-                {...rowProps(`classroom:${classroom.classroomId}`, classroom.rateBounds)}
-                onDraftChange={(next) => setDraft(validDraft(next, classroom.rateBounds))}
-                preview={
-                  <ClassroomRatePreview
-                    api={api}
-                    classroomId={classroom.classroomId}
-                    currency={pricing?.currency ?? ''}
-                    draft={draft}
-                  />
-                }
-                onSubmit={(event) =>
-                  void submit(
-                    event,
-                    (input) => api.submitClassroomRate(classroom.classroomId, input),
-                    'Tutor classroom rate update',
-                    classroom.rateBounds,
-                  )
-                }
-              />
-            );
-          })}
-        </RateSection>
-      ) : null}
     </section>
   );
 }

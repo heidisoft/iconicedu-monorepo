@@ -601,7 +601,7 @@ function FamilyCurrencyForm({
       .then(setCurrent)
       .catch(() => setCurrent(undefined));
   }, [ops, familyId]);
-  if (!current || current.options.length < 2) return null;
+  if (!current || (current.options.length < 2 && !current.waitingFor)) return null;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -627,7 +627,9 @@ function FamilyCurrencyForm({
     <div>
       <h4 className="font-medium">Billing currency</h4>
       <p className="text-sm text-muted-foreground">
-        Billed in {current.currency}.
+        {current.waitingFor
+          ? `Asked to pay in ${current.waitingFor.currency}, which can’t be used yet. They can only request classes until it can, or until you choose a currency here.`
+          : `Billed in ${current.currency}.`}
         {current.blockedBy.includes('active_class')
           ? ' Changing it moves the family’s booked classes too: lessons from today are priced again in the new currency. Credit already set aside for them goes back to the family’s balance in the old currency, where it can be used or refunded.'
           : ''}

@@ -3,6 +3,7 @@ import type {
   FamilyBillingCurrencyVM,
   FamilyCurrenciesVM,
   FamilyCurrencyChangeBlock,
+  FamilyCurrencyChoicesVM,
   PublishFamilyCurrencyPayload,
   SetFamilyBillingCurrencyPayload,
 } from '@iconicedu/shared-types';
@@ -10,6 +11,7 @@ import type { Prisma } from '@prisma/client';
 import { currencyForCountry, isCurrencyCode } from '@iconicedu/utils';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireGuardianForFamily } from '@iconicedu/api/modules/booking/booking-access';
+import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 import { requireBillingStaff } from './require-billing-staff';
 import {
@@ -17,6 +19,7 @@ import {
   readFamilyCurrencySettings,
   cardMatchesCurrency,
   familyCardCountries,
+  familyWaitingFor,
   resolveFamilyCurrency,
 } from './family-currency';
 
@@ -240,6 +243,21 @@ export class FamilyCurrenciesService {
     });
   }
 
+  /** ADR-043 §3: what a parent chooses from at sign-up. Any member may read it. */
+  async choices(authUserId: string, orgId: string): Promise<FamilyCurrencyChoicesVM> {
+    await loadOrgAccess(authUserId, orgId);
+    const academyCurrency = await academyCurrencyOf(this.prisma, orgId, new Date());
+    if (!academyCurrency) return { academyCurrency, offered: [], regional: [] };
+    const enabled = [
+      ...(await readFamilyCurrencySettings(this.prisma, orgId, academyCurrency)).values(),
+    ].filter((state) => state.enabled);
+    const named = (regional: boolean) =>
+      enabled
+        .filter((state) => state.regional === regional)
+        .map(({ currency }) => currency);
+    return { academyCurrency, offered: named(false), regional: named(true) };
+  }
+
   /** A family's currency and what it may switch to, for its guardian. */
   async forGuardian(authUserId: string, orgId: string, familyId: string) {
     await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
@@ -329,7 +347,12 @@ export class FamilyCurrenciesService {
           familyId,
           academyCurrency,
         });
-        if (before === currency) return;
+        // A waiting family has nothing stored: choosing the academy currency settles it.
+        if (
+          before === currency &&
+          !(await familyWaitingFor(tx, { orgId, familyId, academyCurrency }))
+        )
+          return;
         if (by.kind === 'guardian' && settings.get(currency)?.regional) {
           // ADR-035: regional prices need a card from a country using the currency.
           const cards = await familyCardCountries(tx, orgId, familyId);
@@ -395,9 +418,10 @@ export class FamilyCurrenciesService {
     familyId: string,
   ): Promise<FamilyBillingCurrencyVM> {
     const academyCurrency = await this.academyCurrency(orgId);
-    const [settings, stored, blockedBy, cards] = await Promise.all([
+    const [settings, stored, waitingFor, blockedBy, cards] = await Promise.all([
       readFamilyCurrencySettings(this.prisma, orgId, academyCurrency),
       resolveFamilyCurrency(this.prisma, { orgId, familyId, academyCurrency }),
+      familyWaitingFor(this.prisma, { orgId, familyId, academyCurrency }),
       this.blockers(this.prisma, orgId, familyId),
       familyCardCountries(this.prisma, orgId, familyId),
     ]);
@@ -405,6 +429,7 @@ export class FamilyCurrenciesService {
     return {
       familyId,
       currency: stored,
+      waitingFor,
       academyCurrency,
       options: enabled.map((state) => state.currency),
       blockedBy,

@@ -13,9 +13,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft } from 'lucide-react-native';
 import {
   DAY_KEYS,
-  describeOwnPayRequest,
-  describeTutorRatePreview,
-  rateStartMessage,
   type DayAvailability,
   type DayKey,
   TUTOR_CANCELLATION_TERMS_COPY,
@@ -24,35 +21,27 @@ import {
   type TutorAwayPeriodVM,
   type TutorAwayPreviewVM,
   type TutorBusyKind,
-  type TutorOwnRatePreviewVM,
-  type TutorRateBoundsVM,
-  type TutorRateVersionVM,
-  type TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
 import {
   AvailabilitySkeleton,
   AwayTimesSkeleton,
   CancellationTermsSkeleton,
-  RatesSkeleton,
 } from '@/components/skeletons';
 import { ApiError } from '@/lib/api/http-client';
 import { LessonTallySection } from '@/components/lessons/lesson-tally-section';
 import { TutorInviteSection } from '@/components/teaching/tutor-invite-section';
 import { ExtraLessonsSection } from '@/components/teaching/extra-lessons-section';
+import { RatesSection } from '@/components/teaching/rates-section';
 import { NewClassSection } from '@/components/teaching/new-class-section';
 import {
   createTutorAway,
   fetchOwnCancellationTerms,
-  fetchOwnTutorRates,
   fetchTutorAwayPeriods,
   fetchTutorCalendar,
-  previewOwnClassroomRate,
   previewTutorAway,
   removeTutorAway,
   saveTutorAvailability,
   submitOwnCancellationTerms,
-  submitOwnClassroomRate,
-  submitOwnTutorRate,
   updateTutorAway,
 } from '@/lib/api/tutor-booking';
 import { addWeeks, formatMinor } from '@/lib/billing/billing-format';
@@ -88,14 +77,6 @@ function message(error: unknown, fallback: string) {
   return error instanceof ApiError && error.status < 500 && error.message
     ? error.message
     : fallback;
-}
-
-/** Parses "45" or "45.5" in major units into minor units (two decimals). */
-export function parseRateToMinor(value: string): number | null {
-  const trimmed = value.trim();
-  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return null;
-  const [whole, fraction = ''] = trimmed.split('.');
-  return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
 }
 
 function formatPeriod(period: TutorAwayPeriodVM) {
@@ -482,303 +463,6 @@ export function AwaySection({ orgId, s }: { orgId: string; s: Styles }) {
       ) : (
         <Text style={s.muted}>No upcoming away times.</Text>
       )}
-    </View>
-  );
-}
-
-type RateInput = { currency: string; amount: number; effectiveFrom: string };
-
-/** #369: the tutor's pay and the real start date, before they send a classroom rate. */
-function ClassroomRatePreview({
-  orgId,
-  classroomId,
-  currency,
-  amount,
-  effectiveFrom,
-  s,
-}: RateInput & { orgId: string; classroomId: string; s: Styles }) {
-  const [result, setResult] = useState<TutorOwnRatePreviewVM | 'failed'>();
-  useEffect(() => {
-    setResult(undefined);
-    let current = true;
-    const timer = setTimeout(() => {
-      previewOwnClassroomRate(orgId, classroomId, {
-        currency,
-        amount,
-        effectiveFrom,
-      }).then(
-        (preview) => current && setResult(preview),
-        () => current && setResult('failed'),
-      );
-    }, 400);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [orgId, classroomId, currency, amount, effectiveFrom]);
-
-  if (!result) return null;
-  const { blocked, text } =
-    result === 'failed'
-      ? { blocked: false, text: 'Could not preview this rate. You can still send it.' }
-      : describeTutorRatePreview(result, (value) => formatMinor(value, currency));
-  return (
-    <Text accessibilityLiveRegion="polite" style={blocked ? s.error : s.muted}>
-      {text}
-    </Text>
-  );
-}
-
-function RateRow({
-  orgId,
-  name,
-  detail,
-  rates,
-  fallback,
-  fallbackLabel,
-  currency,
-  bounds,
-  onSubmit,
-  renderPreview,
-  s,
-}: {
-  orgId: string;
-  name: string;
-  detail?: string;
-  rates: Pick<
-    TutorSubjectRateVM,
-    'currentRate' | 'upcomingRate' | 'pendingRate' | 'declinedRate'
-  >;
-  /** The rate that applies while there is no rate of this kind, and where it is from. */
-  fallback: TutorRateVersionVM | null;
-  fallbackLabel: string;
-  currency: string;
-  bounds: TutorRateBoundsVM | null | undefined;
-  onSubmit: (input: RateInput) => Promise<unknown>;
-  renderPreview?: (input: RateInput) => React.ReactNode;
-  s: Styles;
-}) {
-  const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [amount, setAmount] = useState('');
-  const [effectiveFrom, setEffectiveFrom] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
-  const [notice, setNotice] = useState('');
-  const current = rates.currentRate ?? fallback;
-  const canSubmit = !!bounds?.allowTutorSubmission;
-  const requiresApproval = bounds?.requireStaffApproval ?? true;
-
-  /** The rate to send, or what is wrong with what was typed. */
-  const read = (): RateInput | string => {
-    const minor = parseRateToMinor(amount);
-    if (minor === null) return 'Enter the rate as an amount, like 45.00.';
-    if (bounds && (minor < bounds.minimumMinor || minor > bounds.maximumMinor)) {
-      return `Choose a rate from ${formatMinor(bounds.minimumMinor, currency)} to ${formatMinor(bounds.maximumMinor, currency)}.`;
-    }
-    if (!DATE.test(effectiveFrom) || effectiveFrom <= today()) {
-      return 'Choose a start date after today, as YYYY-MM-DD.';
-    }
-    return { currency, amount: minor, effectiveFrom };
-  };
-  const draft = read();
-
-  const submit = async () => {
-    if (typeof draft === 'string') return setProblem(draft);
-    setBusy(true);
-    setProblem('');
-    try {
-      const saved = await onSubmit(draft);
-      setOpen(false);
-      setNotice(
-        requiresApproval
-          ? `Sent for approval. It applies from ${effectiveFrom} once staff approve it.`
-          : `Saved. ${rateStartMessage(effectiveFrom, saved)}`,
-      );
-      await queryClient.invalidateQueries({ queryKey: ['tutor-rates', orgId] });
-    } catch (error) {
-      setProblem(message(error, 'Could not submit your rate.'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <View style={s.card}>
-      <Text style={s.title}>{name}</Text>
-      {detail ? <Text style={s.muted}>{detail}</Text> : null}
-      <Text style={s.muted}>
-        {current
-          ? `${formatMinor(current.amountMinor, currency)} per lesson${rates.currentRate ? '' : ` (${fallbackLabel})`}`
-          : 'No rate set yet'}
-      </Text>
-      {rates.upcomingRate ? (
-        <Text style={s.body}>
-          {formatMinor(rates.upcomingRate.amountMinor, currency)} from{' '}
-          {rates.upcomingRate.effectiveFrom}
-        </Text>
-      ) : null}
-      {rates.pendingRate ? (
-        <Text style={s.body}>
-          Awaiting approval: {formatMinor(rates.pendingRate.amountMinor, currency)} from{' '}
-          {rates.pendingRate.effectiveFrom}
-        </Text>
-      ) : null}
-      {rates.declinedRate ? (
-        <Text style={s.body}>
-          Declined: {formatMinor(rates.declinedRate.amountMinor, currency)} from{' '}
-          {rates.declinedRate.effectiveFrom}. {rates.declinedRate.reason}
-        </Text>
-      ) : null}
-      <Text style={s.muted}>
-        {bounds && canSubmit
-          ? `The academy allows ${formatMinor(bounds.minimumMinor, currency)} to ${formatMinor(bounds.maximumMinor, currency)}.${requiresApproval ? ' Staff approve each change before it applies.' : ''}`
-          : 'Set by the academy; contact staff to change it.'}
-      </Text>
-      {notice ? <Text style={s.muted}>{notice}</Text> : null}
-      {canSubmit && !open ? (
-        <Button
-          secondary
-          label={`Change ${name} rate`}
-          onPress={() => setOpen(true)}
-          s={s}
-        />
-      ) : null}
-      {open ? (
-        <View style={{ gap: 8 }}>
-          <TextInput
-            accessibilityLabel={`New ${name} rate (${currency})`}
-            keyboardType="decimal-pad"
-            value={amount}
-            placeholder="45.00"
-            onChangeText={setAmount}
-            style={[s.secondaryButton, { alignItems: 'stretch' }, s.body]}
-          />
-          <TextInput
-            accessibilityLabel="Takes effect on"
-            value={effectiveFrom}
-            placeholder="YYYY-MM-DD"
-            autoCapitalize="none"
-            onChangeText={setEffectiveFrom}
-            style={[s.secondaryButton, { alignItems: 'stretch' }, s.body]}
-          />
-          {typeof draft === 'string' ? null : renderPreview?.(draft)}
-          {problem ? <Text style={s.error}>{problem}</Text> : null}
-          <Button
-            label={requiresApproval ? 'Send for approval' : 'Save rate'}
-            disabled={busy}
-            onPress={() => void submit()}
-            s={s}
-          />
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-/**
- * TASK-029: the tutor's rate per subject within the academy's bounds, and their
- * own rate for each classroom, which overrides the subject rate there.
- */
-export function RatesSection({ orgId, s }: { orgId: string; s: Styles }) {
-  const rates = useQuery({
-    queryKey: ['tutor-rates', orgId],
-    queryFn: () => fetchOwnTutorRates(orgId, today()),
-  });
-  if (rates.error) {
-    return (
-      <Text style={s.error}>{message(rates.error, 'Could not load your rates.')}</Text>
-    );
-  }
-  if (!rates.data) return <RatesSkeleton />;
-  const { currency, subjects, classrooms = [], payRequest } = rates.data;
-  // ADR-026 step 2c: where the pay the tutor asked for at sign-up stands.
-  const payRequestText = payRequest
-    ? describeOwnPayRequest(payRequest, formatMinor)
-    : null;
-  return (
-    <View style={{ gap: 12 }}>
-      <Text style={s.muted}>
-        What you are paid per lesson for each subject and classroom you teach.
-      </Text>
-      {payRequestText ? (
-        <Text accessibilityLabel="Your pay request" style={s.muted}>
-          {payRequestText}
-        </Text>
-      ) : null}
-      {subjects.length ? null : (
-        <Text style={s.muted}>You have no subjects set up for booking yet.</Text>
-      )}
-      {subjects.map((subject) => (
-        <RateRow
-          key={subject.subjectId}
-          orgId={orgId}
-          name={subject.subject}
-          rates={subject}
-          fallback={subject.defaultRate}
-          fallbackLabel="academy default"
-          currency={currency}
-          bounds={subject.rateBounds}
-          onSubmit={(input) =>
-            submitOwnTutorRate(orgId, {
-              ...input,
-              subjectId: subject.subjectId,
-              reason: 'Tutor rate update',
-            })
-          }
-          s={s}
-        />
-      ))}
-      <Text style={s.sectionLabel}>Classroom rates</Text>
-      <Text style={s.muted}>
-        {classrooms.length
-          ? 'A different rate for one classroom. It replaces your subject rate for that classroom from the date you choose.'
-          : 'You are not teaching any one-to-one classrooms yet.'}
-      </Text>
-      {classrooms.map((classroom) => {
-        const subject = subjects.find((item) => item.subjectId === classroom.subjectId);
-        return (
-          <RateRow
-            key={classroom.classroomId}
-            orgId={orgId}
-            name={classroom.classroom}
-            detail={[
-              classroom.learnerDisplayName,
-              classroom.subject,
-              classroom.inBilling ? null : 'Not in billing yet',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-            rates={classroom}
-            fallback={
-              classroom.academyRate ??
-              subject?.currentRate ??
-              subject?.defaultRate ??
-              null
-            }
-            fallbackLabel={
-              classroom.academyRate ? 'agreed with the academy' : 'your subject rate'
-            }
-            currency={currency}
-            bounds={classroom.rateBounds}
-            onSubmit={(input) =>
-              submitOwnClassroomRate(orgId, classroom.classroomId, {
-                ...input,
-                reason: 'Tutor classroom rate update',
-              })
-            }
-            renderPreview={(input) => (
-              <ClassroomRatePreview
-                {...input}
-                orgId={orgId}
-                classroomId={classroom.classroomId}
-                s={s}
-              />
-            )}
-            s={s}
-          />
-        );
-      })}
     </View>
   );
 }

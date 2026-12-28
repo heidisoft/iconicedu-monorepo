@@ -19,6 +19,7 @@ const request = {
   quotedAt: new Date('2026-12-05T12:00:00Z'),
   baseMinutes: 60,
   lessonMinutes: 60,
+  gradeId: null,
 };
 
 describe('readEffectiveLessonQuotes', () => {
@@ -51,6 +52,7 @@ describe('readEffectiveLessonQuotes', () => {
             {
               kind: { in: ['subject_rate', 'subject_margin', 'subject_family_price'] },
               subjectId: 'math',
+              gradeId: null,
               createdAt: { lte: request.quotedAt },
             },
             { kind: 'organization_rate', createdAt: { lte: request.quotedAt } },
@@ -83,20 +85,17 @@ describe('readEffectiveLessonQuotes', () => {
     ).resolves.toBeNull();
     expect(findMany.mock.calls[0][0].where.OR.slice(5)).toEqual([
       {
-        kind: { in: ['tutor_family_price', 'tutor_margin'] },
-        tutorProfileId: 'tutor-a',
-        createdAt: { lte: request.quotedAt },
-      },
-      {
         kind: { in: ['tutor_subject_family_price', 'tutor_subject_margin'] },
         subjectId: 'math',
         tutorProfileId: 'tutor-a',
+        gradeId: null,
         createdAt: { lte: request.quotedAt },
       },
       {
         kind: 'tutor_rate',
         subjectId: 'math',
         tutorProfileId: 'tutor-a',
+        gradeId: null,
         approvedAt: { lte: request.quotedAt },
         createdAt: { lte: request.quotedAt },
       },
@@ -121,6 +120,21 @@ describe('readEffectiveLessonQuotes', () => {
         createdAt: { lte: request.quotedAt },
       },
     ]);
+  });
+
+  it('reads the prices for the student’s grade beside those for every grade (ADR-043)', async () => {
+    for (const saved of ['grade_6', 'Grade 6', 'grade-6']) {
+      const findMany = jest.fn().mockResolvedValue([]);
+      await readEffectiveLessonQuote(
+        { findMany },
+        { ...request, qualifiedTutorProfileId: 'tutor-a', gradeId: saved },
+      );
+      const scopes = findMany.mock.calls[0][0].where.OR as Array<{ AND?: unknown }>;
+      expect(scopes.filter((scope) => scope.AND)).toHaveLength(3);
+      expect(scopes.find((scope) => scope.AND)?.AND).toEqual([
+        { OR: [{ gradeId: null }, { gradeId: 'grade_6' }] },
+      ]);
+    }
   });
 
   it("reads one student's own prices in the class only when the lesson is priced for them (ADR-042)", async () => {
@@ -362,7 +376,7 @@ describe('readEffectiveLessonQuotes in a family currency (ADR-035 phase 3)', () 
       academyMargin,
       {
         id: 'aud-tutor',
-        kind: 'tutor_family_price',
+        kind: 'tutor_subject_family_price',
         amount: 5200,
         effectiveFrom,
         currency: 'AUD',

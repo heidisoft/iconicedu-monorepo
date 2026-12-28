@@ -41,6 +41,8 @@ export async function readLessonTutorPay(
       learnerProfileId: string;
       tutorProfileId: string;
       subjectId: string;
+      gradeId: string | null;
+      agreedHourlyMinor: number | null;
       billingFamilyId: string;
       currency: string;
       pricedAt: Date;
@@ -51,7 +53,8 @@ export async function readLessonTutorPay(
     select enrollment.classroom_id as "classroomId",
            enrollment.learner_profile_id as "learnerProfileId",
            enrollment.tutor_profile_id as "tutorProfileId",
-           enrollment.subject_id as "subjectId",
+           enrollment.subject_id as "subjectId", enrollment.grade_id as "gradeId",
+           enrollment.agreed_hourly_minor as "agreedHourlyMinor",
            enrollment.billing_family_id as "billingFamilyId", hold.currency,
            date_trunc('milliseconds', hold.created_at) + interval '1 millisecond' as "pricedAt",
            (enrollment.policy_snapshot ->> 'baseMinutes')::int as "baseMinutes", enrollment.quote
@@ -93,6 +96,8 @@ export async function readLessonTutorPay(
       orgId: input.orgId,
       currency: terms.currency,
       subjectId: terms.pricingSubjectId,
+      gradeId: terms.pricingGradeId,
+      agreedHourlyMinor: terms.agreedHourlyMinor,
       tutorProfileId: terms.pricingTutorProfileId,
       classroomId: row.classroomId,
       pricedAt: terms.repricedAt ?? row.pricedAt,

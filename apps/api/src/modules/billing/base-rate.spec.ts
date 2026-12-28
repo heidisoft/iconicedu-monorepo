@@ -1,4 +1,4 @@
-import { rateForBaseMinutes } from './tutor-pay-requests.service';
+import { rateForBaseMinutes } from './base-rate';
 
 describe('rate for a subject’s base lesson from an hourly rate (ADR-026 step 2c)', () => {
   it('scales by the base lesson length, rounding half up', () => {

@@ -49,6 +49,10 @@ export interface EnrollmentChangeRecord {
   applyNewRate: boolean;
   /** ADR-035: the new billing currency, for a `billing_currency` change. */
   currency?: string | null;
+  /** ADR-043: the student's new grade, for a `grade` change. */
+  gradeId?: string | null;
+  /** ADR-043: the family's hourly price agreed with a change that applies a new rate. */
+  agreedHourlyMinor?: number | null;
   /** When a `pause` ends, YYYY-MM-DD. */
   resumeOn?: string | null;
   createdAt: Date;
@@ -63,6 +67,11 @@ export interface EnrollmentTerms {
   /** Whose rate prices the lesson: the classroom's unless staff applied the new one. */
   pricingTutorProfileId: string;
   pricingSubjectId: string;
+  /** ADR-043: the student's grade as staff last recorded it, and the one prices are for. */
+  gradeId: string | null;
+  pricingGradeId: string | null;
+  /** ADR-043: what the family agreed to pay per hour, in `currency`; null when nothing was. */
+  agreedHourlyMinor: number | null;
   /** Set when staff applied a new rate: lessons are priced from settings as of then. */
   repricedAt: Date | null;
 }
@@ -72,6 +81,7 @@ export interface EnrollmentTerms {
  * (TASK-016, DEP-006). Each dated change applies from its effective date, so
  * earlier lessons keep their tutor, family and rate. A tutor or subject change
  * keeps the classroom's rate unless staff chose to apply the new one (REQ-019).
+ * So does a new grade (ADR-043). A change that applies new rates starts a new agreed price.
  * A billing currency change (ADR-035) moves later lessons to the new currency.
  */
 export function enrollmentTermsOn(
@@ -80,6 +90,8 @@ export function enrollmentTermsOn(
     subjectId: string;
     billingFamilyId: string;
     currency: string;
+    gradeId: string | null;
+    agreedHourlyMinor: number | null;
   },
   changes: readonly EnrollmentChangeRecord[],
   billingDate: string,
@@ -88,7 +100,16 @@ export function enrollmentTermsOn(
     ...base,
     pricingTutorProfileId: base.tutorProfileId,
     pricingSubjectId: base.subjectId,
+    pricingGradeId: base.gradeId,
     repricedAt: null,
+  };
+  /** Prices are read again as of the change, for whoever teaches what to whom now. */
+  const reprice = (change: EnrollmentChangeRecord) => {
+    terms.pricingTutorProfileId = terms.tutorProfileId;
+    terms.pricingSubjectId = terms.subjectId;
+    terms.pricingGradeId = terms.gradeId;
+    terms.agreedHourlyMinor = change.agreedHourlyMinor ?? null;
+    terms.repricedAt = change.createdAt;
   };
   const ordered = [...changes]
     .filter((change) => change.effectiveFrom <= billingDate)
@@ -100,18 +121,13 @@ export function enrollmentTermsOn(
   for (const change of ordered) {
     if (change.kind === 'tutor' && change.tutorProfileId) {
       terms.tutorProfileId = change.tutorProfileId;
-      if (change.applyNewRate) {
-        terms.pricingTutorProfileId = change.tutorProfileId;
-        terms.pricingSubjectId = terms.subjectId;
-        terms.repricedAt = change.createdAt;
-      }
+      if (change.applyNewRate) reprice(change);
     } else if (change.kind === 'subject' && change.subjectId) {
       terms.subjectId = change.subjectId;
-      if (change.applyNewRate) {
-        terms.pricingSubjectId = change.subjectId;
-        terms.pricingTutorProfileId = terms.tutorProfileId;
-        terms.repricedAt = change.createdAt;
-      }
+      if (change.applyNewRate) reprice(change);
+    } else if (change.kind === 'grade' && change.gradeId) {
+      terms.gradeId = change.gradeId;
+      if (change.applyNewRate) reprice(change);
     } else if (change.kind === 'billing_family' && change.billingFamilyId) {
       terms.billingFamilyId = change.billingFamilyId;
     } else if (change.kind === 'billing_currency' && change.currency) {
@@ -119,9 +135,7 @@ export function enrollmentTermsOn(
       // date are priced from the settings as of the change, for the current
       // tutor and subject.
       terms.currency = change.currency;
-      terms.pricingTutorProfileId = terms.tutorProfileId;
-      terms.pricingSubjectId = terms.subjectId;
-      terms.repricedAt = change.createdAt;
+      reprice(change);
     }
   }
   return terms;
@@ -142,7 +156,8 @@ export async function readEnrollmentChanges(
            to_char(effective_from, 'YYYY-MM-DD') as "effectiveFrom",
            tutor_profile_id as "tutorProfileId", subject_id as "subjectId",
            billing_family_id as "billingFamilyId", apply_new_rate as "applyNewRate",
-           currency, to_char(resume_on, 'YYYY-MM-DD') as "resumeOn", created_at as "createdAt"
+           currency, grade_id as "gradeId", agreed_hourly_minor as "agreedHourlyMinor",
+           to_char(resume_on, 'YYYY-MM-DD') as "resumeOn", created_at as "createdAt"
       from public.tutoring_enrollment_changes
      where org_id = ${orgId}::uuid and enrollment_id = any(${[...enrollmentIds]}::uuid[])
   `;

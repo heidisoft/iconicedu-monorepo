@@ -10,6 +10,7 @@ import {
   isTutorLinkCode,
   LATE_CANCEL_ALLOWANCE_COPY,
   LESSON_CREDIT_SAFETY_COPY,
+  unavailableCurrencyMessage,
 } from '@iconicedu/shared-types';
 import type {
   BookingHoldVM,
@@ -883,6 +884,8 @@ export function BookingFlow({
     setEditing(null);
   };
   const requestableSubjects = options.requestableSubjects ?? [];
+  // ADR-043 §3: until the family's currency is settled, every subject is a request.
+  const waitingFor = options.unavailableCurrency ?? null;
   const stepOrder: BookingStepKey[] = classRequest
     ? ['student', 'subject', 'request']
     : ['student', 'subject', 'time', 'review'];
@@ -1020,6 +1023,13 @@ export function BookingFlow({
                   })}
                 </div>
               </div>
+            ) : waitingFor ? (
+              <p
+                role="status"
+                className="rounded-lg border bg-muted/40 px-3 py-2 text-sm"
+              >
+                {unavailableCurrencyMessage(waitingFor)}
+              </p>
             ) : (
               <p className="text-sm text-muted-foreground">
                 No subjects have tutors to book yet. Request one below and our team will
@@ -1028,11 +1038,13 @@ export function BookingFlow({
             )}
             <div className="flex flex-col gap-2 border-t pt-4">
               <p className="text-sm font-medium" id="booking-request-label">
-                Need another subject?
+                {waitingFor ? 'Request a class' : 'Need another subject?'}
               </p>
-              <p className="text-sm text-muted-foreground">
-                No tutor teaches these yet. Request one and our team will find a tutor.
-              </p>
+              {waitingFor ? null : (
+                <p className="text-sm text-muted-foreground">
+                  No tutor teaches these yet. Request one and our team will find a tutor.
+                </p>
+              )}
               <div
                 className="flex flex-wrap gap-2"
                 role="group"

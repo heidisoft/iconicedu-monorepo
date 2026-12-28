@@ -71,6 +71,7 @@ describe('approveTutorRateWithAudit', () => {
           }),
         },
         tutoringRateBound: { findFirst: jest.fn().mockResolvedValue(null) },
+        tutoringClassOffering: { findFirst: jest.fn().mockResolvedValue(null) },
         auditEvent: fakeBillingAuditWriter(create),
       };
       const $transaction = jest.fn((callback: (client: typeof tx) => Promise<unknown>) =>

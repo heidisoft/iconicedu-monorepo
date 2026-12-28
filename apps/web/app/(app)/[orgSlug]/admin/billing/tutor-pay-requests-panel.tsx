@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import type { TutorPayRequestVM } from '@iconicedu/shared-types';
-import { Button, Input } from '@iconicedu/ui-web';
+import { describeGrades, payRequestSummary } from '@iconicedu/shared-types';
+import type { TutorPayLinePayload, TutorPayRequestVM } from '@iconicedu/shared-types';
+import { Badge, Button, Input } from '@iconicedu/ui-web';
 import { currencyOptionsWith, majorToMinor, minorToMajor } from '@iconicedu/utils';
 import {
   AdminField,
@@ -22,10 +23,34 @@ import { ActionStatus, useStaffAction } from './use-staff-action';
 const SELECT_CLASS =
   'bg-input/30 border-input h-9 w-full min-w-0 rounded-4xl border px-3 text-base outline-none md:text-sm';
 
+/** The different rates asked for, then each subject that uses the general one. */
+function payRows(request: TutorPayRequestVM) {
+  return [
+    ...request.lines.map((line) => ({
+      ...line,
+      hourlyRateMinor: line.hourlyRateMinor as number | null,
+      label: line.gradeIds
+        ? `${line.subject}, ${describeGrades(line.gradeIds)}`
+        : line.subject,
+    })),
+    ...(request.subjects ?? [])
+      .filter(
+        ({ subjectId }) =>
+          !request.lines.some((line) => line.subjectId === subjectId && !line.gradeIds),
+      )
+      .map(({ subjectId, subject }) => ({
+        subjectId,
+        subject,
+        gradeIds: null,
+        hourlyRateMinor: null,
+        label: subject,
+      })),
+  ];
+}
+
 /**
- * ADR-026 step 2c: the pay new tutors asked for at sign-up. Approving sets the
- * tutor's pay currency and a rate in each subject they teach; staff can change
- * the amount or currency first.
+ * The pay tutors ask for (ADR-026 step 2c, ADR-043 §2). Approving sets the tutor's pay
+ * currency and their rates by subject and grade; staff can correct any of it first.
  */
 export function TutorPayRequestsPanel({
   orgId,
@@ -77,42 +102,39 @@ export function TutorPayRequestsPanel({
       return;
     }
     const currency = String(form.get('currency') ?? request.currency);
-    const hourlyRateMinor = majorToMinor(String(form.get('hourly') ?? ''), currency);
     const effectiveMonth = String(form.get('month') ?? thisMonth);
-    if (!hourlyRateMinor) {
-      await run(() => Promise.reject(new Error(`Enter an hourly rate in ${currency}.`)), {
-        fallback: `Enter an hourly rate in ${currency}.`,
-      });
-      return;
-    }
-    // A different hourly rate for some subjects (for example middle school).
-    const subjectHourlyRates: Array<{ subjectId: string; hourlyRateMinor: number }> = [];
-    for (const subject of request.subjects ?? []) {
-      const typed = String(form.get(`subject-hourly-${subject.subjectId}`) ?? '').trim();
-      if (!typed) continue;
-      const subjectHourly = majorToMinor(typed, currency);
-      if (!subjectHourly) {
-        await run(
-          () =>
-            Promise.reject(
-              new Error(`Enter ${subject.subject}'s hourly rate in ${currency}.`),
-            ),
-          { fallback: `Enter ${subject.subject}'s hourly rate in ${currency}.` },
-        );
+    const refuse = (message: string) =>
+      run(() => Promise.reject(new Error(message)), { fallback: message });
+    const typedRate = (field: string) => {
+      const typed = String(form.get(field) ?? '').trim();
+      return typed ? (majorToMinor(typed, currency) ?? 0) : undefined;
+    };
+    const hourlyRateMinor = typedRate('hourly');
+    const lines: TutorPayLinePayload[] = [];
+    for (const [index, row] of payRows(request).entries()) {
+      const rate = typedRate(`line-${index}`);
+      if (rate === 0) {
+        await refuse(`Enter an hourly rate in ${currency} for ${row.label}.`);
         return;
       }
-      if (subjectHourly !== hourlyRateMinor)
-        subjectHourlyRates.push({
-          subjectId: subject.subjectId,
-          hourlyRateMinor: subjectHourly,
+      // A whole subject at the general rate needs no line of its own.
+      if (rate !== undefined && (row.gradeIds || rate !== hourlyRateMinor))
+        lines.push({
+          subjectId: row.subjectId,
+          gradeIds: row.gradeIds,
+          hourlyRateMinor: rate,
         });
+    }
+    if (hourlyRateMinor === 0 || (hourlyRateMinor === undefined && !lines.length)) {
+      await refuse(`Enter an hourly rate in ${currency}.`);
+      return;
     }
     const approved = await run(
       () =>
         client.approve(request.id, {
           currency,
-          hourlyRateMinor,
-          ...(subjectHourlyRates.length ? { subjectHourlyRates } : {}),
+          ...(hourlyRateMinor === undefined ? {} : { hourlyRateMinor }),
+          ...(lines.length ? { lines } : {}),
           effectiveMonth,
           reason,
         }),
@@ -122,7 +144,7 @@ export function TutorPayRequestsPanel({
           `Approved ${name}'s pay from ${effectiveMonth}: ${result.rates
             .map(
               (rate) =>
-                `${rate.subject} ${formatMinor(rate.hourlyRateMinor, currency)} an hour`,
+                `${rate.subject}${rate.gradeIds ? `, ${describeGrades(rate.gradeIds)}` : ''} ${formatMinor(rate.hourlyRateMinor, currency)} an hour`,
             )
             .join(', ')}.${
             result.paidInOtherCurrency
@@ -139,8 +161,8 @@ export function TutorPayRequestsPanel({
       <div>
         <h2 className="text-lg font-semibold">Pay requests</h2>
         <p className="text-sm text-muted-foreground">
-          What new tutors asked to be paid at sign-up. Approving sets the currency they
-          are paid in and a rate in each subject they teach, for its lesson length.
+          What tutors asked to be paid, at sign-up or later. Approving sets the currency
+          they are paid in and their rates. Classes they already teach keep theirs.
         </p>
       </div>
       <ActionStatus error={error} notice={notice} />
@@ -150,14 +172,27 @@ export function TutorPayRequestsPanel({
       <ul className={ADMIN_LIST_CLASS}>
         {pending?.map((request) => (
           <li key={request.id} className="space-y-2 px-5 py-4">
-            <p className="font-medium">{request.tutorDisplayName ?? 'Tutor'}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-medium">{request.tutorDisplayName ?? 'Tutor'}</p>
+              {request.needsReview ? (
+                <Badge variant="outline" className="border-warning/40 text-warning">
+                  Needs review
+                </Badge>
+              ) : null}
+            </div>
             <p className="text-sm">
-              Asked for {formatMinor(request.hourlyRateMinor, request.currency)} an hour
+              Asked for {payRequestSummary(request, formatMinor).join('; ')}
               {request.currency !== request.billingCurrency
                 ? `, paid in ${request.currency} (families pay in ${request.billingCurrency})`
                 : ''}
               .
             </p>
+            {request.needsReview ? (
+              <p className="text-sm text-muted-foreground">
+                There was no tutor rate range in {request.currency} when they asked. Set
+                one in Settings → Payments to check the next request against it.
+              </p>
+            ) : null}
             {request.note ? (
               <p className="text-sm text-muted-foreground">“{request.note}”</p>
             ) : null}
@@ -184,9 +219,11 @@ export function TutorPayRequestsPanel({
                   id={`pay-hourly-${request.id}`}
                   name="hourly"
                   inputMode="decimal"
-                  defaultValue={String(
-                    minorToMajor(request.hourlyRateMinor, request.currency),
-                  )}
+                  defaultValue={
+                    request.hourlyRateMinor === null
+                      ? ''
+                      : String(minorToMajor(request.hourlyRateMinor, request.currency))
+                  }
                 />
               </AdminField>
               <AdminField id={`pay-month-${request.id}`} label="From">
@@ -212,25 +249,33 @@ export function TutorPayRequestsPanel({
                   maxLength={500}
                 />
               </AdminField>
-              {request.subjects && request.subjects.length > 1 ? (
+              {request.lines.length || (request.subjects?.length ?? 0) > 1 ? (
                 <fieldset className="basis-full space-y-2">
-                  <legend className="text-sm font-medium">Hourly rate per subject</legend>
+                  <legend className="text-sm font-medium">
+                    Different rates by subject and grade
+                  </legend>
                   <p className="text-sm text-muted-foreground">
-                    Leave a subject empty to use the hourly rate above. Each rate is
-                    scaled to the subject&apos;s lesson length.
+                    Per hour. Leave one empty to use the hourly rate above.
                   </p>
                   <div className={adminFieldRowClass}>
-                    {request.subjects.map((subject) => (
+                    {payRows(request).map((row, index) => (
                       <AdminField
-                        key={subject.subjectId}
-                        id={`pay-subject-${request.id}-${subject.subjectId}`}
-                        label={`${subject.subject} (${subject.baseMinutes} min)`}
+                        key={`${row.subjectId}-${row.gradeIds?.join('-') ?? ''}`}
+                        id={`pay-line-${request.id}-${index}`}
+                        label={row.label}
                       >
                         <Input
-                          id={`pay-subject-${request.id}-${subject.subjectId}`}
-                          name={`subject-hourly-${subject.subjectId}`}
+                          id={`pay-line-${request.id}-${index}`}
+                          name={`line-${index}`}
                           inputMode="decimal"
                           placeholder="Same as above"
+                          defaultValue={
+                            row.hourlyRateMinor === null
+                              ? ''
+                              : String(
+                                  minorToMajor(row.hourlyRateMinor, request.currency),
+                                )
+                          }
                         />
                       </AdminField>
                     ))}

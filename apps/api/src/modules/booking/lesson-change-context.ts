@@ -32,6 +32,9 @@ export interface ClassroomContext {
   learnerProfileId: string;
   tutorProfileId: string;
   subjectId: string;
+  /** ADR-043: the grade and hourly price the class was booked at. */
+  gradeId: string | null;
+  agreedHourlyMinor: number | null;
   familyId: string;
   booked: TutoringPaymentOption;
   /** The currency the class bills in now, and its account (ADR-035). */
@@ -72,6 +75,7 @@ export async function readClassroomContext(
            space.title as "classroomTitle",
            enrollment.learner_profile_id as "learnerProfileId",
            enrollment.tutor_profile_id as "tutorProfileId", enrollment.subject_id as "subjectId",
+           enrollment.grade_id as "gradeId", enrollment.agreed_hourly_minor as "agreedHourlyMinor",
            enrollment.billing_family_id as "familyId", enrollment.payment_option as booked,
            enrollment.billing_currency as currency, hold.currency as "bookedCurrency",
            enrollment.policy_snapshot ->> 'billingTimezone' as timezone,

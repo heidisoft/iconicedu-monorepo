@@ -7,7 +7,10 @@ import type {
   TutorPayRequestVM,
   PendingTutorCancellationTermsVM,
   PendingTutorRateVM,
-  PublishFamilyPricingRulePayload,
+  PriceTableClassVM,
+  PriceTableVM,
+  SavePriceTablePayload,
+  SavePriceTableResultVM,
   SetTutorPayCurrencyPayload,
   RateChangeMovedVM,
   TutorAwayPeriodInput,
@@ -17,7 +20,7 @@ import type {
   TutorCalendarVM,
   TutorCancellationTermsValues,
   TutorCancellationTermsVM,
-  TutorOwnRatePreviewVM,
+  TutorPayOptionsVM,
   TutorPricingWithBoundsVM,
   TutorRateApprovalPreviewVM,
 } from '@iconicedu/shared-types';
@@ -65,47 +68,37 @@ export function tutorBookingApi(api: ApiClient, orgId: string) {
       api.get<TutorCancellationTermsVM>(`${cancellationTermsBase(orgId)}/self`),
     submitCancellationTerms: (input: TutorCancellationTermsValues) =>
       api.post<TutorCancellationTermsVM>(`${cancellationTermsBase(orgId)}/self`, input),
-    rates: (asOf: string) =>
-      api.get<TutorPricingWithBoundsVM>(`${pricingBase(orgId)}/tutor-rates/self`, {
+    /** ADR-043 §2: the tutor's own rates by subject and grade, and what each class pays them. */
+    priceTable: (asOf: string) =>
+      api.get<PriceTableVM>(`${pricingBase(orgId)}/tutor-rates/self/price-table`, {
         asOf,
       }),
-    submitRate: (input: {
-      subjectId: string;
-      currency: string;
-      amount: number;
-      effectiveFrom: string;
-      reason: string;
-    }) => api.post<{ id: string }>(`${pricingBase(orgId)}/tutor-rates/self`, input),
-    submitClassroomRate: (
-      classroomId: string,
-      input: { currency: string; amount: number; effectiveFrom: string; reason: string },
-    ) =>
-      api.post<{ id: string; approved: boolean } & RateChangeMovedVM>(
-        `${pricingBase(orgId)}/tutor-rates/self/classrooms/${encodeURIComponent(classroomId)}`,
-        input,
+    priceTableClasses: (asOf: string) =>
+      api.get<PriceTableClassVM[]>(
+        `${pricingBase(orgId)}/tutor-rates/self/price-table/classes`,
+        { asOf },
       ),
-    /** What the rate would do before the tutor sends it (#369). */
-    previewClassroomRate: (
-      classroomId: string,
-      input: { currency: string; amount: number; effectiveFrom: string },
-    ) =>
-      api.post<TutorOwnRatePreviewVM>(
-        `${pricingBase(orgId)}/tutor-rates/self/classrooms/${encodeURIComponent(classroomId)}/preview`,
-        input,
-      ),
+    payRequest: () => api.get<TutorPayRequestVM | null>(`${payRequestsBase(orgId)}/self`),
+    payOptions: () =>
+      api.get<TutorPayOptionsVM>(`${payRequestsBase(orgId)}/self/options`),
+    askForPay: (input: SubmitTutorPayRequestPayload) =>
+      api.post<TutorPayRequestVM>(`${payRequestsBase(orgId)}/self`, input),
   };
 }
 
 export type TutorBookingApi = ReturnType<typeof tutorBookingApi>;
 
-interface RateChangeInput {
-  currency: string;
-  amount: number;
-  effectiveFrom: string;
-  reason: string;
-}
+/** Whose price table: one tutor's, or a subject's defaults. */
+export type PriceTableOf = { tutorProfileId: string } | { subjectId: string };
 
-/** Billing staff: one tutor's rates, with direct subject rates and classroom agreements. */
+const priceTablePath = (orgId: string, of: PriceTableOf) =>
+  `${pricingBase(orgId)}/${
+    'tutorProfileId' in of
+      ? `tutors/${encodeURIComponent(of.tutorProfileId)}`
+      : `subjects/${encodeURIComponent(of.subjectId)}`
+  }/price-table`;
+
+/** Billing staff: one tutor's rates and terms, price tables, and classrooms' prices. */
 export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
   return {
     rates: (tutorProfileId: string, asOf: string) =>
@@ -113,9 +106,19 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
         `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/rates`,
         { asOf },
       ),
-    setSubjectRate: (
-      input: RateChangeInput & { subjectId: string; tutorProfileId: string },
-    ) => api.post<{ id: string }>(`${pricingBase(orgId)}/tutor-rates`, input),
+    /** ADR-043 §1: a tutor's prices by subject and grade, or a subject's defaults. */
+    priceTable: (
+      of: PriceTableOf,
+      query: { asOf: string; payCurrency?: string; familyCurrency?: string },
+    ) => api.get<PriceTableVM>(priceTablePath(orgId, of), query),
+    savePriceTable: (of: PriceTableOf, input: SavePriceTablePayload) =>
+      api.post<SavePriceTableResultVM>(priceTablePath(orgId, of), input),
+    /** The tutor's classes, with what each pays and earns now (ADR-043 §7). */
+    priceTableClasses: (tutorProfileId: string, asOf: string) =>
+      api.get<PriceTableClassVM[]>(
+        `${priceTablePath(orgId, { tutorProfileId })}/classes`,
+        { asOf },
+      ),
     setBookingTerms: (
       tutorProfileId: string,
       input: {
@@ -128,15 +131,6 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
     ) =>
       api.post<{ id: string }>(
         `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/booking-terms`,
-        input,
-      ),
-    /**
-     * ADR-035: how families are priced for this tutor, or the tutor in one
-     * subject. `none` removes the override, so the subject or academy rule applies.
-     */
-    setFamilyPricing: (tutorProfileId: string, input: PublishFamilyPricingRulePayload) =>
-      api.post<{ id: string }>(
-        `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/family-pricing`,
         input,
       ),
     /** ADR-026 step 2: pay the tutor in another currency from a month. */
@@ -206,12 +200,9 @@ export function tutorRateApprovalsApi(api: ApiClient, orgId: string) {
 
 export type TutorRateApprovalsApi = ReturnType<typeof tutorRateApprovalsApi>;
 
-/** ADR-026 step 2c: the pay a tutor asks for at sign-up, and staff review of it. */
+/** The pay tutors ask for (ADR-026 step 2c, ADR-043 §2), and staff review of it. */
 export function tutorPayRequestsApi(api: ApiClient, orgId: string) {
   return {
-    own: () => api.get<TutorPayRequestVM | null>(`${payRequestsBase(orgId)}/self`),
-    submit: (input: SubmitTutorPayRequestPayload) =>
-      api.post<TutorPayRequestVM>(`${payRequestsBase(orgId)}/self`, input),
     listPending: () => api.get<TutorPayRequestVM[]>(`${payRequestsBase(orgId)}/pending`),
     approve: (id: string, input: ApproveTutorPayRequestPayload) =>
       api.post<{
@@ -219,8 +210,8 @@ export function tutorPayRequestsApi(api: ApiClient, orgId: string) {
         rates: Array<{
           subjectId: string;
           subject: string;
+          gradeIds: string[] | null;
           hourlyRateMinor: number;
-          amount: number;
         }>;
         paidInOtherCurrency: boolean;
       }>(`${payRequestsBase(orgId)}/${encodeURIComponent(id)}/approve`, input),

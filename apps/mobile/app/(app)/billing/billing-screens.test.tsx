@@ -1150,6 +1150,24 @@ it('requests a subject no tutor teaches, from booking', async () => {
   });
 });
 
+it('takes only requests until the family’s currency is settled (ADR-043 §3)', async () => {
+  mockApi.fetchBookingOptions.mockResolvedValue({
+    currency: 'USD',
+    learners: [
+      { learnerProfileId: 'learner-1', displayName: 'Ana', gradeRequired: false },
+    ],
+    subjects: [],
+    requestableSubjects: [{ subjectId: 'subject-1', name: 'Maths' }],
+    unavailableCurrency: { currency: 'NZD', regional: false },
+  });
+  renderWithQuery(<BookScreen />);
+  expect(await screen.findByText(/We can’t take payments in NZD yet/)).toBeTruthy();
+  expect(screen.queryByText(/No subjects have tutors/)).toBeNull();
+  expect(screen.queryByText('Need another subject?')).toBeNull();
+  fireEvent.press(screen.getByText('Maths'));
+  expect(screen.getByTestId('booking-class-request')).toBeTruthy();
+});
+
 describe('booking starts on a student (ADR-040 §9)', () => {
   const options = (learners: Array<{ id: string; name: string }>) => ({
     currency: 'USD',

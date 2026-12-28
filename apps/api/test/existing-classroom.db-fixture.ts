@@ -88,6 +88,10 @@ export async function seedExistingClassroom(
   await tx.$executeRaw`insert into public.family_links (org_id, family_id, guardian_account_id, child_account_id, relation)
     values (${ids.org}::uuid, ${ids.family}::uuid, ${ids.guardian}::uuid, ${ids.learnerAccount}::uuid, 'guardian')`;
   await tx.$executeRaw`insert into public.educator_profiles (profile_id, org_id) values (${ids.tutor}::uuid, ${ids.org}::uuid)`;
+  await tx.$executeRaw`insert into public.child_profiles (profile_id, org_id) values (${ids.learner}::uuid, ${ids.org}::uuid)
+    on conflict do nothing`;
+  await tx.$executeRaw`insert into public.child_profile_grade_level (org_id, profile_id, grade_id)
+    values (${ids.org}::uuid, ${ids.learner}::uuid, 'grade_6')`;
   await tx.$executeRaw`insert into public.org_subject_catalog (id, org_id, subject, subject_key) values (${ids.subject}::uuid, ${ids.org}::uuid, 'Algebra', 'algebra')`;
   await tx.$executeRaw`insert into public.tutoring_class_offerings (org_id, subject_id, effective_from, duration_minutes, base_minutes,
       default_payment_option, allowed_first_purchases, default_first_purchase, created_by_account_id)

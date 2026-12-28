@@ -1,6 +1,8 @@
 import {
+  assertFamilyCurrencyAvailable,
   familyBillingCurrency,
   familyPricingFor,
+  familyWaitingFor,
 } from '@iconicedu/api/modules/billing/family-currency';
 import { parseGradeLevel, type BookingOptionsVM } from '@iconicedu/shared-types';
 import {
@@ -225,15 +227,44 @@ export class BookingSlotsService {
       select: { currency: true },
     });
     const familyOffer = await readAcademyFamilyOffer(this.prisma, orgId, new Date());
+    const unavailableCurrency = settings
+      ? await this.waitingCurrency(authUserId, orgId, settings.currency)
+      : null;
     return {
       currency: settings?.currency ?? null,
       learners: learners.sort((a, b) =>
         (a.displayName ?? '').localeCompare(b.displayName ?? ''),
       ),
-      subjects,
-      requestableSubjects: requestableSubjectsOf(catalog, subjects),
+      // ADR-043 §3: while the family waits for its currency, every subject is a request.
+      ...(unavailableCurrency
+        ? { subjects: [], requestableSubjects: catalog, unavailableCurrency }
+        : { subjects, requestableSubjects: requestableSubjectsOf(catalog, subjects) }),
       ...(familyOffer ? { familyOffer } : {}),
     };
+  }
+
+  /** The currency the guardian's families wait for, when none of them can book yet. */
+  private async waitingCurrency(
+    authUserId: string,
+    orgId: string,
+    academyCurrency: string,
+  ) {
+    const families = await this.prisma.$queryRaw<Array<{ familyId: string }>>`
+      select distinct link.family_id as "familyId"
+        from public.accounts guardian
+        join public.family_links link on link.org_id = guardian.org_id
+         and link.guardian_account_id = guardian.id and link.deleted_at is null
+         and link.child_account_id <> guardian.id
+         and (link.permissions_scope is null or 'billing' = any(link.permissions_scope))
+       where guardian.org_id = ${orgId}::uuid and guardian.auth_user_id = ${authUserId}::uuid
+         and guardian.deleted_at is null
+    `;
+    const waiting = await Promise.all(
+      families.map(({ familyId }) =>
+        familyWaitingFor(this.prisma, { orgId, familyId, academyCurrency }),
+      ),
+    );
+    return waiting.length && waiting.every(Boolean) ? waiting[0]! : null;
   }
 
   async lookupTutorCode(
@@ -382,6 +413,13 @@ export class BookingSlotsService {
     });
     if (!config) return { status: 'not_offered' };
     const { settings, offering } = config;
+    if (learner.billingFamilyIds.length === 1)
+      await assertFamilyCurrencyAvailable(this.prisma, {
+        orgId,
+        familyId: learner.billingFamilyIds[0]!,
+        academyCurrency: settings.currency,
+        forStaff: Boolean(staffAccountId),
+      });
 
     let tutorProfileId: string | undefined;
     if (query.tutorCode) {
@@ -559,6 +597,7 @@ export class BookingSlotsService {
           orgId,
           ...familyPricing,
           subjectId: query.subjectId,
+          gradeId: learner.gradeId,
           qualifiedTutorProfileId: tutor.tutorProfileId,
           quotedAt: now,
           baseMinutes: offering.baseMinutes,

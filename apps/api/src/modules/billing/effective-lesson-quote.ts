@@ -19,6 +19,8 @@ interface EffectiveSetting<T> {
   value: T;
   /** When it was saved; orders settings with the same start date at the tutor levels (ADR-027). */
   createdAt?: Date;
+  /** ADR-043: the grade it is for; empty for every grade. The reader leaves other grades out. */
+  gradeId?: string | null;
 }
 
 interface TutorRate extends EffectiveSetting<number> {
@@ -48,9 +50,8 @@ export interface QuoteInput {
     organizationMargins: readonly EffectiveSetting<LessonMargin>[];
     subjectMargins: readonly EffectiveSetting<LessonMargin>[];
     classroomMargins: readonly EffectiveSetting<LessonMargin>[];
-    /** ADR-027: margins for this lesson's tutor in its subject, and in all subjects. */
+    /** ADR-027: margins for this lesson's tutor in its subject. */
     tutorSubjectMargins?: readonly EffectiveSetting<LessonMargin>[];
-    tutorMargins?: readonly EffectiveSetting<LessonMargin>[];
     /**
      * Family prices per hour (ADR-026), already scoped to this lesson's
      * classroom, tutor and subject. An amount of 0 ends one from its date.
@@ -60,7 +61,6 @@ export interface QuoteInput {
       student?: readonly EffectiveSetting<number>[];
       organization: readonly EffectiveSetting<number>[];
       subject: readonly EffectiveSetting<number>[];
-      tutor: readonly EffectiveSetting<number>[];
       tutorSubject: readonly EffectiveSetting<number>[];
       classroom: readonly EffectiveSetting<number>[];
     };
@@ -82,6 +82,8 @@ export interface QuoteInput {
    * so what families pay never moves with the rate once booked.
    */
   payFx?: PayFx | null;
+  /** ADR-043: what the family agreed to pay per hour, in the billing currency. */
+  agreedHourlyMinor?: number | null;
   /** ADR-042: a group lesson's pay is split; a student's own rate is not. */
   payShare?: ClassPayShare | null;
   /**
@@ -219,10 +221,24 @@ function effectiveAt<R extends EffectiveSetting<unknown>>(
   return selected;
 }
 
+/** The setting for the lesson's grade when there is one, else the one for every grade. */
+function forGradeAt<R extends EffectiveSetting<unknown>, T>(
+  rows: readonly R[],
+  pick: (rows: readonly R[]) => T | undefined,
+): T | undefined {
+  return (
+    pick(rows.filter((row) => row.gradeId)) ?? pick(rows.filter((row) => !row.gradeId))
+  );
+}
+
 /** Prices one occurrence from settings already scoped to its tenant, subject, tutor and classroom. */
 export function buildEffectiveLessonQuote(input: QuoteInput) {
   const { curriculum, lessonDate, quotedAt } = input;
-  const subjectRate = effectiveAt(curriculum.subjectRates, lessonDate);
+  // ADR-043: an amount of 0 ends a grade's rate, so the one for every grade applies.
+  const subjectRate = forGradeAt(curriculum.subjectRates, (rows) => {
+    const rate = effectiveAt(rows, lessonDate);
+    return rate?.gradeId && !rate.value ? undefined : rate;
+  });
   const organizationMargin = effectiveAt(curriculum.organizationMargins, lessonDate);
   const payFx = input.payFx ?? undefined;
   if (payFx && !payFx.rate) return null;
@@ -232,17 +248,17 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
   const familyPrice = {
     student: effectiveAt(prices?.student ?? [], lessonDate),
     classroom: effectiveAt(prices?.classroom ?? [], lessonDate),
-    tutorSubject: effectiveAt(prices?.tutorSubject ?? [], lessonDate),
-    tutor: effectiveAt(prices?.tutor ?? [], lessonDate),
-    subject: effectiveAt(prices?.subject ?? [], lessonDate),
     organization: effectiveAt(prices?.organization ?? [], lessonDate),
   };
 
-  const tutorRate = effectiveAt(
+  const tutorRate = forGradeAt(
     curriculum.tutorRates.filter(
       (rate) => rate.approvedAt && rate.approvedAt <= quotedAt,
     ),
-    lessonDate,
+    (rows) => {
+      const rate = effectiveAt(rows, lessonDate);
+      return rate?.value ? rate : undefined;
+    },
   );
   // ADR-042: an amount of 0 ends staff's rate for the class, so the next level applies.
   const staffRate = effectiveAt(curriculum.classroomRates, lessonDate);
@@ -273,12 +289,8 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     effectiveAt(curriculum.classroomMargins, lessonDate),
     familyPrice.classroom,
   );
-  const subjectLevel = newer(
-    effectiveAt(curriculum.subjectMargins, lessonDate),
-    familyPrice.subject,
-  );
   const organizationLevel = newer(organizationMargin, familyPrice.organization);
-  // ADR-027: at the tutor levels the newer of a margin and a family price wins,
+  // ADR-027: at the tutor's level the newer of a margin and a family price wins,
   // the later saved on a tie, and a newer family price of 0 ends the level.
   const tutorLevel = (
     margin: EffectiveSetting<LessonMargin> | undefined,
@@ -296,13 +308,35 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     if (!priceIsNewer) return { margin };
     return price.value > 0 ? { price } : {};
   };
-  const tutorSubjectLevel = tutorLevel(
-    effectiveAt(curriculum.tutorSubjectMargins ?? [], lessonDate),
-    familyPrice.tutorSubject,
+  /** ADR-043: one level's rule for the lesson's grade, else its rule for every grade. */
+  const gradedLevel = (
+    margins: readonly EffectiveSetting<LessonMargin>[],
+    familyPrices: readonly EffectiveSetting<number>[],
+    allGrades: typeof tutorLevel,
+  ) => {
+    const at = (graded: boolean) =>
+      (graded ? tutorLevel : allGrades)(
+        effectiveAt(
+          margins.filter((row) => Boolean(row.gradeId) === graded),
+          lessonDate,
+        ),
+        effectiveAt(
+          familyPrices.filter((row) => Boolean(row.gradeId) === graded),
+          lessonDate,
+        ),
+      );
+    const forGrade = at(true);
+    return forGrade.margin || forGrade.price ? forGrade : at(false);
+  };
+  const tutorSubjectLevel = gradedLevel(
+    curriculum.tutorSubjectMargins ?? [],
+    prices?.tutorSubject ?? [],
+    tutorLevel,
   );
-  const tutorAllLevel = tutorLevel(
-    effectiveAt(curriculum.tutorMargins ?? [], lessonDate),
-    familyPrice.tutor,
+  const subjectLevel = gradedLevel(
+    curriculum.subjectMargins,
+    prices?.subject ?? [],
+    newer,
   );
   const classroomMargin = classroomLevel.margin;
   const subjectMargin = subjectLevel.margin;
@@ -318,10 +352,9 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     subjectMargin: subjectMargin?.value,
     classroomMargin: classroomMargin?.value,
     tutorSubjectMargin: tutorSubjectLevel.margin?.value,
-    tutorMargin: tutorAllLevel.margin?.value,
     classroomFamilyPriceMinor: classroomLevel.price?.value,
+    agreedFamilyPriceMinor: input.agreedHourlyMinor ?? undefined,
     tutorSubjectFamilyPriceMinor: tutorSubjectLevel.price?.value,
-    tutorFamilyPriceMinor: tutorAllLevel.price?.value,
     subjectFamilyPriceMinor: subjectLevel.price?.value,
     organizationFamilyPriceMinor: organizationLevel.price?.value,
   });
@@ -349,10 +382,9 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     student_family_price: familyPrice.student,
     classroom_family_price: classroomLevel.price,
     classroom: classroomMargin,
+    agreed_family_price: { id: 'agreed_at_booking', gradeId: null },
     tutor_subject_family_price: tutorSubjectLevel.price,
     tutor_subject_margin: tutorSubjectLevel.margin,
-    tutor_family_price: tutorAllLevel.price,
-    tutor_margin: tutorAllLevel.margin,
     subject_family_price: subjectLevel.price,
     subject: subjectMargin,
     organization_family_price: organizationLevel.price,
@@ -387,6 +419,9 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     lessonMinutes: input.lessonMinutes,
     tutorRateSettingId: rateSetting.id,
     marginSettingId: marginSetting.id,
+    // Named only when a price for the grade applied, so other quotes keep their versions.
+    ...(rateSetting.gradeId ? { tutorRateGradeId: rateSetting.gradeId } : {}),
+    ...(marginSetting.gradeId ? { marginGradeId: marginSetting.gradeId } : {}),
     ...settings,
     ...(pay ? { payFx: pay } : {}),
     ...(payShare ? { payShare } : {}),

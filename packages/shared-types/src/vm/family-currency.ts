@@ -81,8 +81,55 @@ export interface FamilyBillingCurrencyVM {
    * from a country using them. Staff may change it anyway.
    */
   cardRequired: string[];
+  /** What the family asked to pay in and can't yet; `currency` is not final until this ends. */
+  waitingFor?: UnavailableFamilyCurrencyVM | null;
   /** Staff changes only: booked classes moved to the new currency (ADR-035 phase 3a-2). */
   movedClassCount?: number;
+}
+
+/** ADR-043 §3: the currency a family asked to pay in that it can't be booked in yet. */
+export interface UnavailableFamilyCurrencyVM {
+  currency: string;
+  /** The academy offers it, but only with a card issued where it is used. */
+  regional: boolean;
+}
+
+/** The currencies a parent chooses from at sign-up. */
+export interface FamilyCurrencyChoicesVM {
+  /** Null until billing is set up: the question is left out. */
+  academyCurrency: string | null;
+  /** Usable straight away, the academy currency first. */
+  offered: string[];
+  /** Offered, but only with a matching card. */
+  regional: string[];
+}
+
+/** Every currency to list, the ones the academy takes first. */
+export function currencyChoiceGroups<T extends { value: string }>(
+  choices: FamilyCurrencyChoicesVM,
+  all: readonly T[],
+): { taken: T[]; others: T[] } {
+  const taken = [...choices.offered, ...choices.regional].flatMap(
+    (currency) => all.find((option) => option.value === currency) ?? [],
+  );
+  return { taken, others: all.filter((option) => !taken.includes(option)) };
+}
+
+/** What a parent reads about a currency they can't be booked in yet; null when they can. */
+export function familyCurrencyChoiceNote(
+  choices: FamilyCurrencyChoicesVM | null | undefined,
+  currency: string,
+): string | null {
+  if (!choices?.academyCurrency || !currency || choices.offered.includes(currency))
+    return null;
+  return choices.regional.includes(currency)
+    ? `Paying in ${currency} needs a card issued where ${currency} is used. You can finish signing up, and the academy will help you set it up.`
+    : `The academy doesn’t take payments in ${currency} yet. You can finish signing up, and we’ll tell the academy.`;
+}
+
+/** What a parent reads in booking while they wait. */
+export function unavailableCurrencyMessage({ currency }: UnavailableFamilyCurrencyVM) {
+  return `We can’t take payments in ${currency} yet. We’ve told the academy. You can request a class now, and we’ll be in touch about payment.`;
 }
 
 /** A guardian or staff changes a family's billing currency. Staff give a reason. */
@@ -149,6 +196,9 @@ export const FAMILY_CURRENCY_COPY = {
     `Prices, bills, credit and card payments are in ${currency}. Credit you hold in another currency stays in that currency until it is used or refunded.`,
   blocked: (blockedBy: readonly FamilyCurrencyChangeBlock[]) =>
     `You can change it once no class is active, no booking is waiting for payment and no bill is unpaid. Right now ${familyCurrencyBlockedSentence(blockedBy)}. Ask the academy if you need it changed sooner.`,
+  waiting: (currency: string) =>
+    `You asked to pay in ${currency}, which isn’t set up yet. We’ve told the academy. You can wait for them, or use another currency now.`,
+  question: 'Which currency would you like to pay in?',
   switchTo: (currency: string) => `Use ${currency}`,
   cardRequired: (currency: string) =>
     `To pay in ${currency}, save a card issued in a country that uses ${currency}, or ask the academy.`,

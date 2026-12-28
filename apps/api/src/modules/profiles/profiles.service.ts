@@ -208,9 +208,9 @@ export class ProfilesService {
   }
 
   /**
-   * Saves the profile's preferred display currency, or clears it with null. It
-   * is used only for "≈" estimates beside billing amounts, never to price or
-   * charge. Row-level security limits the write to profiles the caller may edit.
+   * Saves the currency a person would like to pay in, or clears it with null. A
+   * first guardian's starts their family's billing currency (ADR-035, ADR-043 §3)
+   * until the family books or pays; it never moves one that has. Row-level security limits the write to profiles the caller may edit.
    */
   async updatePreferredCurrency(
     accessToken: string,

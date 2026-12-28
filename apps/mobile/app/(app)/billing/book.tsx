@@ -12,6 +12,7 @@ import {
   OFFER_COPY,
   optionsForCountry,
   isTutorLinkCode,
+  unavailableCurrencyMessage,
   type BookingHoldVM,
   type BookingOptionsVM,
   type WeeklySlotSearchVM,
@@ -870,16 +871,27 @@ export default function BookScreen() {
                   </TouchableOpacity>
                 ))}
               </View>
-              {!options.data.subjects.length && (
+              {options.data.unavailableCurrency ? (
+                // ADR-043 §3: until the family's currency is settled, every subject is
+                // a request.
                 <Text style={s.body}>
-                  No subjects have tutors to book yet. Request one below and our team will
-                  find a tutor.
+                  {unavailableCurrencyMessage(options.data.unavailableCurrency)}
                 </Text>
+              ) : (
+                <>
+                  {!options.data.subjects.length && (
+                    <Text style={s.body}>
+                      No subjects have tutors to book yet. Request one below and our team
+                      will find a tutor.
+                    </Text>
+                  )}
+                  <Text style={s.sectionLabel}>Need another subject?</Text>
+                  <Text style={s.muted}>
+                    No tutor teaches these yet. Request one and our team will find a
+                    tutor.
+                  </Text>
+                </>
               )}
-              <Text style={s.sectionLabel}>Need another subject?</Text>
-              <Text style={s.muted}>
-                No tutor teaches these yet. Request one and our team will find a tutor.
-              </Text>
               <View style={s.chips}>
                 {[
                   ...(options.data.requestableSubjects ?? []).map((item) => ({

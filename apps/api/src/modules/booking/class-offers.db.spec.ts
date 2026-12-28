@@ -153,10 +153,6 @@ describeDb('tutor class offers (database)', () => {
               status = 'active'
             where id = ${seeded.tutorAccount}::uuid`;
           // The learner the tutor teaches has a child profile, like any booked learner.
-          await tx.$executeRaw`insert into public.child_profiles (profile_id, org_id)
-            values (${seeded.learner}::uuid, ${seeded.org}::uuid)`;
-          await tx.$executeRaw`insert into public.child_profile_grade_level (org_id, profile_id, grade_id)
-            values (${seeded.org}::uuid, ${seeded.learner}::uuid, 'grade-6')`;
           const activation = new ClassroomActivationService(scoped);
           activation.useOccurrenceLister(fixedOccurrences(WEEKLY));
           await activation.activate('auth', seeded.org, seeded.classroom, {

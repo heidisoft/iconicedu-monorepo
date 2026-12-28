@@ -92,3 +92,21 @@ it('joins the reasons into one sentence', () => {
     'a class is active, a booking is waiting for payment and a bill is unpaid',
   );
 });
+
+it('lets a waiting family settle for the academy currency (ADR-043 §3)', async () => {
+  const api = {
+    billingCurrency: vi.fn().mockResolvedValue(
+      vm({
+        options: ['USD'],
+        waitingFor: { currency: 'NZD', regional: false },
+      }),
+    ),
+    setBillingCurrency: vi.fn().mockResolvedValue(vm({ options: ['USD'] })),
+  };
+  render(<FamilyCurrencyCard api={api} familyId="family-1" onChanged={vi.fn()} />);
+  expect(await screen.findByText(/You asked to pay in NZD/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Use USD' }));
+  await waitFor(() =>
+    expect(api.setBillingCurrency).toHaveBeenCalledWith('family-1', { currency: 'USD' }),
+  );
+});

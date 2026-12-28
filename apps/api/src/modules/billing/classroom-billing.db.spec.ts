@@ -19,9 +19,11 @@ import {
 import { BillingPricingService } from './billing-pricing.service';
 
 // Staff who set prices (ADR-040 §3); the real check reads the auth service.
-beforeEach(() =>
-  jest.spyOn(BillingPricingService.prototype, 'seesFamilyPrices').mockResolvedValue(true),
-);
+beforeEach(() => {
+  jest
+    .spyOn(BillingPricingService.prototype, 'seesClassFamilyPrices')
+    .mockResolvedValue(true);
+});
 
 jest.mock('@iconicedu/api/modules/billing/require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
@@ -104,7 +106,7 @@ describeDb("a classroom's billing on its admin page (database)", () => {
     inRollback(async (pricing, _tx, ids) => {
       await pricing.publishClassroomPrices('staff-auth', ids.org, ids.classroom, {
         tutorPay: { currency: 'USD', amountMinor: 5200 },
-        familyPrice: { currency: 'USD', amountMinor: 6500 },
+        familyPrices: [{ currency: 'USD', amountMinor: 6500 }],
         effectiveFrom: TODAY,
         reason: 'Exam preparation',
       });
@@ -117,8 +119,13 @@ describeDb("a classroom's billing on its admin page (database)", () => {
       );
       expect(view.rates).toMatchObject({
         academyRate: { amountMinor: 5200, effectiveFrom: TODAY },
-        familyPrice: { current: { amountMinor: 6500 } },
       });
+      expect(view.familyPrices).toEqual([
+        {
+          currency: 'USD',
+          price: { current: { amountMinor: 6500, effectiveFrom: TODAY }, upcoming: null },
+        },
+      ]);
       expect(view.students[0]?.hourlyPrice).toMatchObject({
         familyMinor: 6500,
         source: 'classroom_family_price',

@@ -1,6 +1,6 @@
 import { getActivityEventDefinition } from '@iconicedu/api/lib/activity-feed/definitions/activity-definitions';
 import { parseBillingNoticeEvent } from './billing-notice-event';
-import { notifyTutorRateDecided, notifyTutorRateSubmitted } from './tutor-rate-notices';
+import { notifyTutorRateDecided, readBillingStaffProfileIds } from './tutor-rate-notices';
 
 const rate = {
   tutorProfileId: 'tutor-1',
@@ -25,7 +25,7 @@ const queued = (query: jest.Mock) => {
 };
 
 describe('tutor rate notices', () => {
-  it('tells only the staff who can approve, and never the person who asked', async () => {
+  it('finds only the staff who can approve, and never the person who asked', async () => {
     const query = jest
       .fn()
       .mockResolvedValueOnce([
@@ -38,27 +38,15 @@ describe('tutor rate notices', () => {
         // Staff with no billing in their role are not told.
         member('plain', ['staff'], { customPermissions: [] }),
       ])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([rate])
-      .mockResolvedValue([]);
-    await notifyTutorRateSubmitted(
-      { $queryRaw: query } as never,
-      'org',
-      'r1',
-      'account-asker',
-    );
-    expect(queued(query)).toMatchObject({
-      verb: 'billing.tutor_rate.submitted',
-      recipientProfileIds: ['profile-closer', 'profile-owner'],
-      tutorName: 'Sam Tutor',
-      rateFor: 'Math',
-    });
-  });
-
-  it('writes nothing when no staff member can approve', async () => {
-    const query = jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([rate]);
-    await notifyTutorRateSubmitted({ $queryRaw: query } as never, 'org', 'r1', 'x');
-    expect(queued(query)).toBeNull();
+      .mockResolvedValueOnce([]);
+    await expect(
+      readBillingStaffProfileIds(
+        { $queryRaw: query } as never,
+        'org',
+        'billing.close',
+        'account-asker',
+      ),
+    ).resolves.toEqual(['profile-closer', 'profile-owner']);
   });
 
   it('tells the tutor alone why a rate was declined', async () => {

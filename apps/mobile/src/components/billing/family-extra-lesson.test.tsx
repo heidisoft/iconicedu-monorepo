@@ -15,15 +15,21 @@ const s = makeBillingStyles(lightColors);
 const fetchOptions = fetchExtraLessonOptions as jest.Mock;
 const book = bookExtraLesson as jest.Mock;
 
+// Days are shown seven at a time from today, so fixed dates would sometimes be in two weeks.
+const lessonIn = (days: number) => {
+  const start = Math.floor(Date.now() / 86_400_000 + days) * 86_400_000 + 10 * 3_600_000;
+  return {
+    startAt: new Date(start).toISOString(),
+    endAt: new Date(start + 3_600_000).toISOString(),
+  };
+};
+
 const OPTIONS: ExtraLessonOptionsVM = {
   unavailable: null,
   durationMinutes: 60,
   currency: 'USD',
   paymentOption: 'lesson_credit',
-  options: [
-    { startAt: '2999-01-06T10:00:00.000Z', endAt: '2999-01-06T11:00:00.000Z' },
-    { startAt: '2999-01-07T10:00:00.000Z', endAt: '2999-01-07T11:00:00.000Z' },
-  ],
+  options: [lessonIn(2), lessonIn(3)],
   monthlyOffer: { label: 'Monthly saving', basisPoints: 1000, minCount: 6, expected: 5 },
 };
 

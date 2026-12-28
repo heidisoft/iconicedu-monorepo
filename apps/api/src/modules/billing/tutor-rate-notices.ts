@@ -101,30 +101,6 @@ async function readTutorRate(db: Db, orgId: string, settingId: string) {
   return rate ?? null;
 }
 
-/** Tells the staff who can approve it that a tutor's rate is waiting. */
-export async function notifyTutorRateSubmitted(
-  db: Db,
-  orgId: string,
-  settingId: string,
-  submittedByAccountId: string,
-) {
-  const recipientProfileIds = await readBillingStaffProfileIds(
-    db,
-    orgId,
-    'billing.close',
-    submittedByAccountId,
-  );
-  const rate = await readTutorRate(db, orgId, settingId);
-  if (!rate) return;
-  const { tutorProfileId: _tutor, declineReason: _reason, ...details } = rate;
-  await enqueueProfileBillingNotice(db, {
-    orgId,
-    dedupeKey: `tutor_rate:${settingId}:submitted`,
-    source: { table: 'tutoring_pricing_settings', id: settingId },
-    notice: { verb: 'billing.tutor_rate.submitted', recipientProfileIds, ...details },
-  });
-}
-
 /** Tells the tutor what staff decided. Call it after the decision is written. */
 export async function notifyTutorRateDecided(
   db: Db,

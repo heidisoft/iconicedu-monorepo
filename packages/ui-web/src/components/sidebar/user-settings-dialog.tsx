@@ -6,6 +6,8 @@ import type {
   ChildProfileVM,
   EducatorAvailabilityInput,
   EducatorProfileSaveInput,
+  TutorPayOptionsVM,
+  FamilyCurrencyChoicesVM,
   FamilyLinkInviteRole,
   FamilyLinkInviteVM,
   StaffProfileSaveInput,
@@ -118,6 +120,8 @@ type UserSettingsDialogProps = {
     postalCode: string;
     countryCode?: string | null;
     countryName?: string | null;
+    /** A parent's answer at sign-up (ADR-043 §3). */
+    currency?: string;
   }) => Promise<void> | void;
   onAvatarUpload?: (input: ProfileAvatarInput) => Promise<void> | void;
   onAvatarRemove?: (input: ProfileAvatarRemoveInput) => Promise<void> | void;
@@ -138,6 +142,8 @@ type UserSettingsDialogProps = {
   }) => Promise<ChildProfileVM> | void;
   onFamilyMemberRemove?: (input: { childAccountId: string }) => Promise<void> | void;
   onEducatorProfileSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
+  loadTutorPayOptions?: () => Promise<TutorPayOptionsVM>;
+  loadCurrencyChoices?: () => Promise<FamilyCurrencyChoicesVM>;
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
   educatorRatesContent?: React.ReactNode;
   /** Your activity (ADR-031), rendered by the app; the Activity tab shows only when given. */
@@ -178,6 +184,8 @@ export function UserSettingsDialog({
   onChildProfileCreate,
   onFamilyMemberRemove,
   onEducatorProfileSave,
+  loadTutorPayOptions,
+  loadCurrencyChoices,
   onEducatorAvailabilitySave,
   educatorRatesContent,
   activityContent,
@@ -195,6 +203,7 @@ export function UserSettingsDialog({
       postalCode: string;
       countryCode?: string | null;
       countryName?: string | null;
+      currency?: string;
     }) => {
       if (!onLocationSave) {
         return;
@@ -292,6 +301,8 @@ export function UserSettingsDialog({
       onChildProfileCreate={onChildProfileCreate}
       onFamilyMemberRemove={onFamilyMemberRemove}
       onEducatorProfileSave={onEducatorProfileSave}
+      loadTutorPayOptions={loadTutorPayOptions}
+      loadCurrencyChoices={loadCurrencyChoices}
       onEducatorAvailabilitySave={onEducatorAvailabilitySave}
       educatorRatesContent={educatorRatesContent}
       activityContent={activityContent}

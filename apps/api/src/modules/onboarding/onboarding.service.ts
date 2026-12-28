@@ -34,6 +34,7 @@ import {
   decideSelfSignup,
   loadOrgMemberPolicies,
 } from '@iconicedu/api/lib/org/member-policies';
+import { readPayAsked } from '@iconicedu/api/lib/profile/pay-asked';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { BillingSettingsService } from '@iconicedu/api/modules/billing/billing-settings.service';
@@ -402,6 +403,11 @@ export class OnboardingService {
         throw new InternalServerErrorException(availabilityError.message);
       }
       hasAvailability = (availabilityRows?.length ?? 0) > 0;
+      // The rate is asked with the teaching details (ADR-043 §2). Tutors who finished
+      // sign-up before it was asked aren't sent back.
+      if (hasRoleData && !hasAvailability) {
+        hasRoleData = await readPayAsked(serviceSupabase, account.org_id, profileId);
+      }
     }
 
     const isComplete =

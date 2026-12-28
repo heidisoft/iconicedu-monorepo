@@ -22,6 +22,8 @@ interface CreditEnrollment {
   learnerProfileId: string;
   tutorProfileId: string;
   subjectId: string;
+  gradeId: string | null;
+  agreedHourlyMinor: number | null;
   billingFamilyId: string;
   /** The hold's currency: lessons bill in it until a currency change (ADR-035). */
   currency: string;
@@ -66,6 +68,7 @@ export async function readUpcomingCreditLessons(
            enrollment.classroom_id as "classroomId",
            enrollment.learner_profile_id as "learnerProfileId",
            enrollment.tutor_profile_id as "tutorProfileId", enrollment.subject_id as "subjectId",
+           enrollment.grade_id as "gradeId", enrollment.agreed_hourly_minor as "agreedHourlyMinor",
            enrollment.billing_family_id as "billingFamilyId", hold.currency,
            enrollment.billing_start_date as "billingStartDate",
            date_trunc('milliseconds', hold.created_at) + interval '1 millisecond' as "pricedAt",
@@ -187,6 +190,8 @@ export async function readUpcomingCreditLessons(
         orgId: scope.orgId,
         currency: scope.currency,
         subjectId: terms.pricingSubjectId,
+        gradeId: terms.pricingGradeId,
+        agreedHourlyMinor: terms.agreedHourlyMinor,
         tutorProfileId: terms.pricingTutorProfileId,
         classroomId: enrollment.classroomId,
         pricedAt: terms.repricedAt ?? enrollment.pricedAt,

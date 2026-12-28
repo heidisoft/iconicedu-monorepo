@@ -1576,10 +1576,11 @@ export function UserEditForm({
                 >
                   <AdminEditorPanel
                     title="Rates"
-                    description="What this tutor is paid per lesson, by subject and by classroom. Saved separately."
+                    description="What this tutor is paid and what families pay for them, by subject and grade. Saved separately."
                   >
                     <TutorRatesAdminPanel
                       orgId={initialData.orgId}
+                      orgSlug={orgSlug}
                       tutorProfileId={initialData.profileId}
                       canEdit={tutorRatesEditable}
                     />

@@ -6,6 +6,13 @@ import { SidebarUserService } from './sidebar-user.service';
 jest.mock('@iconicedu/api/lib/supabase/session', () => ({
   createSupabaseSessionClient: jest.fn(),
 }));
+const mockPayAsked = jest.fn();
+jest.mock('@iconicedu/api/lib/supabase/service', () => ({
+  createSupabaseServiceClient: jest.fn(),
+}));
+jest.mock('@iconicedu/api/lib/profile/pay-asked', () => ({
+  readPayAsked: (...args: unknown[]) => mockPayAsked(...args),
+}));
 
 /**
  * The signed-in person's view for the web sidebar (ADR-038 phase 4b), ported
@@ -390,6 +397,7 @@ it('shows the child a parent is viewing as, with the parent’s own personas', a
 });
 
 it('builds a tutor’s view with their teaching details and a signed photo', async () => {
+  mockPayAsked.mockResolvedValueOnce(false);
   const view = await service.sidebarUser({ id: 'tutor-user' }, 'token', {
     accountId: 'tutor-acct',
     profileId: 'tutor',
@@ -399,6 +407,7 @@ it('builds a tutor’s view with their teaching details and a signed photo', asy
   expect(view.profileVM).toMatchObject({
     kind: 'educator',
     headline: 'Maths tutor',
+    payAsked: false,
     subjects: ['Math'],
     gradesSupported: ['grade_5'],
     certifications: [{ name: 'PGCE', year: 2019 }],

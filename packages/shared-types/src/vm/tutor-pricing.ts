@@ -1,4 +1,4 @@
-import type { FamilyPricingRuleVersionsVM } from './family-pricing';
+import { describeGrades } from './grade-ranges';
 import type { TutoringIntroductoryOffer } from './tutoring-booking';
 
 export interface TutorRateVersionVM {
@@ -26,10 +26,6 @@ export interface TutorSubjectRateVM {
   bookingTerms: TutorBookingTermsVM | null;
   /** The subject's tutor-rate policy in force on the requested date. */
   rateBounds?: TutorRateBoundsVM | null;
-  /** Staff only (ADR-035): this tutor's family pricing override in the subject. */
-  familyPricing?: FamilyPricingRuleVersionsVM;
-  /** Staff only: what a family booking this tutor in this subject pays now, per hour. */
-  hourlyPrice?: TutorHourlyPriceVM | null;
 }
 
 /** A family price per hour (ADR-026), in force and next. `amountMinor` 0 ends one. */
@@ -62,15 +58,24 @@ export interface TutorHourlyPriceVM {
     | 'student_family_price'
     | 'classroom_family_price'
     | 'classroom_margin'
+    /** ADR-043 §5: what the family agreed to pay when they booked. */
+    | 'agreed_family_price'
     | 'tutor_subject_family_price'
     | 'tutor_subject_margin'
-    | 'tutor_family_price'
-    | 'tutor_margin'
     | 'subject_family_price'
     | 'subject'
     | 'organization_family_price'
     | 'organization';
+  /** Which rate pays the tutor, most specific first. */
+  paySource?: TutorPaySource;
 }
+
+export type TutorPaySource =
+  | 'student'
+  | 'classroom'
+  | 'tutor'
+  | 'subject'
+  | 'organization';
 
 export interface TutorBookingTermsVM {
   paymentOption: 'lesson_credit' | 'pay_after';
@@ -105,12 +110,6 @@ export interface TutorClassroomRateVM {
   pendingRate: TutorRateVersionVM | null;
   /** Absent once the tutor has a newer rate or request there. */
   declinedRate?: TutorDeclinedRateVM | null;
-  /**
-   * Staff only (ADR-026, ADR-042): the family price per hour for this one
-   * classroom, which comes before the tutor's and the subject's. In a group
-   * class each student's family pays it.
-   */
-  familyPrice?: FamilyPriceVersionsVM;
 }
 
 export interface TutorPricingVM {
@@ -135,21 +134,7 @@ export interface TutorRateBoundsVM {
   requireStaffApproval: boolean;
 }
 
-/** A tutor's family pricing overrides in one family currency (ADR-035 phase 3b). */
-export interface TutorFamilyPricingInCurrencyVM {
-  currency: string;
-  familyPricing: FamilyPricingRuleVersionsVM;
-  subjects: Array<{ subjectId: string; familyPricing: FamilyPricingRuleVersionsVM }>;
-}
-
 export interface TutorPricingWithBoundsVM extends TutorPricingVM {
-  /** Staff only (ADR-035): this tutor's family pricing override for all subjects. */
-  familyPricing?: FamilyPricingRuleVersionsVM;
-  /**
-   * Staff only (ADR-035 phase 3b): the tutor's overrides set in each enabled
-   * family currency. Absent when none is enabled.
-   */
-  familyPricingInCurrencies?: TutorFamilyPricingInCurrencyVM[];
   /** Staff only (ADR-026 step 2): a pay currency starting from a later month. */
   upcomingPayCurrency?: { currency: string; effectiveMonth: string } | null;
   /** ADR-026 step 2c: the tutor's latest pay request (staff, and the tutor for their own). */
@@ -243,66 +228,6 @@ export interface TutorRateApprovalPreviewVM {
   } | null;
 }
 
-/**
- * What a tutor sees before sending their own classroom rate (#369): their pay
- * and the start date. It never carries the family's price or the margin.
- */
-export interface TutorOwnRatePreviewVM {
-  currency: string;
-  requestedFrom: string;
-  /** Staff must approve it, so a start date moved for notice counts from the approval. */
-  requiresApproval: boolean;
-  /** Null when no enrolled family's price changes: the rate applies as dated. */
-  change: {
-    /** Later than `requestedFrom` when an increase waits for the family's notice. */
-    effectiveFrom: string;
-    noticeDays: number;
-    tutorPayBeforeMinor: number;
-    tutorPayAfterMinor: number;
-    /** The first scheduled lesson at the new rate (ISO), or null when none is scheduled soon. */
-    firstLessonAt: string | null;
-    billingTimezone: string;
-    /** An existing classroom rate that stops the start date from moving; the rate is refused. */
-    blockedBy: string | null;
-  } | null;
-}
-
-/** Tutor wording of their classroom rate preview, shared by web and mobile. */
-export function describeTutorRatePreview(
-  { change, requestedFrom, requiresApproval }: TutorOwnRatePreviewVM,
-  money: (amountMinor: number) => string,
-): { blocked: boolean; text: string } {
-  const onceApproved = requiresApproval ? ' once staff approve it' : '';
-  if (!change)
-    return {
-      blocked: false,
-      text: `Starts ${requestedFrom}${onceApproved}. It doesn't change what a family pays now.`,
-    };
-  if (change.blockedBy)
-    return {
-      blocked: true,
-      text: `This can't start on ${requestedFrom}. The family needs ${change.noticeDays} days' notice, until ${change.effectiveFrom}, but another rate for this classroom starts on ${change.blockedBy}. Choose a later date.`,
-    };
-  const start =
-    change.effectiveFrom === requestedFrom
-      ? `Starts ${change.effectiveFrom}${onceApproved}.`
-      : `It raises the family's price, so they get ${change.noticeDays} days' notice. ${
-          requiresApproval
-            ? `If staff approve it today, it starts ${change.effectiveFrom}; later if they approve it later.`
-            : `It starts ${change.effectiveFrom}.`
-        }`;
-  const firstLesson = change.firstLessonAt
-    ? `First lesson at this rate: ${new Intl.DateTimeFormat('en', {
-        dateStyle: 'medium',
-        timeZone: change.billingTimezone,
-      }).format(new Date(change.firstLessonAt))}.`
-    : 'No lesson is scheduled soon after that.';
-  return {
-    blocked: false,
-    text: `You earn ${money(change.tutorPayBeforeMinor)} → ${money(change.tutorPayAfterMinor)} per lesson. ${start} ${firstLesson}`,
-  };
-}
-
 /** Present on a rate change whose start moved so the family gets its notice. */
 export interface RateChangeMovedVM {
   effectiveFrom?: string;
@@ -351,6 +276,16 @@ export interface PublishPayFxRatePayload {
   reason: string;
 }
 
+/** ADR-043 §2: one rate in a pay request that differs from the rest. */
+export interface TutorPayLineVM {
+  subjectId: string;
+  subject: string;
+  /** Null for every grade. */
+  gradeIds: string[] | null;
+  /** Per hour, in the request's currency. */
+  hourlyRateMinor: number;
+}
+
 /** ADR-026 step 2c: what a tutor asked to be paid at sign-up, and what staff decided. */
 export type TutorPayRequestStatus = 'pending' | 'approved' | 'declined' | 'replaced';
 
@@ -359,8 +294,12 @@ export interface TutorPayRequestVM {
   tutorProfileId: string;
   tutorDisplayName: string | null;
   currency: string;
-  /** Per hour, in `currency` minor units. */
-  hourlyRateMinor: number;
+  /** Per hour in `currency` for everything they teach; null when they asked only for `lines`. */
+  hourlyRateMinor: number | null;
+  /** Different rates by subject or grade, before `hourlyRateMinor`. */
+  lines: TutorPayLineVM[];
+  /** The academy had no range in this currency when the tutor asked. */
+  needsReview: boolean;
   note: string | null;
   status: TutorPayRequestStatus;
   createdAt: string;
@@ -387,6 +326,21 @@ export interface TutorPayRequestSubjectVM {
   baseMinutes: number;
 }
 
+/** "LKR 2,000 an hour" and each different rate, e.g. "Math, Elementary: $12.00 an hour". */
+export function payRequestSummary(
+  request: Pick<TutorPayRequestVM, 'currency' | 'hourlyRateMinor' | 'lines'>,
+  money: (amountMinor: number, currency: string) => string,
+): string[] {
+  const hourly = (amount: number) => `${money(amount, request.currency)} an hour`;
+  return [
+    ...(request.hourlyRateMinor === null ? [] : [hourly(request.hourlyRateMinor)]),
+    ...request.lines.map(
+      (line) =>
+        `${line.subject}, ${line.gradeIds ? describeGrades(line.gradeIds) : 'all grades'}: ${hourly(line.hourlyRateMinor)}`,
+    ),
+  ];
+}
+
 /**
  * Tutor wording of their own pay request (ADR-026 step 2c), shared by web and
  * mobile. Null for a request a newer one replaced.
@@ -395,11 +349,12 @@ export function describeOwnPayRequest(
   request: TutorPayRequestVM,
   money: (amountMinor: number, currency: string) => string,
 ): string | null {
-  const asked = `${money(request.hourlyRateMinor, request.currency)} an hour`;
+  const asked = payRequestSummary(request, money).join('; ');
   if (request.status === 'pending')
-    return `You asked to be paid ${asked}. The academy will review it with you; until then the rates below apply.`;
-  if (request.status === 'approved' && request.approvedCurrency) {
-    const approved = `${money(request.approvedHourlyRateMinor ?? 0, request.approvedCurrency)} an hour`;
+    return `You asked to be paid ${asked}. The academy will review it with you${
+      request.needsReview ? ', as it has no range in this currency yet' : ''
+    }; until then the rates below apply.`;
+  if (request.status === 'approved') {
     const month = request.approvedEffectiveMonth
       ? new Intl.DateTimeFormat('en', {
           month: 'long',
@@ -407,9 +362,7 @@ export function describeOwnPayRequest(
           timeZone: 'UTC',
         }).format(new Date(`${request.approvedEffectiveMonth}-01T00:00:00.000Z`))
       : null;
-    return `Your pay of ${approved} was approved${month ? ` from ${month}` : ''}${
-      approved === asked ? '' : ` (you asked for ${asked})`
-    }. Each subject's rate below is that for its lesson length.`;
+    return `Your pay was approved${month ? ` from ${month}` : ''}. The rates below are what you're paid.`;
   }
   if (request.status === 'declined')
     return `Your request to be paid ${asked} was declined${
@@ -418,22 +371,38 @@ export function describeOwnPayRequest(
   return null;
 }
 
-export interface SubmitTutorPayRequestPayload {
-  currency: string;
+/** ADR-043 §2: the academy's ranges a tutor's rates must be in, per hour. */
+export interface TutorPayOptionsVM {
+  /** One for each currency the academy published a range in. */
+  ranges: Array<{ currency: string; minimumMinor: number; maximumMinor: number }>;
+  /** False when a tutor with approved rates can't ask for new ones. */
+  canAsk: boolean;
+}
+
+export interface TutorPayLinePayload {
+  subjectId?: string;
+  /** Instead of `subjectId`: the subject's name, as sign-up knows it. */
+  subject?: string;
+  /** Null for every grade. */
+  gradeIds: string[] | null;
   /** Per hour, in `currency` minor units. */
   hourlyRateMinor: number;
+}
+
+export interface SubmitTutorPayRequestPayload {
+  currency: string;
+  /** Per hour, in `currency` minor units. Leave out to ask only for `lines`. */
+  hourlyRateMinor?: number;
+  lines?: TutorPayLinePayload[];
   note?: string;
 }
 
 export interface ApproveTutorPayRequestPayload {
   currency: string;
-  /** Per hour, in `currency` minor units. Each subject's rate is this for its base lesson length. */
-  hourlyRateMinor: number;
-  /**
-   * A different hourly rate for some subjects (for example more for middle
-   * school than elementary). Subjects left out get `hourlyRateMinor`.
-   */
-  subjectHourlyRates?: Array<{ subjectId: string; hourlyRateMinor: number }>;
+  /** Per hour, in `currency` minor units, for every subject without a line of its own. */
+  hourlyRateMinor?: number;
+  /** Different rates by subject and grade, e.g. more for middle school. */
+  lines?: TutorPayLinePayload[];
   /** YYYY-MM; this month or later. */
   effectiveMonth: string;
   reason: string;
@@ -479,14 +448,25 @@ export interface ClassroomBillingEnrollmentVM {
 export interface ClassroomStudentBillingVM {
   learnerProfileId: string;
   learnerName: string | null;
+  /** ADR-043: the grade their price is for; null when it isn't known. */
+  gradeId: string | null;
   /** Null while the student isn't in billing yet. */
   enrollment: ClassroomBillingEnrollmentVM | null;
-  /** The tutor's pay for this student in a group class, per lesson; replaces their share of the class's. */
+  /** The currency their family is billed in; the family prices below are in it. */
+  billingCurrency: string | null;
+  /** The tutor's pay for this student in a group class, per hour; replaces their share of the class's. */
   tutorPay: FamilyPriceVersionsVM;
+  /** What the tutor earns for an hour with this student now, in their pay currency. */
+  tutorHourly: { amountMinor: number; source: TutorPaySource } | null;
+  /** The fields below are left out for readers who may not see family prices. */
   /** What this student's family pays per hour, instead of the class's family price. */
-  familyPrice: FamilyPriceVersionsVM;
+  familyPrice?: FamilyPriceVersionsVM;
+  /** ADR-043 §5: the hourly price agreed when they booked; null when none was. */
+  agreedHourlyMinor?: number | null;
+  /** What an hour costs a new booking now, without any price of the class's own. */
+  usualHourlyMinor?: number | null;
   /** What one hour costs now, with every price of the class and the student. */
-  hourlyPrice: TutorHourlyPriceVM | null;
+  hourlyPrice?: TutorHourlyPriceVM | null;
 }
 
 /**
@@ -496,10 +476,10 @@ export interface ClassroomStudentBillingVM {
  */
 export interface PublishClassroomPricesPayload {
   learnerProfileId?: string;
-  /** Per lesson of the subject's base length, in the tutor's pay currency. */
+  /** Per hour, in the tutor's pay currency. */
   tutorPay?: { currency: string; amountMinor: number };
-  /** Per hour, in the family's billing currency. */
-  familyPrice?: { currency: string; amountMinor: number };
+  /** Per hour: one for each currency the class's families are billed in (ADR-043 §5). */
+  familyPrices?: Array<{ currency: string; amountMinor: number }>;
   /** YYYY-MM-DD */
   effectiveFrom: string;
   reason: string;
@@ -516,18 +496,23 @@ export interface ClassroomBillingVM {
   priceable: boolean;
   /** More than one student can be in it, so each can have their own prices. */
   group: boolean;
-  /** The lesson length the tutor's rate is for, in minutes. */
+  /** ADR-043 §9: false for a reader without a staff profile, who gets no family price. */
+  showsFamilyPrices: boolean;
+  /** The lesson length a stored tutor rate is for, in minutes. Rates here are per hour. */
   baseMinutes: number | null;
   students: ClassroomStudentBillingVM[];
   tutor: { profileId: string; name: string | null } | null;
   /** The tutor's pay currency: classroom rates are in it. */
   rateCurrency: string | null;
-  /** The currency families are billed in: classroom family prices are in it. */
+  /** The academy's own currency. Each student has their family's. */
   billingCurrency: string | null;
+  /** Per hour, unlike on the tutor's own page. */
   rates: TutorClassroomRateVM | null;
-  /** The tutor's rate for the classroom's subject, used without a classroom rate. */
+  /** What every family pays per hour in this class, for each currency in use (ADR-043 §5). */
+  familyPrices?: Array<{ currency: string; price: FamilyPriceVersionsVM }>;
+  /** The tutor's hourly rate for the classroom's subject, used without a classroom rate. */
   subjectRate: TutorRateVersionVM | null;
-  /** What one hour costs a family without any price of the class's own. */
-  hourlyPrice: TutorHourlyPriceVM | null;
+  /** What one hour would cost before the class has a student. */
+  hourlyPrice?: TutorHourlyPriceVM | null;
   history: ClassroomBillingAuditEventVM[];
 }

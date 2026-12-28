@@ -31,6 +31,8 @@ type BillingNoticeSpec = {
 
 export type BillingNoticeCopyInput = {
   amount: string | null;
+  /** The currency on its own, for notices about one. */
+  currency: string | null;
   /** Classroom price changes (#369): the price until the change. */
   previousAmount: string | null;
   /** Nothing left to pay: credit covered it. */
@@ -58,6 +60,7 @@ export type BillingNoticeCopyInput = {
   /** Tutor rate requests. */
   tutorName: string | null;
   rateFor: string | null;
+  needsReview: boolean;
   declineReason: string | null;
   /** A saving ending (ADR-024). */
   offerLabel: string | null;
@@ -95,6 +98,7 @@ const CLASSROOM_CHANGE_COPY: Record<string, string> = {
   tutor: 'a new tutor teaches the class.',
   time: 'the weekly lesson moves to a new time.',
   subject: 'the class covers a new subject.',
+  grade: 'lessons are priced for the student’s new grade.',
   pause: 'lessons are paused and no credit is used for them.',
   resume: 'lessons start again.',
   withdrawal: 'the class ends and no further lessons are charged.',
@@ -513,16 +517,19 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
     tone: 'info',
     importance: 'important',
     headline: (n) =>
-      `${n.tutorName ?? 'A new tutor'} asked to be paid ${amountOr(n, 'a rate')} an hour`,
-    summary: () =>
-      'Approve it to set their pay currency and a rate in each subject they teach, or decline it with a reason.',
+      `${n.tutorName ?? 'A tutor'} asked ${n.amount ? `to be paid ${n.amount} an hour` : 'for new rates'}`,
+    summary: (n) =>
+      `${n.needsReview ? 'It needs review: there’s no tutor rate range in that currency yet. ' : ''}Approve it to set what they’re paid, or decline it with a reason.`,
     action: 'Review pay',
   },
   'billing.tutor_pay_request.approved': {
     mandatory: false,
     tone: 'success',
     importance: 'important',
-    headline: (n) => `Your pay of ${amountOr(n, 'the agreed rate')} an hour was approved`,
+    headline: (n) =>
+      n.amount
+        ? `Your pay of ${n.amount} an hour was approved`
+        : 'Your new rates were approved',
     summary: (n) =>
       `It applies to your lessons from ${n.effectiveFrom ?? 'the date shown'}. Your rates are on the Rates tab.`,
     action: 'View rates',
@@ -533,8 +540,18 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
     importance: 'important',
     headline: () => 'Your pay request wasn’t approved',
     summary: (n) =>
-      `You asked for ${amountOr(n, 'a rate')} an hour. ${n.declineReason ? `Reason: ${n.declineReason} ` : ''}The academy will set your rate with you.`,
+      `${n.amount ? `You asked for ${n.amount} an hour. ` : ''}${n.declineReason ? `Reason: ${n.declineReason} ` : ''}The academy will set your rate with you.`,
     action: 'View rates',
+  },
+  'billing.family_currency.unavailable': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) =>
+      `${n.fromName ?? 'A parent'} would like to pay in ${n.currency ?? 'another currency'}`,
+    summary: (n) =>
+      `They can only request classes until families can pay in ${n.currency ?? 'it'}, or you choose another currency for the family.`,
+    action: 'Review currencies',
   },
   'billing.cancellation_terms.submitted': {
     mandatory: false,
@@ -616,6 +633,7 @@ export function billingNoticeCopy(
 ): BillingNoticeCopyInput {
   return {
     amount: formatBillingAmount(payload.amountMinor, payload.currency),
+    currency: asText(payload.currency),
     previousAmount: formatBillingAmount(payload.previousAmountMinor, payload.currency),
     paidInFull: payload.amountMinor === 0,
     documentNumber: asText(payload.documentNumber),
@@ -633,6 +651,7 @@ export function billingNoticeCopy(
     earningsMonth: asText(payload.earningsMonth),
     tutorName: asText(payload.tutorName),
     rateFor: asText(payload.rateFor),
+    needsReview: payload.needsReview === true,
     declineReason: asText(payload.declineReason),
     cancellationTerms: cancellationTermsText(payload),
     offerLabel: asText(payload.offerLabel),
@@ -704,6 +723,9 @@ function billingHref(payload: Record<string, unknown>) {
     TUTOR_RATE_PATHS[asText(payload.tutorRate) ?? ''] ??
     CANCELLATION_TERMS_PATHS[asText(payload.cancellationTerms) ?? ''];
   if (tutorPath) return `${orgSlug ? `/${orgSlug}` : '..'}/${tutorPath}`;
+  // ADR-043 §3: where staff offer a currency.
+  if (payload.familyCurrency === 'unavailable')
+    return `${orgSlug ? `/${orgSlug}` : '..'}/admin/settings/payments/currencies`;
   // An extra lesson opens the tutor's calendar (ADR-025).
   if (asText(payload.lessonAt)) return `${orgSlug ? `/${orgSlug}` : '..'}/class-schedule`;
   // A staff-made booking opens in the booking flow, on its hold (TASK-033).

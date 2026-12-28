@@ -101,3 +101,16 @@ it('shows the reason a change was refused', async () => {
   fireEvent.press(screen.getByRole('button', { name: 'Use LKR' }));
   expect(await screen.findByText('A bill is unpaid in USD.')).toBeTruthy();
 });
+
+it('lets a waiting family settle for the academy currency (ADR-043 §3)', async () => {
+  read.mockResolvedValue(
+    state({ options: ['USD'], waitingFor: { currency: 'NZD', regional: false } }),
+  );
+  set.mockResolvedValue(state({ options: ['USD'] }));
+  renderCard();
+  expect(await screen.findByText(FAMILY_CURRENCY_COPY.waiting('NZD'))).toBeTruthy();
+  fireEvent.press(screen.getByRole('button', { name: 'Use USD' }));
+  await waitFor(() =>
+    expect(set).toHaveBeenCalledWith('org-1', 'f-1', { currency: 'USD' }),
+  );
+});

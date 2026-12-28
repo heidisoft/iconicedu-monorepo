@@ -25,6 +25,8 @@ export function enrollmentChangeRefusal(input: {
     familyId: string;
     /** The currency the class bills in on the date (ADR-035). */
     currency?: string;
+    /** The grade the class is recorded for (ADR-043). */
+    gradeId?: string | null;
   };
   /** The learner's families with a billing guardian (DEP-006). */
   eligibleFamilyIds?: readonly string[];
@@ -32,10 +34,11 @@ export function enrollmentChangeRefusal(input: {
   newStartLocalDate?: string | null;
 }): EnrollmentChangeRefusal | null {
   const { change } = input;
-  // A paused class moves currency too, so it resumes in the family's currency.
+  // A paused class moves currency and grade too, so it resumes at the right price.
   const movable =
     input.status === 'active' ||
-    (change.kind === 'billing_currency' && input.status === 'paused');
+    ((change.kind === 'billing_currency' || change.kind === 'grade') &&
+      input.status === 'paused');
   if (!movable) return 'classroom_not_active';
   if (change.effectiveFrom < input.today) return 'effective_date_past';
   switch (change.kind) {
@@ -71,6 +74,10 @@ export function enrollmentChangeRefusal(input: {
       if (!change.creditChoice) return 'missing_detail';
       return null;
     case 'resume':
+      return null;
+    case 'grade':
+      if (!change.gradeId) return 'missing_detail';
+      if (change.gradeId === input.current.gradeId) return 'no_change';
       return null;
     case 'billing_currency':
       if (!change.currency) return 'missing_detail';

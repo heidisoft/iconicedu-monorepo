@@ -54,9 +54,11 @@ const CHANGE_KINDS: Record<EnrollmentChangeKind, string> = {
   billing_family: 'Bill another family',
   // ADR-035: recorded when staff move the family's currency; not offered here.
   billing_currency: 'Bill in the family’s new currency',
+  // ADR-043: recorded under Grade changes.
+  grade: 'New grade',
 };
 const OFFERED_KINDS = Object.entries(CHANGE_KINDS).filter(
-  ([kind]) => kind !== 'billing_currency',
+  ([kind]) => kind !== 'billing_currency' && kind !== 'grade',
 );
 
 const REFUSALS: Record<NonNullable<EnrollmentChangePreviewVM['refusal']>, string> = {
@@ -178,6 +180,7 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
       subjectId: optional('subjectId'),
       billingFamilyId: optional('billingFamilyId'),
       applyNewRate: new FormData(form).get('applyNewRate') === 'on' || undefined,
+      endClassPay: new FormData(form).get('endClassPay') === 'on' || undefined,
       newStartAt: optional('newStart') && isoOf(field(form, 'newStart')),
       newEndAt: optional('newEnd') && isoOf(field(form, 'newEnd')),
       resumeOn: optional('resumeOn'),
@@ -403,11 +406,23 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
           {(changeKind === 'tutor' || changeKind === 'subject') && (
             <AdminToggleField
               id={`${fid}-previewChange-applyNewRate`}
-              label="Use the new rate (otherwise the classroom keeps its rate)"
+              label="Use the new price (otherwise the family keeps paying what they pay now)"
             >
               <AdminNativeCheckbox
                 id={`${fid}-previewChange-applyNewRate`}
                 name="applyNewRate"
+              />
+            </AdminToggleField>
+          )}
+          {changeKind === 'tutor' && (
+            <AdminToggleField
+              id={`${fid}-previewChange-endClassPay`}
+              label="Pay the new tutor their usual rate (ends any tutor pay set for this class)"
+            >
+              <AdminNativeCheckbox
+                id={`${fid}-previewChange-endClassPay`}
+                name="endClassPay"
+                defaultChecked
               />
             </AdminToggleField>
           )}
@@ -516,6 +531,26 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
                   ))}
                 </tbody>
               </table>
+            )}
+            {typeof result.agreedHourlyMinor === 'number' && (
+              <p className="text-sm">
+                The family pays{' '}
+                {formatMinor(
+                  result.agreedHourlyMinor,
+                  result.newCurrency ?? result.currency,
+                )}{' '}
+                an hour from {result.effectiveFrom}.
+              </p>
+            )}
+            {result.classPay && (
+              <p className="text-sm">
+                This class pays its tutor{' '}
+                {formatMinor(result.classPay.amountMinor, result.classPay.currency)} a
+                lesson, which isn’t their usual rate.{' '}
+                {preview.input.endClassPay
+                  ? 'That ends, and the new tutor gets their own rate.'
+                  : 'The new tutor will be paid this too.'}
+              </p>
             )}
             {result.releasedCreditMinor > 0 && (
               <p className="text-sm">

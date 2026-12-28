@@ -465,6 +465,8 @@ interface TutorEnrollment {
   learnerProfileId: string;
   tutorProfileId: string;
   subjectId: string;
+  gradeId: string | null;
+  agreedHourlyMinor: number | null;
   billingStartDate: Date;
   pricedAt: Date;
   currency: string;
@@ -493,6 +495,7 @@ async function readOpenOccurrences(
     select enrollment.id, enrollment.classroom_id as "classroomId",
            enrollment.learner_profile_id as "learnerProfileId",
            enrollment.tutor_profile_id as "tutorProfileId", enrollment.subject_id as "subjectId",
+           enrollment.grade_id as "gradeId", enrollment.agreed_hourly_minor as "agreedHourlyMinor",
            enrollment.billing_start_date as "billingStartDate",
            date_trunc('milliseconds', hold.created_at) + interval '1 millisecond' as "pricedAt",
            hold.currency, enrollment.policy_snapshot as "policySnapshot", enrollment.quote,
@@ -582,6 +585,8 @@ async function readOpenOccurrences(
           orgId: scope.orgId,
           currency: enrollment.currency,
           subjectId: enrollment.subjectId,
+          gradeId: enrollment.gradeId,
+          agreedHourlyMinor: enrollment.agreedHourlyMinor,
           tutorProfileId: enrollment.tutorProfileId,
           classroomId: enrollment.classroomId,
           pricedAt: enrollment.pricedAt,

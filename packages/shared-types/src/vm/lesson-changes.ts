@@ -374,10 +374,12 @@ export const ENROLLMENT_CHANGE_KINDS = [
 /**
  * ADR-035: `billing_currency` is recorded only when staff move the family to
  * another billing currency; it is not offered as a classroom change.
+ * ADR-043: `grade` is recorded from the list of students whose grade changed.
  */
 export type EnrollmentChangeKind =
   | (typeof ENROLLMENT_CHANGE_KINDS)[number]
-  | 'billing_currency';
+  | 'billing_currency'
+  | 'grade';
 
 export interface EnrollmentChangeInput {
   kind: EnrollmentChangeKind;
@@ -396,6 +398,13 @@ export interface EnrollmentChangeInput {
   creditChoice?: 'refund' | 'keep';
   /** Billing currency change (ADR-035): the family's new currency. */
   currency?: string;
+  /** Grade change (ADR-043): the student's new grade. */
+  gradeId?: string;
+  /**
+   * Tutor change (ADR-043 §6): stop paying the amount set for this class, which was agreed
+   * with the tutor who is leaving, so the new tutor's own rate applies.
+   */
+  endClassPay?: boolean;
 }
 
 export interface ApplyEnrollmentChangePayload extends EnrollmentChangeInput {
@@ -431,6 +440,10 @@ export interface EnrollmentChangePreviewVM {
   effectiveFrom: string;
   /** Billing currency change: the currency of `newPriceMinor` (ADR-035). */
   newCurrency?: string;
+  /** Tutor change: what the class pays its tutor now, when it isn't their usual rate. */
+  classPay?: { amountMinor: number; currency: string } | null;
+  /** ADR-043 §5: the family's hourly price from the date, when the change applies new rates. */
+  agreedHourlyMinor?: number | null;
   lessons: EnrollmentChangeLessonVM[];
   /** Credit returned to the family's available credit (no Stripe refund). */
   releasedCreditMinor: number;
@@ -519,4 +532,38 @@ export interface ExtraLessonResultVM {
   /** Lesson credit without enough credit: the price a top-up will ask for. */
   toPayMinor: number;
   currency: string;
+}
+
+/** A booked class whose student has moved to a grade with another price (ADR-043 §5). */
+export interface StudentGradeChangeVM {
+  enrollmentId: string;
+  classroomId: string;
+  classroomTitle: string | null;
+  learnerName: string | null;
+  tutorName: string | null;
+  /** The grade the class is priced for; null when it was never recorded. */
+  previousGradeId: string | null;
+  gradeId: string;
+  currency: string;
+  /** Per hour, in `currency`; null when it can't be priced. */
+  currentHourlyMinor: number | null;
+  /** What the new grade usually costs per hour; null when it can't be priced. */
+  usualHourlyMinor: number | null;
+  /** The class has its own price, which stays until staff change it in the class. */
+  hasClassPrice: boolean;
+}
+
+export type GradeChangeChoice = 'new' | 'keep';
+
+export interface AcceptGradeChangesPayload {
+  items: Array<{ enrollmentId: string; gradeId: string; choice: GradeChangeChoice }>;
+  operationKey: string;
+}
+
+export interface AcceptGradeChangesResultVM {
+  /** The earliest and latest dates new prices start, YYYY-MM-DD; null when all were kept. */
+  startsFrom: string | null;
+  startsBy: string | null;
+  changed: number;
+  failed: Array<{ enrollmentId: string; message: string }>;
 }

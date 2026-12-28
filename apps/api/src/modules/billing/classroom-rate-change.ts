@@ -78,6 +78,8 @@ interface EnrolledClassroom {
   tutorProfileId: string;
   learnerProfileId: string;
   subjectId: string;
+  gradeId: string | null;
+  agreedHourlyMinor: number | null;
   billingFamilyId: string;
   billingStartDate: string;
   pricedAt: Date;
@@ -130,7 +132,8 @@ export async function readClassroomRateChange(
     select enrollment.id, space.title as "classroomTitle",
            enrollment.tutor_profile_id as "tutorProfileId",
            enrollment.learner_profile_id as "learnerProfileId",
-           enrollment.subject_id as "subjectId",
+           enrollment.subject_id as "subjectId", enrollment.grade_id as "gradeId",
+           enrollment.agreed_hourly_minor as "agreedHourlyMinor",
            enrollment.billing_family_id as "billingFamilyId",
            to_char(enrollment.billing_start_date, 'YYYY-MM-DD') as "billingStartDate",
            date_trunc('milliseconds', hold.created_at) + interval '1 millisecond' as "pricedAt",
@@ -275,6 +278,8 @@ async function readEnrollmentRateChange(
               }
             : {}),
           subjectId: terms.pricingSubjectId,
+          gradeId: terms.pricingGradeId,
+          agreedHourlyMinor: terms.agreedHourlyMinor,
           qualifiedTutorProfileId: terms.pricingTutorProfileId,
           classroomId,
           learnerProfileId: enrollment.learnerProfileId,

@@ -2,7 +2,9 @@ import type {
   DayAvailability,
   SubmitTutorPayRequestPayload,
   TutorPayRequestVM,
-  RateChangeMovedVM,
+  TutorPayOptionsVM,
+  PriceTableClassVM,
+  PriceTableVM,
   TutorAwayPeriodInput,
   TutorAwayPeriodVM,
   TutorAwayPeriodsVM,
@@ -10,8 +12,6 @@ import type {
   TutorCalendarVM,
   TutorCancellationTermsValues,
   TutorCancellationTermsVM,
-  TutorOwnRatePreviewVM,
-  TutorPricingWithBoundsVM,
 } from '@iconicedu/shared-types';
 import { apiDelete, apiGet, apiPost, apiPut } from './http-client';
 
@@ -51,12 +51,18 @@ export const removeTutorAway = (orgId: string, id: string) =>
     `${tutor(orgId)}/away-periods/${encodeURIComponent(id)}`,
   );
 
-/** ADR-026 step 2c: the pay a tutor asks for at sign-up, for staff to approve. */
+const payRequests = (orgId: string) =>
+  `/billing/${encodeURIComponent(orgId)}/tutor-pay-requests/self`;
+
+/** ADR-043 §2: the rates a tutor asks for, at sign-up or later. */
 export const submitOwnPayRequest = (orgId: string, input: SubmitTutorPayRequestPayload) =>
-  apiPost<TutorPayRequestVM>(
-    `/billing/${encodeURIComponent(orgId)}/tutor-pay-requests/self`,
-    input,
-  );
+  apiPost<TutorPayRequestVM>(payRequests(orgId), input);
+
+export const fetchOwnPayRequest = (orgId: string) =>
+  apiGet<TutorPayRequestVM | null>(payRequests(orgId));
+
+export const fetchOwnPayOptions = (orgId: string) =>
+  apiGet<TutorPayOptionsVM>(`${payRequests(orgId)}/options`);
 
 const cancellationTerms = (orgId: string) =>
   `/billing/${encodeURIComponent(orgId)}/tutor-cancellation-terms/self`;
@@ -69,37 +75,11 @@ export const submitOwnCancellationTerms = (
   input: TutorCancellationTermsValues,
 ) => apiPost<TutorCancellationTermsVM>(cancellationTerms(orgId), input);
 
-export const fetchOwnTutorRates = (orgId: string, asOf: string) =>
-  apiGet<TutorPricingWithBoundsVM>(`${pricing(orgId)}/tutor-rates/self`, { asOf });
+/** ADR-043 §2: the tutor's own rates by subject and grade, and what each class pays them. */
+export const fetchOwnPriceTable = (orgId: string, asOf: string) =>
+  apiGet<PriceTableVM>(`${pricing(orgId)}/tutor-rates/self/price-table`, { asOf });
 
-export const submitOwnTutorRate = (
-  orgId: string,
-  input: {
-    subjectId: string;
-    currency: string;
-    amount: number;
-    effectiveFrom: string;
-    reason: string;
-  },
-) => apiPost<{ id: string }>(`${pricing(orgId)}/tutor-rates/self`, input);
-
-const classroomRate = (orgId: string, classroomId: string) =>
-  `${pricing(orgId)}/tutor-rates/self/classrooms/${encodeURIComponent(classroomId)}`;
-
-export const submitOwnClassroomRate = (
-  orgId: string,
-  classroomId: string,
-  input: { currency: string; amount: number; effectiveFrom: string; reason: string },
-) =>
-  apiPost<{ id: string; approved: boolean } & RateChangeMovedVM>(
-    classroomRate(orgId, classroomId),
-    input,
-  );
-
-/** What the rate would do before the tutor sends it (#369); saves nothing. */
-export const previewOwnClassroomRate = (
-  orgId: string,
-  classroomId: string,
-  input: { currency: string; amount: number; effectiveFrom: string },
-) =>
-  apiPost<TutorOwnRatePreviewVM>(`${classroomRate(orgId, classroomId)}/preview`, input);
+export const fetchOwnPriceTableClasses = (orgId: string, asOf: string) =>
+  apiGet<PriceTableClassVM[]>(`${pricing(orgId)}/tutor-rates/self/price-table/classes`, {
+    asOf,
+  });

@@ -6,11 +6,13 @@ import type {
   FamilyPriceVersionsVM,
   PublishClassroomPricesPayload,
   TutorClassroomRateVM,
+  TutorHourlyPriceVM,
+  TutorPaySource,
   TutorRateVersionVM,
 } from '@iconicedu/shared-types';
 import { Badge, Button, Input } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
-import { currencyMinorDigits, minorToMajor } from '@iconicedu/utils';
+import { amountValue, convertMinor } from '@iconicedu/web/components/rates/amounts';
 import { AdminField } from '@iconicedu/web/components/admin/admin-form';
 import {
   formatMinor,
@@ -75,22 +77,38 @@ export function ownPrice(
 
 const inForce = (price: ClassPrice) => price.own?.amountMinor ?? price.fallbackMinor;
 
-/** A plain amount for an input, e.g. 4500 USD → "45.00". */
-const amountValue = (minor: number | null, currency: string) =>
-  minor === null || !currency
-    ? ''
-    : minorToMajor(minor, currency).toFixed(currencyMinorDigits(currency));
+/** Where a price in force was set, in staff's words. */
+export const PRICE_SOURCE_LABEL: Record<TutorHourlyPriceVM['source'], string> = {
+  student_family_price: 'Set for this student',
+  classroom_family_price: 'Set for this class',
+  classroom_margin: 'Set for this class',
+  agreed_family_price: 'Agreed at booking',
+  tutor_subject_family_price: "Tutor's price",
+  tutor_subject_margin: "Tutor's price",
+  subject_family_price: "Subject's price",
+  subject: "Subject's price",
+  organization_family_price: "Academy's price",
+  organization: "Academy's price",
+};
+
+export const PAY_SOURCE_LABEL: Record<TutorPaySource, string> = {
+  student: 'Set for this student',
+  classroom: 'Set for this class',
+  tutor: "Tutor's rate",
+  subject: 'Subject default',
+  organization: 'Academy default',
+};
 
 function PriceFigure({
   title,
   price,
   currency,
-  unit,
+  empty = 'Not set',
 }: {
   title: string;
   price: ClassPrice;
   currency: string;
-  unit: string;
+  empty?: string;
 }) {
   const amount = inForce(price);
   return (
@@ -98,9 +116,11 @@ function PriceFigure({
       <p className="text-sm text-muted-foreground">{title}</p>
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-lg font-semibold leading-tight tabular-nums">
-          {amount === null ? 'Not set' : formatMinor(amount, currency)}
+          {amount === null ? empty : formatMinor(amount, currency)}
           {amount === null ? null : (
-            <span className="ml-1 text-xs font-normal text-muted-foreground">{unit}</span>
+            <span className="ml-1 text-xs font-normal text-muted-foreground">
+              per hour
+            </span>
           )}
         </p>
         {amount === null ? null : (
@@ -126,24 +146,33 @@ function PriceFigure({
 
 export type ClassPricesInput = Omit<PublishClassroomPricesPayload, 'learnerProfileId'>;
 
+/** What families billed in one currency pay in a class, per hour. */
+export interface ClassFamilyPrice {
+  currency: string;
+  price: ClassPrice;
+  /** How many families pay it: several in a group class. */
+  count?: number;
+  /** Today's price for a new booking, offered when it isn't what the family pays. */
+  usualMinor?: number | null;
+  /** Pay-currency units per unit of this currency, when the tutor is paid in another. */
+  exchangeRate?: string | null;
+}
+
 /**
- * ADR-042 §2: what the tutor is paid and the family pays in one class (or for one
- * student in it), with one form that saves both. `familyPrice` is left out for staff
- * who don't see family prices.
+ * ADR-042 §2, ADR-043 §6: what the tutor is paid and families pay for an hour in one
+ * class (or for one student in it), with one form that saves both. Each family price is
+ * in the families' own currency. They are left out for staff who don't see them.
  */
 export function ClassPricesRow({
   id,
   title,
   detail,
   badge,
+  summary,
   tutorPay,
-  familyPrice,
+  familyPrices,
   pendingRate,
   rateCurrency,
-  billingCurrency,
-  baseMinutes,
-  familyCount = 1,
-  exchangeRate,
   canEdit,
   busy,
   editing,
@@ -155,18 +184,14 @@ export function ClassPricesRow({
   title: string;
   detail?: ReactNode;
   badge?: ReactNode;
+  /** Under the amounts: the exchange rate and what the academy keeps. */
+  summary?: ReactNode;
   tutorPay: ClassPrice;
-  familyPrice?: ClassPrice;
+  /** One for each currency the class's families are billed in. */
+  familyPrices?: ClassFamilyPrice[];
   /** A rate the tutor asked for that staff haven't decided. */
   pendingRate?: TutorRateVersionVM | null;
   rateCurrency: string;
-  billingCurrency: string;
-  /** The lesson length the tutor's rate is for; null when it isn't known here. */
-  baseMinutes: number | null;
-  /** How many families pay the family price: several in a group class. */
-  familyCount?: number;
-  /** Pay-currency units per billing-currency unit, when the tutor is paid in another. */
-  exchangeRate?: string;
   canEdit: boolean;
   busy: boolean;
   editing: boolean;
@@ -175,15 +200,28 @@ export function ClassPricesRow({
   onSubmit: (input: ClassPricesInput) => void;
 }) {
   const formId = `class-prices-${id}`;
-  const lesson = baseMinutes ? `per ${baseMinutes}-minute lesson` : 'per lesson';
-  const start = {
-    tutor: amountValue(inForce(tutorPay), rateCurrency),
-    family: amountValue(familyPrice ? inForce(familyPrice) : null, billingCurrency),
-  };
+  const families = familyPrices ?? [];
+  const several = families.length > 1;
+  const startTutor = amountValue(inForce(tutorPay), rateCurrency);
+  const startFamily = (family: ClassFamilyPrice) =>
+    amountValue(inForce(family.price), family.currency);
+  const start = () => ({
+    tutor: startTutor,
+    family: Object.fromEntries(
+      families.map((family) => [family.currency, startFamily(family)]),
+    ) as Record<string, string>,
+  });
   const [draft, setDraft] = useState(start);
+  const typedFamily = (family: ClassFamilyPrice) =>
+    draft.family[family.currency] ?? startFamily(family);
+  const typeFamily = (currency: string, value: string) =>
+    setDraft((current) => ({
+      ...current,
+      family: { ...current.family, [currency]: value },
+    }));
 
   const toggle = () => {
-    setDraft(start);
+    setDraft(start());
     onToggle();
   };
 
@@ -197,15 +235,24 @@ export function ClassPricesRow({
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const tutor = changed(draft.tutor, start.tutor, tutorPay, rateCurrency);
-    const family = familyPrice
-      ? changed(draft.family, start.family, familyPrice, billingCurrency)
-      : undefined;
-    if (tutor === null || family === null) {
+    const tutor = changed(draft.tutor, startTutor, tutorPay, rateCurrency);
+    const changes = families.map((family) => ({
+      currency: family.currency,
+      amountMinor: changed(
+        typedFamily(family),
+        startFamily(family),
+        family.price,
+        family.currency,
+      ),
+    }));
+    if (tutor === null || changes.some((change) => change.amountMinor === null)) {
       onError('Enter amounts like 45.00, or leave one empty to use the usual price.');
       return;
     }
-    if (tutor === undefined && family === undefined) {
+    const saved = changes.flatMap(({ currency, amountMinor }) =>
+      typeof amountMinor === 'number' ? [{ currency, amountMinor }] : [],
+    );
+    if (tutor === undefined && !saved.length) {
       onError('Change what the tutor is paid or the family pays first.');
       return;
     }
@@ -214,39 +261,37 @@ export function ClassPricesRow({
       ...(tutor === undefined
         ? {}
         : { tutorPay: { currency: rateCurrency, amountMinor: tutor } }),
-      ...(family === undefined
-        ? {}
-        : { familyPrice: { currency: billingCurrency, amountMinor: family } }),
+      ...(saved.length ? { familyPrices: saved } : {}),
       effectiveFrom: String(data.get('effectiveFrom') ?? ''),
       reason: String(data.get('reason') ?? '').trim(),
     });
   };
 
-  /** One hour as typed now: what families pay, the tutor gets and the academy keeps. */
+  /** One hour as typed now. Families paying in different currencies don't add up. */
   const split = () => {
-    if (!familyPrice || !baseMinutes) return null;
+    const [family] = families;
+    if (!family || several) return null;
+    const { currency, count = 1 } = family;
     const typedTutor = draft.tutor.trim()
       ? parseMajorToMinor(draft.tutor, rateCurrency)
       : tutorPay.fallbackMinor;
-    const typedFamily = draft.family.trim()
-      ? parseMajorToMinor(draft.family, billingCurrency)
-      : familyPrice.fallbackMinor;
-    const rate = rateCurrency === billingCurrency ? 1 : Number(exchangeRate);
-    if (typedTutor === null || typedFamily === null || !(rate > 0)) return null;
-    const toBilling =
-      10 ** (currencyMinorDigits(billingCurrency) - currencyMinorDigits(rateCurrency));
-    const tutorHour = Math.round((((typedTutor * 60) / baseMinutes) * toBilling) / rate);
-    const families = typedFamily * familyCount;
-    const money = (minor: number) => formatMinor(minor, billingCurrency);
+    const each = typedFamily(family).trim()
+      ? parseMajorToMinor(typedFamily(family), currency)
+      : family.price.fallbackMinor;
+    if (typedTutor === null || each === null) return null;
+    const pay = convertMinor(typedTutor, rateCurrency, currency, family.exchangeRate);
+    if (pay === null) return null;
+    const total = each * count;
+    const money = (minor: number) => formatMinor(minor, currency);
     return {
-      loses: families < tutorHour,
+      loses: total < pay,
       text: `For an hour: ${
-        familyCount > 1
-          ? `${familyCount} families pay ${money(families)}`
-          : `the family pays ${money(families)}`
-      }, the tutor gets ${rate === 1 ? '' : 'about '}${money(tutorHour)}, the academy ${
-        families < tutorHour ? 'loses' : 'keeps'
-      } ${money(Math.abs(families - tutorHour))}.`,
+        count > 1
+          ? `${count} families pay ${money(total)}`
+          : `the family pays ${money(total)}`
+      }, the tutor gets ${rateCurrency === currency ? '' : 'about '}${money(pay)}, the academy ${
+        total < pay ? 'loses' : 'keeps'
+      } ${money(Math.abs(total - pay))}.`,
     };
   };
   const hour = editing ? split() : null;
@@ -271,20 +316,16 @@ export function ClassPricesRow({
             </p>
           ) : null}
         </div>
-        <PriceFigure
-          title="Tutor is paid"
-          price={tutorPay}
-          currency={rateCurrency}
-          unit={lesson}
-        />
-        {familyPrice ? (
+        <PriceFigure title="Tutor is paid" price={tutorPay} currency={rateCurrency} />
+        {families.map((family) => (
           <PriceFigure
-            title="Family pays"
-            price={familyPrice}
-            currency={billingCurrency}
-            unit="per hour"
+            key={family.currency}
+            title={several ? `Families in ${family.currency} pay` : 'Family pays'}
+            price={family.price}
+            currency={family.currency}
+            empty={(family.count ?? 1) > 1 ? 'Differs by student' : undefined}
           />
-        ) : null}
+        ))}
         {canEdit ? (
           <Button
             size="sm"
@@ -298,6 +339,9 @@ export function ClassPricesRow({
           </Button>
         ) : null}
       </div>
+      {summary ? (
+        <div className="mt-2 text-sm text-muted-foreground">{summary}</div>
+      ) : null}
       {editing ? (
         <form
           id={formId}
@@ -308,7 +352,7 @@ export function ClassPricesRow({
           <div className="grid gap-3 sm:grid-cols-2">
             <AdminField
               id={`${formId}-tutor`}
-              label={`Tutor is paid (${rateCurrency}, ${lesson})`}
+              label={`Tutor is paid (${rateCurrency}, per hour)`}
             >
               <Input
                 id={`${formId}-tutor`}
@@ -316,25 +360,43 @@ export function ClassPricesRow({
                 placeholder={amountValue(tutorPay.fallbackMinor, rateCurrency) || '45.00'}
                 value={draft.tutor}
                 autoFocus
-                onChange={(event) => setDraft({ ...draft, tutor: event.target.value })}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, tutor: event.target.value }))
+                }
               />
             </AdminField>
-            {familyPrice ? (
-              <AdminField
-                id={`${formId}-family`}
-                label={`Family pays (${billingCurrency}, per hour)`}
-              >
-                <Input
-                  id={`${formId}-family`}
-                  inputMode="decimal"
-                  placeholder={
-                    amountValue(familyPrice.fallbackMinor, billingCurrency) || '60.00'
-                  }
-                  value={draft.family}
-                  onChange={(event) => setDraft({ ...draft, family: event.target.value })}
-                />
-              </AdminField>
-            ) : null}
+            {families.map((family) => {
+              const inputId = `${formId}-family-${family.currency}`;
+              const usual = amountValue(family.usualMinor ?? null, family.currency);
+              return (
+                <AdminField
+                  key={family.currency}
+                  id={inputId}
+                  label={`Family pays (${family.currency}, per hour)`}
+                >
+                  <Input
+                    id={inputId}
+                    inputMode="decimal"
+                    placeholder={
+                      amountValue(family.price.fallbackMinor, family.currency) || '60.00'
+                    }
+                    value={typedFamily(family)}
+                    onChange={(event) => typeFamily(family.currency, event.target.value)}
+                  />
+                  {usual && usual !== typedFamily(family).trim() ? (
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      className="h-auto justify-start px-0"
+                      onClick={() => typeFamily(family.currency, usual)}
+                    >
+                      {`Use the usual price now, ${formatMinor(family.usualMinor!, family.currency)}`}
+                    </Button>
+                  ) : null}
+                </AdminField>
+              );
+            })}
             <AdminField id={`${formId}-from`} label="Starts" required>
               <Input
                 id={`${formId}-from`}
@@ -367,7 +429,7 @@ export function ClassPricesRow({
             </p>
           ) : null}
           <p className="text-xs text-muted-foreground">
-            Leave an amount empty to use the usual price. If the family pays more, both
+            Leave an amount empty to end the price set here. If the family pays more, both
             changes wait for the family’s notice.
           </p>
           <div className="flex justify-end gap-2">

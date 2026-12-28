@@ -70,8 +70,9 @@ export function FamilyCurrencyCard({
     };
   }, [api, familyId]);
 
-  // Nothing to choose from: only the academy currency is enabled.
-  if (!state || state.options.length < 2) return null;
+  // Nothing to choose from: only the academy currency is enabled. A family waiting for
+  // another one can still settle for it (ADR-043 §3).
+  if (!state || (state.options.length < 2 && !state.waitingFor)) return null;
   const blocked = state.blockedBy.length > 0;
   // ADR-035: a regional currency needs a saved card from a country that uses it.
   const needsCard = state.cardRequired.includes(choice);
@@ -95,9 +96,15 @@ export function FamilyCurrencyCard({
       <CardHeader>
         <CardTitle className="text-base">{FAMILY_CURRENCY_COPY.title}</CardTitle>
         <CardDescription>
-          Prices, bills, credit and card payments are in {state.currency} (
-          {currencyDisplayName(state.currency)}). Credit you hold in another currency
-          stays in that currency until it is used or refunded.
+          {state.waitingFor ? (
+            FAMILY_CURRENCY_COPY.waiting(state.waitingFor.currency)
+          ) : (
+            <>
+              Prices, bills, credit and card payments are in {state.currency} (
+              {currencyDisplayName(state.currency)}). Credit you hold in another currency
+              stays in that currency until it is used or refunded.
+            </>
+          )}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -125,7 +132,9 @@ export function FamilyCurrencyCard({
             </div>
             <Button
               onClick={() => void save()}
-              disabled={busy || choice === state.currency || needsCard}
+              disabled={
+                busy || (choice === state.currency && !state.waitingFor) || needsCard
+              }
             >
               {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
               {FAMILY_CURRENCY_COPY.switchTo(choice)}

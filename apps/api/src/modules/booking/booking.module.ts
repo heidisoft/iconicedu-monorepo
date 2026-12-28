@@ -4,6 +4,8 @@ import { AuthModule } from '@iconicedu/api/modules/auth/auth.module';
 import { PaymentProvidersModule } from '@iconicedu/api/modules/payments/payment-providers.module';
 import { SchedulesModule } from '@iconicedu/api/modules/schedules/schedules.module';
 import { RemindersModule } from '@iconicedu/api/modules/reminders/reminders.module';
+import { GradeChangesController } from './grade-changes.controller';
+import { GradeChangesService } from './grade-changes.service';
 import { EnrollmentChangesService } from './enrollment-changes.service';
 import { StaffFamilyCurrencyController } from './staff-family-currency.controller';
 import { PastDueEnforcementService } from './past-due-enforcement.service';
@@ -70,6 +72,7 @@ import { TutorBookingService } from './tutor-booking.service';
     ClassroomProvisioningDispatchController,
     TutorBookingController,
     LessonChangesController,
+    GradeChangesController,
     FamilyLessonChangesController,
     FamilyExtraLessonsController,
     StaffExtraLessonsController,
@@ -101,6 +104,7 @@ import { TutorBookingService } from './tutor-booking.service';
     LessonChangesService,
     ExtraLessonsService,
     EnrollmentChangesService,
+    GradeChangesService,
     PastDueEnforcementService,
     StaffSessionsService,
     LessonTallyService,

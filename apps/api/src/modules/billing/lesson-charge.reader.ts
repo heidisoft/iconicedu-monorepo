@@ -158,6 +158,9 @@ interface EnrollmentRow {
   /** More than one student can be in the class (ADR-042). */
   isGroup?: boolean;
   subjectId: string;
+  /** ADR-043: the grade and hourly price the class was booked at. */
+  gradeId: string | null;
+  agreedHourlyMinor: number | null;
   billingFamilyId: string;
   paymentOption: 'lesson_credit' | 'pay_after';
   billingStartDate: Date;
@@ -185,6 +188,9 @@ export async function priceEnrolledLesson(
     orgId: string;
     currency: string;
     subjectId: string;
+    /** ADR-043: from `enrollmentTermsOn`, like the tutor and subject. */
+    gradeId: string | null;
+    agreedHourlyMinor: number | null;
     tutorProfileId: string;
     classroomId: string | null;
     pricedAt: Date;
@@ -246,6 +252,8 @@ export async function priceEnrolledLesson(
       orgId: input.orgId,
       currency: input.currency,
       subjectId: input.subjectId,
+      gradeId: input.gradeId,
+      agreedHourlyMinor: input.agreedHourlyMinor,
       qualifiedTutorProfileId: input.tutorProfileId,
       classroomId: input.classroomId ?? undefined,
       learnerProfileId: input.student.learnerProfileId,
@@ -300,7 +308,15 @@ export async function priceEnrolledLesson(
 export interface LessonEvaluation {
   cancelled?: boolean;
   scope: LessonScope;
-  enrollment: Omit<EnrollmentRow, 'quote' | 'policySnapshot' | 'pricedAt' | 'subjectId'>;
+  enrollment: Omit<
+    EnrollmentRow,
+    | 'quote'
+    | 'policySnapshot'
+    | 'pricedAt'
+    | 'subjectId'
+    | 'gradeId'
+    | 'agreedHourlyMinor'
+  >;
   billingDate: string;
   scheduledMinutes: number;
   outcome: LessonBillingOutcome | { status: 'not_scheduled' };
@@ -344,6 +360,8 @@ export async function readLessonEvaluation(
     select enrollment.id, enrollment.org_id as "orgId", enrollment.classroom_id as "classroomId",
            enrollment.learner_profile_id as "learnerProfileId",
            enrollment.tutor_profile_id as "tutorProfileId", enrollment.subject_id as "subjectId",
+           enrollment.grade_id as "gradeId",
+           enrollment.agreed_hourly_minor as "agreedHourlyMinor",
            enrollment.billing_family_id as "billingFamilyId",
            enrollment.payment_option as "paymentOption",
            enrollment.billing_start_date as "billingStartDate",
@@ -372,6 +390,8 @@ export async function readLessonEvaluation(
     policySnapshot: policy,
     pricedAt,
     subjectId,
+    gradeId,
+    agreedHourlyMinor,
     ...enrollmentVM
   } = enrollment;
   // TASK-014: a cancelled lesson is off the calendar, so it is billed from the
@@ -405,6 +425,8 @@ export async function readLessonEvaluation(
       subjectId,
       billingFamilyId: enrollment.billingFamilyId,
       currency: enrollment.currency,
+      gradeId,
+      agreedHourlyMinor,
     },
     enrollmentChanges,
     billingDate,
@@ -539,6 +561,8 @@ export async function readLessonEvaluation(
       orgId: scope.orgId,
       currency: enrollmentVM.currency,
       subjectId: terms.pricingSubjectId,
+      gradeId: terms.pricingGradeId,
+      agreedHourlyMinor: terms.agreedHourlyMinor,
       tutorProfileId: terms.pricingTutorProfileId,
       classroomId: enrollment.classroomId,
       // A new rate staff applied prices from settings as of then, not the quote.

@@ -9,6 +9,7 @@ import {
 
 const ready = {
   learnerProfileId: 'learner-a',
+  gradeId: 'grade_6',
   tutorProfileIds: ['tutor-a'],
   billingFamilyIds: ['family-a'],
   scheduleCount: 1,

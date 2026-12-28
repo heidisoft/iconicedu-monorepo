@@ -703,6 +703,10 @@ model BookingHold {
   tutorCodeId         String?   @map("tutor_code_id") @db.Uuid
   /// The tutor's class offer this booking was made from (ADR-032 §7).
   classOfferId        String?   @map("class_offer_id") @db.Uuid
+  /// ADR-043: the grade the booking is priced for.
+  gradeId             String?   @map("grade_id")
+  /// ADR-043: what the family agreed to pay per hour, before discounts and tax.
+  agreedHourlyMinor   Int?      @map("agreed_hourly_minor")
 
   @@unique([orgId, operationKey])
   @@unique([orgId, id])
@@ -766,6 +770,10 @@ model TutoringEnrollment {
   /// ADR-035: the currency the class bills in now; starts as the hold's and
   /// changes only through a `billing_currency` enrollment change.
   billingCurrency            String    @map("billing_currency")
+  /// ADR-043: the grade the booking is priced for.
+  gradeId                    String?   @map("grade_id")
+  /// ADR-043: what the family agreed to pay per hour, before discounts and tax.
+  agreedHourlyMinor          Int?      @map("agreed_hourly_minor")
 
   @@unique([orgId, holdId])
   @@unique([orgId, id])
@@ -853,6 +861,10 @@ model TutoringEnrollmentChange {
   slotReleasedOn      DateTime? @map("slot_released_on") @db.Date
   /// ADR-035: the new billing currency, for a `billing_currency` change.
   currency            String?
+  /// ADR-043: the new grade, for a `grade` change.
+  gradeId             String?   @map("grade_id")
+  /// ADR-043: the family's hourly price agreed with this change, when it applies a new rate.
+  agreedHourlyMinor   Int?      @map("agreed_hourly_minor")
   preview             Json      @default("{}")
   reason              String
   actorAccountId      String    @map("actor_account_id") @db.Uuid
@@ -986,6 +998,8 @@ model TutoringPricingSetting {
   declineReason          String?   @map("decline_reason")
   /// ADR-042: the student a class rate or family price is for; null for the whole class.
   learnerProfileId       String?   @map("learner_profile_id") @db.Uuid
+  /// ADR-043: the grade a subject or tutor price is for; null for every grade.
+  gradeId                String?   @map("grade_id")
 
   @@map("tutoring_pricing_settings")
 }
@@ -1798,7 +1812,10 @@ model TutorPayRequest {
   orgId                   String    @map("org_id") @db.Uuid
   tutorProfileId          String    @map("tutor_profile_id") @db.Uuid
   currency                String
-  hourlyRateMinor         BigInt    @map("hourly_rate_minor")
+  hourlyRateMinor         BigInt?   @map("hourly_rate_minor")
+  /// [{subjectId, gradeIds (null for every grade), hourlyRateMinor}], per hour.
+  lines                   Json      @default("[]")
+  needsReview             Boolean   @default(false) @map("needs_review")
   note                    String?
   status                  String    @default("pending")
   createdByAccountId      String    @map("created_by_account_id") @db.Uuid

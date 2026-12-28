@@ -1,5 +1,8 @@
 import type {
+  AcceptGradeChangesPayload,
+  AcceptGradeChangesResultVM,
   BillingLookupsVM,
+  StudentGradeChangeVM,
   ApplyEnrollmentChangePayload,
   CancelLessonPayload,
   CorrectAttendancePayload,
@@ -225,6 +228,11 @@ export function billingOperationsApi(api: ApiClient, orgId: string) {
         `${admin}/enrollments/${id(enrollmentId)}/changes`,
         input,
       ),
+    /** ADR-043 §5: classes whose student moved to a grade with another price. */
+    gradeChanges: () =>
+      api.get<StudentGradeChangeVM[]>(`${admin}/grade-changes`, {}, NO_STORE),
+    acceptGradeChanges: (input: AcceptGradeChangesPayload) =>
+      api.post<AcceptGradeChangesResultVM>(`${admin}/grade-changes`, input),
     /** TASK-015: pending bill adjustments and lessons failing to post. */
     lessonAdjustments: () =>
       api.get<LessonAdjustmentsVM>(

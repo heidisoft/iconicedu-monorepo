@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Clock,
   FileText,
+  GraduationCap,
   HandCoins,
   Landmark,
   LayoutDashboard,
@@ -115,6 +116,13 @@ export const BILLING_OPERATION_GROUPS = [
         id: 'activation',
         label: 'Classroom activation',
         icon: Power,
+        permission: 'billing.operate',
+      },
+      // ADR-043 §5: a student's new grade doesn't change their price until staff accept it.
+      {
+        id: 'grade-changes',
+        label: 'Grade changes',
+        icon: GraduationCap,
         permission: 'billing.operate',
       },
       {

@@ -32,6 +32,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
+import { FamilyCurrencyRequestsService } from '@iconicedu/api/modules/billing/family-currency-requests.service';
 import { ProfilesService } from '@iconicedu/api/modules/profiles/profiles.service';
 import {
   extractBearerToken,
@@ -46,6 +47,7 @@ export class ProfilesController {
     private readonly timezoneLocationService: TimezoneLocationService,
     private readonly selfService: ProfileSelfServiceService,
     private readonly profileViews: ProfileViewsService,
+    private readonly currencyRequests: FamilyCurrencyRequestsService,
   ) {}
 
   /**
@@ -327,16 +329,27 @@ export class ProfilesController {
 
   @Put(':id/preferred-currency')
   @UseGuards(AuthGuard)
-  updatePreferredCurrency(
+  async updatePreferredCurrency(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: { currency?: string | null },
   ) {
-    return this.profilesService.updatePreferredCurrency(
-      extractBearerToken(req.headers.authorization),
+    const accessToken = extractBearerToken(req.headers.authorization);
+    const saved = await this.profilesService.updatePreferredCurrency(
+      accessToken,
       id,
       body?.currency ?? null,
     );
+    return {
+      ...saved,
+      // ADR-043 §3: set when the family can't be booked in it yet. Staff are told.
+      unavailable: await this.currencyRequests.chosen({
+        authUserId: req.user.id,
+        accessToken,
+        profileId: id,
+        currency: saved.preferredCurrency,
+      }),
+    };
   }
 
   @Put(':id/location')

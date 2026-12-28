@@ -6,6 +6,8 @@ import type {
   ChildProfileVM,
   EducatorAvailabilityInput,
   EducatorProfileSaveInput,
+  TutorPayOptionsVM,
+  FamilyCurrencyChoicesVM,
   FamilyLinkInviteRole,
   FamilyLinkInviteVM,
   StaffProfileSaveInput,
@@ -114,6 +116,8 @@ export type UserSettingsTabsProps = {
     postalCode: string;
     countryCode?: string | null;
     countryName?: string | null;
+    /** A parent's answer at sign-up (ADR-043 §3). */
+    currency?: string;
   }) => Promise<void> | void;
   onAccountUpdate?: (input: {
     accountId: string;
@@ -145,6 +149,8 @@ export type UserSettingsTabsProps = {
   }) => Promise<ChildProfileVM> | void;
   onFamilyMemberRemove?: (input: { childAccountId: string }) => Promise<void> | void;
   onEducatorProfileSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
+  loadTutorPayOptions?: () => Promise<TutorPayOptionsVM>;
+  loadCurrencyChoices?: () => Promise<FamilyCurrencyChoicesVM>;
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
   /**
    * The tutor's rates panel, rendered by the app (it calls the API). The
@@ -201,6 +207,8 @@ export function UserSettingsTabs({
   onChildProfileCreate,
   onFamilyMemberRemove,
   onEducatorProfileSave,
+  loadTutorPayOptions,
+  loadCurrencyChoices,
   onEducatorAvailabilitySave,
   educatorRatesContent,
   activityContent,
@@ -519,6 +527,7 @@ export function UserSettingsTabs({
                 subjectOptions={subjectOptions}
                 fallbackCountryCode={profile.location?.countryCode}
                 onSave={onEducatorProfileSave}
+                loadPayOptions={loadTutorPayOptions}
                 isEducatorOnboarding={isEducatorProfileOnboarding}
               />
             </TabsContent>
@@ -613,6 +622,12 @@ export function UserSettingsTabs({
               scrollToken={scrollToken}
               onLocationContinue={onLocationContinue}
               expandLocation={Boolean(locationGuidance)}
+              loadCurrencyChoices={
+                isLocationOnboarding && profile.kind === 'guardian'
+                  ? loadCurrencyChoices
+                  : undefined
+              }
+              preferredCurrency={prefs.preferredCurrency}
             />
           </TabsContent>
 

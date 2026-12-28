@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { readStudentMoney } from './classroom-money';
 import { Prisma } from '@prisma/client';
 import { loadOrgAccess, requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
@@ -8,9 +9,12 @@ import {
   approveTutorRateWithAudit,
   declineTutorRateWithAudit,
 } from './tutor-rate-approval';
-import { notifyTutorRateSubmitted } from './tutor-rate-notices';
 import { fakeBillingAuditWriter } from '../../../test/billing-audit';
 
+jest.mock('./classroom-money', () => ({
+  ...jest.requireActual('./classroom-money'),
+  readStudentMoney: jest.fn(),
+}));
 jest.mock('@iconicedu/api/lib/auth/org-access');
 // A check on one tutor goes through the role check here; teams are tested live.
 jest.mock('@iconicedu/api/lib/auth/team-access', () => ({
@@ -49,6 +53,7 @@ describe('BillingPricingService', () => {
     orgBillingSetting: { findFirst: jest.fn().mockResolvedValue(null) },
     auditEvent: fakeBillingAuditWriter(jest.fn()),
     tutorBookingTerm: { create: jest.fn() },
+    tutoringClassOffering: { findFirst: jest.fn().mockResolvedValue(null) },
   };
   const queryTutor = jest.fn();
   const findAuditEvents = jest.fn();
@@ -87,8 +92,6 @@ describe('BillingPricingService', () => {
       },
     ]);
     tx.tutoringRateBound.findFirst.mockResolvedValue(null);
-    // Staff who set prices unless a test says otherwise (ADR-040 §3).
-    jest.spyOn(service, 'seesFamilyPrices').mockResolvedValue(true);
     jest
       .mocked(requireOrgPermission)
       .mockResolvedValue({ accountId: 'staff-account' } as never);
@@ -97,7 +100,7 @@ describe('BillingPricingService', () => {
     } as unknown as ReturnType<typeof createSupabaseServiceClient>);
   });
 
-  it('lists the signed-in tutor rates and passes tenant, identity, and currency to the query', async () => {
+  it('lists a tutor’s rates and passes tenant, tutor and currency to the query', async () => {
     const subjects = [
       {
         subjectId: 'math',
@@ -116,11 +119,11 @@ describe('BillingPricingService', () => {
       },
     ];
     queryTutor
-      .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
+      .mockResolvedValueOnce([{ id: 'tutor-a' }])
       .mockResolvedValueOnce(subjects)
       .mockResolvedValueOnce([]);
     await expect(
-      service.listOwnRates('auth-tutor', 'org-a', 'USD', '2026-12-06'),
+      service.listTutorRates('auth-user', 'org-a', 'tutor-a', 'USD', '2026-12-06'),
     ).resolves.toEqual({
       currency: 'USD',
       billingCurrency: 'USD',
@@ -128,19 +131,12 @@ describe('BillingPricingService', () => {
       subjects: [{ ...subjects[0], defaultRateSource: 'subject' }],
       classrooms: [],
       bounds: null,
+      upcomingPayCurrency: null,
       payRequest: null,
     });
     expect(queryTutor.mock.calls[1].slice(1)).toEqual(
-      expect.arrayContaining(['signed-in-tutor', 'org-a', 'USD']),
+      expect.arrayContaining(['tutor-a', 'org-a', 'USD']),
     );
-  });
-
-  it('does not query rates for an account without a tutor profile', async () => {
-    queryTutor.mockResolvedValueOnce([]);
-    await expect(
-      service.listOwnRates('auth-tutor', 'org-a', 'USD', '2026-12-06'),
-    ).rejects.toThrow('Active tutor account required');
-    expect(queryTutor).toHaveBeenCalledTimes(1);
   });
 
   it('publishes tutor-specific booking terms with an audit event', async () => {
@@ -193,65 +189,6 @@ describe('BillingPricingService', () => {
     });
   });
 
-  it.each([false, true])(
-    'derives the tutor identity and honors the approval policy (%s)',
-    async (requireStaffApproval) => {
-      queryTutor.mockResolvedValue([
-        { id: 'signed-in-tutor', account_id: 'tutor-account' },
-      ]);
-      tx.$queryRaw.mockResolvedValue([{ qualified: true }]);
-      tx.tutoringPricingSetting.create.mockResolvedValue({ id: 'rate-a' });
-      tx.tutoringRateBound.findFirst.mockResolvedValue({
-        minimum: 1000,
-        maximum: 10000,
-        allowTutorSubmission: true,
-        requireStaffApproval,
-      });
-      await expect(
-        service.submitAsTutor('auth-tutor', 'org-a', {
-          subjectId: 'math',
-          amount: 4500,
-          effectiveFrom: '2027-01-01',
-          currency: 'USD',
-          reason: 'Rate update',
-        }),
-      ).resolves.toEqual({ id: 'rate-a' });
-      expect(tx.tutoringPricingSetting.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            orgId: 'org-a',
-            tutorProfileId: 'signed-in-tutor',
-            approvedAt: requireStaffApproval ? null : expect.any(Date),
-          }),
-        }),
-      );
-      expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
-        data: expect.objectContaining({ actorKind: 'tutor', actorId: 'tutor-account' }),
-      });
-      // Staff are told only when the rate waits for them.
-      expect(jest.mocked(notifyTutorRateSubmitted).mock.calls).toEqual(
-        requireStaffApproval ? [[tx, 'org-a', 'rate-a', 'tutor-account']] : [],
-      );
-    },
-  );
-
-  it('requires a tenant opt-in for tutor self-service', async () => {
-    queryTutor.mockResolvedValue([
-      { id: 'signed-in-tutor', account_id: 'tutor-account' },
-    ]);
-    tx.$queryRaw.mockResolvedValue([{ qualified: true }]);
-    await expect(
-      service.submitAsTutor('auth-tutor', 'org-a', {
-        subjectId: 'math',
-        amount: 4500,
-        effectiveFrom: '2027-01-01',
-        currency: 'USD',
-        reason: 'Rate update',
-      }),
-    ).rejects.toThrow('Tutor rate submission is disabled');
-    expect(tx.tutoringPricingSetting.create).not.toHaveBeenCalled();
-  });
-
   const prices = {
     effectiveFrom: '2027-01-01',
     reason: 'Agreed with the tutor and the family',
@@ -277,7 +214,7 @@ describe('BillingPricingService', () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ hasStudent: false }])
       .mockResolvedValueOnce([{ hasStudent: true }])
-      .mockResolvedValueOnce([]);
+      .mockResolvedValue([]);
     tx.tutoringPricingSetting.create.mockResolvedValue({ id: 'rate-a' });
     const input = { ...prices, tutorPay: { currency: 'USD', amountMinor: 5000 } };
     await expect(
@@ -352,51 +289,6 @@ describe('BillingPricingService', () => {
     expect(tx.auditEvent.recorded).not.toHaveBeenCalled();
   });
 
-  it.each([true, false])(
-    'checks subject eligibility before submitting a rate (%s)',
-    async (qualified) => {
-      query.maybeSingle.mockResolvedValue({
-        data: { account_id: 'staff-account' },
-        error: null,
-      });
-      tx.$queryRaw.mockResolvedValue([{ qualified }]);
-      tx.tutoringPricingSetting.create.mockResolvedValue({ id: 'new-rate' });
-      const submission = service.submit('auth-user', 'org-a', {
-        subjectId: 'math',
-        tutorProfileId: 'tutor-a',
-        effectiveFrom: '2026-12-12',
-        currency: 'USD',
-        amount: 4500,
-        reason: 'Rate review',
-      });
-      if (!qualified) {
-        await expect(submission).rejects.toThrow('Tutor is not qualified');
-        expect(tx.tutoringPricingSetting.create).not.toHaveBeenCalled();
-        expect(tx.auditEvent.recorded).not.toHaveBeenCalled();
-        return;
-      }
-      await expect(submission).resolves.toEqual({ id: 'new-rate' });
-      expect(tx.tutoringPricingSetting.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            orgId: 'org-a',
-            kind: 'tutor_rate',
-            amount: 4500,
-            // Approval reviews tutor proposals; a staff-set rate applies at once.
-            approvedAt: expect.any(Date),
-          }),
-        }),
-      );
-      expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          actorId: 'staff-account',
-          targetId: 'new-rate',
-          action: 'tutor_rate_submitted',
-        }),
-      });
-    },
-  );
-
   it('denies staff without an explicit tenant billing grant', async () => {
     jest
       .mocked(requireOrgPermission)
@@ -453,10 +345,8 @@ describe('BillingPricingService', () => {
     );
   });
 
-  it('returns the tenant bounds in force so tutors see what they may submit', async () => {
-    queryTutor
-      .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
-      .mockResolvedValueOnce([]);
+  it('returns the tenant bounds in force', async () => {
+    queryTutor.mockResolvedValueOnce([{ id: 'tutor-a' }]).mockResolvedValueOnce([]);
     findRateBounds.mockResolvedValueOnce([
       {
         subjectId: 'math',
@@ -469,7 +359,7 @@ describe('BillingPricingService', () => {
     ]);
     queryTutor.mockReset();
     queryTutor
-      .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
+      .mockResolvedValueOnce([{ id: 'tutor-a' }])
       .mockResolvedValueOnce([
         {
           subjectId: 'math',
@@ -481,7 +371,13 @@ describe('BillingPricingService', () => {
         },
       ])
       .mockResolvedValueOnce([]);
-    const result = await service.listOwnRates('auth-tutor', 'org-a', 'USD', '2026-12-06');
+    const result = await service.listTutorRates(
+      'auth-user',
+      'org-a',
+      'tutor-a',
+      'USD',
+      '2026-12-06',
+    );
     expect(result.bounds).toEqual({
       effectiveFrom: '2026-11-01',
       minimumMinor: 3000,
@@ -499,7 +395,7 @@ describe('BillingPricingService', () => {
   it('gives each subject its own policy', async () => {
     const rates = { defaultRate: null, currentRate: null, upcomingRate: null };
     queryTutor
-      .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
+      .mockResolvedValueOnce([{ id: 'tutor-a' }])
       .mockResolvedValueOnce([
         { subjectId: 'math', subject: 'Math', ...rates },
         { subjectId: 'art', subject: 'Art', ...rates },
@@ -515,9 +411,10 @@ describe('BillingPricingService', () => {
       { ...range, subjectId: 'math', allowTutorSubmission: false },
       { ...range, subjectId: 'art', allowTutorSubmission: true },
     ]);
-    const { subjects } = await service.listOwnRates(
-      'auth-tutor',
+    const { subjects } = await service.listTutorRates(
+      'auth-user',
       'org-a',
+      'tutor-a',
       'USD',
       '2026-12-06',
     );
@@ -588,129 +485,29 @@ describe('BillingPricingService', () => {
     );
   });
 
-  it('uses the organization billing currency when the tutor screen does not name one', async () => {
+  it('uses the organization billing currency when none is named', async () => {
     queryTutor
-      .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
+      .mockResolvedValueOnce([{ id: 'tutor-a' }])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([]);
     (prisma.orgBillingSetting.findFirst as jest.Mock).mockResolvedValueOnce({
       currency: 'LKR',
     });
-    const result = await service.listOwnRates(
-      'auth-tutor',
+    const result = await service.listTutorRates(
+      'auth-user',
       'org-a',
+      'tutor-a',
       undefined,
       '2026-12-06',
     );
     expect(result.currency).toBe('LKR');
-    queryTutor.mockResolvedValueOnce([
-      { id: 'signed-in-tutor', account_id: 'tutor-account' },
-    ]);
+    queryTutor.mockResolvedValueOnce([{ id: 'tutor-a' }]);
     await expect(
-      service.listOwnRates('auth-tutor', 'org-a', undefined, '2026-12-06'),
+      service.listTutorRates('auth-user', 'org-a', 'tutor-a', undefined, '2026-12-06'),
     ).rejects.toThrow('Billing is not set up');
   });
 
   describe('tutor classroom rates', () => {
-    const submission = {
-      amount: 5200,
-      effectiveFrom: '2999-01-01',
-      currency: 'USD',
-      reason: 'Classroom rate update',
-    };
-    const signInTutor = () =>
-      queryTutor.mockResolvedValue([
-        { id: 'signed-in-tutor', account_id: 'tutor-account' },
-      ]);
-    const bounds = (requireStaffApproval: boolean) =>
-      tx.tutoringRateBound.findFirst.mockResolvedValue({
-        minimum: 3000,
-        maximum: 6000,
-        allowTutorSubmission: true,
-        requireStaffApproval,
-      });
-
-    beforeEach(() => {
-      tx.tutoringPricingSetting.create.mockResolvedValue({ id: 'class-rate' });
-    });
-
-    it('refuses a backdated rate', async () => {
-      signInTutor();
-      await expect(
-        service.submitClassroomRateAsTutor('auth-tutor', 'org-a', 'class-a', {
-          ...submission,
-          effectiveFrom: '2020-01-01',
-        }),
-      ).rejects.toThrow('cannot start in the past');
-    });
-
-    it('refuses a classroom the tutor does not teach now', async () => {
-      signInTutor();
-      bounds(true);
-      tx.$queryRaw.mockResolvedValueOnce([]);
-      await expect(
-        service.submitClassroomRateAsTutor('auth-tutor', 'org-a', 'class-a', submission),
-      ).rejects.toThrow('classrooms you teach');
-      expect(tx.tutoringPricingSetting.create).not.toHaveBeenCalled();
-    });
-
-    it('follows the tenant opt-in for tutor submissions', async () => {
-      signInTutor();
-      tx.$queryRaw
-        .mockResolvedValueOnce([{ id: 'class-a' }])
-        .mockResolvedValueOnce([{ subjectId: 'math' }]);
-      await expect(
-        service.submitClassroomRateAsTutor('auth-tutor', 'org-a', 'class-a', submission),
-      ).rejects.toThrow('Tutor rate submission is disabled');
-    });
-
-    it.each([true, false])(
-      'records the rate for that tutor and classroom (staff approval required: %s)',
-      async (requireStaffApproval) => {
-        signInTutor();
-        bounds(requireStaffApproval);
-        tx.$queryRaw
-          .mockResolvedValueOnce([{ id: 'class-a' }])
-          .mockResolvedValueOnce([{ subjectId: 'math' }]);
-        // Settled now without approval: no family is enrolled, so nobody needs notice.
-        if (!requireStaffApproval) tx.$queryRaw.mockResolvedValueOnce([]);
-        await expect(
-          service.submitClassroomRateAsTutor(
-            'auth-tutor',
-            'org-a',
-            'class-a',
-            submission,
-          ),
-        ).resolves.toEqual({ id: 'class-rate', approved: !requireStaffApproval });
-        expect(tx.tutoringPricingSetting.create).toHaveBeenCalledWith({
-          data: expect.objectContaining({
-            orgId: 'org-a',
-            kind: 'tutor_classroom_rate',
-            classroomId: 'class-a',
-            tutorProfileId: 'signed-in-tutor',
-            amount: 5200,
-            approvedAt: requireStaffApproval ? null : expect.any(Date),
-          }),
-          select: { id: true },
-        });
-        expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
-          data: expect.objectContaining({
-            actorKind: 'tutor',
-            actorId: 'tutor-account',
-            action: 'tutor_classroom_rate_submitted',
-          }),
-        });
-        // The policy is the subject's, not only the old organization-wide one.
-        expect(tx.tutoringRateBound.findFirst.mock.calls[0][0].where).toMatchObject({
-          orgId: 'org-a',
-          subjectId: 'math',
-        });
-        expect(jest.mocked(notifyTutorRateSubmitted).mock.calls).toEqual(
-          requireStaffApproval ? [[tx, 'org-a', 'class-rate', 'tutor-account']] : [],
-        );
-      },
-    );
-
     it('lists the classrooms the tutor teaches with their rates', async () => {
       const classrooms = [
         {
@@ -727,7 +524,7 @@ describe('BillingPricingService', () => {
         },
       ];
       queryTutor
-        .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
+        .mockResolvedValueOnce([{ id: 'tutor-a' }])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([{ ...classrooms[0], taughtSubjectId: 'physics' }]);
       const range = {
@@ -740,9 +537,10 @@ describe('BillingPricingService', () => {
         { ...range, subjectId: 'math', minimum: 1000 },
         { ...range, subjectId: 'physics', minimum: 3000 },
       ]);
-      const result = await service.listOwnRates(
-        'auth-tutor',
+      const result = await service.listTutorRates(
+        'auth-user',
         'org-a',
+        'tutor-a',
         'USD',
         '2026-12-06',
       );
@@ -761,7 +559,7 @@ describe('BillingPricingService', () => {
       ]);
       const [strings, ...values] = queryTutor.mock.calls[2];
       expect(Prisma.sql(strings, ...values).values).toEqual(
-        expect.arrayContaining(['org-a', 'signed-in-tutor', 'USD']),
+        expect.arrayContaining(['org-a', 'tutor-a', 'USD']),
       );
     });
   });
@@ -795,29 +593,6 @@ describe('BillingPricingService', () => {
       const [strings, ...values] = queryTutor.mock.calls[2];
       expect(Prisma.sql(strings, ...values).values).toEqual(
         expect.arrayContaining(['org-a', 'tutor-a']),
-      );
-    });
-
-    it('leaves family prices out for a reader who does not set prices (ADR-040 §3)', async () => {
-      jest.mocked(service.seesFamilyPrices).mockResolvedValue(false);
-      queryTutor
-        .mockResolvedValueOnce([{ id: 'tutor-a' }])
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([]);
-      const result = await service.listTutorRates(
-        'auth-user',
-        'org-a',
-        'tutor-a',
-        'USD',
-        '2026-12-06',
-      );
-      expect(result).not.toHaveProperty('familyPricing');
-      expect(result).not.toHaveProperty('familyPricingInCurrencies');
-      expect(result.upcomingPayCurrency).toBeNull();
-      expect(findMany).not.toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({ kind: expect.anything() }),
-        }),
       );
     });
 
@@ -855,70 +630,6 @@ describe('BillingPricingService', () => {
       });
     });
 
-    it('stores a tutor rule as the kind that prices lessons', async () => {
-      // The two private helpers that store a rule as a family price or a margin.
-      const helpers = service as never as Record<
-        'publishTutorFamilyPrice' | 'publishTutorMargin',
-        (...args: unknown[]) => Promise<unknown>
-      >;
-      const price = jest
-        .spyOn(helpers, 'publishTutorFamilyPrice')
-        .mockResolvedValue({ id: 'price' });
-      const margin = jest
-        .spyOn(helpers, 'publishTutorMargin')
-        .mockResolvedValue({ id: 'margin' });
-      await service.publishTutorFamilyPricing('auth', 'org-a', 'tutor-a', {
-        ...rule,
-        method: 'fixed_rate',
-        amount: 2500,
-      });
-      await service.publishTutorFamilyPricing('auth', 'org-a', 'tutor-a', {
-        ...rule,
-        subjectId: 'math',
-        method: 'plus_amount',
-        amount: 500,
-      });
-      await service.publishTutorFamilyPricing('auth', 'org-a', 'tutor-a', {
-        ...rule,
-        method: 'plus_percent',
-        amount: 2000,
-      });
-      await service.publishTutorFamilyPricing('auth', 'org-a', 'tutor-a', {
-        ...rule,
-        subjectId: 'math',
-        method: 'none',
-        amount: 0,
-      });
-      expect(price.mock.calls.map((call) => call[3])).toEqual([
-        { ...rule, amount: 2500 },
-        { ...rule, subjectId: 'math', amount: 0 },
-      ]);
-      expect(margin.mock.calls.map((call) => call[3])).toEqual([
-        { ...rule, subjectId: 'math', amount: 500, marginUnit: 'fixed' },
-        { ...rule, amount: 2000, marginUnit: 'percentage' },
-      ]);
-      price.mockRestore();
-      margin.mockRestore();
-    });
-
-    it('refuses a fixed rate of 0 and a removal with an amount', async () => {
-      await expect(
-        service.publishTutorFamilyPricing('auth', 'org-a', 'tutor-a', {
-          ...rule,
-          method: 'fixed_rate',
-          amount: 0,
-        }),
-      ).rejects.toThrow('A fixed rate must be more than 0');
-      await expect(
-        service.publishTutorFamilyPricing('auth', 'org-a', 'tutor-a', {
-          ...rule,
-          method: 'none',
-          amount: 100,
-        }),
-      ).rejects.toThrow('Removing an override takes no amount');
-      expect(tx.tutoringPricingSetting.create).not.toHaveBeenCalled();
-    });
-
     it('stores an academy or subject rule as a default, and never removes one', async () => {
       const publish = jest
         .spyOn(service, 'publishDefault')
@@ -946,139 +657,6 @@ describe('BillingPricingService', () => {
         }),
       ).rejects.toThrow('Only a tutor override can be removed');
       publish.mockRestore();
-    });
-
-    it("gives staff the tutor's rule: the newer of a family price and a margin", async () => {
-      findMany.mockImplementation(
-        async ({ where }: { where: { kind?: { in?: string[] } } }) =>
-          where.kind?.in?.includes('tutor_margin')
-            ? [
-                {
-                  currency: 'USD',
-                  kind: 'tutor_family_price',
-                  subjectId: null,
-                  amount: 3000,
-                  marginUnit: null,
-                  effectiveFrom: new Date('2026-10-01T00:00:00Z'),
-                },
-                {
-                  currency: 'USD',
-                  kind: 'tutor_margin',
-                  subjectId: null,
-                  amount: 2000,
-                  marginUnit: 'percentage',
-                  effectiveFrom: new Date('2026-11-01T00:00:00Z'),
-                },
-              ]
-            : [],
-      );
-      queryTutor
-        .mockResolvedValueOnce([{ id: 'tutor-a' }])
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([]);
-      const result = await service.listTutorRates(
-        'auth-user',
-        'org-a',
-        'tutor-a',
-        'USD',
-        '2026-12-06',
-      );
-      expect(result.familyPricing).toEqual({
-        current: { method: 'plus_percent', amount: 2000, effectiveFrom: '2026-11-01' },
-        upcoming: null,
-      });
-    });
-
-    it("gives staff the tutor's rules in each enabled family currency (phase 3b)", async () => {
-      jest.mocked(prisma.familyCurrencySetting.findMany).mockResolvedValueOnce([
-        { currency: 'AUD', enabled: true, roundingStepMinor: null },
-        { currency: 'GBP', enabled: false, roundingStepMinor: null },
-      ] as never);
-      findMany.mockImplementation(
-        async ({ where }: { where: { kind?: { in?: string[] }; currency?: unknown } }) =>
-          where.kind?.in?.includes('tutor_margin')
-            ? [
-                {
-                  currency: 'USD',
-                  kind: 'tutor_margin',
-                  subjectId: null,
-                  amount: 2000,
-                  marginUnit: 'percentage',
-                  effectiveFrom: new Date('2026-11-01T00:00:00Z'),
-                },
-                {
-                  currency: 'AUD',
-                  kind: 'tutor_family_price',
-                  subjectId: null,
-                  amount: 5200,
-                  marginUnit: null,
-                  effectiveFrom: new Date('2026-11-15T00:00:00Z'),
-                },
-              ]
-            : [],
-      );
-      queryTutor
-        .mockResolvedValueOnce([{ id: 'tutor-a' }])
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([]);
-      const result = await service.listTutorRates(
-        'auth-user',
-        'org-a',
-        'tutor-a',
-        'USD',
-        '2026-12-06',
-      );
-      expect(findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({ currency: { in: ['USD', 'AUD'] } }),
-        }),
-      );
-      expect(result.familyPricing?.current).toMatchObject({ method: 'plus_percent' });
-      expect(result.familyPricingInCurrencies).toEqual([
-        {
-          currency: 'AUD',
-          familyPricing: {
-            current: { method: 'fixed_rate', amount: 5200, effectiveFrom: '2026-11-15' },
-            upcoming: null,
-          },
-          subjects: expect.any(Array),
-        },
-      ]);
-    });
-
-    it('never sends a tutor family prices, margins or the hourly split', async () => {
-      findMany.mockResolvedValue([
-        {
-          kind: 'tutor_family_price',
-          subjectId: null,
-          amount: 3000,
-          marginUnit: null,
-          effectiveFrom: new Date('2026-10-01T00:00:00Z'),
-        },
-      ]);
-      queryTutor
-        .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
-        .mockResolvedValueOnce([
-          {
-            subjectId: 'math',
-            subject: 'Math',
-            defaultRate: null,
-            currentRate: { amountMinor: 2000, effectiveFrom: '2026-01-01' },
-            upcomingRate: null,
-            pendingRate: null,
-          },
-        ])
-        .mockResolvedValueOnce([]);
-      const result = await service.listOwnRates(
-        'auth-tutor',
-        'org-a',
-        'USD',
-        '2026-12-06',
-      );
-      const keys = JSON.stringify(result);
-      for (const field of ['familyPrice', 'familyPricing', 'margin', 'hourlyPrice'])
-        expect(keys).not.toContain(`"${field}"`);
-      expect(result.subjects).toHaveLength(1);
     });
   });
 
@@ -1142,16 +720,33 @@ describe('BillingPricingService', () => {
       ],
     };
 
+    let showsFamilyPrices = true;
+
     beforeEach(() => {
+      showsFamilyPrices = true;
       findAuditEvents.mockResolvedValue([]);
       jest
         .spyOn(service as never, 'readTutorPricing')
         .mockResolvedValue(tutorPricing as never);
       jest
-        .spyOn(service as never, 'withFamilyPrices')
-        .mockImplementation(
-          (async (_org: string, _tutor: string, pricing: unknown) => pricing) as never,
-        );
+        .spyOn(service, 'seesClassFamilyPrices')
+        .mockImplementation(async () => showsFamilyPrices);
+      jest.mocked(readStudentMoney).mockResolvedValue({
+        gradeId: 'grade_6',
+        billingCurrency: 'AUD',
+        agreedHourlyMinor: 7500,
+        usualHourlyMinor: 8000,
+        usualRequest: null,
+        hourlyPrice: {
+          familyMinor: 7500,
+          tutorPayMinor: 5300,
+          marginMinor: 2200,
+          source: 'agreed_family_price',
+          paySource: 'classroom',
+          payCurrency: 'USD',
+          tutorPayLocalMinor: 4000,
+        },
+      });
     });
 
     afterEach(() => {
@@ -1183,15 +778,19 @@ describe('BillingPricingService', () => {
               paymentOption: 'pay_after',
               billingStartDate: '2026-12-01',
             },
+            billingCurrency: 'AUD',
             tutorPay: { current: null, upcoming: null },
+            tutorHourly: { amountMinor: 4000, source: 'classroom' },
+            agreedHourlyMinor: 7500,
+            usualHourlyMinor: 8000,
           },
         ],
+        familyPrices: [{ currency: 'AUD', price: { current: null, upcoming: null } }],
         tutor: { profileId: 'tutor-a', name: 'Ana' },
         rateCurrency: 'USD',
         billingCurrency: 'USD',
         rates: { classroomId: 'room-a', academyRate: { amountMinor: 4000 } },
         subjectRate: { amountMinor: 3500 },
-        hourlyPrice: { familyMinor: 5000 },
         history: [],
       });
       const [strings, ...values] = queryTutor.mock.calls[0];
@@ -1200,12 +799,34 @@ describe('BillingPricingService', () => {
       );
     });
 
+    it('leaves every family price out for a reader without a staff profile (ADR-043 §9)', async () => {
+      showsFamilyPrices = false;
+      queryTutor
+        .mockResolvedValueOnce([classroomRow])
+        .mockResolvedValueOnce([studentRow])
+        .mockResolvedValue([]);
+      const result = await service.getClassroomBilling(
+        'auth-user',
+        'org-a',
+        'room-a',
+        '2026-12-20',
+      );
+      expect(result.showsFamilyPrices).toBe(false);
+      expect(result.students[0]?.tutorHourly?.amountMinor).toBe(4000);
+      const sent = JSON.stringify(result);
+      for (const hidden of ['7500', '8000', '2200', 'familyPrice"', 'familyPrices"'])
+        expect(sent).not.toContain(hidden);
+    });
+
     it('lists audited changes for the classroom with who made them', async () => {
       queryTutor
         .mockResolvedValueOnce([classroomRow])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([{ accountId: 'staff-account', name: 'Sam' }]);
-      findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'setting-a' }]);
+      findMany
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: 'setting-a' }]);
       findAuditEvents.mockResolvedValueOnce([
         {
           id: 'event-a',
@@ -1303,34 +924,6 @@ describe('BillingPricingService', () => {
         service.getClassroomBilling('auth-user', 'org-a', 'room-a', '2026-12-20'),
       ).rejects.toThrow(ForbiddenException);
       expect(queryTutor).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('who sees family prices (ADR-040 §3)', () => {
-    beforeEach(() => jest.mocked(service.seesFamilyPrices).mockRestore());
-
-    it('needs billing.settings from the role', async () => {
-      jest.mocked(loadOrgAccess).mockResolvedValue({
-        accountId: 'acc',
-        permissions: ['billing.view'],
-        teamPermissions: ['billing.view'],
-      } as never);
-      expect(await service.seesFamilyPrices('auth', 'org-a')).toBe(false);
-      expect(queryTutor).not.toHaveBeenCalled();
-    });
-
-    it('needs a staff profile, so a tutor with billing.settings sees none', async () => {
-      jest.mocked(loadOrgAccess).mockResolvedValue({
-        accountId: 'acc',
-        permissions: ['billing.view', 'billing.settings'],
-      } as never);
-      queryTutor.mockResolvedValueOnce([]);
-      expect(await service.seesFamilyPrices('auth', 'org-a')).toBe(false);
-      queryTutor.mockResolvedValueOnce([{ id: 'staff-profile' }]);
-      expect(await service.seesFamilyPrices('auth', 'org-a')).toBe(true);
-      const [strings, ...values] = queryTutor.mock.calls[0];
-      expect(Prisma.sql(strings, ...values).sql).toContain("kind = 'staff'");
-      expect(Prisma.sql(strings, ...values).values).toEqual(['org-a', 'acc']);
     });
   });
 });

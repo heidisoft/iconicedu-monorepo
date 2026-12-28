@@ -3,7 +3,6 @@ import {
   Controller,
   Get,
   Header,
-  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -12,6 +11,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsIn,
   IsBoolean,
   IsInt,
@@ -63,22 +64,11 @@ class PricingAmountDto extends EffectivePricingDto {
   amount!: number;
 }
 
-class PreviewOwnClassroomRateDto {
-  @Matches(/^[A-Z]{3}$/)
-  currency!: string;
-
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  effectiveFrom!: string;
-
-  @IsInt()
-  @Min(0)
-  @Max(2_147_483_647)
-  amount!: number;
-}
-
 class PublishRateBoundsDto extends EffectivePricingDto {
+  /** Leave out for the academy's own range (ADR-043 §2). */
+  @ValidateIf((_, value) => value !== undefined)
   @IsUUID()
-  subjectId!: string;
+  subjectId?: string;
 
   @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
@@ -96,16 +86,6 @@ class PublishRateBoundsDto extends EffectivePricingDto {
   @Min(0)
   @Max(2_147_483_647)
   maximum!: number;
-}
-
-class SubmitOwnTutorRateDto extends PricingAmountDto {
-  @IsUUID()
-  subjectId!: string;
-}
-
-class SubmitTutorRateDto extends SubmitOwnTutorRateDto {
-  @IsUUID()
-  tutorProfileId!: string;
 }
 
 class PublishTutorBookingTermsDto
@@ -189,16 +169,17 @@ class PublishClassroomPricesDto
   tutorPay?: ClassroomPriceAmountDto;
 
   @ValidateIf((_, value) => value !== undefined)
-  @IsObject()
-  @ValidateNested()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
   @Type(() => ClassroomPriceAmountDto)
-  familyPrice?: ClassroomPriceAmountDto;
+  familyPrices?: ClassroomPriceAmountDto[];
 
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   effectiveFrom!: string;
 }
 
-/** ADR-035: a family pricing rule for the academy, a subject, a tutor or a tutor in one subject. */
+/** ADR-035: a family pricing rule for the academy or a subject. */
 class PublishFamilyPricingRuleDto
   extends PricingAmountDto
   implements PublishFamilyPricingRulePayload
@@ -291,16 +272,6 @@ export class BillingPricingController {
     return this.pricing.decline(req.user.id, orgId, settingId, body.reason);
   }
 
-  @Post('tutor-rates')
-  @Header('Cache-Control', 'no-store')
-  submit(
-    @Req() req: AuthenticatedRequest,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Body() body: SubmitTutorRateDto,
-  ) {
-    return this.pricing.submit(req.user.id, orgId, body);
-  }
-
   @Post('defaults')
   @Header('Cache-Control', 'no-store')
   publishDefault(
@@ -309,55 +280,6 @@ export class BillingPricingController {
     @Body() body: PublishPricingDefaultDto,
   ) {
     return this.pricing.publishDefault(req.user.id, orgId, body);
-  }
-
-  @Post('tutor-rates/self')
-  @Header('Cache-Control', 'no-store')
-  submitOwnRate(
-    @Req() req: AuthenticatedRequest,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Body() body: SubmitOwnTutorRateDto,
-  ) {
-    return this.pricing.submitAsTutor(req.user.id, orgId, body);
-  }
-
-  @Post('tutor-rates/self/classrooms/:classroomId')
-  @Header('Cache-Control', 'no-store')
-  submitOwnClassroomRate(
-    @Req() req: AuthenticatedRequest,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Param('classroomId', ParseUUIDPipe) classroomId: string,
-    @Body() body: PricingAmountDto,
-  ) {
-    return this.pricing.submitClassroomRateAsTutor(req.user.id, orgId, classroomId, body);
-  }
-
-  /** A read: POST only because the rate being considered travels in the body. */
-  @Post('tutor-rates/self/classrooms/:classroomId/preview')
-  @HttpCode(200)
-  @Header('Cache-Control', 'no-store')
-  previewOwnClassroomRate(
-    @Req() req: AuthenticatedRequest,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Param('classroomId', ParseUUIDPipe) classroomId: string,
-    @Body() body: PreviewOwnClassroomRateDto,
-  ) {
-    return this.pricing.previewClassroomRateAsTutor(
-      req.user.id,
-      orgId,
-      classroomId,
-      body,
-    );
-  }
-
-  @Get('tutor-rates/self')
-  @Header('Cache-Control', 'no-store')
-  listOwnRates(
-    @Req() req: AuthenticatedRequest,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Query() query: TutorRatesQueryDto,
-  ) {
-    return this.pricing.listOwnRates(req.user.id, orgId, query.currency, query.asOf);
   }
 
   @Get('tutors/:tutorProfileId/rates')
@@ -385,22 +307,6 @@ export class BillingPricingController {
     @Body() body: PublishFamilyPricingRuleDto,
   ) {
     return this.pricing.publishFamilyPricing(req.user.id, orgId, body);
-  }
-
-  @Post('tutors/:tutorProfileId/family-pricing')
-  @Header('Cache-Control', 'no-store')
-  publishTutorFamilyPricing(
-    @Req() req: AuthenticatedRequest,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Param('tutorProfileId', ParseUUIDPipe) tutorProfileId: string,
-    @Body() body: PublishFamilyPricingRuleDto,
-  ) {
-    return this.pricing.publishTutorFamilyPricing(
-      req.user.id,
-      orgId,
-      tutorProfileId,
-      body,
-    );
   }
 
   @Post('tutors/:tutorProfileId/pay-currency')
