@@ -2,7 +2,10 @@ import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { ClassroomBillingVM } from '@iconicedu/shared-types';
+import type {
+  ClassroomBillingVM,
+  PaymentOptionSwitchPreviewVM,
+} from '@iconicedu/shared-types';
 
 import { ClassroomBillingPanel } from './classroom-billing-panel';
 import type { TutorRatesAdminApi } from '@iconicedu/web/lib/booking/tutor-booking.api';
@@ -35,6 +38,8 @@ const billing: ClassroomBillingVM = {
         learnerName: 'Mia',
         subject: 'Maths',
         paymentOption: 'pay_after',
+        upcomingPaymentOption: null,
+        paymentAllowance: { weeks: 1, source: 'academy' },
         billingStartDate: '2026-12-01',
       },
       tutorPay: { current: null, upcoming: null },
@@ -352,5 +357,225 @@ describe('ClassroomBillingPanel', () => {
     expect(screen.getByText(/Add a tutor to this classroom/)).toBeInTheDocument();
     expect(screen.getByText('No changes yet')).toBeInTheDocument();
     expect(screen.queryByText('Prices for this class')).not.toBeInTheDocument();
+  });
+
+  describe('prepaid or postpaid', () => {
+    const preview = (
+      over: Partial<PaymentOptionSwitchPreviewVM> = {},
+    ): PaymentOptionSwitchPreviewVM => ({
+      enrollmentId: 'enrollment-a',
+      classroomTitle: 'Mia · Maths',
+      familyId: 'family-a',
+      currency: 'USD',
+      fromOption: 'pay_after',
+      toOption: 'lesson_credit',
+      effectiveFrom: '2027-01-01',
+      releasedCreditMinor: 0,
+      releasedLessonCount: 0,
+      needsPayAfterConsent: false,
+      refusal: null,
+      history: [],
+      ...over,
+    });
+    const withOption = (
+      over: Partial<NonNullable<(typeof billing.students)[0]['enrollment']>>,
+    ): ClassroomBillingVM => ({
+      ...billing,
+      students: [
+        {
+          ...billing.students[0]!,
+          enrollment: { ...billing.students[0]!.enrollment!, ...over },
+        },
+      ],
+    });
+    const show = async (
+      ops: Record<
+        | 'previewSwitch'
+        | 'switchOption'
+        | 'lookups'
+        | 'overrideLesson'
+        | 'overrideAllowance',
+        ReturnType<typeof vi.fn>
+      >,
+      view = billing,
+      canSwitch = true,
+    ) => {
+      const api = fakeApi(view);
+      render(
+        <ClassroomBillingPanel
+          orgId="org-1"
+          classroomId="room-a"
+          canEdit={false}
+          canSwitch={canSwitch}
+          api={api}
+          ops={ops}
+        />,
+      );
+      return { api, payment: await section('Prepaid or postpaid') };
+    };
+    const fakeOps = (result = preview()) => ({
+      previewSwitch: vi.fn().mockResolvedValue(result),
+      switchOption: vi.fn().mockResolvedValue(result),
+      overrideLesson: vi.fn().mockResolvedValue({}),
+      overrideAllowance: vi.fn().mockResolvedValue({ allowanceWeeks: 0 }),
+      lookups: vi.fn().mockResolvedValue({
+        families: [
+          {
+            id: 'family-a',
+            name: 'Rivera family',
+            guardians: [{ id: 'guardian-a', name: 'Lena Rivera' }],
+            learners: [],
+          },
+        ],
+        enrollments: [],
+        subjects: [],
+        tutors: [],
+        classrooms: [],
+      }),
+    });
+
+    it('makes one class prepaid from the suggested date and shows it is set', async () => {
+      const ops = fakeOps();
+      const { api, payment } = await show(ops);
+      expect(within(payment).getByText('Postpaid monthly')).toBeInTheDocument();
+      await userEvent.click(
+        within(payment).getByRole('button', { name: 'Change how Mia is paid' }),
+      );
+      const from = within(payment).getByLabelText(/Prepaid credit from/);
+      await waitFor(() => expect(from).toHaveValue('2027-01-01'));
+      expect(ops.previewSwitch).toHaveBeenCalledTimes(1);
+      expect(within(payment).queryByLabelText(/Paying guardian/)).toBeNull();
+
+      api.classroomBilling.mockResolvedValue(
+        withOption({
+          upcomingPaymentOption: {
+            option: 'lesson_credit',
+            effectiveFrom: '2027-01-01',
+          },
+        }),
+      );
+      await userEvent.type(within(payment).getByLabelText(/Reason/), 'Family asked');
+      await userEvent.click(
+        within(payment).getByRole('button', { name: 'Change to prepaid credit' }),
+      );
+      expect(ops.switchOption).toHaveBeenCalledWith('enrollment-a', {
+        toOption: 'lesson_credit',
+        effectiveFrom: '2027-01-01',
+        reason: 'Family asked',
+        operationKey: expect.stringMatching(/^switch:/),
+      });
+      expect(
+        await screen.findByText(/from 2027-01-01\. The family has been told/),
+      ).toBeInTheDocument();
+      expect(
+        await within(payment).findByText('Prepaid credit from 2027-01-01'),
+      ).toBeInTheDocument();
+      expect(within(payment).queryByLabelText(/Reason/)).toBeNull();
+    });
+
+    it('asks for the paying guardian and terms to make a class postpaid', async () => {
+      const ops = fakeOps(
+        preview({
+          fromOption: 'lesson_credit',
+          toOption: 'pay_after',
+          needsPayAfterConsent: true,
+          releasedCreditMinor: 9000,
+          releasedLessonCount: 2,
+        }),
+      );
+      const { payment } = await show(ops, withOption({ paymentOption: 'lesson_credit' }));
+      await userEvent.click(
+        within(payment).getByRole('button', { name: 'Change how Mia is paid' }),
+      );
+      expect(
+        await within(payment).findByText(/\$90\.00 set aside for 2 lessons goes back/),
+      ).toBeInTheDocument();
+      await within(payment).findByRole('option', { name: 'Lena Rivera' });
+      await userEvent.selectOptions(
+        within(payment).getByLabelText(/Paying guardian/),
+        'guardian-a',
+      );
+      await userEvent.type(
+        within(payment).getByLabelText(/Accepted terms version/),
+        'terms-1',
+      );
+      await userEvent.type(within(payment).getByLabelText(/Reason/), 'Agreed by phone');
+      await userEvent.click(
+        within(payment).getByRole('button', { name: 'Change to postpaid monthly' }),
+      );
+      expect(ops.switchOption).toHaveBeenCalledWith(
+        'enrollment-a',
+        expect.objectContaining({
+          toOption: 'pay_after',
+          payingGuardianAccountId: 'guardian-a',
+          acceptedTermsVersion: 'terms-1',
+        }),
+      );
+    });
+
+    it('says why a date cannot be used and does not send it', async () => {
+      const ops = fakeOps(preview({ refusal: 'later_switch_exists' }));
+      const { payment } = await show(ops);
+      await userEvent.click(
+        within(payment).getByRole('button', { name: 'Change how Mia is paid' }),
+      );
+      expect(await within(payment).findByRole('alert')).toHaveTextContent(
+        'Choose a date after it',
+      );
+      expect(
+        within(payment).getByRole('button', { name: 'Change to prepaid credit' }),
+      ).toBeDisabled();
+    });
+
+    it('only shows the option without billing.operate', async () => {
+      const { payment } = await show(fakeOps(), billing, false);
+      expect(within(payment).getByText('Postpaid monthly')).toBeInTheDocument();
+      expect(within(payment).queryByRole('button')).toBeNull();
+    });
+
+    it('cannot change a paused class', async () => {
+      const { payment } = await show(fakeOps(), withOption({ status: 'paused' }));
+      expect(within(payment).queryByRole('button')).toBeNull();
+    });
+
+    it('sets how long a prepaid student may join unpaid, for the class or the family', async () => {
+      const ops = fakeOps();
+      const { api } = await show(
+        ops,
+        withOption({
+          paymentOption: 'lesson_credit',
+          paymentAllowance: { weeks: 2, source: 'family' },
+        }),
+      );
+      expect(screen.getByText(/Now 2 weeks, set for this family\./)).toBeInTheDocument();
+      // One student, so nobody has to be looked up.
+      expect(screen.queryByLabelText(/^(Enrollment|Student)/)).toBeNull();
+      const form = screen
+        .getByRole('button', { name: 'Set allowance' })
+        .closest('form') as HTMLElement;
+      expect(within(form).getByLabelText(/Weeks/)).toHaveValue('2');
+      await userEvent.selectOptions(within(form).getByLabelText(/Weeks/), '0');
+      await userEvent.type(within(form).getByLabelText(/Reason/), 'Pay first');
+      await userEvent.click(within(form).getByRole('button', { name: 'Set allowance' }));
+      expect(ops.overrideAllowance).toHaveBeenLastCalledWith({
+        enrollmentId: 'enrollment-a',
+        allowanceWeeks: 0,
+        reason: 'Pay first',
+      });
+      expect(await screen.findByText('Allowance set to 0 weeks.')).toBeInTheDocument();
+      await waitFor(() => expect(api.classroomBilling).toHaveBeenCalledTimes(2));
+
+      await userEvent.selectOptions(within(form).getByLabelText('For'), 'family');
+      await userEvent.click(within(form).getByRole('button', { name: 'Set allowance' }));
+      expect(ops.overrideAllowance).toHaveBeenLastCalledWith(
+        expect.objectContaining({ familyId: 'family-a' }),
+      );
+      expect(ops.lookups).not.toHaveBeenCalled();
+    });
+
+    it('leaves the unpaid allowance out for a postpaid class', async () => {
+      await show(fakeOps());
+      expect(screen.queryByText('Unpaid lesson allowance')).toBeNull();
+    });
   });
 });

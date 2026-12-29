@@ -676,6 +676,7 @@ describe('BillingPricingService', () => {
       learnerName: 'Mia',
       subject: 'Maths',
       paymentOption: 'pay_after',
+      upcomingPaymentOption: { option: 'lesson_credit', effectiveFrom: '2027-01-01' },
       billingStartDate: '2026-12-01',
       subjectId: 'maths',
       billingCurrency: 'USD',
@@ -776,6 +777,10 @@ describe('BillingPricingService', () => {
               id: 'enrollment-a',
               familyName: 'Rivera family',
               paymentOption: 'pay_after',
+              upcomingPaymentOption: {
+                option: 'lesson_credit',
+                effectiveFrom: '2027-01-01',
+              },
               billingStartDate: '2026-12-01',
             },
             billingCurrency: 'AUD',

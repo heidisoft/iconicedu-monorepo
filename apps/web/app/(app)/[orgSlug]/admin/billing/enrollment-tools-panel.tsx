@@ -27,6 +27,7 @@ import {
   type BillingOperationsApi,
 } from '@iconicedu/web/lib/billing/billing-operations.api';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
+import { JoinPaymentForms } from './join-payment-forms';
 import { LessonChangesPanel } from './lesson-changes-panel';
 import { ActionStatus, useStaffAction } from './use-staff-action';
 
@@ -47,10 +48,9 @@ function field(event: FormEvent<HTMLFormElement>, name: string) {
 }
 
 /**
- * Per-classroom billing tools: switch the payment option (TASK-010), let one
- * lesson through the pay-before-join check, and change the unpaid allowance
- * for a classroom or family (TASK-032). Enrollment and family IDs come from
- * the classroom's billing details.
+ * Per-classroom billing tools for any enrollment: switch the payment option
+ * (TASK-010), pay before join (TASK-032) and lesson changes. A classroom's own page
+ * offers the same forms for its students.
  */
 export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
   const fid = useId();
@@ -61,9 +61,6 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
   }>();
   const { busy, error, notice, run } = useStaffAction();
   const lookups = useBillingLookups(ops);
-  const [allowanceTarget, setAllowanceTarget] = useState<'enrollment' | 'family'>(
-    'enrollment',
-  );
 
   async function previewSwitch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -103,41 +100,6 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
       },
     );
     if (result) setPreview(result);
-  }
-
-  async function overrideLesson(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const lessonStart = field(event, 'lessonStart');
-    await run(
-      () =>
-        ops.overrideLesson(
-          field(event, 'enrollmentId'),
-          new Date(lessonStart).toISOString(),
-          field(event, 'reason'),
-        ),
-      {
-        fallback: 'Could not let this lesson through.',
-        done: 'The learner can join this lesson without paying first.',
-      },
-    );
-  }
-
-  async function overrideAllowance(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const target = field(event, 'target');
-    const targetId = field(event, 'targetId');
-    await run(
-      () =>
-        ops.overrideAllowance({
-          ...(target === 'family' ? { familyId: targetId } : { enrollmentId: targetId }),
-          allowanceWeeks: Number(field(event, 'allowanceWeeks')),
-          reason: field(event, 'reason'),
-        }),
-      {
-        fallback: 'Could not change the allowance.',
-        done: (outcome) => `Allowance set to ${outcome.allowanceWeeks} week(s).`,
-      },
-    );
   }
 
   return (
@@ -249,103 +211,7 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
         )}
       </div>
 
-      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
-        <h3 className="text-sm font-semibold">Let one lesson through without payment</h3>
-        <form className={adminFieldRowClass} onSubmit={(e) => void overrideLesson(e)}>
-          <LookupSelect
-            id={`${fid}-overrideLesson-enrollmentId`}
-            name="enrollmentId"
-            label="Enrollment"
-            required
-            options={lookupOptions.enrollments(lookups)}
-          />
-          <AdminField
-            id={`${fid}-overrideLesson-lessonStart`}
-            label="Lesson start (your time)"
-            required
-          >
-            <Input
-              id={`${fid}-overrideLesson-lessonStart`}
-              type="datetime-local"
-              name="lessonStart"
-              required
-            />
-          </AdminField>
-          <AdminField id={`${fid}-overrideLesson-reason`} label="Reason" required>
-            <Input
-              id={`${fid}-overrideLesson-reason`}
-              name="reason"
-              required
-              minLength={3}
-              maxLength={1000}
-            />
-          </AdminField>
-          <AdminSubmitButton pending={busy} variant="outline">
-            Allow this lesson
-          </AdminSubmitButton>
-        </form>
-      </div>
-
-      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
-        <h3 className="text-sm font-semibold">Unpaid lesson allowance</h3>
-        <form className={adminFieldRowClass} onSubmit={(e) => void overrideAllowance(e)}>
-          <AdminField id={`${fid}-overrideAllowance-target`} label="For">
-            <AdminNativeSelect
-              id={`${fid}-overrideAllowance-target`}
-              name="target"
-              value={allowanceTarget}
-              onChange={(event) =>
-                setAllowanceTarget(event.target.value as 'enrollment' | 'family')
-              }
-            >
-              <option value="enrollment">One classroom</option>
-              <option value="family">A whole family</option>
-            </AdminNativeSelect>
-          </AdminField>
-          <LookupSelect
-            key={allowanceTarget}
-            id={`${fid}-overrideAllowance-targetId`}
-            name="targetId"
-            label={allowanceTarget === 'family' ? 'Family' : 'Enrollment'}
-            required
-            options={
-              allowanceTarget === 'family'
-                ? lookupOptions.families(lookups)
-                : lookupOptions.enrollments(lookups)
-            }
-          />
-          <AdminField
-            id={`${fid}-overrideAllowance-allowanceWeeks`}
-            label="Weeks"
-            required
-          >
-            <AdminNativeSelect
-              id={`${fid}-overrideAllowance-allowanceWeeks`}
-              name="allowanceWeeks"
-              required
-              defaultValue="1"
-            >
-              {Array.from({ length: 9 }, (_, weeks) => (
-                <option key={weeks} value={weeks}>
-                  {weeks === 1 ? '1 week' : `${weeks} weeks`}
-                </option>
-              ))}
-            </AdminNativeSelect>
-          </AdminField>
-          <AdminField id={`${fid}-overrideAllowance-reason`} label="Reason" required>
-            <Input
-              id={`${fid}-overrideAllowance-reason`}
-              name="reason"
-              required
-              minLength={3}
-              maxLength={1000}
-            />
-          </AdminField>
-          <AdminSubmitButton pending={busy} variant="outline">
-            Set allowance
-          </AdminSubmitButton>
-        </form>
-      </div>
+      <JoinPaymentForms ops={ops} />
 
       <LessonChangesPanel ops={ops} />
     </section>

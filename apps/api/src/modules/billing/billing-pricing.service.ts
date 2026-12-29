@@ -186,6 +186,8 @@ interface ClassroomStudentRow {
   subjectId: string | null;
   baseMinutes: number | null;
   paymentOption: string | null;
+  upcomingPaymentOption: ClassroomBillingEnrollmentVM['upcomingPaymentOption'];
+  paymentAllowance: ClassroomBillingEnrollmentVM['paymentAllowance'] | null;
   billingStartDate: string | null;
 }
 
@@ -1198,6 +1200,32 @@ export class BillingPricingService {
                 order by change.effective_from desc, change.created_at desc
                 limit 1
              ), enrollment.payment_option) as "paymentOption",
+             (
+               select json_build_object('option', change.to_option,
+                        'effectiveFrom', to_char(change.effective_from, 'YYYY-MM-DD'))
+                 from public.tutoring_payment_option_changes change
+                where change.org_id = enrollment.org_id and change.enrollment_id = enrollment.id
+                  and change.effective_from > current_date
+                order by change.effective_from, change.created_at desc
+                limit 1
+             ) as "upcomingPaymentOption",
+             -- As the join check reads it: the class's own, then the family's, then the academy's.
+             coalesce((
+               select json_build_object('weeks', override.allowance_weeks, 'source',
+                        case when override.enrollment_id is null then 'family' else 'class' end)
+                 from public.payment_allowance_overrides override
+                where override.org_id = enrollment.org_id
+                  and (override.enrollment_id = enrollment.id
+                       or override.family_id = enrollment.billing_family_id)
+                order by (override.enrollment_id is null), override.created_at desc
+                limit 1
+             ), (
+               select json_build_object('weeks', settings.payment_allowance_weeks, 'source', 'academy')
+                 from public.org_billing_settings settings
+                where settings.org_id = enrollment.org_id and settings.effective_from <= now()
+                order by settings.effective_from desc
+                limit 1
+             )) as "paymentAllowance",
              to_char(enrollment.billing_start_date, 'YYYY-MM-DD') as "billingStartDate"
         from public.profiles learner
         left join lateral (
@@ -1373,6 +1401,8 @@ export class BillingPricingService {
                 subject: row.subject,
                 paymentOption:
                   row.paymentOption as ClassroomBillingEnrollmentVM['paymentOption'],
+                upcomingPaymentOption: row.upcomingPaymentOption ?? null,
+                paymentAllowance: row.paymentAllowance ?? { weeks: 1, source: 'academy' },
                 billingStartDate: row.billingStartDate as string,
               }
             : null,

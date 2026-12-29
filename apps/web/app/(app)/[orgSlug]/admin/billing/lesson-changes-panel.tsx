@@ -31,6 +31,7 @@ import {
   type BillingOperationsApi,
 } from '@iconicedu/web/lib/billing/billing-operations.api';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
+import { EnrollmentField, type ClassStudent } from './enrollment-field';
 import { StaffExtraLessonForm } from './staff-extra-lesson-form';
 import { ActionStatus, useStaffAction } from './use-staff-action';
 
@@ -97,7 +98,17 @@ function when(iso: string | null) {
  * of the affected lessons, amounts, credit movements and slot release date.
  * Billing applies each change (TASK-015); pending adjustments are listed.
  */
-export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
+export function LessonChangesPanel({
+  ops,
+  students,
+  onChanged,
+}: {
+  ops: BillingOperationsApi;
+  /** The class these forms were opened from; without it staff pick any enrollment. */
+  students?: ClassStudent[];
+  /** A change was saved, so what the page shows of the class may be out of date. */
+  onChanged?: () => void;
+}) {
   const fid = useId();
   const { busy, error, notice, run } = useStaffAction();
   const lookups = useBillingLookups(ops);
@@ -117,7 +128,7 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
     const occurrenceKey = isoOf(field(form, 'lessonStart'));
     const reason = field(form, 'reason');
     if (lessonAction === 'cancel_family' || lessonAction === 'cancel_tutor') {
-      await run(
+      const cancelled = await run(
         () =>
           ops.cancelLesson(enrollmentId, {
             occurrenceKey,
@@ -135,10 +146,11 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
             }`,
         },
       );
+      if (cancelled) onChanged?.();
       return;
     }
     if (lessonAction === 'make_up') {
-      await run(
+      const booked = await run(
         () =>
           ops.scheduleMakeUp(enrollmentId, {
             occurrenceKey,
@@ -153,6 +165,7 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
             `Make-up booked for ${when(result.replacementStartAt)}. It replaces the original lesson and is charged once.`,
         },
       );
+      if (booked) onChanged?.();
       return;
     }
     const minutes = field(form, 'verifiedMinutes');
@@ -221,7 +234,10 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
           }`,
       },
     );
-    if (applied) setPreview({ ...preview, result: applied.preview });
+    if (applied) {
+      setPreview({ ...preview, result: applied.preview });
+      onChanged?.();
+    }
   }
 
   async function loadAdjustments() {
@@ -234,7 +250,10 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
   const result = preview?.result;
   return (
     <section aria-labelledby="lesson-changes-heading" className="space-y-6">
-      <h2 id="lesson-changes-heading" className="text-base font-semibold tracking-tight">
+      <h2
+        id="lesson-changes-heading"
+        className={students ? 'sr-only' : 'text-base font-semibold tracking-tight'}
+      >
         Lesson and classroom changes
       </h2>
       <ActionStatus error={error} notice={notice} />
@@ -246,12 +265,10 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
           className={adminFieldRowClass}
           onSubmit={(e) => void changeLesson(e)}
         >
-          <LookupSelect
+          <EnrollmentField
             id={`${fid}-changeLesson-enrollmentId`}
-            name="enrollmentId"
-            label="Enrollment"
-            required
-            options={lookupOptions.enrollments(lookups)}
+            students={students}
+            lookups={lookups}
           />
           <AdminField
             id={`${fid}-changeLesson-lessonStart`}
@@ -340,7 +357,9 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
         <h3 className="text-sm font-semibold">Book an extra lesson</h3>
         <StaffExtraLessonForm
           ops={ops}
-          enrollmentOptions={lookupOptions.enrollments(lookups)}
+          students={students}
+          lookups={lookups}
+          onBooked={onChanged}
           busy={busy}
           run={run}
         />
@@ -353,12 +372,10 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
           className={adminFieldRowClass}
           onSubmit={(e) => void previewChange(e)}
         >
-          <LookupSelect
+          <EnrollmentField
             id={`${fid}-previewChange-enrollmentId`}
-            name="enrollmentId"
-            label="Enrollment"
-            required
-            options={lookupOptions.enrollments(lookups)}
+            students={students}
+            lookups={lookups}
           />
           <AdminField id={`${fid}-previewChange-kind`} label="Change">
             <AdminNativeSelect
@@ -621,42 +638,49 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
         )}
       </div>
 
-      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
-        <h3 className="text-sm font-semibold">Billing adjustments</h3>
-        <Button variant="outline" disabled={busy} onClick={() => void loadAdjustments()}>
-          Show pending and failed adjustments
-        </Button>
-        {adjustments && (
-          <div className="space-y-2 text-sm">
-            {adjustments.pending.length === 0 && adjustments.failed.length === 0 && (
-              <p>No adjustments are waiting.</p>
-            )}
-            {adjustments.pending.length > 0 && (
-              <ul aria-label="Pending adjustments">
-                {adjustments.pending.map((item) => (
-                  <li key={`${item.documentId}:${item.occurrenceKey}`}>
-                    Lesson {when(item.occurrenceKey)} on bill{' '}
-                    {item.documentNumber ?? item.documentId}: billed{' '}
-                    {formatMinor(item.billedMinor, item.currency)}, now{' '}
-                    {formatMinor(item.currentMinor, item.currency)}. Corrected on the next
-                    bill.
-                  </li>
-                ))}
-              </ul>
-            )}
-            {adjustments.failed.length > 0 && (
-              <ul aria-label="Failed adjustments" className="text-destructive">
-                {adjustments.failed.map((item) => (
-                  <li key={`${item.enrollmentId}:${item.occurrenceKey}`}>
-                    Lesson {when(item.occurrenceKey)} ({item.enrollmentId}) failed{' '}
-                    {item.attempts} time(s): {item.lastError ?? 'unknown error'}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-      </div>
+      {/* Adjustments are the whole academy's, so a class page leaves them out. */}
+      {students ? null : (
+        <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
+          <h3 className="text-sm font-semibold">Billing adjustments</h3>
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => void loadAdjustments()}
+          >
+            Show pending and failed adjustments
+          </Button>
+          {adjustments && (
+            <div className="space-y-2 text-sm">
+              {adjustments.pending.length === 0 && adjustments.failed.length === 0 && (
+                <p>No adjustments are waiting.</p>
+              )}
+              {adjustments.pending.length > 0 && (
+                <ul aria-label="Pending adjustments">
+                  {adjustments.pending.map((item) => (
+                    <li key={`${item.documentId}:${item.occurrenceKey}`}>
+                      Lesson {when(item.occurrenceKey)} on bill{' '}
+                      {item.documentNumber ?? item.documentId}: billed{' '}
+                      {formatMinor(item.billedMinor, item.currency)}, now{' '}
+                      {formatMinor(item.currentMinor, item.currency)}. Corrected on the
+                      next bill.
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {adjustments.failed.length > 0 && (
+                <ul aria-label="Failed adjustments" className="text-destructive">
+                  {adjustments.failed.map((item) => (
+                    <li key={`${item.enrollmentId}:${item.occurrenceKey}`}>
+                      Lesson {when(item.occurrenceKey)} ({item.enrollmentId}) failed{' '}
+                      {item.attempts} time(s): {item.lastError ?? 'unknown error'}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

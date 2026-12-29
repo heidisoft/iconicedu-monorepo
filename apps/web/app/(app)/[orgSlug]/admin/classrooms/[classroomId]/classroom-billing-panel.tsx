@@ -1,15 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { HandCoins, History, Users } from 'lucide-react';
+import { CalendarClock, HandCoins, History, Users } from 'lucide-react';
 import { describeGrades, rateStartMessage } from '@iconicedu/shared-types';
 import type {
   ClassroomBillingAuditEventVM,
   ClassroomBillingVM,
   ClassroomStudentBillingVM,
+  SwitchPaymentOptionPayload,
 } from '@iconicedu/shared-types';
 import { Badge } from '@iconicedu/ui-web';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { billingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
   tutorRatesAdminApi,
@@ -20,6 +22,10 @@ import {
   ActionStatus,
   useStaffAction,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
+import {
+  JoinPaymentForms,
+  type JoinPaymentOps,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/join-payment-forms';
 import { RateNotice, RateSection } from '@iconicedu/web/components/rates/rate-list';
 import {
   ClassPricesRow,
@@ -31,15 +37,16 @@ import {
   type ClassPrice,
   type ClassPricesInput,
 } from '@iconicedu/web/components/rates/class-prices';
+import { classStudents } from './class-students';
+import {
+  PAYMENT_OPTION_LABEL,
+  PaymentOptionRow,
+  type PaymentOptionOps,
+} from './payment-option-row';
 
 function today() {
   return new Date().toISOString().slice(0, 10);
 }
-
-const PAYMENT_OPTION_LABEL = {
-  lesson_credit: 'Prepaid credit',
-  pay_after: 'Postpaid monthly',
-} as const;
 
 const ENROLLMENT_STATUS_LABEL = {
   active: 'Active',
@@ -189,23 +196,33 @@ export function ClassroomBillingPanel({
   orgId,
   classroomId,
   canEdit,
+  canSwitch = false,
   api,
+  ops,
 }: {
   orgId: string;
   classroomId: string;
   /** Changing prices needs `billing.settings`; without it the tab is read-only. */
   canEdit: boolean;
+  /** Changing between prepaid and postpaid needs `billing.operate`. */
+  canSwitch?: boolean;
   api?: TutorRatesAdminApi;
+  ops?: PaymentOptionOps & JoinPaymentOps;
 }) {
   const client = useMemo(
     () =>
       api ?? tutorRatesAdminApi(createApiClient(createSupabaseBrowserClient()), orgId),
     [api, orgId],
   );
+  const operations = useMemo<PaymentOptionOps & JoinPaymentOps>(
+    () =>
+      ops ?? billingOperationsApi(createApiClient(createSupabaseBrowserClient()), orgId),
+    [ops, orgId],
+  );
   const [billing, setBilling] = useState<ClassroomBillingVM>();
   const [editing, setEditing] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
-  const { busy, error, notice, run } = useStaffAction();
+  const { busy, error, notice, run, clear } = useStaffAction();
 
   const load = useCallback(async () => {
     const result = await run(() => client.classroomBilling(classroomId, today()), {
@@ -236,10 +253,32 @@ export function ClassroomBillingPanel({
     }
   };
 
+  const switchOption = async (
+    enrollmentId: string,
+    input: SwitchPaymentOptionPayload,
+  ) => {
+    const switched = await run(() => operations.switchOption(enrollmentId, input), {
+      fallback: 'Could not change how this class is paid.',
+      done: `${PAYMENT_OPTION_LABEL[input.toOption]} from ${input.effectiveFrom}. The family has been told.`,
+    });
+    if (switched) {
+      setEditing(null);
+      await load();
+    }
+  };
+
   const students = billing?.students ?? [];
   const current = students.filter(
     (student) => student.enrollment?.status !== 'withdrawn',
   );
+  const enrolled = current.flatMap(({ enrollment, learnerName }) =>
+    enrollment ? [{ enrollment, title: learnerName ?? 'Student' }] : [],
+  );
+  const prepaid = billing
+    ? classStudents(billing).filter(
+        (student) => student.prepaid && student.status !== 'withdrawn',
+      )
+    : [];
   const billed = students.filter((student) => student.enrollment?.status === 'active');
   const only = billing && !billing.group ? (current[0] ?? students[0]) : undefined;
   const fromElsewhere =
@@ -345,7 +384,9 @@ export function ClassroomBillingPanel({
       <RateNotice>
         {canEdit
           ? 'Prices apply to lessons from their start date and are recorded in the history below.'
-          : 'Your role can see this classroom’s billing but not change it.'}
+          : canSwitch
+            ? 'Your role can change how families pay here, but not the prices.'
+            : 'Your role can see this classroom’s billing but not change it.'}
       </RateNotice>
       <ActionStatus error={error || formError} notice={notice} />
 
@@ -386,6 +427,39 @@ export function ClassroomBillingPanel({
             {...rowProps('class')}
           />
         </RateSection>
+      ) : null}
+
+      {enrolled.length ? (
+        <RateSection
+          icon={CalendarClock}
+          title="Prepaid or postpaid"
+          description="When the family pays for this class. A change here affects only this class."
+        >
+          {enrolled.map(({ enrollment, title }) => (
+            <PaymentOptionRow
+              key={enrollment.id}
+              title={title}
+              enrollment={enrollment}
+              ops={operations}
+              canSwitch={canSwitch}
+              busy={busy}
+              editing={editing === enrollment.id}
+              onToggle={() => {
+                clear();
+                setFormError('');
+                setEditing(editing === enrollment.id ? null : enrollment.id);
+              }}
+              onSubmit={(input) => void switchOption(enrollment.id, input)}
+            />
+          ))}
+        </RateSection>
+      ) : null}
+      {canSwitch && prepaid.length ? (
+        <JoinPaymentForms
+          ops={operations}
+          students={prepaid}
+          onSaved={() => void load()}
+        />
       ) : null}
 
       <RateSection

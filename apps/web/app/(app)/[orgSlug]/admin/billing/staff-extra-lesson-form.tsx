@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import {
   OFFER_COPY,
+  type BillingLookupsVM,
   type ExtraLessonOptionsVM,
   type ExtraLessonResultVM,
 } from '@iconicedu/shared-types';
@@ -14,14 +15,11 @@ import {
   adminFieldRowClass,
 } from '@iconicedu/web/components/admin/admin-form';
 import {
-  LookupSelect,
-  type LookupOption,
-} from '@iconicedu/web/components/admin/lookup-select';
-import {
   operationKey,
   type BillingOperationsApi,
 } from '@iconicedu/web/lib/billing/billing-operations.api';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
+import { EnrollmentField, type ClassStudent } from './enrollment-field';
 import type { useStaffAction } from './use-staff-action';
 
 type Run = ReturnType<typeof useStaffAction>['run'];
@@ -52,17 +50,22 @@ export function staffExtraLessonBookedText(result: ExtraLessonResultVM) {
  */
 export function StaffExtraLessonForm({
   ops,
-  enrollmentOptions,
+  students,
+  lookups,
   busy,
   run,
+  onBooked,
 }: {
   ops: BillingOperationsApi;
-  enrollmentOptions: LookupOption[] | null;
+  students?: ClassStudent[];
+  lookups: BillingLookupsVM | null;
   busy: boolean;
   run: Run;
+  onBooked?: () => void;
 }) {
   const fid = useId();
-  const [enrollmentId, setEnrollmentId] = useState('');
+  const [chosen, setChosen] = useState('');
+  const enrollmentId = students?.length === 1 ? students[0]!.enrollmentId : chosen;
   const [loaded, setLoaded] = useState<{
     enrollmentId: string;
     data: ExtraLessonOptionsVM;
@@ -99,6 +102,7 @@ export function StaffExtraLessonForm({
       setLoaded(undefined);
       setStartAt('');
       setReason('');
+      onBooked?.();
     }
   }
 
@@ -108,14 +112,12 @@ export function StaffExtraLessonForm({
       className={adminFieldRowClass}
       onSubmit={(event) => void book(event)}
     >
-      <LookupSelect
+      <EnrollmentField
         id={`${fid}-enrollmentId`}
-        name="enrollmentId"
-        label="Enrollment"
-        required
-        options={enrollmentOptions}
-        value={enrollmentId}
-        onChange={setEnrollmentId}
+        students={students}
+        lookups={lookups}
+        value={chosen}
+        onChange={setChosen}
       />
       <Button
         type="button"

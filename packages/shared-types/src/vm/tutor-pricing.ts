@@ -441,6 +441,13 @@ export interface ClassroomBillingEnrollmentVM {
   learnerName: string | null;
   subject: string | null;
   paymentOption: 'lesson_credit' | 'pay_after';
+  /** The next change to the payment option already set, from a later date. */
+  upcomingPaymentOption: {
+    option: 'lesson_credit' | 'pay_after';
+    effectiveFrom: string;
+  } | null;
+  /** How long a prepaid student may join lessons their credit doesn't cover (TASK-032). */
+  paymentAllowance: { weeks: number; source: 'class' | 'family' | 'academy' };
   billingStartDate: string;
 }
 

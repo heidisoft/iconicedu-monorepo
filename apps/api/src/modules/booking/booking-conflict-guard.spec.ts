@@ -180,7 +180,7 @@ describe('BookingConflictGuard', () => {
       .catch((caught) => caught);
     expect(error.getResponse()).toMatchObject({
       code: 'booked_series',
-      message: expect.stringContaining('Classroom tools'),
+      message: expect.stringContaining('Class changes'),
     });
     prisma.$queryRaw.mockResolvedValueOnce([]);
     await expect(

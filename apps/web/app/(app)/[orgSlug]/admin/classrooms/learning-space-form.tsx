@@ -34,6 +34,7 @@ import {
 } from '@iconicedu/web/components/admin/admin-form';
 import { Textarea } from '@iconicedu/ui-web/ui/textarea';
 import {
+  CalendarCog,
   CalendarDays,
   FileText,
   History,
@@ -90,6 +91,7 @@ type ClassroomTabId =
   | 'live'
   | 'appearance'
   | 'staff'
+  | 'changes'
   | 'billing'
   | 'history';
 
@@ -106,6 +108,11 @@ const STAFF_TAB: AdminEditorTab & { id: ClassroomTabId } = {
   id: 'staff',
   label: 'Dedicated staff',
   icon: UserCheck,
+};
+const CHANGES_TAB: AdminEditorTab & { id: ClassroomTabId } = {
+  id: 'changes',
+  label: 'Class changes',
+  icon: CalendarCog,
 };
 const BILLING_TAB: AdminEditorTab & { id: ClassroomTabId } = {
   id: 'billing',
@@ -179,6 +186,8 @@ type LearningSpaceFormProps = {
    * It saves on its own, outside the classroom form.
    */
   billingPanel?: React.ReactNode;
+  /** Edit only, for billing staff: lesson and class changes that also move billing. */
+  changesPanel?: React.ReactNode;
   /** Edit only: who looks after the classroom. It saves on its own too. */
   staffPanel?: React.ReactNode;
   /** Edit only: what changed in the classroom (ADR-031). */
@@ -196,6 +205,7 @@ export function LearningSpaceForm({
   canEditSchedule = true,
   classroomDefaults,
   billingPanel,
+  changesPanel,
   staffPanel,
   historyPanel,
 }: LearningSpaceFormProps) {
@@ -204,6 +214,7 @@ export function LearningSpaceForm({
   const backUrl = backHref ?? `/${orgSlug}/admin/classrooms`;
   const ownForms = [
     { tab: STAFF_TAB, panel: staffPanel },
+    { tab: CHANGES_TAB, panel: changesPanel },
     { tab: BILLING_TAB, panel: billingPanel },
     { tab: HISTORY_TAB, panel: historyPanel },
   ].filter(({ panel }) => mode === 'edit' && Boolean(panel));
@@ -260,6 +271,26 @@ export function LearningSpaceForm({
     () => buildSchedulesHashKeyFromFormSchedules(formState.schedules),
     [formState.schedules],
   );
+
+  // Class changes and Dedicated staff save on their own and refresh the page. Take the
+  // class's new people and schedule then, or Save would put the old ones back.
+  const participantKey = (initialData?.participants ?? [])
+    .map((participant) => participant.ids.id)
+    .sort()
+    .join();
+  const loaded = React.useRef({ participantKey, initialScheduleHashKey });
+  React.useEffect(() => {
+    const before = loaded.current;
+    loaded.current = { participantKey, initialScheduleHashKey };
+    if (!initialData) return;
+    if (before.participantKey !== participantKey)
+      setFormState((prev) => ({ ...prev, participants: initialData.participants ?? [] }));
+    if (before.initialScheduleHashKey !== initialScheduleHashKey)
+      setFormState((prev) => ({
+        ...prev,
+        schedules: normalizeSchedules(initialData.schedules ?? []),
+      }));
+  }, [initialData, initialScheduleHashKey, participantKey]);
 
   const subjectSelectOptions = React.useMemo(
     () =>
