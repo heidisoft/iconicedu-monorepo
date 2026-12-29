@@ -1355,6 +1355,34 @@ describe('when the next 7 days have no free times', () => {
     ]);
   });
 
+  it('shows placeholders while times, another week and the next opening load', async () => {
+    const answers: Array<(value: unknown) => void> = [];
+    mockApi.searchBookingSlots.mockImplementation(
+      () => new Promise((resolve) => answers.push(resolve)),
+    );
+    const today = searchStartOf(new Date());
+    const answer = (value: unknown) => act(async () => answers.pop()!(value));
+    renderWithQuery(<BookScreen />);
+    fireEvent.press(await screen.findByText('Math'));
+    expect(await screen.findByLabelText('Loading times')).toBeTruthy();
+
+    // An empty week shows at once, and says it is still looking further.
+    await answer(week(today));
+    expect(screen.queryByLabelText('Loading times')).toBeNull();
+    expect(screen.getByLabelText('Finding the next opening')).toBeTruthy();
+    expect(screen.getByText('Request this class')).toBeTruthy();
+    await answer(week(addWeeks(today, 1), [times]));
+    expect(screen.queryByLabelText('Finding the next opening')).toBeNull();
+
+    // Moving to that week replaces the old days until its times are in.
+    fireEvent.press(screen.getByText(/^Next opening/));
+    expect(await screen.findByLabelText('Loading times')).toBeTruthy();
+    expect(screen.queryByText('Request this class')).toBeNull();
+    await answer(week(addWeeks(today, 1), [times]));
+    expect(screen.getByLabelText(/^Mondays at 5:00 PM/)).toBeTruthy();
+    expect(screen.queryByLabelText('Loading times')).toBeNull();
+  });
+
   it('drops the look ahead when the family chooses another subject', async () => {
     let finish: (value: unknown) => void = () => undefined;
     mockApi.searchBookingSlots

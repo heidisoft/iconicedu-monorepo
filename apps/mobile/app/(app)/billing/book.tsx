@@ -1,11 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  ScrollView,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -45,7 +39,11 @@ import {
 } from '@/components/billing/booking-steps';
 import { DayTimes, TimeChip } from '@/components/lessons/day-times';
 import { AddChildSheet } from '@/components/billing/add-child-sheet';
-import { BookingSkeleton } from '@/components/skeletons';
+import {
+  BookingSkeleton,
+  NextOpeningSkeleton,
+  WeeklyTimesSkeleton,
+} from '@/components/skeletons';
 import { useBillingFamilies } from '@/hooks/use-billing-families';
 import {
   acceptPayAfter,
@@ -165,6 +163,9 @@ export default function BookScreen() {
   const [slots, setSlots] = useState<WeeklySlotSearchVM>();
   /** The first later opening, looked for while these 7 days are empty. */
   const [nextOpening, setNextOpening] = useState<{ week: string; startAt: string }>();
+  // Reading a week's times, and then looking past an empty one.
+  const [searching, setSearching] = useState(false);
+  const [lookingAhead, setLookingAhead] = useState(false);
   const [hold, setHold] = useState<BookingHoldVM>();
   const [addingChild, setAddingChild] = useState(false);
   // The time a hold was made for, and the one that stopped being available
@@ -280,6 +281,7 @@ export default function BookScreen() {
   // What times were last looked up for, so each selection is searched once.
   const searchedFor = useRef<string | undefined>(undefined);
   const lookAheadRequest = useRef(0);
+  const latestSearch = useRef(0);
 
   /** One week's times, reading past tutors who have none. */
   const readWeek = async (
@@ -305,9 +307,19 @@ export default function BookScreen() {
   };
 
   const search = async (week: string) => {
+    const run = ++latestSearch.current;
+    setSearching(true);
+    try {
+      await searchWeek(week);
+    } finally {
+      if (run === latestSearch.current) setSearching(false);
+    }
+  };
+  const searchWeek = async (week: string) => {
     if (!learnerId || !subjectId) return;
     lookAheadRequest.current += 1;
     searchedFor.current = selection;
+    setLookingAhead(false);
     setWeekStart(week);
     setNextOpening(undefined);
     let code = linkCode;
@@ -330,9 +342,13 @@ export default function BookScreen() {
     setSlots(result);
     if (result.status !== 'ready' || result.slots.length) return;
     // These 7 days can be read, and the class requested, while this looks ahead.
-    void findNextOpening(week, learnerId, subjectId, code, expected).catch(
-      () => undefined,
-    );
+    setLookingAhead(true);
+    const looking = lookAheadRequest.current + 1;
+    void findNextOpening(week, learnerId, subjectId, code, expected)
+      .catch(() => undefined)
+      .finally(() => {
+        if (looking === lookAheadRequest.current) setLookingAhead(false);
+      });
   };
   const findNextOpening = async (
     week: string,
@@ -366,6 +382,7 @@ export default function BookScreen() {
   const resetTimes = () => {
     lookAheadRequest.current += 1;
     searchedFor.current = undefined;
+    setLookingAhead(false);
     setSlots(undefined);
     setNextOpening(undefined);
     setPreviousSlot(undefined);
@@ -990,7 +1007,7 @@ export default function BookScreen() {
                       </View>
                     </View>
                   )}
-                  {!slots &&
+                  {(!slots || searching) &&
                     (problem && !busy ? (
                       <TouchableOpacity
                         accessibilityRole="button"
@@ -1000,12 +1017,9 @@ export default function BookScreen() {
                         <Text style={s.secondaryButtonText}>Try again</Text>
                       </TouchableOpacity>
                     ) : (
-                      <View style={s.inline} accessibilityLiveRegion="polite">
-                        <ActivityIndicator color={colors.primary} />
-                        <Text style={s.muted}>Checking live availability…</Text>
-                      </View>
+                      <WeeklyTimesSkeleton />
                     ))}
-                  {slots?.status === 'not_offered' && (
+                  {!searching && slots?.status === 'not_offered' && (
                     <>
                       <Text style={s.muted}>
                         This subject is not open for booking right now. Request it and our
@@ -1020,10 +1034,10 @@ export default function BookScreen() {
                       </TouchableOpacity>
                     </>
                   )}
-                  {slots?.status === 'grade_required' && (
+                  {!searching && slots?.status === 'grade_required' && (
                     <Text style={s.muted}>Add the learner&apos;s grade first.</Text>
                   )}
-                  {slots?.status === 'ready' && (
+                  {!searching && slots?.status === 'ready' && (
                     <>
                       {previousSlot && (
                         <View
@@ -1144,6 +1158,8 @@ export default function BookScreen() {
                                   {lessonDateLabel(nextOpening.startAt, displayTimezone)}
                                 </Text>
                               </TouchableOpacity>
+                            ) : lookingAhead ? (
+                              <NextOpeningSkeleton />
                             ) : null}
                             <TouchableOpacity
                               accessibilityRole="button"

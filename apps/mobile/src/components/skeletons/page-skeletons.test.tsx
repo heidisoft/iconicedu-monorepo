@@ -8,9 +8,11 @@ import {
   CancellationTermsSkeleton,
   ClassListSkeleton,
   EarningsSkeleton,
+  NextOpeningSkeleton,
   RatesSkeleton,
   SessionHistorySkeleton,
   SettingsRowsSkeleton,
+  WeeklyTimesSkeleton,
 } from '.';
 
 jest.mock('@/providers/theme-provider', () => ({
@@ -21,6 +23,8 @@ describe('page skeletons', () => {
   it.each([
     ['Loading billing', <BillingSkeleton key="s" />],
     ['Loading booking options', <BookingSkeleton key="s" />],
+    ['Loading times', <WeeklyTimesSkeleton key="s" />],
+    ['Finding the next opening', <NextOpeningSkeleton key="s" />],
     ['Loading earnings', <EarningsSkeleton key="s" />],
     ['Loading availability', <AvailabilitySkeleton key="s" />],
     ['Loading away times', <AwayTimesSkeleton key="s" />],

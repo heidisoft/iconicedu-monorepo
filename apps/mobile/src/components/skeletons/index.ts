@@ -6,7 +6,9 @@ export {
   BookingSkeleton,
   CancellationTermsSkeleton,
   EarningsSkeleton,
+  NextOpeningSkeleton,
   RatesSkeleton,
+  WeeklyTimesSkeleton,
 } from './billing-skeletons';
 export { ChannelListSkeleton } from './channel-list-skeleton';
 export { ClassListSkeleton } from './class-list-skeleton';

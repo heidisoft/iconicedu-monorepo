@@ -78,6 +78,42 @@ export function BookingSkeleton() {
   );
 }
 
+/** Weekly times: the week with its arrows, seven days, then a few times. */
+export function WeeklyTimesSkeleton() {
+  const s = useBillingStyles();
+  return (
+    <SkeletonRegion label="Loading times" style={{ gap: 14 }}>
+      <View style={s.row}>
+        <PulseBox width={40} height={40} radius={20} />
+        <PulseBox width={110} height={16} />
+        <PulseBox width={40} height={40} radius={20} />
+      </View>
+      <View style={{ flexDirection: 'row', gap: 4 }}>
+        {[0, 1, 2, 3, 4, 5, 6].map((day) => (
+          <View key={day} style={{ flex: 1 }}>
+            <PulseBox width="100%" height={58} radius={14} />
+          </View>
+        ))}
+      </View>
+      <PulseBox width={96} height={18} />
+      <View style={s.chips}>
+        {[0, 1, 2, 3, 4].map((time) => (
+          <PulseBox key={time} width={96} height={52} radius={12} />
+        ))}
+      </View>
+    </SkeletonRegion>
+  );
+}
+
+/** Where the button to the next opening appears once it is found. */
+export function NextOpeningSkeleton() {
+  return (
+    <SkeletonRegion label="Finding the next opening">
+      <PulseBox width="100%" height={50} radius={25} />
+    </SkeletonRegion>
+  );
+}
+
 /** Earnings: the month's five totals, then its lessons. */
 export function EarningsSkeleton() {
   const s = useBillingStyles();
