@@ -60,6 +60,7 @@ describeDb('family billing (database)', () => {
     createSetupSession: jest.fn(),
     ensureCustomer: jest.fn().mockResolvedValue('cus_family'),
     openCheckoutSession: jest.fn(),
+    expireCheckoutSession: jest.fn(),
     chargeSavedMethod: jest.fn(),
     detachPaymentMethod: jest.fn().mockResolvedValue(undefined),
   };
@@ -988,6 +989,141 @@ describeDb('family billing (database)', () => {
           where: { orgId: ids.org, action: 'autopay_enabled', targetId: pending.id },
         }),
       ).resolves.toBe(1);
+    }));
+
+  it('keeps the card and starts auto-reload a week after the payment it was accepted with', () =>
+    inRollback('lesson_credit', async ({ billing }, tx, ids) => {
+      const account = await ensureBillingAccount(tx, {
+        orgId: ids.org,
+        familyId: ids.family,
+        currency: 'USD',
+      });
+      await tx.$executeRaw`insert into public.org_payment_providers (org_id, provider, status, external_account_id, charges_enabled)
+        values (${ids.org}::uuid, 'stripe', 'active', 'acct_org', true)`;
+      // Autopay is already on for the card this payment replaces.
+      const old = await tx.familyPaymentMethod.create({
+        data: {
+          orgId: ids.org,
+          billingAccountId: account.id,
+          currency: 'USD',
+          provider: 'stripe',
+          stripeAccountId: 'acct_org',
+          stripeCustomerId: 'cus_family',
+          stripePaymentMethodId: 'pm_old',
+          status: 'active',
+          autopayConsentedByAccountId: ids.guardian,
+          autopayConsentedAt: new Date('2027-01-01T00:00:00Z'),
+          autopayConsentText: AUTOPAY_CONSENT_TEXT,
+        },
+      });
+      const amounts = {
+        thresholdMinor: 8_000,
+        reloadMinor: 2_000,
+        weeklyCapMinor: 4_000,
+      };
+      const request = { currency: 'USD', amountMinor: 3_000, returnPath: '/i/billing' };
+      const accepted = {
+        ...request,
+        autoReload: {
+          ...amounts,
+          consentText: autoReloadConsentText({ currency: 'USD', ...amounts }),
+        },
+      };
+      await expect(
+        billing.addCredit(ids.guardianAuth, ids.org, ids.family, {
+          ...accepted,
+          autoReload: { ...accepted.autoReload, reloadMinor: 9_000 },
+        }),
+      ).rejects.toThrow('terms have changed');
+
+      const page = (id: string) => ({
+        id: `${id}_${ids.org}`,
+        url: `https://checkout.example/${id}`,
+      });
+      gateway.createFamilyCheckoutSession.mockResolvedValueOnce(page('cs_plain'));
+      await billing.addCredit(ids.guardianAuth, ids.org, ids.family, request);
+      // Ticking auto-reload afterwards replaces the open page, which would not save it.
+      gateway.openCheckoutSession.mockResolvedValue(page('cs_plain'));
+      gateway.expireCheckoutSession.mockResolvedValue(true);
+      gateway.createFamilyCheckoutSession.mockResolvedValueOnce(page('cs_saving'));
+      await expect(
+        billing.addCredit(ids.guardianAuth, ids.org, ids.family, accepted),
+      ).resolves.toEqual({ kind: 'redirect', url: 'https://checkout.example/cs_saving' });
+      const pending = await tx.familyPaymentMethod.findFirstOrThrow({
+        where: { orgId: ids.org, status: 'pending' },
+      });
+      expect(gateway.createFamilyCheckoutSession).toHaveBeenLastCalledWith(
+        expect.objectContaining({ saveCardMethodId: pending.id }),
+      );
+      // The same choices again return the same page.
+      gateway.openCheckoutSession.mockResolvedValue(page('cs_saving'));
+      await expect(
+        billing.addCredit(ids.guardianAuth, ids.org, ids.family, accepted),
+      ).resolves.toEqual({ kind: 'redirect', url: 'https://checkout.example/cs_saving' });
+      // Nothing is on until Stripe reports the payment.
+      await expect(
+        tx.familyAutoReloadSetting.count({ where: { billingAccountId: account.id } }),
+      ).resolves.toBe(0);
+
+      const db = {
+        $transaction: (run: (inner: Prisma.TransactionClient) => unknown) => run(tx),
+      } as unknown as PrismaService;
+      const saved = {
+        methodId: pending.id,
+        setupSessionId: `cs_saving_${ids.org}`,
+        paymentIntentId: 'pi_credit',
+      };
+      const card = {
+        paymentMethodId: 'pm_new',
+        brand: 'visa',
+        last4: '4242',
+        expMonth: 12,
+        expYear: 2030,
+        country: 'US',
+      };
+      await recordSavedPaymentMethod(db, 'acct_org', saved, card);
+      await recordSavedPaymentMethod(db, 'acct_org', saved, card);
+
+      await expect(
+        tx.familyPaymentMethod.findUniqueOrThrow({ where: { id: old.id } }),
+      ).resolves.toMatchObject({ status: 'removed', autopayConsentedAt: null });
+      // Checkout didn't ask about autopay because it was on, so it stays on.
+      await expect(
+        tx.familyPaymentMethod.findUniqueOrThrow({ where: { id: pending.id } }),
+      ).resolves.toMatchObject({
+        status: 'active',
+        pendingAutoReload: null,
+        autopayConsentText: AUTOPAY_CONSENT_TEXT,
+        autopayConsentedAt: new Date('2027-01-01T00:00:00Z'),
+      });
+      const setting = await tx.familyAutoReloadSetting.findUniqueOrThrow({
+        where: { billingAccountId: account.id },
+      });
+      expect(setting).toMatchObject({
+        enabled: true,
+        reloadMinor: 2_000n,
+        consentedByAccountId: ids.guardian,
+        consentText: accepted.autoReload.consentText,
+      });
+      await expect(
+        billingAudit(tx).count({
+          where: { orgId: ids.org, action: 'auto_reload_enabled', targetId: account.id },
+        }),
+      ).resolves.toBe(1);
+
+      // Credit is already below the threshold, but the first charge waits a week.
+      gateway.chargeSavedMethod.mockResolvedValue({
+        id: 'pi_reload',
+        status: 'succeeded',
+        reason: null,
+      });
+      const at = (days: number) => new Date(Date.now() + days * 24 * 60 * 60_000);
+      await expect(billing.runAutoReload(at(6))).resolves.toMatchObject({
+        autoReloadCharged: 0,
+      });
+      await expect(billing.runAutoReload(at(8))).resolves.toMatchObject({
+        autoReloadCharged: 1,
+      });
     }));
 
   it('adds credit through checkout and auto-reloads within the weekly maximum, pausing after failures', () =>

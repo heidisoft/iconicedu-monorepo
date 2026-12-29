@@ -2,6 +2,7 @@ import {
   AUTO_RELOAD_MAX_FAILURES,
   DEFAULT_CREDIT_BOUNDS,
   autoReloadSettingsError,
+  checkoutAutoReloadStart,
   planAutoReload,
   suggestCredit,
   topUpAmountError,
@@ -88,6 +89,14 @@ describe('autoReloadSettingsError', () => {
 });
 
 describe('planAutoReload', () => {
+  it('waits after checkout, even with credit already below the threshold', () => {
+    expect(planAutoReload(state()).action).toBe('charge');
+    expect(planAutoReload(state({ waitingToStart: true }))).toEqual({ action: 'wait' });
+    expect(checkoutAutoReloadStart(new Date('2027-01-01T10:00:00Z'))).toEqual(
+      new Date('2027-01-08T10:00:00Z'),
+    );
+  });
+
   it('charges the reload amount when credit drops below the threshold', () => {
     expect(planAutoReload(state())).toEqual({ action: 'charge', amountMinor: 20_000 });
   });

@@ -697,6 +697,13 @@ export class PaymentProvidersService {
         });
     }
 
+    // A bill or credit payment can save its card too. The payment is recorded and
+    // settled whatever happens to the card; a failure lets Stripe send it again.
+    if (event.accountId && event.familyPayment && event.savedPaymentMethod) {
+      await this.familyPayments?.notify(event.familyPayment);
+      await this.saveCard(event.accountId, event.savedPaymentMethod);
+    }
+
     // A booking payment can save its card too. The booking settles first and
     // whatever happens to the card; a failure then leaves the event unprocessed,
     // so Stripe sends it again (recording and settling are safe to repeat).
@@ -714,7 +721,7 @@ export class PaymentProvidersService {
       await this.paidCheckouts?.notify(event.paidBookingCheckout.attemptId);
     if (event.accountId && event.refundUpdate)
       await this.refundUpdates?.notify(event.refundUpdate);
-    if (event.accountId && event.familyPayment)
+    if (event.accountId && event.familyPayment && !event.savedPaymentMethod)
       await this.familyPayments?.notify(event.familyPayment);
     return { duplicate: false };
   }

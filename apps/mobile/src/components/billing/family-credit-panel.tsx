@@ -34,6 +34,7 @@ export function FamilyCreditPanel({
   onSaveAutoReload,
   onSaveCardOnWeb,
   bonus,
+  cardOptions,
   s,
 }: {
   account: FamilyBillingAccountVM;
@@ -43,6 +44,8 @@ export function FamilyCreditPanel({
   onAddCredit: (amountMinor: number) => void;
   onSaveAutoReload: (input: SetAutoReloadPayload) => void;
   onSaveCardOnWeb: () => void;
+  /** What adding credit also sets up, above its button. */
+  cardOptions?: React.ReactNode;
   s: Styles;
 }) {
   const limits = account.creditLimits;
@@ -120,6 +123,7 @@ export function FamilyCreditPanel({
             {OFFER_COPY.topUpBonus(bonus, selected, money)}
           </Text>
         ) : null}
+        {selected !== null && cardOptions}
         {selected !== null && (
           <TouchableOpacity
             accessibilityRole="button"
@@ -149,6 +153,12 @@ export function FamilyCreditPanel({
               Adds {money(current.reloadMinor)} when credit drops below{' '}
               {money(current.thresholdMinor)}.
             </Text>
+            {current.startsAt ? (
+              <Text style={s.muted}>
+                The first reload is on or after{' '}
+                {new Date(current.startsAt).toLocaleDateString()}.
+              </Text>
+            ) : null}
             <View
               style={s.meterTrack}
               accessibilityLabel={`${money(current.spentThisWeekMinor)} of ${money(current.weeklyCapMinor)} used in the last 7 days`}

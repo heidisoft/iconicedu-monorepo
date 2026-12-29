@@ -3,13 +3,13 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowRight, Check, UserPlus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, UserPlus } from 'lucide-react';
 import {
-  AUTOPAY_CONSENT_TEXT,
+  bookingCheckoutCardOffer,
+  CHECKOUT_CARD_DEFAULTS,
+  checkoutCardPayload,
   classRequestSubjectFields,
   isTutorLinkCode,
-  LATE_CANCEL_ALLOWANCE_COPY,
-  LESSON_CREDIT_SAFETY_COPY,
   unavailableCurrencyMessage,
 } from '@iconicedu/shared-types';
 import type {
@@ -22,14 +22,7 @@ import type {
 } from '@iconicedu/shared-types';
 import { OFFER_COPY } from '@iconicedu/shared-types';
 import {
-  Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  Checkbox,
   Input,
   Label,
   Loader2,
@@ -44,7 +37,6 @@ import { DayTimes } from '@iconicedu/web/components/lessons/day-times';
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
-  FIRST_PURCHASE_LABELS,
   addWeeks,
   weekDateLabel,
   bookingApi,
@@ -52,13 +44,10 @@ import {
   searchStartOf,
   weeklyLabel,
 } from '@iconicedu/web/lib/booking/booking.api';
-import { openBookingUrl } from '@iconicedu/web/lib/booking/booking-dialog-url';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
-import {
-  PendingCheckoutDialog,
-  useCheckout,
-} from '@iconicedu/web/components/payments/use-checkout';
-import { asksForCard, BookingCardOffer } from './booking-card-offer';
+import { InlineCheckout } from '@iconicedu/web/components/payments/inline-checkout';
+import { useCheckout } from '@iconicedu/web/components/payments/use-checkout';
+import { BOOKING_CARD, BookingReview } from './booking-review';
 import { BookingSkeleton } from './booking-skeleton';
 import { LearnerGradePicker } from './learner-grade-picker';
 
@@ -73,10 +62,8 @@ type BookingFlowProps = {
   timezone?: string;
   /** How often to re-read a paid hold while payment is confirmed. */
   pollMs?: number;
-  /** Shown over another page: the address keeps that page and gains the booking. */
-  inDialog?: boolean;
-  /** The student chosen to begin with when the family has several. */
-  firstLearnerId?: string;
+  /** After this long, say the payment is taking a while and check less often. */
+  slowAfterMs?: number;
 };
 
 function errorMessage(error: unknown, fallback: string) {
@@ -95,20 +82,12 @@ function openAddStudent() {
   );
 }
 
-function formatBillDate(date: string) {
-  return new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
-}
-
 /**
  * Family self-booking on web (TASK-003, TASK-020, TASK-021): choose a learner
  * and subject, find a weekly time (or use a tutor code), hold it, then either
- * add credit and book through Stripe or confirm a pay-after booking with
- * nothing to pay today. Prices and dates always come from the API's quote.
+ * pay ahead for the first lessons or confirm a pay-after booking with nothing to
+ * pay today. It is one page: each step replaces the last, and the payment form
+ * opens in the review itself. Prices and dates always come from the API's quote.
  */
 export function BookingFlow({
   orgId,
@@ -117,15 +96,16 @@ export function BookingFlow({
   navigate = (url) => window.location.assign(url),
   timezone = Intl.DateTimeFormat().resolvedOptions().timeZone,
   pollMs = 3000,
-  inDialog = false,
-  firstLearnerId,
+  slowAfterMs = 60_000,
 }: BookingFlowProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const returnedHold = searchParams.get('hold');
   const checkoutReturn = searchParams.get('checkout');
   const cardReturn = searchParams.get('card');
-  const fromSignup = searchParams.get('from') === 'signup';
+  const from = searchParams.get('from');
+  const fromSignup = from === 'signup';
+  const fromBilling = from === 'billing';
   // Explore Classes sends a guardian here with the subject they chose.
   const requestedSubjectId = searchParams.get('subject');
   // A tutor's own link (ADR-032) arrives with their code: search narrows to them.
@@ -138,12 +118,25 @@ export function BookingFlow({
     [injectedApi, orgId],
   );
   const homePath = `/${orgSlug}`;
-  // Where Stripe returns to: the booking dialog over home, or this page.
-  const bookQuery = new URLSearchParams({
-    ...(inDialog ? { booking: '1' } : {}),
-    ...(fromSignup ? { from: 'signup' } : {}),
-  }).toString();
-  const bookPath = `${homePath}${inDialog ? '' : '/book'}${bookQuery ? `?${bookQuery}` : ''}`;
+  const heading = (learnerName?: string | null) => (
+    <BookingHeading
+      orgSlug={orgSlug}
+      fromBilling={fromBilling}
+      title={
+        fromSignup
+          ? `Next, book ${learnerName ? `${learnerName}’s` : 'your'} first class`
+          : 'Book a class'
+      }
+      description={
+        fromSignup
+          ? 'Pick a subject and a weekly time to finish setting up.'
+          : 'Pick a weekly time with a tutor. It repeats every week until you change it.'
+      }
+    />
+  );
+  // Where Stripe returns to.
+  const bookQuery = fromSignup || fromBilling ? `from=${from}` : '';
+  const bookPath = `${homePath}/book${bookQuery ? `?${bookQuery}` : ''}`;
 
   const holdPath = (holdId: string) =>
     `${bookPath}${bookQuery ? '&' : '?'}hold=${encodeURIComponent(holdId)}`;
@@ -166,9 +159,6 @@ export function BookingFlow({
   const [tutor, setTutor] = React.useState<TutorCodeLookupVM | null>(null);
   const [search, setSearch] = React.useState<WeeklySlotSearchVM | null>(null);
   const [slots, setSlots] = React.useState<WeeklySlotVM[]>([]);
-  const [availabilityUpdatedAt, setAvailabilityUpdatedAt] = React.useState<Date | null>(
-    null,
-  );
   const [nextAvailability, setNextAvailability] = React.useState<{
     weekStart: string;
     startAt: string;
@@ -176,17 +166,28 @@ export function BookingFlow({
   const [nextAvailabilityLoading, setNextAvailabilityLoading] = React.useState(false);
   const nextAvailabilityRequest = React.useRef(0);
   const automaticSearchKey = React.useRef<string | null>(null);
-  const availabilitySectionRef = React.useRef<HTMLDivElement | null>(null);
-  const lastNavigatedAvailability = React.useRef<string | null>(null);
   const [hold, setHold] = React.useState<BookingHoldVM | null>(null);
   // The hold made in this visit: already on screen, so its link is not read again.
   const madeHold = React.useRef<string | null>(null);
   const [heldSlot, setHeldSlot] = React.useState<WeeklySlotVM | null>(null);
   const [previousSlot, setPreviousSlot] = React.useState<WeeklySlotVM | null>(null);
   const [acceptedTerms, setAcceptedTerms] = React.useState(false);
-  const [autopay, setAutopay] = React.useState(false);
+  const [cardChoices, setCardChoices] = React.useState(CHECKOUT_CARD_DEFAULTS);
   const [busy, setBusy] = React.useState<string | null>(null);
   const checkout = useCheckout(navigate);
+  // Stripe has taken the payment on this page: the hold is no longer ours to drop.
+  const [paying, setPaying] = React.useState(false);
+  /** The API settled that payment; the booking is being read again. */
+  const [paid, setPaid] = React.useState(false);
+  /** They already waited in the payment form, so don't start the wait over. */
+  const [paymentLate, setPaymentLate] = React.useState(false);
+  const mounted = React.useRef(true);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // A finished step the family reopened with "Change"; null follows the natural order.
   const [editing, setEditing] = React.useState<'student' | 'subject' | null>(null);
   // The empty week the search skipped to reach the first week with openings.
@@ -224,8 +225,11 @@ export function BookingFlow({
     if (!previous || previous === currentStep) return;
     requestAnimationFrame(() => {
       const section = document.getElementById(BOOKING_STEP_IDS[currentStep]);
-      section?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
       section?.focus({ preventScroll: true });
+      // Steps replace each other in the same place, so this rarely has to move.
+      const top = section?.getBoundingClientRect().top ?? 0;
+      if (top < 0 || top > window.innerHeight / 2)
+        section?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     });
   }, [currentStep, options]);
 
@@ -236,17 +240,11 @@ export function BookingFlow({
       .then((value) => {
         if (!active) return;
         setOptions(value);
-        // ADR-040 §9: booking starts on a student. The one asked for, or an only
-        // child, settles the step; with several, the first is selected and the
-        // step stays open for the family to confirm or change.
-        const asked = value.learners.find(
-          (row) => row.learnerProfileId === firstLearnerId,
-        );
-        const first = asked ?? value.learners[0];
-        if (first && !learnerIdRef.current) {
-          setLearnerId(first.learnerProfileId);
-          if (!asked && value.learners.length > 1) setEditing('student');
-        }
+        // An only child settles the step. With several nobody is selected, so the
+        // family always says who the class is for.
+        const [only, another] = value.learners;
+        if (only && !another && !learnerIdRef.current)
+          setLearnerId(only.learnerProfileId);
         if (
           requestedSubjectId &&
           value.subjects.some((row) => row.subjectId === requestedSubjectId)
@@ -303,21 +301,35 @@ export function BookingFlow({
       );
   }, [api]);
 
+  /** How long until a payment being confirmed is read again: slower once it is late. */
+  const confirmingPollMs = React.useCallback(
+    (startedAt: number) => (Date.now() - startedAt < slowAfterMs ? pollMs : pollMs * 5),
+    [pollMs, slowAfterMs],
+  );
+
   // Back from Stripe, or reopening a booking whose payment is being confirmed.
   React.useEffect(() => {
     if (!returnedHold || returnedHold === madeHold.current) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let shown = false;
+    const startedAt = Date.now();
+    const readAgain = () => {
+      timer = setTimeout(() => void read(), confirmingPollMs(startedAt));
+    };
     const read = async () => {
       try {
         const next = await api.getHold(returnedHold);
         if (cancelled) return;
+        shown = true;
         setHold(next);
         setPreviousSlot(null);
-        if (checkoutReturn === 'success' && next.status === 'held')
-          timer = setTimeout(() => void read(), pollMs);
+        if (checkoutReturn === 'success' && next.status === 'held') readAgain();
       } catch (error) {
-        if (!cancelled) toast.error(errorMessage(error, 'Could not load the booking.'));
+        if (cancelled) return;
+        // Once the page says it is confirming, one failed read must not end the wait.
+        if (shown) readAgain();
+        else toast.error(errorMessage(error, 'Could not load the booking.'));
       }
     };
     void read();
@@ -325,7 +337,7 @@ export function BookingFlow({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [api, returnedHold, checkoutReturn, pollMs]);
+  }, [api, returnedHold, checkoutReturn, confirmingPollMs]);
 
   // Back from saving a card after the booking was confirmed.
   React.useEffect(() => {
@@ -339,11 +351,12 @@ export function BookingFlow({
       });
   }, [cardReturn]);
 
-  // Closing the dialog gives the time back; otherwise the family's own hold would make
-  // it look taken when they reopen booking. A payment being confirmed keeps its hold.
+  // Leaving booking gives back a time held in this visit; otherwise the family's own
+  // hold would make it look taken when they start again. A payment being confirmed
+  // keeps its hold, and so does a booking opened from a link, such as a tutor's offer.
   const abandonedHold = React.useRef<string | null>(null);
   abandonedHold.current =
-    inDialog && hold?.status === 'held' && checkoutReturn !== 'success'
+    hold?.status === 'held' && hold.holdId === madeHold.current && !paying
       ? hold.holdId
       : null;
   React.useEffect(
@@ -381,11 +394,14 @@ export function BookingFlow({
       ? (hold.classroom.channelId ?? null)
       : null;
   const openedClassroom = React.useRef<string | null>(null);
+  const savingCard = busy !== null || checkout.pending !== null;
   React.useEffect(() => {
     if (!readyChannelId || openedClassroom.current === readyChannelId) return;
+    // Not while they are still saving a card for it.
+    if (savingCard) return;
     openedClassroom.current = readyChannelId;
     router.push(`${homePath}/s/${encodeURIComponent(readyChannelId)}`);
-  }, [readyChannelId, homePath, router]);
+  }, [readyChannelId, homePath, router, savingCard]);
 
   const run = async (
     action: string,
@@ -431,7 +447,6 @@ export function BookingFlow({
       while (result.status === 'ready' && !result.slots.length && result.nextTutorCursor)
         result = await read(result.nextTutorCursor);
       setSearch(result);
-      setAvailabilityUpdatedAt(new Date());
       const requestId = ++nextAvailabilityRequest.current;
       setNextAvailability(null);
       setNextAvailabilityLoading(false);
@@ -507,21 +522,6 @@ export function BookingFlow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [learnerId, options, subjectId, tutor?.tutorProfileId]);
 
-  React.useEffect(() => {
-    if (search?.status !== 'ready' || !slots.length) return;
-    const firstStart = slots[0]?.lessons[0]?.startAt;
-    const key = `${search.weekStart}:${firstStart ?? ''}`;
-    if (lastNavigatedAvailability.current === key) return;
-    lastNavigatedAvailability.current = key;
-    requestAnimationFrame(() => {
-      availabilitySectionRef.current?.scrollIntoView?.({
-        behavior: 'smooth',
-        block: 'start',
-      });
-      availabilitySectionRef.current?.focus({ preventScroll: true });
-    });
-  }, [search, slots]);
-
   /** Resolves true once the code narrowed the search to its tutor. */
   const applyCode = (value = code.trim()) => {
     let applied = false;
@@ -559,13 +559,7 @@ export function BookingFlow({
         // Refreshing, or going Back from Stripe, reopens this held time. Without it
         // the family starts over and finds their own time taken by their hold.
         madeHold.current = next.holdId;
-        if (inDialog) {
-          const url = new URL(window.location.href);
-          url.searchParams.set('hold', next.holdId);
-          window.history.replaceState(null, '', url);
-        } else {
-          window.history.replaceState(null, '', holdPath(next.holdId));
-        }
+        window.history.replaceState(null, '', holdPath(next.holdId));
         setHold(next);
         setHeldSlot(slot);
         setPreviousSlot(null);
@@ -586,13 +580,10 @@ export function BookingFlow({
     setHeldSlot(null);
     setSearch(null);
     setSlots([]);
-    if (inDialog)
-      window.history.replaceState(
-        null,
-        '',
-        openBookingUrl(window.location.href, { fromSignup }),
-      );
-    else if (returnedHold) router.replace(bookPath);
+    if (returnedHold) router.replace(bookPath);
+    setPaid(false);
+    setPaying(false);
+    checkout.close();
     if (replacement) {
       setLearnerId(replacement.learnerProfileId);
       setSubjectId(replacement.subjectId);
@@ -609,13 +600,10 @@ export function BookingFlow({
     setSlots([]);
     setSubjectId('');
     setAcceptedTerms(false);
-    if (inDialog)
-      window.history.replaceState(
-        null,
-        '',
-        openBookingUrl(window.location.href, { fromSignup }),
-      );
-    else router.replace(bookPath);
+    setPaid(false);
+    setPaying(false);
+    checkout.close();
+    router.replace(bookPath);
   };
 
   const backToTimes = () => {
@@ -637,45 +625,59 @@ export function BookingFlow({
 
   if (unavailable)
     return (
-      <Card>
-        <CardContent className="flex flex-col py-6 text-sm text-muted-foreground">
-          <p>
-            Booking is not available for your account. Ask the guardian who manages
-            billing to book or request a class.
-          </p>
-        </CardContent>
-      </Card>
+      <BookingPage heading={heading()}>
+        <p className={`${BOOKING_CARD} text-muted-foreground`}>
+          Booking is not available for your account. Ask the guardian who manages billing
+          to book or request a class.
+        </p>
+      </BookingPage>
     );
 
   /**
-   * The booking already stands, so a card or autopay problem is only reported.
+   * The booking already stands, so a problem with the card or with turning on
+   * automatic payments is only reported.
    * Adding a card leaves for Stripe and comes back to this booking.
    */
   const finishBooking = async (confirmed: BookingHoldVM, withCard: boolean) => {
     const offer = hold?.cardOffer;
+    const accepted = hold
+      ? checkoutCardPayload(
+          bookingCheckoutCardOffer(hold),
+          cardChoices,
+          confirmed.currency,
+        )
+      : {};
     try {
       if (offer && !offer.savedCard && withCard) {
         const request = {
           currency: confirmed.currency,
           returnPath: holdPath(confirmed.holdId),
-          ...(autopay ? { autopayConsentText: AUTOPAY_CONSENT_TEXT } : {}),
+          ...accepted,
         };
         setHold(confirmed);
         checkout.open(await api.addCard(offer.familyId, { ...request, ui: 'in_page' }), {
           purpose: 'card',
-          title: 'Save a card',
+          title: 'Add your card',
           submitLabel: 'Save card',
           hosted: () => api.addCard(offer.familyId, { ...request, ui: 'hosted' }),
           onSettled: () => toast.success("Your card is saved. You haven't been charged."),
         });
         return;
       }
-      if (offer?.savedCard && !offer.autopay && autopay) {
-        await api.turnOnAutopay(offer.familyId, {
-          currency: confirmed.currency,
-          consentText: AUTOPAY_CONSENT_TEXT,
-        });
-        toast.success('Automatic payments are on.');
+      if (offer?.savedCard) {
+        const { currency } = confirmed;
+        if (accepted.autopayConsentText)
+          await api.turnOnAutopay(offer.familyId, {
+            currency,
+            consentText: accepted.autopayConsentText,
+          });
+        if (accepted.autoReload)
+          await api.turnOnAutoReload(offer.familyId, {
+            currency,
+            ...accepted.autoReload,
+          });
+        if (accepted.autopayConsentText || accepted.autoReload)
+          toast.success('Automatic payments are on.');
       }
     } catch {
       toast.error(
@@ -685,19 +687,56 @@ export function BookingFlow({
     setHold(confirmed);
   };
 
-  const holdStepProps = hold
+  /** The API settled it: show the booking as it now stands, however long that takes. */
+  const showPaid = async (holdId: string) => {
+    if (paid) return;
+    setPaid(true);
+    const startedAt = Date.now();
+    while (mounted.current) {
+      const next = await api.getHold(holdId).catch(() => null);
+      if (!mounted.current) return;
+      if (next && next.status !== 'held') return setHold(next);
+      await new Promise((resolve) => setTimeout(resolve, confirmingPollMs(startedAt)));
+    }
+  };
+
+  const payment = checkout.pending ? (
+    <InlineCheckout
+      pending={checkout.pending}
+      close={() => {
+        checkout.close();
+        // Closed while Stripe still has it: wait here instead of offering to pay again.
+        if (paying && hold?.status === 'held') {
+          // Only the form's own "taking a while" can be closed by the family.
+          setPaymentLate(true);
+          void showPaid(hold.holdId);
+        }
+      }}
+      cancelLabel={checkout.pending.purpose === 'card' ? 'Not now' : 'Change'}
+      navigate={navigate}
+      readState={api.checkoutState}
+      onConfirming={() => setPaying(true)}
+      onEnded={() => setPaying(false)}
+      pollMs={pollMs}
+    />
+  ) : null;
+
+  const reviewProps = hold
     ? {
         hold,
+        payment,
         slot: heldSlot,
         timezone,
         busy,
-        paymentReturned: checkoutReturn,
+        paymentReturned: paid ? 'success' : checkoutReturn,
+        paymentLate,
+        slowAfterMs,
         homePath,
         fromSignup,
         acceptedTerms,
         onAcceptTerms: setAcceptedTerms,
-        autopay,
-        onAutopayChange: setAutopay,
+        cardChoices,
+        onCardChoicesChange: setCardChoices,
         onChangePurchase: (option: FirstCreditPurchaseOption) =>
           heldSlot && holdSlot(heldSlot, option),
         onBack: backToTimes,
@@ -728,9 +767,11 @@ export function BookingFlow({
               const request = {
                 quoteVersion: hold.quoteVersion,
                 returnPath: bookPath,
-                ...(autopay && hold.cardOffer && !hold.cardOffer.autopay
-                  ? { autopayConsentText: AUTOPAY_CONSENT_TEXT }
-                  : {}),
+                ...checkoutCardPayload(
+                  bookingCheckoutCardOffer(hold),
+                  cardChoices,
+                  hold.currency,
+                ),
               };
               const holdId = hold.holdId;
               checkout.open(
@@ -738,15 +779,10 @@ export function BookingFlow({
                 {
                   purpose: 'payment',
                   title: 'Pay and book',
-                  submitLabel: 'Pay and book',
+                  submitLabel: `Pay ${formatMinor(chosen?.chargeTodayMinor ?? 0, hold.currency)} now`,
                   hosted: () => api.startCheckout(holdId, { ...request, ui: 'hosted' }),
-                  // The API settled it: show the booking as it now stands.
-                  onSettled: () =>
-                    void api
-                      .getHold(holdId)
-                      .then(setHold, (error: unknown) =>
-                        toast.error(errorMessage(error, 'Could not load the booking.')),
-                      ),
+                  // Closing the form, which comes first, already reads the booking.
+                  onSettled: () => setPaymentLate(false),
                 },
               );
             },
@@ -759,33 +795,26 @@ export function BookingFlow({
   // still in view. A booking reopened from a link or back from Stripe, or one that is
   // confirmed or no longer held, stands on its own.
   const reviewInSteps = Boolean(
-    hold && hold.status === 'held' && heldSlot && checkoutReturn !== 'success' && options,
+    hold &&
+    hold.status === 'held' &&
+    heldSlot &&
+    checkoutReturn !== 'success' &&
+    !paid &&
+    options,
   );
-  const checkoutDialog = (
-    <PendingCheckoutDialog
-      pending={checkout.pending}
-      close={checkout.close}
-      navigate={navigate}
-      readState={api.checkoutState}
-      pollMs={pollMs}
-    />
-  );
-
-  if (holdStepProps && !reviewInSteps)
+  if (reviewProps && !reviewInSteps)
     return (
-      <>
-        {checkoutDialog}
-        <HoldStep {...holdStepProps} />
-      </>
+      <BookingPage heading={heading()}>
+        <BookingReview {...reviewProps} />
+      </BookingPage>
     );
 
   if (optionsError)
     return (
-      <Card>
-        <CardContent className="flex flex-col gap-2 py-6 text-sm">
+      <BookingPage heading={heading()}>
+        <div className={`${BOOKING_CARD} flex flex-col items-start gap-3`}>
           <p role="alert">Could not load booking options.</p>
           <Button
-            className="self-start"
             variant="outline"
             onClick={() => {
               setOptionsError(false);
@@ -794,16 +823,21 @@ export function BookingFlow({
           >
             Try again
           </Button>
-        </CardContent>
-      </Card>
+        </div>
+      </BookingPage>
     );
 
-  if (!options) return <BookingSkeleton />;
+  if (!options)
+    return (
+      <BookingPage heading={heading()}>
+        <BookingSkeleton />
+      </BookingPage>
+    );
 
   if (!options.learners.length)
     return (
-      <Card>
-        <CardContent className="flex flex-col items-start gap-3 py-6 text-sm text-muted-foreground">
+      <BookingPage heading={heading()}>
+        <div className={`${BOOKING_CARD} flex flex-col items-start gap-4`}>
           <p>
             Who is the class for? Add a student to see times. Only a guardian who manages
             billing can book.
@@ -812,41 +846,41 @@ export function BookingFlow({
             <UserPlus className="size-4" />
             Add a student
           </Button>
-        </CardContent>
-      </Card>
+        </div>
+      </BookingPage>
     );
 
   const learner = selectedLearner;
   if (sentRequest)
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Request sent</CardTitle>
-          <CardDescription>
+      <BookingPage heading={heading()}>
+        <div className={BOOKING_CARD}>
+          <h3 className="text-xl font-semibold tracking-tight">Request sent</h3>
+          <p className="mt-1 text-muted-foreground">
             Our team will look for a {sentRequest.subject} tutor for{' '}
             {learner?.displayName ?? 'your student'} and reply in your Class Requests
             conversation. Nothing is booked or charged yet.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-2">
-          <Button asChild>
-            <Link href={`${homePath}/c/${encodeURIComponent(sentRequest.channelId)}`}>
-              Open the conversation
-            </Link>
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              setSentRequest(null);
-              setClassRequest(null);
-              setSubjectId('');
-              setEditing(null);
-            }}
-          >
-            Book or request another class
-          </Button>
-        </CardContent>
-      </Card>
+          </p>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <Button asChild>
+              <Link href={`${homePath}/c/${encodeURIComponent(sentRequest.channelId)}`}>
+                Open the conversation
+              </Link>
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSentRequest(null);
+                setClassRequest(null);
+                setSubjectId('');
+                setEditing(null);
+              }}
+            >
+              Book or request another class
+            </Button>
+          </div>
+        </div>
+      </BookingPage>
     );
   const subject = options.subjects.find((row) => row.subjectId === subjectId);
   const resetTimes = () => {
@@ -903,23 +937,23 @@ export function BookingFlow({
       : null;
 
   return (
-    <>
-      {checkoutDialog}
-      <ol aria-label="Booking steps" className="flex flex-col gap-3">
+    <BookingPage
+      heading={heading(options.learners.length === 1 ? learner?.displayName : null)}
+    >
+      <ol aria-label="Booking steps" className="flex flex-wrap items-center gap-2">
         <BookingStep
           step="student"
-          number={1}
-          title="Student"
+          title="Who is this class for?"
+          name="student"
           status={statusOf('student')}
           summary={learner?.displayName ?? null}
           onChange={canChange('student') ? () => setEditing('student') : undefined}
         >
           <div className="flex flex-col gap-3">
-            <Label id="booking-learner-label">Who is this lesson for?</Label>
             <RadioGroup
               value={learnerId}
               onValueChange={chooseLearner}
-              aria-labelledby="booking-learner-label"
+              aria-label="Student"
               className="grid gap-2 sm:grid-cols-2"
             >
               {options.learners.map((row) => (
@@ -931,8 +965,9 @@ export function BookingFlow({
                     if (row.learnerProfileId === learnerId) setEditing(null);
                   }}
                   className={cn(
-                    'flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border p-2 transition-colors hover:border-primary/40',
-                    learnerId === row.learnerProfileId && 'border-primary bg-primary/5',
+                    'flex min-h-12 cursor-pointer items-center gap-2 rounded-2xl border bg-background p-3 transition-colors hover:border-primary/40',
+                    learnerId === row.learnerProfileId &&
+                      'border-primary ring-1 ring-primary',
                   )}
                 >
                   <span
@@ -953,7 +988,7 @@ export function BookingFlow({
               <Button
                 type="button"
                 variant="ghost"
-                className="h-auto min-h-12 justify-start gap-2 rounded-xl border border-dashed px-2"
+                className="h-auto min-h-12 justify-start gap-2 rounded-2xl border border-dashed px-3"
                 onClick={openAddStudent}
               >
                 <span className="flex size-8 items-center justify-center rounded-lg bg-muted">
@@ -990,8 +1025,8 @@ export function BookingFlow({
 
         <BookingStep
           step="subject"
-          number={2}
-          title="Subject"
+          title="What would you like to learn?"
+          name="subject"
           status={statusOf('subject')}
           summary={
             classRequest
@@ -1003,7 +1038,6 @@ export function BookingFlow({
           <div className="flex flex-col gap-5">
             {options.subjects.length ? (
               <div className="flex flex-col gap-3">
-                <Label id="booking-subject-label">What would you like to learn?</Label>
                 <div className="flex flex-wrap gap-2" role="group" aria-label="Subject">
                   {options.subjects.map((item) => {
                     const selected = item.subjectId === subjectId;
@@ -1077,8 +1111,8 @@ export function BookingFlow({
         {classRequest ? (
           <BookingStep
             step="request"
-            number={3}
-            title="Request"
+            title="Request this class"
+            name="request"
             status={statusOf('request')}
             summary={null}
           >
@@ -1110,63 +1144,17 @@ export function BookingFlow({
           <>
             <BookingStep
               step="time"
-              number={3}
-              title="Time"
+              title="Pick a weekly time"
+              name="time"
               status={statusOf('time')}
               summary={heldTimeSummary}
               onChange={
-                statusOf('time') === 'done' && busy === null
+                statusOf('time') === 'done' && busy === null && !paying
                   ? () => void backToTimes()
                   : undefined
               }
-              changeLabel="Change time"
-              sectionRef={availabilitySectionRef}
             >
               <div className="flex flex-col gap-4">
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-                  {tutor ? (
-                    <span className="flex items-center gap-2">
-                      <Badge variant="secondary">With {tutor.displayName}</Badge>
-                    </span>
-                  ) : (
-                    <Button
-                      variant="link"
-                      className="h-auto p-0"
-                      aria-expanded={codeOpen}
-                      onClick={() => setCodeOpen((open) => !open)}
-                    >
-                      Have a tutor code?
-                    </Button>
-                  )}
-                </div>
-                {codeOpen && !tutor ? (
-                  <form
-                    className="flex flex-wrap items-end gap-2"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      if (code.trim().length >= 4 && busy === null) void applyCode();
-                    }}
-                  >
-                    <div className="flex flex-col gap-1">
-                      <Label htmlFor="tutor-code">Tutor invitation code</Label>
-                      <Input
-                        id="tutor-code"
-                        value={code}
-                        maxLength={20}
-                        autoComplete="off"
-                        onChange={(event) => setCode(event.target.value)}
-                      />
-                    </div>
-                    <Button
-                      type="submit"
-                      variant="outline"
-                      disabled={code.trim().length < 4 || busy !== null}
-                    >
-                      Find tutor
-                    </Button>
-                  </form>
-                ) : null}
-
                 {previousSlot && search?.status === 'ready' && !replacement && (
                   <div
                     role="status"
@@ -1218,7 +1206,6 @@ export function BookingFlow({
                     busy={busy}
                     tutorCodeUsed={Boolean(tutor)}
                     selectedTutorName={tutor?.displayName ?? null}
-                    availabilityUpdatedAt={availabilityUpdatedAt}
                     nextAvailability={nextAvailability}
                     nextAvailabilityLoading={nextAvailabilityLoading}
                     onHold={(slot) => void holdSlot(slot)}
@@ -1252,22 +1239,67 @@ export function BookingFlow({
                     Checking live availability…
                   </p>
                 )}
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+                  {tutor ? (
+                    <span className="flex items-center gap-2">
+                      <span className="rounded-full bg-primary-subtle px-3 py-1 font-medium">
+                        With {tutor.displayName}
+                      </span>
+                    </span>
+                  ) : (
+                    <Button
+                      variant="link"
+                      className="h-auto p-0"
+                      aria-expanded={codeOpen}
+                      onClick={() => setCodeOpen((open) => !open)}
+                    >
+                      Have a tutor code?
+                    </Button>
+                  )}
+                </div>
+                {codeOpen && !tutor ? (
+                  <form
+                    className="flex flex-wrap items-end gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      if (code.trim().length >= 4 && busy === null) void applyCode();
+                    }}
+                  >
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor="tutor-code">Tutor invitation code</Label>
+                      <Input
+                        id="tutor-code"
+                        value={code}
+                        maxLength={20}
+                        autoComplete="off"
+                        onChange={(event) => setCode(event.target.value)}
+                      />
+                    </div>
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      disabled={code.trim().length < 4 || busy !== null}
+                    >
+                      Find tutor
+                    </Button>
+                  </form>
+                ) : null}
               </div>
             </BookingStep>
 
             <BookingStep
               step="review"
-              number={4}
               title="Review and book"
+              name="review"
               status={statusOf('review')}
               summary={null}
             >
-              {holdStepProps ? <HoldStep {...holdStepProps} embedded /> : null}
+              {reviewProps ? <BookingReview {...reviewProps} embedded /> : null}
             </BookingStep>
           </>
         )}
       </ol>
-    </>
+    </BookingPage>
   );
 }
 
@@ -1278,7 +1310,6 @@ function SlotResults({
   busy,
   tutorCodeUsed,
   selectedTutorName,
-  availabilityUpdatedAt,
   nextAvailability,
   nextAvailabilityLoading,
   onHold,
@@ -1294,7 +1325,6 @@ function SlotResults({
   busy: string | null;
   tutorCodeUsed: boolean;
   selectedTutorName: string | null;
-  availabilityUpdatedAt: Date | null;
   nextAvailability: { weekStart: string; startAt: string } | null;
   nextAvailabilityLoading: boolean;
   onHold: (slot: WeeklySlotVM) => void;
@@ -1346,6 +1376,7 @@ function SlotResults({
   ];
   return (
     <div className="flex flex-col gap-3">
+      {slots.length ? <p>{pricingLine(slots)}</p> : null}
       {savings.length ? (
         <p className="text-sm text-success">{OFFER_COPY.pricesInclude(savings)}</p>
       ) : null}
@@ -1362,23 +1393,9 @@ function SlotResults({
             />
           ) : null}
         </div>
-        {slots.length ? (
-          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="size-2 rounded-full bg-success" aria-hidden="true" />
-            <span className="font-medium text-foreground">Live availability</span>
-            {availabilityUpdatedAt
-              ? ` · updated ${availabilityUpdatedAt.toLocaleTimeString('en-US', {
-                  hour: 'numeric',
-                  minute: '2-digit',
-                })}`
-              : null}
-          </span>
-        ) : null}
       </div>
       <p className="text-xs text-muted-foreground">
-        {selectedTutorName ? `Times with ${selectedTutorName}. ` : ''}Times are in your
-        timezone ({search.displayTimezone}) and repeat every week. Choosing one holds it
-        for you while you review.
+        Times are in your timezone ({search.displayTimezone})
       </p>
       <DayTimes
         key={search.weekStart}
@@ -1406,7 +1423,7 @@ function SlotResults({
           />
         )}
         empty={
-          <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+          <div className="flex flex-col items-start gap-3 rounded-2xl bg-muted/60 p-4 text-sm text-muted-foreground">
             <p>
               {tutorCodeUsed
                 ? 'This tutor has no open times in these 7 days.'
@@ -1414,19 +1431,18 @@ function SlotResults({
               Request this class and our team will find a tutor.
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" onClick={onRequestClass}>
-                Request this class
-              </Button>
               {nextAvailability && nextAvailability.weekStart !== search.weekStart ? (
                 <Button
                   size="sm"
-                  variant="outline"
                   onClick={() => onNextAvailability(nextAvailability.weekStart)}
                 >
                   Next opening: {lessonDateLabel(nextAvailability.startAt, timezone)}
                   <ArrowRight className="size-4" />
                 </Button>
               ) : null}
+              <Button size="sm" variant="outline" onClick={onRequestClass}>
+                Request this class
+              </Button>
               {tutorCodeUsed ? (
                 <Button variant="outline" size="sm" onClick={onClearTutor}>
                   See other tutors
@@ -1564,92 +1580,134 @@ function ClassRequestForm({
   );
 }
 
+/** The page: centred, with the way back and what this is above the steps. */
+function BookingPage({
+  heading,
+  children,
+}: {
+  heading: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+      {heading}
+      {children}
+    </div>
+  );
+}
+
+function BookingHeading({
+  orgSlug,
+  fromBilling,
+  title,
+  description,
+}: {
+  orgSlug: string;
+  fromBilling: boolean;
+  title: string;
+  description: string;
+}) {
+  return (
+    <div className="px-1">
+      <Link
+        href={fromBilling ? `/${orgSlug}/billing` : `/${orgSlug}`}
+        className="inline-flex items-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      >
+        <ArrowLeft className="size-4" aria-hidden />
+        {fromBilling ? 'Billing' : 'Home'}
+      </Link>
+      <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h2>
+      <p className="mt-1 text-muted-foreground">{description}</p>
+    </div>
+  );
+}
+
 /**
- * One step of the booking, laid out the same way for every step: a numbered
- * header, a one-line summary once it is done (with Change to reopen it), and its
- * content only while it is the current step.
+ * One step of the booking. Only the current one is open; a finished step is a small
+ * answer above it, with Change to reopen it, and later ones wait unseen.
  */
 function BookingStep({
   step,
-  number,
+  name,
   title,
   status,
   summary,
   onChange,
-  changeLabel,
-  sectionRef,
   children,
 }: {
   step: BookingStepKey;
-  number: number;
+  /** What Change changes, as in "Change student". */
+  name: string;
   title: string;
   status: BookingStepStatus;
   summary: string | null;
   onChange?: () => void;
-  changeLabel?: string;
-  sectionRef?: React.Ref<HTMLElement>;
   children: React.ReactNode;
 }) {
   const id = BOOKING_STEP_IDS[step];
+  if (status === 'upcoming') return null;
+  if (status === 'done')
+    return (
+      <li className="inline-flex h-10 max-w-full min-w-0 items-center gap-2 rounded-full bg-card pr-1.5 pl-3.5 text-sm shadow-soft">
+        <Check className="size-4 shrink-0 text-primary" aria-hidden />
+        <span className="truncate font-medium">{summary}</span>
+        {onChange ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2.5 text-muted-foreground"
+            aria-label={`Change ${name}`}
+            onClick={onChange}
+          >
+            Change
+          </Button>
+        ) : (
+          <span className="w-1" />
+        )}
+      </li>
+    );
   return (
-    <li className="list-none">
+    <li className="mt-2 basis-full">
       <section
         id={id}
-        ref={sectionRef}
         tabIndex={-1}
         aria-labelledby={`${id}-title`}
-        aria-current={status === 'current' ? 'step' : undefined}
-        className={cn(
-          'scroll-mt-4 rounded-xl border bg-card outline-none transition-shadow',
-          status === 'current' && 'border-primary/40 shadow-sm',
-          status === 'upcoming' && 'bg-transparent',
-        )}
+        aria-current="step"
+        className={cn(BOOKING_CARD, 'scroll-mt-6 animate-in duration-200 fade-in-0')}
       >
-        <div className="flex min-h-14 items-center gap-3 px-4 py-2.5">
-          <span
-            aria-hidden="true"
-            className={cn(
-              'flex size-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold',
-              status === 'done' && 'bg-primary text-primary-foreground',
-              status === 'current' && 'border-2 border-primary text-primary',
-              status === 'upcoming' && 'border text-muted-foreground',
-            )}
-          >
-            {status === 'done' ? <Check className="size-4" /> : number}
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2
-              id={`${id}-title`}
-              className={cn(
-                'text-sm font-semibold',
-                status === 'upcoming' && 'text-muted-foreground',
-              )}
-            >
-              <span className="sr-only">
-                Step {number}
-                {status === 'done' ? ', done' : ''}:{' '}
-              </span>
-              {title}
-            </h2>
-            {summary && status !== 'current' ? (
-              <p className="truncate text-sm text-muted-foreground">{summary}</p>
-            ) : null}
-          </div>
-          {onChange ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={changeLabel ?? `Change ${title.toLowerCase()}`}
-              onClick={onChange}
-            >
-              Change
-            </Button>
-          ) : null}
-        </div>
-        {status === 'current' ? <div className="border-t p-4">{children}</div> : null}
+        <h3 id={`${id}-title`} className="mb-5 text-xl font-semibold tracking-tight">
+          {title}
+        </h3>
+        {children}
       </section>
     </li>
   );
+}
+
+/** What a lesson costs and how paying works, before a time is chosen. */
+function pricingLine(slots: WeeklySlotVM[]) {
+  // A free first lesson is priced at zero, so the usual price is the highest quoted.
+  const prices = slots.map((slot) =>
+    Math.max(slot.firstLessonPriceMinor, ...slot.lessons.map((row) => row.priceMinor)),
+  );
+  const lowest = Math.min(...prices);
+  const price = `${prices.some((row) => row !== lowest) ? 'From ' : ''}${formatMinor(
+    lowest,
+    slots[0]!.currency,
+  )} a lesson`;
+  const lengths = new Set(slots.map((slot) => slot.durationMinutes));
+  const options = new Set(slots.map((slot) => slot.paymentOption));
+  return [
+    price,
+    lengths.size === 1 ? `${slots[0]!.durationMinutes} minutes` : null,
+    options.size > 1
+      ? null
+      : options.has('pay_after')
+        ? 'pay monthly, after your lessons'
+        : 'pay ahead with lesson credit',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 function displayTimeLabel(localTime: string) {
@@ -1706,453 +1764,5 @@ function WeeklySlotButton({
     >
       {displayTimeLabel(slot.displayLocalTime)}
     </button>
-  );
-}
-
-function HoldStep({
-  hold,
-  slot,
-  timezone,
-  busy,
-  paymentReturned,
-  homePath,
-  fromSignup,
-  acceptedTerms,
-  onAcceptTerms,
-  autopay,
-  onAutopayChange,
-  onChangePurchase,
-  onBack,
-  onBookAnother,
-  onConfirmPayAfter,
-  onPay,
-  embedded = false,
-}: {
-  hold: BookingHoldVM;
-  slot: WeeklySlotVM | null;
-  timezone: string;
-  busy: string | null;
-  paymentReturned: string | null;
-  homePath: string;
-  fromSignup: boolean;
-  acceptedTerms: boolean;
-  onAcceptTerms: (accepted: boolean) => void;
-  autopay: boolean;
-  onAutopayChange: (autopay: boolean) => void;
-  onChangePurchase: (option: FirstCreditPurchaseOption) => void;
-  onBack: () => void;
-  /** After a confirmed booking: book the next class for the same child. */
-  onBookAnother?: () => void;
-  /** `withCard`: go on to save a card once the booking is confirmed. */
-  onConfirmPayAfter: (withCard: boolean) => void;
-  onPay: (withCard: boolean) => void;
-  /** Shown as the last booking step, under the earlier choices, not as its own card. */
-  embedded?: boolean;
-}) {
-  const money = (minor: number) => formatMinor(minor, hold.currency);
-
-  if (hold.status === 'confirmed')
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Booking confirmed</CardTitle>
-          <CardDescription>
-            {hold.classroom?.status === 'ready'
-              ? 'The classroom is ready.'
-              : 'We are setting up the classroom. You will get a notification when it is ready.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <LessonList hold={hold} timezone={timezone} />
-          {hold.nextOffer && onBookAnother ? (
-            <NextOfferPrompt
-              offer={hold.nextOffer}
-              action={
-                <Button size="sm" onClick={onBookAnother}>
-                  Book another class
-                </Button>
-              }
-            />
-          ) : null}
-          <div className="mt-4 flex flex-wrap gap-2">
-            {hold.classroom?.channelId && (
-              <Button asChild>
-                <Link
-                  href={`${homePath}/s/${encodeURIComponent(hold.classroom.channelId)}`}
-                >
-                  Open classroom
-                </Link>
-              </Button>
-            )}
-            {fromSignup && (
-              <Button asChild variant="outline">
-                <Link href={homePath}>Continue to home</Link>
-              </Button>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-    );
-
-  if (paymentReturned === 'success' && hold.status === 'held')
-    return (
-      <Card>
-        <CardContent className="flex items-center gap-2 py-6 text-sm">
-          <Loader2 className="size-4 animate-spin" />
-          Confirming payment... You can close this page; your booking will be confirmed
-          when the payment is.
-        </CardContent>
-      </Card>
-    );
-
-  if (hold.status !== 'held')
-    return (
-      <Card>
-        <CardContent className="flex flex-col gap-3 py-6 text-sm">
-          <p>
-            {hold.replacementBooking
-              ? 'Your payment was added as family credit. Choose another time or request a refund from Billing.'
-              : hold.approvedRebooking
-                ? 'Pay-after booking was approved. Choose another time to review and confirm.'
-                : 'This time is no longer held. Check Billing if you already paid.'}
-          </p>
-          <Button variant="outline" className="self-start" onClick={onBack}>
-            Choose a time again
-          </Button>
-        </CardContent>
-      </Card>
-    );
-
-  const selected = hold.firstPurchaseOptions.find(
-    (option) => option.option === hold.selectedFirstPurchase,
-  );
-  const heldUntil = new Date(hold.expiresAt).toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: timezone,
-  });
-
-  const dueTodayMinor =
-    hold.paymentOption === 'lesson_credit' ? (selected?.chargeTodayMinor ?? 0) : 0;
-  const addCard = asksForCard(hold, dueTodayMinor);
-  const cardOffer = (
-    <BookingCardOffer
-      hold={hold}
-      dueTodayMinor={dueTodayMinor}
-      autopay={autopay}
-      disabled={busy !== null}
-      onAutopayChange={onAutopayChange}
-    />
-  );
-  const bookWithoutCard = (blocked: boolean, onClick: () => void) =>
-    addCard ? (
-      <Button variant="ghost" disabled={blocked} onClick={onClick}>
-        Book without a card
-      </Button>
-    ) : null;
-
-  const intro = `${slot ? `Matched with ${slot.tutor.displayName}. ` : ''}Complete the booking to keep this weekly time.`;
-  const details = (
-    <>
-      <ReservationStatus expiresAt={hold.expiresAt} heldUntil={heldUntil} />
-      <LessonList hold={hold} timezone={timezone} />
-      {hold.introductoryOffer ? (
-        <div className="rounded-md border border-primary/25 bg-primary-subtle p-3 text-sm">
-          <p className="font-medium">{introductoryOfferTitle(hold.introductoryOffer)}</p>
-          <p className="text-muted-foreground">
-            The academy covers {money(hold.introductoryOffer.discountMinor)}.{' '}
-            {hold.paymentOption === 'lesson_credit'
-              ? 'Your starting payment covers only the remaining prepaid lessons.'
-              : 'Free lessons never appear on your monthly bill.'}
-          </p>
-        </div>
-      ) : null}
-      {hold.offers?.length ? <AppliedOffersNote offers={hold.offers} /> : null}
-      {hold.nextOffer ? <NextOfferPrompt offer={hold.nextOffer} /> : null}
-
-      {hold.paymentOption === 'lesson_credit' ? (
-        <>
-          {hold.lessonCreditTerms ? (
-            <div className="rounded-md border bg-muted/40 p-3 text-sm">
-              <p className="font-medium">{LESSON_CREDIT_SAFETY_COPY.title}</p>
-              <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
-                <li>{LESSON_CREDIT_SAFETY_COPY.available}</li>
-                <li>{LESSON_CREDIT_SAFETY_COPY.neverExpires}</li>
-                <li>
-                  {LESSON_CREDIT_SAFETY_COPY.cancellation(
-                    hold.lessonCreditTerms.cancellationCutoffHours,
-                  )}
-                </li>
-                {hold.lessonCreditTerms.lateCancelAllowancePerMonth ? (
-                  <li>
-                    {LATE_CANCEL_ALLOWANCE_COPY.terms(
-                      hold.lessonCreditTerms.lateCancelAllowancePerMonth,
-                    )}
-                  </li>
-                ) : null}
-                {hold.lessonCreditTerms.lateMovesCount ? (
-                  <li>{LATE_CANCEL_ALLOWANCE_COPY.moveTerms}</li>
-                ) : null}
-                <li>{LESSON_CREDIT_SAFETY_COPY.refund}</li>
-                <li>{LESSON_CREDIT_SAFETY_COPY.promotion}</li>
-              </ul>
-            </div>
-          ) : null}
-          <RadioGroup
-            value={hold.selectedFirstPurchase ?? ''}
-            onValueChange={(value) =>
-              onChangePurchase(value as FirstCreditPurchaseOption)
-            }
-            aria-label="Starting credit"
-          >
-            {hold.firstPurchaseOptions.map((option) => (
-              <div key={option.option} className="flex items-start gap-2">
-                <RadioGroupItem
-                  value={option.option}
-                  id={`purchase-${option.option}`}
-                  disabled={busy !== null || !slot}
-                />
-                <Label
-                  htmlFor={`purchase-${option.option}`}
-                  className="flex flex-col gap-0.5"
-                >
-                  <span>
-                    {FIRST_PURCHASE_LABELS[option.option]} · {option.lessonCount} lesson
-                    {option.lessonCount === 1 ? '' : 's'} ·{' '}
-                    {money(option.chargeTodayMinor)}
-                  </span>
-                  <span className="text-xs font-normal text-muted-foreground">
-                    {option.nextLessonOutsidePurchase
-                      ? `Next payment before ${lessonDateLabel(option.nextLessonOutsidePurchase.startAt, timezone)}`
-                      : 'Covers every quoted lesson'}
-                    {option.availableCreditAppliedMinor > 0
-                      ? ` · uses ${money(option.availableCreditAppliedMinor)} of your credit`
-                      : ''}
-                  </span>
-                </Label>
-              </div>
-            ))}
-          </RadioGroup>
-          {selected ? (
-            <div className="flex flex-col gap-1">
-              {cardOffer}
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Button disabled={busy !== null} onClick={() => onPay(addCard)}>
-                  {busy === 'checkout' ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : null}
-                  {selected.chargeTodayMinor > 0
-                    ? `Add ${money(selected.chargeTodayMinor)} credit and book`
-                    : addCard
-                      ? 'Book using your credit and add a card'
-                      : 'Book using your credit'}
-                </Button>
-                {bookWithoutCard(busy !== null, () => onPay(false))}
-              </div>
-              <span className="text-xs text-muted-foreground">
-                {selected.chargeTodayMinor === 0
-                  ? `Nothing to pay today: ${money(selected.availableCreditAppliedMinor)} of your credit covers these lessons.`
-                  : `Charged today: ${money(selected.chargeTodayMinor)}`}
-              </span>
-            </div>
-          ) : null}
-          {paymentReturned === 'cancelled' ? (
-            <p className="text-xs text-muted-foreground">
-              Payment was not completed. Your time is still held.
-            </p>
-          ) : null}
-        </>
-      ) : hold.payAfterTerms ? (
-        <>
-          <div className="rounded-md border p-3">
-            <p className="font-medium">Nothing to pay today</p>
-            {hold.payAfterTerms.estimate.firstBillEstimateMinor === 0 ? (
-              <p className="text-muted-foreground">
-                The lessons on your first bill are free.
-              </p>
-            ) : (
-              <p className="text-muted-foreground">
-                Estimated first bill:{' '}
-                {money(hold.payAfterTerms.estimate.firstBillEstimateMinor)} for{' '}
-                {hold.payAfterTerms.estimate.firstBillMonth}, sent{' '}
-                {formatBillDate(hold.payAfterTerms.estimate.firstBillIssueDate)} and due{' '}
-                {formatBillDate(hold.payAfterTerms.estimate.firstBillDueDate)}.
-              </p>
-            )}
-          </div>
-          <ul className="list-disc pl-5 text-xs text-muted-foreground">
-            <li>
-              Cancel at least {hold.payAfterTerms.cancellationCutoffHours} hours before a
-              lesson
-              {hold.payAfterTerms.lateCancellationBillable
-                ? '; later cancellations are billed.'
-                : '.'}
-            </li>
-            {hold.payAfterTerms.lateCancelAllowancePerMonth ? (
-              <li>
-                {LATE_CANCEL_ALLOWANCE_COPY.terms(
-                  hold.payAfterTerms.lateCancelAllowancePerMonth,
-                )}
-              </li>
-            ) : null}
-            {hold.payAfterTerms.lateMovesCount ? (
-              <li>{LATE_CANCEL_ALLOWANCE_COPY.moveTerms}</li>
-            ) : null}
-            {hold.payAfterTerms.noShowBillable ? (
-              <li>Missed lessons are billed.</li>
-            ) : null}
-            <li>
-              Bills are due {hold.payAfterTerms.dueWindowDays} days after they are sent.
-            </li>
-          </ul>
-          <div className="flex items-start gap-2">
-            <Checkbox
-              id="pay-after-terms"
-              checked={acceptedTerms}
-              onCheckedChange={(checked) => onAcceptTerms(checked === true)}
-            />
-            <Label htmlFor="pay-after-terms" className="font-normal">
-              I agree to pay monthly for the lessons above on these terms.
-            </Label>
-          </div>
-          {cardOffer}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              disabled={!acceptedTerms || busy !== null}
-              onClick={() => onConfirmPayAfter(addCard)}
-            >
-              {busy === 'confirm' ? <Loader2 className="size-4 animate-spin" /> : null}
-              {addCard ? 'Add card and book' : 'Confirm booking'} · nothing to pay today
-            </Button>
-            {bookWithoutCard(!acceptedTerms || busy !== null, () =>
-              onConfirmPayAfter(false),
-            )}
-          </div>
-        </>
-      ) : null}
-    </>
-  );
-  if (embedded)
-    return (
-      <div className="flex flex-col gap-4 text-sm">
-        <p className="text-muted-foreground">{intro}</p>
-        {details}
-      </div>
-    );
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          {slot
-            ? weeklyLabel(slot.displayWeekday, slot.displayLocalTime)
-            : 'Your weekly time'}
-        </CardTitle>
-        <CardDescription>{intro}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4 text-sm">
-        {details}
-        <Button variant="link" className="self-start px-0" onClick={onBack}>
-          Choose a different time
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
-function ReservationStatus({
-  expiresAt,
-  heldUntil,
-}: {
-  expiresAt: string;
-  heldUntil: string;
-}) {
-  const remaining = useRemainingTime(expiresAt);
-  return (
-    <div
-      role="status"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/20 bg-primary-subtle px-3 py-2 text-primary"
-    >
-      <span className="font-medium">Reserved for you</span>
-      <span className="tabular-nums">
-        {remaining} remaining · until {heldUntil}
-      </span>
-    </div>
-  );
-}
-
-function useRemainingTime(expiresAt: string) {
-  const remaining = React.useCallback(
-    () => Math.max(0, Date.parse(expiresAt) - Date.now()),
-    [expiresAt],
-  );
-  const [milliseconds, setMilliseconds] = React.useState(remaining);
-
-  React.useEffect(() => {
-    setMilliseconds(remaining());
-    const timer = window.setInterval(() => setMilliseconds(remaining()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [remaining]);
-
-  const totalSeconds = Math.ceil(milliseconds / 1_000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
-}
-
-function LessonList({ hold, timezone }: { hold: BookingHoldVM; timezone: string }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <p className="font-medium">Upcoming lessons</p>
-      <ul className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-        {hold.lessons.slice(0, 8).map((lesson) => (
-          <li key={lesson.startAt} className="rounded border px-2 py-1">
-            {lessonDateLabel(lesson.startAt, timezone)}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function introductoryOfferTitle(offer: NonNullable<BookingHoldVM['introductoryOffer']>) {
-  if (offer.type === 'first_week_free')
-    return (offer.freeLessonCount ?? 1) > 1
-      ? `Your first week is free (${offer.freeLessonCount} lessons)`
-      : 'Your first week is free';
-  return 'Your first lesson is free';
-}
-
-/** Automatic offers already in the lesson prices (ADR-023). */
-function AppliedOffersNote({ offers }: { offers: NonNullable<BookingHoldVM['offers']> }) {
-  return (
-    <div className="rounded-md border border-success/30 bg-success/10 p-3 text-sm">
-      {offers.map((offer) => (
-        <p key={offer.offerType} className="font-medium">
-          {OFFER_COPY.applied(offer)}
-        </p>
-      ))}
-      <p className="text-muted-foreground">{OFFER_COPY.appliedNote}</p>
-    </div>
-  );
-}
-
-/** The saving one more weekly class reaches. */
-function NextOfferPrompt({
-  offer,
-  action,
-}: {
-  offer: NonNullable<BookingHoldVM['nextOffer']>;
-  action?: React.ReactNode;
-}) {
-  const copy = OFFER_COPY.next(offer);
-  return (
-    <div className="mt-3 flex flex-col gap-2 rounded-md border border-primary/25 bg-primary-subtle p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <p className="font-medium">{copy.title}</p>
-        <p className="text-muted-foreground">{copy.detail}</p>
-      </div>
-      {action}
-    </div>
   );
 }

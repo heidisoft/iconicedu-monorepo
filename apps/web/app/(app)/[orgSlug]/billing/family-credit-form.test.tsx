@@ -46,20 +46,28 @@ describe('AddCreditForm', () => {
     const onAddCredit = vi.fn();
     render(<AddCreditForm account={account()} busy={null} onAddCredit={onAddCredit} />);
 
+    const pay = () =>
+      userEvent.click(screen.getByRole('button', { name: 'Continue to payment' }));
     expect(screen.getByText(/Your weekly lessons cost \$45\.00/)).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Add $180.00' }));
+    await pay();
     expect(onAddCredit).toHaveBeenLastCalledWith(18_000);
 
     await userEvent.click(screen.getByRole('button', { name: '$90.00' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Add $90.00' }));
+    expect(screen.getByText('Total due').nextSibling).toHaveTextContent('$90.00');
+    await pay();
     expect(onAddCredit).toHaveBeenLastCalledWith(9_000);
 
+    // Too little: it says so, and nothing is charged.
+    await userEvent.click(screen.getByRole('button', { name: 'Other' }));
     await userEvent.type(screen.getByLabelText('Other amount'), '5');
-    expect(
-      (screen.getByRole('button', { name: 'Add credit' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    await pay();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter an amount from $10.00 to $1,000.00.',
+    );
+    expect(screen.getByLabelText('Other amount')).toHaveFocus();
+    expect(onAddCredit).toHaveBeenCalledTimes(2);
     await userEvent.type(screen.getByLabelText('Other amount'), '0');
-    await userEvent.click(screen.getByRole('button', { name: 'Add $50.00' }));
+    await pay();
     expect(onAddCredit).toHaveBeenLastCalledWith(5_000);
   });
 });

@@ -1,6 +1,6 @@
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import type { ManualPaymentProvider } from './manual-payment-provider';
-import { PaidCheckoutObservers } from './paid-checkout-observers';
+import { FamilyPaymentObservers, PaidCheckoutObservers } from './paid-checkout-observers';
 import { PaymentProvidersService } from './payment-providers.service';
 import type { StripeConnectEvent } from './stripe/stripe-connect.gateway';
 import type { StripePaymentProvider } from './stripe/stripe-payment-provider';
@@ -67,6 +67,28 @@ describe('a booking payment that also saves the card', () => {
       card,
     );
     expect(prisma.paymentProviderEvent.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('settles a bill or credit payment and saves its card too', async () => {
+    gateway.readPaymentCard.mockResolvedValue(card);
+    const paid = jest.fn();
+    const families = new FamilyPaymentObservers();
+    families.register({ onFamilyPayment: paid });
+    const familyPayment = { outcome: 'paid', paymentId: 'payment-1' };
+    await new PaymentProvidersService(
+      { ...prisma, $transaction: jest.fn() } as unknown as PrismaService,
+      { gateway } as unknown as StripePaymentProvider,
+      {} as ManualPaymentProvider,
+      undefined,
+      undefined,
+      families,
+    ).handleStripeEvent({
+      ...event,
+      paidBookingCheckout: undefined,
+      familyPayment,
+    } as StripeConnectEvent);
+    expect(paid).toHaveBeenCalledTimes(1);
+    expect(recordSavedPaymentMethod).toHaveBeenCalledTimes(1);
   });
 
   it('still settles the booking when the card cannot be saved, and lets Stripe retry', async () => {

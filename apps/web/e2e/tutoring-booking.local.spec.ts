@@ -138,11 +138,13 @@ test.describe('tutoring booking on the local seed', () => {
     await expect(choose.first()).toHaveAccessibleName(/\$45\.00/);
     await choose.first().click();
 
-    await expect(page.getByText('Reserved for you')).toBeVisible({ timeout: 30_000 });
-    const credit = page.getByRole('radiogroup', { name: 'Starting credit' });
+    await expect(page.getByText('Held for you')).toBeVisible({ timeout: 30_000 });
+    const credit = page.getByRole('radiogroup', {
+      name: 'How many lessons do you want to pay for now?',
+    });
     await expect(credit.getByRole('radio').first()).toBeVisible();
     await expect(
-      page.getByRole('button', { name: /credit and book|Book using your credit/ }),
+      page.getByRole('button', { name: /Continue to payment|Book using your credit/ }),
     ).toBeVisible();
 
     // Leaving releases the hold, so the time is free for the next run.
@@ -161,13 +163,12 @@ test.describe('tutoring booking on the local seed', () => {
     const choose = await findWeeklyTimes(page, 'English Language Arts');
     await choose.first().click();
 
-    await expect(page.getByText('Nothing to pay today', { exact: true })).toBeVisible({
+    await expect(page.getByText(/^Nothing to pay today\./)).toBeVisible({
       timeout: 30_000,
     });
     const confirm = page.getByRole('button', {
-      name: 'Confirm booking · nothing to pay today',
+      name: 'Confirm booking',
     });
-    await expect(confirm).toBeDisabled();
     await page.getByLabel(/I agree to pay monthly/).check();
     await confirm.click();
     await expect(page.getByText('Booking confirmed')).toBeVisible({ timeout: 30_000 });

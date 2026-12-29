@@ -85,12 +85,56 @@ const autopay = () => screen.getByRole('switch', { name: 'Autopay for bills' });
 const autoReload = () => screen.getByRole('switch', { name: 'Auto-reload for credit' });
 
 describe('AutomaticPaymentsCard', () => {
-  it('asks for a card before either can be turned on', async () => {
+  it('asks for a card first, then opens the terms of what was being turned on', async () => {
+    const on = {
+      onSaveCard: vi.fn(),
+      onRemoveCard: vi.fn(),
+      onAutopay: vi.fn(),
+      onAutoReload: vi.fn(),
+    };
+    const card = (overrides: Partial<FamilyBillingAccountVM>) => (
+      <AutomaticPaymentsCard account={account(overrides)} busy={null} {...on} />
+    );
+    const { rerender } = render(card({ savedCard: null }));
+    await userEvent.click(autopay());
+    expect(on.onSaveCard).toHaveBeenCalledTimes(1);
+    expect(autopay()).not.toBeChecked();
+    rerender(card({}));
+    expect(screen.getByLabelText(AUTOPAY_CONSENT_TEXT)).toBeInTheDocument();
+    expect(on.onAutopay).not.toHaveBeenCalled();
+  });
+
+  it('saves a card on its own without opening any terms', async () => {
     const { onSaveCard } = show({ savedCard: null });
-    expect(autopay()).toBeDisabled();
-    expect(autoReload()).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Save a card' }));
     expect(onSaveCard).toHaveBeenCalled();
+    expect(screen.queryByLabelText(AUTOPAY_CONSENT_TEXT)).toBeNull();
+  });
+
+  it('changes the card, and asks for autopay again because a new card starts without it', async () => {
+    const on = {
+      onSaveCard: vi.fn(),
+      onRemoveCard: vi.fn(),
+      onAutopay: vi.fn(),
+      onAutoReload: vi.fn(),
+    };
+    const { rerender } = render(
+      <AutomaticPaymentsCard
+        account={account(withCard({ autopay: true }))}
+        busy={null}
+        {...on}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Change card' }));
+    expect(on.onSaveCard).toHaveBeenCalled();
+    rerender(
+      <AutomaticPaymentsCard
+        account={account(withCard({ id: 'card-2', autopay: false }))}
+        busy={null}
+        {...on}
+      />,
+    );
+    expect(screen.getByLabelText(AUTOPAY_CONSENT_TEXT)).toBeInTheDocument();
   });
 
   it('turns autopay on only after consent, and off at once', async () => {

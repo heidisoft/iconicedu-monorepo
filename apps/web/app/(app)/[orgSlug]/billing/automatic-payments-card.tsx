@@ -15,11 +15,6 @@ import {
 import {
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Checkbox,
   Input,
   Label,
@@ -30,7 +25,7 @@ import {
   formatMinor,
   parseMajorToMinor,
 } from '@iconicedu/web/lib/billing/family-billing.api';
-import { BILLING_CARD } from './billing-ui';
+import { BILLING_SECTION } from './billing-ui';
 
 const HOLD_LABELS: Record<AutoReloadHoldReason, string> = {
   paused: 'Paused after failed charges. Turn it on again, or save a new card.',
@@ -56,11 +51,13 @@ function formatDay(date: string) {
 /**
  * Everything charged without the family doing anything, in one place: autopay for
  * bills, auto-reload for lesson credit, and the card both use. Turning either on
- * opens its terms first; turning it off takes effect at once.
+ * opens its terms first, after saving a card when there is none; turning it off takes
+ * effect at once.
  */
 export function AutomaticPaymentsCard({
   account,
   busy,
+  cardForm,
   onSaveCard,
   onRemoveCard,
   onAutopay,
@@ -68,6 +65,8 @@ export function AutomaticPaymentsCard({
 }: {
   account: FamilyBillingAccountVM;
   busy: string | null;
+  /** Stripe's form for a new card, in place of the card row. */
+  cardForm?: React.ReactNode;
   onSaveCard: () => void;
   onRemoveCard: (methodId: string) => void;
   onAutopay: (enabled: boolean) => void;
@@ -75,72 +74,107 @@ export function AutomaticPaymentsCard({
 }) {
   const card = account.savedCard;
   const isOn = Boolean(card?.autopay || account.autoReload?.enabled);
+  const headingId = React.useId();
+  // What they were turning on when a card was needed first; its terms open once it is saved.
+  const [wanted, setWanted] = React.useState<'autopay' | 'auto-reload' | null>(null);
+  const cardKey = card?.id ?? 'none';
+  const needCard = (option: 'autopay' | 'auto-reload') => {
+    setWanted(option);
+    onSaveCard();
+  };
   return (
-    <Card className={BILLING_CARD}>
-      <CardHeader>
-        <CardTitle className="font-semibold">How you pay</CardTitle>
-        <CardDescription>
-          Save a card and let payments happen by themselves. You get a receipt for every
-          charge and can turn these off at any time.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4 text-sm">
-        <div className="flex flex-col gap-4">
-          <AutopayOption account={account} busy={busy} onAutopay={onAutopay} />
-          {account.creditLimits ? (
-            <AutoReloadOption
-              account={account}
-              limits={account.creditLimits}
-              busy={busy}
-              onSave={onAutoReload}
-            />
+    <section
+      aria-labelledby={headingId}
+      className={`${BILLING_SECTION} flex flex-col gap-4 text-sm`}
+    >
+      <h2 id={headingId} className="text-base font-semibold">
+        How you pay
+      </h2>
+      {cardForm ? (
+        cardForm
+      ) : card ? (
+        <div className="flex flex-col gap-3 rounded-2xl border border-border p-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <CreditCard aria-hidden className="size-5 shrink-0 text-muted-foreground" />
+            <p className="min-w-0 font-medium">
+              {(card.brand ?? 'Card').toUpperCase()} ending {card.last4 ?? '····'}
+              {card.expMonth && card.expYear
+                ? ` · expires ${String(card.expMonth).padStart(2, '0')}/${card.expYear}`
+                : ''}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy !== null}
+              onClick={() => {
+                // A new card starts without autopay, so its terms are asked for again.
+                setWanted(card.autopay ? 'autopay' : null);
+                onSaveCard();
+              }}
+            >
+              {busy === 'card' ? <Loader2 className="size-4 animate-spin" /> : null}
+              Change card
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy !== null}
+              onClick={() => onRemoveCard(card.id)}
+            >
+              Remove card
+            </Button>
+          </div>
+          {isOn ? (
+            <p className="text-xs text-muted-foreground">
+              Removing this card turns automatic payments off.
+            </p>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-          {card ? (
-            <>
-              <div className="flex min-w-0 items-center gap-2">
-                <CreditCard
-                  aria-hidden
-                  className="size-4 shrink-0 text-muted-foreground"
-                />
-                <div>
-                  <p>
-                    {(card.brand ?? 'Card').toUpperCase()} ending {card.last4 ?? '····'}
-                    {card.expMonth && card.expYear
-                      ? ` · expires ${String(card.expMonth).padStart(2, '0')}/${card.expYear}`
-                      : ''}
-                  </p>
-                  {isOn ? (
-                    <p className="text-xs text-muted-foreground">
-                      Removing this card turns automatic payments off.
-                    </p>
-                  ) : null}
-                </div>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy !== null}
-                onClick={() => onRemoveCard(card.id)}
-              >
-                Remove card
-              </Button>
-            </>
-          ) : (
-            <>
-              <p className="text-muted-foreground">
-                Save a card to turn these on. Nothing is charged when you save it.
-              </p>
-              <Button disabled={busy !== null} onClick={onSaveCard}>
-                {busy === 'card' ? <Loader2 className="size-4 animate-spin" /> : null}
-                Save a card
-              </Button>
-            </>
-          )}
+      ) : (
+        <div className="flex flex-col items-start gap-3 rounded-2xl bg-muted/50 p-4">
+          <p className="text-muted-foreground">
+            No card saved. Nothing is charged when you save one.
+          </p>
+          <Button
+            variant="outline"
+            disabled={busy !== null}
+            onClick={() => {
+              setWanted(null);
+              onSaveCard();
+            }}
+          >
+            {busy === 'card' ? <Loader2 className="size-4 animate-spin" /> : null}
+            Save a card
+          </Button>
         </div>
-      </CardContent>
-    </Card>
+      )}
+      <div className="flex flex-col divide-y divide-border">
+        {/* Starting over with each card, so terms open for the one just saved. */}
+        <AutopayOption
+          key={`autopay:${cardKey}`}
+          account={account}
+          busy={busy}
+          startOpen={Boolean(card) && wanted === 'autopay' && !card?.autopay}
+          onNeedCard={() => needCard('autopay')}
+          onAutopay={onAutopay}
+        />
+        {account.creditLimits ? (
+          <AutoReloadOption
+            key={`auto-reload:${cardKey}`}
+            account={account}
+            limits={account.creditLimits}
+            busy={busy}
+            startOpen={
+              Boolean(card) && wanted === 'auto-reload' && !account.autoReload?.enabled
+            }
+            onNeedCard={() => needCard('auto-reload')}
+            onSave={onAutoReload}
+          />
+        ) : null}
+      </div>
+    </section>
   );
 }
 
@@ -163,24 +197,15 @@ function Option({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-3 rounded-2xl border p-4">
+    <div className="flex min-w-0 flex-col gap-2 py-4 last:pb-0">
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           <Label htmlFor={id} className="font-medium">
             {title}
           </Label>
-          <Badge
-            variant={
-              state === 'on'
-                ? 'default'
-                : state === 'paused'
-                  ? 'destructive'
-                  : 'secondary'
-            }
-          >
-            {state === 'on' ? 'On' : state === 'paused' ? 'Paused' : 'Off'}
-          </Badge>
+          {/* The switch says on or off; only a stop needs words. */}
+          {state === 'paused' ? <Badge variant="destructive">Paused</Badge> : null}
         </div>
         <Switch
           id={id}
@@ -224,14 +249,18 @@ function ConsentCheckbox({
 function AutopayOption({
   account,
   busy,
+  startOpen,
+  onNeedCard,
   onAutopay,
 }: {
   account: FamilyBillingAccountVM;
   busy: string | null;
+  startOpen: boolean;
+  onNeedCard: () => void;
   onAutopay: (enabled: boolean) => void;
 }) {
   const card = account.savedCard;
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpen] = React.useState(startOpen);
   const [consent, setConsent] = React.useState(false);
   const next = nextAutopayCharge(account.openItems, localToday());
   const paused = Boolean(card?.autopay && card.autopayPaused);
@@ -245,8 +274,9 @@ function AutopayOption({
       icon={Receipt}
       title="Autopay for bills"
       state={paused ? 'paused' : isOn ? 'on' : 'off'}
-      disabled={!card || busy !== null}
+      disabled={busy !== null}
       onToggle={(on) => {
+        if (!card) return onNeedCard();
         setConsent(false);
         if (!on) onAutopay(false);
         setOpen(on && !open);
@@ -304,11 +334,15 @@ function AutoReloadOption({
   account,
   limits,
   busy,
+  startOpen,
+  onNeedCard,
   onSave,
 }: {
   account: FamilyBillingAccountVM;
   limits: CreditLimitsVM;
   busy: string | null;
+  startOpen: boolean;
+  onNeedCard: () => void;
   onSave: (input: SetAutoReloadPayload) => void;
 }) {
   const current = account.autoReload ?? null;
@@ -316,7 +350,7 @@ function AutoReloadOption({
   const held = Boolean(
     isOn && current?.holdReason && current.holdReason !== 'weekly_cap',
   );
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpen] = React.useState(startOpen);
 
   return (
     <Option
@@ -324,8 +358,10 @@ function AutoReloadOption({
       icon={PiggyBank}
       title="Auto-reload for credit"
       state={held ? 'paused' : isOn ? 'on' : 'off'}
-      disabled={!account.savedCard || busy !== null}
+      disabled={busy !== null}
       onToggle={(on) => {
+        // Turning it off never needs a card.
+        if (on && !account.savedCard) return onNeedCard();
         if (!on)
           onSave({
             currency: account.currency,
@@ -388,6 +424,11 @@ function AutoReloadStatus({
         Adds {money(current.reloadMinor)} when credit drops below{' '}
         {money(current.thresholdMinor)}.
       </p>
+      {current.startsAt ? (
+        <p className="text-muted-foreground">
+          The first reload is on or after {formatDay(current.startsAt.slice(0, 10))}.
+        </p>
+      ) : null}
       <div className="flex flex-col gap-1">
         <div
           className="h-2 w-full overflow-hidden rounded-full bg-muted"

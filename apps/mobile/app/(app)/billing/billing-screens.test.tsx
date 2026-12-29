@@ -3,7 +3,12 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BillingScreen from './index';
 import BookScreen from './book';
-import { AUTOPAY_CONSENT_TEXT, BILLING_COPY } from '@iconicedu/shared-types';
+import { PAY_AFTER_AGREEMENT } from '@/components/billing/booking-review';
+import {
+  AUTOPAY_CONSENT_TEXT,
+  BILLING_COPY,
+  LESSON_CREDIT_SAFETY_COPY,
+} from '@iconicedu/shared-types';
 import { addWeeks, searchStartOf } from '@/lib/billing/billing-format';
 
 const mockOpenBrowser = jest.fn(async (_url: string) => ({ type: 'dismiss' }));
@@ -32,10 +37,10 @@ jest.mock('expo-router', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-jest.mock('lucide-react-native', () => ({
-  ChevronLeft: () => null,
-  ChevronRight: () => null,
-}));
+jest.mock(
+  'lucide-react-native',
+  () => new Proxy({}, { get: (_, name) => name !== '__esModule' && (() => null) }),
+);
 jest.mock('@/providers/theme-provider', () => ({
   useTheme: () => ({ colors: new Proxy({}, { get: () => '#000000' }) }),
 }));
@@ -282,6 +287,9 @@ it('pays everything owed in the browser and refreshes afterwards', async () => {
     quoteVersion: 'q1',
     returnPath: '/iconic-academy/billing',
     ui: 'in_page',
+    // Ticked unless the family says otherwise.
+    saveCard: true,
+    autopayConsentText: AUTOPAY_CONSENT_TEXT,
   });
   await waitFor(() => expect(mockApi.fetchFamilyBillingSummary).toHaveBeenCalledTimes(2));
 });
@@ -561,21 +569,19 @@ it('books on pay-after terms only once the guardian agrees', async () => {
   });
 
   renderWithQuery(<BookScreen />);
-  fireEvent.press(await screen.findByText('Ana'));
-  fireEvent.press(screen.getByText('Maths'));
-  fireEvent.press(screen.getByText('Find times'));
+  fireEvent.press(await screen.findByText('Maths'));
   fireEvent.press(await screen.findByLabelText(/^Mondays at 5:00 PM/));
 
   const confirm = await screen.findByText('Confirm booking');
   fireEvent.press(confirm);
   expect(mockApi.acceptPayAfter).not.toHaveBeenCalled();
 
-  fireEvent.press(screen.getByText('I agree to the pay-after terms'));
+  fireEvent.press(screen.getByText(PAY_AFTER_AGREEMENT));
   fireEvent.press(screen.getByText('Confirm booking'));
   await waitFor(() =>
     expect(mockApi.acceptPayAfter).toHaveBeenCalledWith('org-1', 'hold-1', 'terms-3'),
   );
-  expect(await screen.findByText('Booked')).toBeTruthy();
+  expect(await screen.findByText('Booking confirmed')).toBeTruthy();
   fireEvent.press(screen.getByText('Open classroom'));
   expect(mockReplace).toHaveBeenCalledWith({
     pathname: '/(app)/spaces/[channelId]',
@@ -674,9 +680,7 @@ async function holdPayAfter(overrides: Record<string, unknown>) {
   });
 
   renderWithQuery(<BookScreen />);
-  fireEvent.press(await screen.findByText('Ana'));
-  fireEvent.press(screen.getByText('Maths'));
-  fireEvent.press(screen.getByText('Find times'));
+  fireEvent.press(await screen.findByText('Maths'));
   fireEvent.press(await screen.findByLabelText(/^Mondays at 5:00 PM/));
 }
 
@@ -702,8 +706,8 @@ describe('asking for a card on a pay-after booking', () => {
         "You won't be charged today. Your free trial lesson won't be charged.",
       ),
     ).toBeTruthy();
-    fireEvent.press(screen.getByText('I agree to the pay-after terms'));
-    fireEvent.press(autopayBox());
+    fireEvent.press(screen.getByText(PAY_AFTER_AGREEMENT));
+    expect(autopayBox().props.accessibilityState).toMatchObject({ checked: true });
     fireEvent.press(screen.getByText('Add card and book'));
     await waitFor(() =>
       expect(mockOpenBrowser).toHaveBeenCalledWith('https://stripe.test/card'),
@@ -711,26 +715,38 @@ describe('asking for a card on a pay-after booking', () => {
     expect(mockApi.startFamilyCardSetup).toHaveBeenCalledWith('org-1', 'family-1', {
       currency: 'USD',
       returnPath: '/iconic-academy/book?hold=hold-1',
+      saveCard: true,
       autopayConsentText: AUTOPAY_CONSENT_TEXT,
       ui: 'in_page',
     });
-    expect(await screen.findByText('Booked')).toBeTruthy();
+    expect(await screen.findByText('Booking confirmed')).toBeTruthy();
   });
 
   it('books without a card, and keeps the booking if the card page fails', async () => {
     mockApi.startFamilyCardSetup.mockRejectedValue(new Error('offline'));
     await holdPayAfter({ cardOffer: noCard });
-    fireEvent.press(await screen.findByText('I agree to the pay-after terms'));
+    fireEvent.press(await screen.findByText(PAY_AFTER_AGREEMENT));
     fireEvent.press(screen.getByText('Book without a card'));
-    expect(await screen.findByText('Booked')).toBeTruthy();
+    expect(await screen.findByText('Booking confirmed')).toBeTruthy();
     expect(mockApi.startFamilyCardSetup).not.toHaveBeenCalled();
     screen.unmount();
 
     await holdPayAfter({ cardOffer: noCard });
-    fireEvent.press(await screen.findByText('I agree to the pay-after terms'));
+    fireEvent.press(await screen.findByText(PAY_AFTER_AGREEMENT));
     fireEvent.press(screen.getByText('Add card and book'));
-    expect(await screen.findByText('Booked')).toBeTruthy();
+    expect(await screen.findByText('Booking confirmed')).toBeTruthy();
     expect(screen.getByText(/Your class is booked, but we could not/)).toBeTruthy();
+  });
+
+  it('leaves autopay off when the guardian unticks it', async () => {
+    await holdPayAfter({
+      cardOffer: { ...noCard, savedCard: { brand: 'visa', last4: '4242' } },
+    });
+    fireEvent.press(await screen.findByText(PAY_AFTER_AGREEMENT));
+    fireEvent.press(autopayBox());
+    fireEvent.press(screen.getByText('Confirm booking'));
+    expect(await screen.findByText('Booking confirmed')).toBeTruthy();
+    expect(mockApi.setFamilyAutopay).not.toHaveBeenCalled();
   });
 
   it('turns autopay on for a saved card without asking for another', async () => {
@@ -738,11 +754,10 @@ describe('asking for a card on a pay-after booking', () => {
     await holdPayAfter({
       cardOffer: { ...noCard, savedCard: { brand: 'visa', last4: '4242' } },
     });
-    fireEvent.press(await screen.findByText('I agree to the pay-after terms'));
+    fireEvent.press(await screen.findByText(PAY_AFTER_AGREEMENT));
     expect(screen.queryByText('Book without a card')).toBeNull();
-    fireEvent.press(autopayBox());
     fireEvent.press(screen.getByText('Confirm booking'));
-    expect(await screen.findByText('Booked')).toBeTruthy();
+    expect(await screen.findByText('Booking confirmed')).toBeTruthy();
     expect(mockApi.setFamilyAutopay).toHaveBeenCalledWith('org-1', 'family-1', {
       currency: 'USD',
       enabled: true,
@@ -826,17 +841,15 @@ it('books with credit and shows checkout protections', async () => {
   });
 
   renderWithQuery(<BookScreen />);
-  fireEvent.press(await screen.findByText('Ana'));
-  fireEvent.press(screen.getByText('Maths'));
-  fireEvent.press(screen.getByText('Find times'));
+  fireEvent.press(await screen.findByText('Maths'));
   fireEvent.press(await screen.findByLabelText(/^Mondays at 5:00 PM/));
 
   expect(
     await screen.findByText(
-      'Nothing to pay today: $45.00 of your credit covers 1 lesson(s).',
+      'Nothing to pay today: $45.00 of your credit covers these lessons.',
     ),
   ).toBeTruthy();
-  expect(screen.queryByText('I have paid: check again')).toBeNull();
+  fireEvent.press(screen.getByText(LESSON_CREDIT_SAFETY_COPY.title));
   expect(screen.getByText(/Cancel more than 12 hours/)).toBeTruthy();
   fireEvent.press(screen.getByText('Book using your credit'));
 
@@ -880,7 +893,6 @@ it('searches only the chosen teacher’s times', async () => {
   renderWithQuery(<BookScreen />);
   fireEvent.press(await screen.findByText('Maths'));
   fireEvent.press(await screen.findByText('Kai'));
-  fireEvent.press(screen.getByText('Find times'));
 
   await waitFor(() =>
     expect(mockApi.searchBookingSlots).toHaveBeenCalledWith(
@@ -913,8 +925,7 @@ it('starts on the subject chosen in Explore Classes', async () => {
   });
 
   renderWithQuery(<BookScreen />);
-  expect(await screen.findByText('Need another subject?')).toBeTruthy();
-  fireEvent.press(screen.getByText('Find times'));
+  // Nothing is left to choose before the times.
   await waitFor(() =>
     expect(mockApi.searchBookingSlots).toHaveBeenCalledWith(
       'org-1',
@@ -976,9 +987,7 @@ describe('arriving with a tutor’s invitation code (ADR-032)', () => {
     mockApi.searchBookingSlots.mockResolvedValue(week);
     mockApi.createBookingHold.mockReturnValue(new Promise(() => undefined));
     renderWithQuery(<BookScreen />);
-    fireEvent.press(await screen.findByText('Ana'));
-    fireEvent.press(screen.getByText('Maths'));
-    fireEvent.press(screen.getByText('Find times'));
+    fireEvent.press(await screen.findByText('Maths'));
     fireEvent.press(await screen.findByLabelText(/^Mondays at 5:00 PM/));
     expect(mockApi.searchBookingSlots).toHaveBeenCalledWith(
       'org-1',
@@ -1000,9 +1009,7 @@ describe('arriving with a tutor’s invitation code (ADR-032)', () => {
       .mockResolvedValue(week);
     mockApi.createBookingHold.mockReturnValue(new Promise(() => undefined));
     renderWithQuery(<BookScreen />);
-    fireEvent.press(await screen.findByText('Ana'));
-    fireEvent.press(screen.getByText('Maths'));
-    fireEvent.press(screen.getByText('Find times'));
+    fireEvent.press(await screen.findByText('Maths'));
     fireEvent.press(await screen.findByLabelText(/^Mondays at 5:00 PM/));
     expect(mockApi.searchBookingSlots).toHaveBeenLastCalledWith(
       'org-1',
@@ -1076,9 +1083,7 @@ it('offers the updated time and price when the held time was repriced', async ()
     });
 
   renderWithQuery(<BookScreen />);
-  fireEvent.press(await screen.findByText('Ana'));
-  fireEvent.press(screen.getByText('Maths'));
-  fireEvent.press(screen.getByText('Find times'));
+  fireEvent.press(await screen.findByText('Maths'));
   fireEvent.press(await screen.findByLabelText(/^Mondays at 5:00 PM/));
 
   // The family is returned to fresh times for the same learner and subject.
@@ -1096,7 +1101,7 @@ it('offers the updated time and price when the held time was repriced', async ()
       expect.objectContaining({ quoteVersion: 'b'.repeat(64) }),
     ),
   );
-  expect(await screen.findByText('Time held for you')).toBeTruthy();
+  expect(await screen.findByText('Review and book')).toBeTruthy();
   expect(screen.queryByText('That time is no longer available')).toBeNull();
 });
 
@@ -1125,7 +1130,7 @@ it('requests a subject no tutor teaches, from booking', async () => {
   fireEvent.press(await screen.findByText('Science'));
   expect(screen.getByTestId('booking-class-request')).toBeTruthy();
   // A request replaces the time search.
-  expect(screen.queryByText('Find times')).toBeNull();
+  expect(mockApi.searchBookingSlots).not.toHaveBeenCalled();
   fireEvent.changeText(
     screen.getByLabelText('What would you like help with? (optional)'),
     'Science fair',
@@ -1168,7 +1173,7 @@ it('takes only requests until the family’s currency is settled (ADR-043 §3)',
   expect(screen.getByTestId('booking-class-request')).toBeTruthy();
 });
 
-describe('booking starts on a student (ADR-040 §9)', () => {
+describe('who the class is for', () => {
   const options = (learners: Array<{ id: string; name: string }>) => ({
     currency: 'USD',
     learners: learners.map(({ id, name }) => ({
@@ -1186,12 +1191,12 @@ describe('booking starts on a student (ADR-040 §9)', () => {
     );
     renderWithQuery(<BookScreen />);
     expect(await screen.findByText('Ana')).toBeTruthy();
-    expect(screen.queryByText('+ Add a child')).toBeNull();
+    expect(screen.queryByText('Add a child')).toBeNull();
     fireEvent.press(screen.getByLabelText('Change the learner'));
-    expect(screen.getByText('+ Add a child')).toBeTruthy();
+    expect(screen.getByText('Add a child')).toBeTruthy();
   });
 
-  it('starts on the first of several children', async () => {
+  it('selects none of several children until the guardian chooses', async () => {
     mockApi.fetchBookingOptions.mockResolvedValue(
       options([
         { id: 'learner-1', name: 'Ana' },
@@ -1200,10 +1205,12 @@ describe('booking starts on a student (ADR-040 §9)', () => {
     );
     mockSubmitClassRequest.mockResolvedValue({ success: true, channelId: 'chan-1' });
     renderWithQuery(<BookScreen />);
-    fireEvent.press(await screen.findByText('Science'));
-    // No "choose the learner first": Ana is chosen.
-    expect(screen.queryByText('Choose the learner above first.')).toBeNull();
+    expect(await screen.findByRole('radio', { name: 'Ana' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Ben' })).not.toBeChecked();
+    // The subject waits until the guardian says who the class is for.
+    expect(screen.queryByText('Science')).toBeNull();
     fireEvent.press(screen.getByText('Ben'));
+    fireEvent.press(screen.getByText('Science'));
     fireEvent.press(screen.getByText('Send request'));
     await waitFor(() =>
       expect(mockSubmitClassRequest).toHaveBeenCalledWith(
@@ -1298,7 +1305,6 @@ describe('when the next 7 days have no free times', () => {
     );
     renderWithQuery(<BookScreen />);
     fireEvent.press(await screen.findByText('Math'));
-    fireEvent.press(screen.getByText('Find times'));
 
     expect(await screen.findByText('Request this class')).toBeTruthy();
     expect(screen.getByText(/No times are free in these 7 days/)).toBeTruthy();
@@ -1310,8 +1316,8 @@ describe('when the next 7 days have no free times', () => {
 
     // Another subject starts from today again.
     mockApi.searchBookingSlots.mockClear();
+    fireEvent.press(screen.getByLabelText('Change the subject'));
     fireEvent.press(screen.getByText('Science'));
-    fireEvent.press(screen.getByText('Find times'));
     expect(await screen.findByText('Request this class')).toBeTruthy();
     expect(weeksSearched()[0]).toBe(thisWeek);
   });
@@ -1327,7 +1333,6 @@ describe('when the next 7 days have no free times', () => {
     );
     renderWithQuery(<BookScreen />);
     fireEvent.press(await screen.findByText('Math'));
-    fireEvent.press(screen.getByText('Find times'));
     expect(await screen.findByText('Next 7 days')).toBeTruthy();
     const days = screen.getAllByRole('button', { name: /, (no times|\d+ times?)$/ });
     expect(days).toHaveLength(7);
@@ -1357,12 +1362,13 @@ describe('when the next 7 days have no free times', () => {
       .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
     renderWithQuery(<BookScreen />);
     fireEvent.press(await screen.findByText('Math'));
-    fireEvent.press(screen.getByText('Find times'));
     expect(await screen.findByText('Request this class')).toBeTruthy();
+    mockApi.searchBookingSlots.mockReturnValue(new Promise(() => undefined));
+    fireEvent.press(screen.getByLabelText('Change the subject'));
     fireEvent.press(screen.getByText('Science'));
     await act(async () => finish(week(addWeeks(searchStartOf(new Date()), 1), [times])));
     expect(screen.queryByText(/^Next opening/)).toBeNull();
-    expect(mockApi.searchBookingSlots).toHaveBeenCalledTimes(2);
+    expect(mockApi.searchBookingSlots).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -1387,7 +1393,6 @@ it('offers a request when a subject has no free times', async () => {
 
   renderWithQuery(<BookScreen />);
   fireEvent.press(await screen.findByText('Math'));
-  fireEvent.press(screen.getByText('Find times'));
   fireEvent.press(await screen.findByText('Request this class'));
   expect(screen.getByText(/No Math tutor has an opening/)).toBeTruthy();
   fireEvent.press(screen.getByText('Send request'));
@@ -1431,7 +1436,147 @@ it('opens on a booking a tutor’s class offer became', async () => {
   });
 
   renderWithQuery(<BookScreen />);
-  expect(await screen.findByText('Time held for you')).toBeTruthy();
+  expect(await screen.findByText('Review and book')).toBeTruthy();
   expect(mockApi.fetchBookingHold).toHaveBeenCalledWith('org-1', 'hold-offer');
   expect(mockApi.createBookingHold).not.toHaveBeenCalled();
+});
+
+describe('paying ahead', () => {
+  const lesson = {
+    startAt: '2026-12-14T17:00:00Z',
+    endAt: '2026-12-14T18:00:00Z',
+    billingDate: '2026-12-14',
+    priceMinor: 4500,
+  };
+  const purchase = (option: string, lessonCount: number) => ({
+    option,
+    lessonCount,
+    lessonsMinor: 4500 * lessonCount,
+    availableCreditAppliedMinor: 0,
+    chargeTodayMinor: 4500 * lessonCount,
+    isDefault: option === 'rest_of_month',
+  });
+  const held = (selectedFirstPurchase: string, holdId = 'hold-1') => ({
+    holdId,
+    status: 'held',
+    expiresAt: '2026-12-14T12:00:00Z',
+    paymentOption: 'lesson_credit',
+    currency: 'USD',
+    quoteVersion: 'q'.repeat(64),
+    lessons: [lesson],
+    firstPurchaseOptions: [purchase('first_lesson', 1), purchase('rest_of_month', 3)],
+    selectedFirstPurchase,
+    payAfterEstimate: null,
+    payAfterTerms: null,
+    enrollmentId: null,
+    classroom: null,
+  });
+
+  async function holdTime() {
+    mockParams = {};
+    mockApi.fetchBookingOptions.mockResolvedValue({
+      currency: 'USD',
+      learners: [
+        { learnerProfileId: 'learner-1', displayName: 'Ana', gradeRequired: false },
+      ],
+      subjects: [
+        { subjectId: 'subject-1', name: 'Maths', paymentOption: 'lesson_credit' },
+      ],
+    });
+    mockApi.fetchBookableTutors.mockResolvedValue({ status: 'ready', tutors: [] });
+    mockApi.releaseBookingHold.mockResolvedValue({});
+    mockApi.searchBookingSlots.mockResolvedValue({
+      status: 'ready',
+      weekStart: '2026-12-14',
+      displayTimezone: 'UTC',
+      nextTutorCursor: null,
+      slots: [
+        {
+          tutor: { profileId: 'tutor-1', displayName: 'Sam' },
+          weekday: 'MO',
+          tutorLocalTime: '17:00',
+          tutorTimezone: 'UTC',
+          displayWeekday: 'MO',
+          displayLocalTime: '17:00',
+          recurrenceWeekday: 'MO',
+          recurrenceLocalTime: '17:00',
+          recurrenceTimezone: 'UTC',
+          displayTimeVaries: false,
+          durationMinutes: 60,
+          currency: 'USD',
+          paymentOption: 'lesson_credit',
+          firstLessonPriceMinor: 4500,
+          lessons: [lesson],
+          skippedForClosure: [],
+          quoteVersion: 'q'.repeat(64),
+        },
+      ],
+    });
+    mockApi.createBookingHold.mockResolvedValueOnce(held('rest_of_month'));
+    renderWithQuery(<BookScreen />);
+    fireEvent.press(await screen.findByText('Maths'));
+    fireEvent.press(await screen.findByLabelText(/^Mondays at 5:00 PM/));
+    await screen.findByText('Review and book');
+  }
+
+  it('holds the time again when the family pays for fewer lessons', async () => {
+    await holdTime();
+    expect(screen.getByRole('radio', { name: /^Rest of this month/ })).toBeChecked();
+    mockApi.createBookingHold.mockResolvedValueOnce(held('first_lesson', 'hold-2'));
+    fireEvent.press(screen.getByRole('radio', { name: /^First lesson/ }));
+    await waitFor(() =>
+      expect(mockApi.createBookingHold).toHaveBeenLastCalledWith(
+        'org-1',
+        expect.objectContaining({ firstPurchase: 'first_lesson' }),
+      ),
+    );
+    expect(mockApi.releaseBookingHold).toHaveBeenCalledWith('org-1', 'hold-1');
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: /^First lesson/ })).toBeChecked(),
+    );
+  });
+
+  it('lets the time go and looks for fresh ones on Change', async () => {
+    await holdTime();
+    mockApi.searchBookingSlots.mockClear();
+    fireEvent.press(screen.getByLabelText('Change the time'));
+    expect(await screen.findByLabelText(/^Mondays at 5:00 PM/)).toBeTruthy();
+    expect(mockApi.releaseBookingHold).toHaveBeenCalledWith('org-1', 'hold-1');
+    expect(mockApi.searchBookingSlots).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['settled', 'Confirming your payment…', false],
+    ['failed', "The payment didn't go through. Nothing was charged.", true],
+  ])('after a %s payment says so', async (state, message, canPayAgain) => {
+    await holdTime();
+    mockApi.startBookingCheckout.mockResolvedValue({
+      kind: 'in_page',
+      sessionId: 'cs_1',
+      clientSecret: 'secret',
+      publishableKey: 'pk_test',
+    });
+    mockApi.fetchCheckoutState.mockResolvedValue({
+      kind: 'booking',
+      state,
+      bookingOutcome: null,
+    });
+    mockApi.fetchBookingHold.mockResolvedValue(held('rest_of_month'));
+    fireEvent.press(screen.getByText('Continue to payment'));
+    expect(await screen.findByText(message)).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByText('Continue to payment') !== null).toBe(canPayAgain),
+    );
+  });
+
+  it('asks a family not to pay twice while it is not known whether they paid', async () => {
+    await holdTime();
+    mockApi.startBookingCheckout.mockResolvedValue({
+      kind: 'redirect',
+      url: 'https://stripe.test/pay',
+    });
+    mockApi.fetchBookingHold.mockResolvedValue(held('rest_of_month'));
+    fireEvent.press(screen.getByText('Continue to payment'));
+    expect(await screen.findByText('Checking for your payment')).toBeTruthy();
+  });
 });

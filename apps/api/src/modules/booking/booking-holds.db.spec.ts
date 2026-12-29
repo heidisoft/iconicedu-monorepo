@@ -1679,6 +1679,15 @@ describeDb('booking holds (database)', () => {
       familyId: ids.families[0],
       savedCard: null,
       autopay: false,
+      // Credit pays for this class, so auto-reload is offered with amounts for it.
+      autoReload:
+        hold.paymentOption === 'lesson_credit'
+          ? {
+              thresholdMinor: expect.any(Number),
+              reloadMinor: expect.any(Number),
+              weeklyCapMinor: expect.any(Number),
+            }
+          : null,
     });
     const account = await prisma.familyBillingAccount.upsert({
       where: {

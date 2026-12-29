@@ -10,7 +10,7 @@ export function FamilyBillingSkeleton() {
       label="Loading billing…"
       className="mx-auto w-full max-w-[80rem] gap-4"
     >
-      <div className={`${BILLING_SECTION} flex items-center gap-4`}>
+      <div className={`${BILLING_SECTION} flex items-center gap-4 py-4 sm:py-4`}>
         <Skeleton className="size-10 shrink-0 rounded-full" />
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <Skeleton className="h-7 w-64 max-w-full rounded-lg" />
@@ -23,7 +23,12 @@ export function FamilyBillingSkeleton() {
             <Skeleton className="h-4 w-28 rounded-md" />
             <Skeleton className="h-9 w-32 rounded-lg" />
             <Skeleton className="h-4 w-full rounded-md" />
-            <Skeleton className="h-8 w-28 rounded-full" />
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, tile) => (
+                <Skeleton key={tile} className="h-20 w-full rounded-2xl" />
+              ))}
+            </div>
+            <Skeleton className="h-24 w-full rounded-2xl" />
           </div>
           <div className={`${BILLING_SECTION} flex flex-col gap-3`}>
             <Skeleton className="h-5 w-20 rounded-md" />

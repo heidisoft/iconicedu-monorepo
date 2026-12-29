@@ -22,14 +22,17 @@ type Phase =
   | { kind: 'slow' }
   | { kind: 'ended'; state: CheckoutStateVM['state'] };
 
-export type CheckoutDialogProps = {
-  /** The session to open; null keeps the dialog closed. */
-  checkout: InPageCheckout | null;
+export type CheckoutStepsProps = {
+  /** The session to pay or save a card with. */
+  checkout: InPageCheckout;
   /** Saving a card charges nothing, and the form says so. */
   purpose: 'payment' | 'card';
-  title: string;
   submitLabel: string;
   readState: (sessionId: string) => Promise<CheckoutStateVM>;
+  /** Stripe took the form: from here it may be paid, whatever the page does next. */
+  onConfirming?: () => void;
+  /** It failed or expired after all, so nothing was paid. */
+  onEnded?: () => void;
   /** The API settled it: refresh what the payment changed. */
   onSettled: (state: CheckoutStateVM) => void;
   /** Closed before it settled; whatever was paid still settles by webhook. */
@@ -44,33 +47,62 @@ export type CheckoutDialogProps = {
   ) => Promise<Stripe | null>;
 };
 
+export type CheckoutDialogProps = Omit<CheckoutStepsProps, 'checkout'> & {
+  /** The session to open; null keeps the dialog closed. */
+  checkout: InPageCheckout | null;
+  title: string;
+};
+
+/** What the family is told above the form. */
+export const checkoutDescription = (purpose: CheckoutStepsProps['purpose']) =>
+  purpose === 'card'
+    ? "You won't be charged today. This only saves your card."
+    : 'Your payment details go straight to Stripe.';
+
+/** The payment form in a dialog. Where the page has room, use `InlineCheckout`. */
+export function CheckoutDialog({ checkout, title, ...steps }: CheckoutDialogProps) {
+  return (
+    <ResponsiveDialog
+      open={Boolean(checkout)}
+      onOpenChange={(open) => {
+        if (!open) steps.onClose();
+      }}
+      title={title}
+      description={checkoutDescription(steps.purpose)}
+    >
+      {checkout ? (
+        <CheckoutSteps key={checkout.sessionId} checkout={checkout} {...steps} />
+      ) : null}
+    </ResponsiveDialog>
+  );
+}
+
 /**
  * The payment form on IconicEdu's own page (ADR-030): a Checkout Session in
- * `elements` mode on the academy's account. After the form confirms, the
- * dialog waits for the API to settle the payment from Stripe's webhook, as
- * the hosted page's return does, and only then reports success.
+ * `elements` mode on the academy's account. After the form confirms, it waits
+ * for the API to settle the payment from Stripe's webhook, as the hosted page's
+ * return does, and only then reports success. Give it the session as its `key`.
  */
-export function CheckoutDialog({
+export function CheckoutSteps({
   checkout,
   purpose,
-  title,
   submitLabel,
   readState,
+  onConfirming,
+  onEnded,
   onSettled,
   onClose,
   onUseHostedPage,
   pollMs = 2000,
   settleTimeoutMs = 60_000,
   loadStripe = loadStripeJs,
-}: CheckoutDialogProps) {
+}: CheckoutStepsProps) {
   const [phase, setPhase] = React.useState<Phase>({ kind: 'form' });
-  const sessionId = checkout?.sessionId ?? null;
-
-  React.useEffect(() => setPhase({ kind: 'form' }), [sessionId]);
+  const { sessionId } = checkout;
 
   // Waits for the API, never the form's word alone.
   React.useEffect(() => {
-    if (!sessionId || (phase.kind !== 'confirming' && phase.kind !== 'slow')) return;
+    if (phase.kind !== 'confirming' && phase.kind !== 'slow') return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const startedAt = Date.now();
@@ -79,8 +111,10 @@ export function CheckoutDialog({
         const next = await readState(sessionId);
         if (cancelled) return;
         if (next.state === 'settled') return onSettled(next);
-        if (next.state !== 'pending')
+        if (next.state !== 'pending') {
+          onEnded?.();
           return setPhase({ kind: 'ended', state: next.state });
+        }
       } catch {
         // A failed read is retried; the webhook settles the payment either way.
       }
@@ -97,64 +131,60 @@ export function CheckoutDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, phase.kind === 'confirming' || phase.kind === 'slow']);
 
-  return (
-    <ResponsiveDialog
-      open={Boolean(checkout)}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title={title}
-      description={
-        purpose === 'card'
-          ? "You won't be charged today. This only saves your card."
-          : 'Pay securely. Your card details go straight to Stripe.'
-      }
-    >
-      {phase.kind === 'form' && checkout ? (
-        <CheckoutPanel
-          checkout={checkout}
-          submitLabel={submitLabel}
-          onConfirmed={() => setPhase({ kind: 'confirming' })}
-          onUseHostedPage={onUseHostedPage}
-          loadStripe={loadStripe}
-        />
-      ) : null}
-      {phase.kind === 'confirming' ? (
-        <p className="flex items-center gap-2 py-6 text-sm" role="status">
-          <Loader2 className="size-4 animate-spin" aria-hidden />
-          Confirming…
+  if (phase.kind === 'form')
+    return (
+      <CheckoutPanel
+        checkout={checkout}
+        submitLabel={submitLabel}
+        onConfirmed={() => {
+          onConfirming?.();
+          setPhase({ kind: 'confirming' });
+        }}
+        onUseHostedPage={onUseHostedPage}
+        hostedLabel={
+          purpose === 'card'
+            ? "Use Stripe's page instead"
+            : "Pay on Stripe's page instead"
+        }
+        loadStripe={loadStripe}
+      />
+    );
+  if (phase.kind === 'confirming')
+    return (
+      <p className="flex items-center gap-2 py-6 text-sm" role="status">
+        <Loader2 className="size-4 animate-spin" aria-hidden />
+        Confirming…
+      </p>
+    );
+  if (phase.kind === 'slow')
+    return (
+      <div className="flex flex-col gap-3 py-4 text-sm" role="status">
+        <p>
+          {purpose === 'card'
+            ? 'Your card is being confirmed. It will show here once it is.'
+            : 'Your payment is being confirmed. It will show here once it is.'}{' '}
+          You can close this.
         </p>
-      ) : null}
-      {phase.kind === 'slow' ? (
-        <div className="flex flex-col gap-3 py-4 text-sm" role="status">
-          <p>
-            {purpose === 'card'
-              ? 'Your card is being confirmed. It will show here once it is.'
-              : 'Your payment is being confirmed. It will show here once it is.'}{' '}
-            You can close this.
-          </p>
-          <Button variant="outline" className="self-end" onClick={onClose}>
-            Close
-          </Button>
-        </div>
-      ) : null}
-      {phase.kind === 'ended' ? (
-        <div className="flex flex-col gap-3 py-4 text-sm" role="alert">
-          <p>
-            {phase.state === 'failed'
-              ? "The payment didn't go through. Nothing was charged."
-              : 'This payment page has closed. Start again to pay.'}
-          </p>
-          <Button variant="outline" className="self-end" onClick={onClose}>
-            Close
-          </Button>
-        </div>
-      ) : null}
-    </ResponsiveDialog>
+        <Button variant="outline" className="self-end" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+    );
+  return (
+    <div className="flex flex-col gap-3 py-4 text-sm" role="alert">
+      <p>
+        {phase.state === 'failed'
+          ? "The payment didn't go through. Nothing was charged."
+          : 'This payment page has closed. Start again to pay.'}
+      </p>
+      <Button variant="outline" className="self-end" onClick={onClose}>
+        Close
+      </Button>
+    </div>
   );
 }
 
-type LoadStripe = NonNullable<CheckoutDialogProps['loadStripe']>;
+type LoadStripe = NonNullable<CheckoutStepsProps['loadStripe']>;
 
 /**
  * Stripe's form for one session, on the academy's own account with its own
@@ -167,6 +197,7 @@ export function CheckoutPanel({
   submitLabel,
   onConfirmed,
   onUseHostedPage,
+  hostedLabel,
   loadStripe = loadStripeJs,
 }: {
   checkout: InPageCheckout;
@@ -174,6 +205,7 @@ export function CheckoutPanel({
   onConfirmed: () => void;
   /** Absent where Stripe's page can't be offered; the form then says to go back. */
   onUseHostedPage?: () => void;
+  hostedLabel?: string;
   loadStripe?: LoadStripe;
 }) {
   const [unavailable, setUnavailable] = React.useState(false);
@@ -207,6 +239,7 @@ export function CheckoutPanel({
       <Fallback
         message="The payment form couldn't load here."
         onUseHostedPage={onUseHostedPage}
+        hostedLabel={hostedLabel}
       />
     );
   return (
@@ -215,6 +248,7 @@ export function CheckoutPanel({
         submitLabel={submitLabel}
         onConfirmed={onConfirmed}
         onUseHostedPage={onUseHostedPage}
+        hostedLabel={hostedLabel}
       />
     </CheckoutElementsProvider>
   );
@@ -224,10 +258,12 @@ function InPageForm({
   submitLabel,
   onConfirmed,
   onUseHostedPage,
+  hostedLabel = "Pay on Stripe's page instead",
 }: {
   submitLabel: string;
   onConfirmed: () => void;
   onUseHostedPage?: () => void;
+  hostedLabel?: string;
 }) {
   const result = useCheckoutElements();
   const [email, setEmail] = React.useState('');
@@ -242,7 +278,13 @@ function InPageForm({
       </p>
     );
   if (result.type === 'error')
-    return <Fallback message={result.error.message} onUseHostedPage={onUseHostedPage} />;
+    return (
+      <Fallback
+        message={result.error.message}
+        onUseHostedPage={onUseHostedPage}
+        hostedLabel={hostedLabel}
+      />
+    );
 
   const { checkout } = result;
   // Stripe needs an email for the receipt when the session doesn't have one.
@@ -290,7 +332,7 @@ function InPageForm({
       <div className="flex flex-col-reverse items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
         {onUseHostedPage ? (
           <Button type="button" variant="link" className="px-0" onClick={onUseHostedPage}>
-            Pay on Stripe&apos;s page instead
+            {hostedLabel}
           </Button>
         ) : (
           <span />
@@ -310,16 +352,18 @@ function InPageForm({
 function Fallback({
   message,
   onUseHostedPage,
+  hostedLabel = "Pay on Stripe's page instead",
 }: {
   message: string;
   onUseHostedPage?: () => void;
+  hostedLabel?: string;
 }) {
   return (
     <div className="flex flex-col gap-3 py-4 text-sm" role="alert">
       <p>{message}</p>
       {onUseHostedPage ? (
         <Button className="self-end" onClick={onUseHostedPage}>
-          Pay on Stripe&apos;s page instead
+          {hostedLabel}
         </Button>
       ) : (
         <p className="text-muted-foreground">

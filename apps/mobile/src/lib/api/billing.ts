@@ -6,6 +6,7 @@ import type {
   BookableTutorsVM,
   BookingHoldVM,
   BookingOptionsVM,
+  CheckoutCardPayload,
   CheckoutStartVM,
   CheckoutStateVM,
   CheckoutUi,
@@ -233,14 +234,16 @@ export const quoteFamilyPayAll = (orgId: string, familyId: string, currency: str
 export const startFamilyPayAll = (
   orgId: string,
   familyId: string,
-  input: { currency: string; quoteVersion: string; returnPath: string; ui?: CheckoutUi },
+  input: {
+    currency: string;
+    quoteVersion: string;
+    returnPath: string;
+    ui?: CheckoutUi;
+  } & CheckoutCardPayload,
 ) =>
   apiPost<CheckoutStartVM>(`${family(orgId, familyId)}/payments`, {
-    currency: input.currency,
+    ...input,
     payAll: true,
-    quoteVersion: input.quoteVersion,
-    returnPath: input.returnPath,
-    ...(input.ui ? { ui: input.ui } : {}),
   });
 
 /** Quote chosen items, for a notice's or a classroom's items (TASK-022, TASK-025). */
@@ -282,23 +285,23 @@ export const setFamilyAutopay = (
   input: { currency: string; enabled: boolean; consentText?: string },
 ) => apiPut<FamilyBillingSummaryVM>(`${family(orgId, familyId)}/autopay`, input);
 
-/** Saves a card; nothing is charged. Consent also turns autopay on. */
+/** Saves a card; nothing is charged. What was accepted with it is then on. */
 export const startFamilyCardSetup = (
   orgId: string,
   familyId: string,
   input: {
     currency: string;
     returnPath: string;
-    autopayConsentText?: string;
     ui?: CheckoutUi;
-  },
+  } & CheckoutCardPayload,
 ) => apiPost<CheckoutStartVM>(`${family(orgId, familyId)}/card`, input);
 
 /** Auto-reload amounts and consent; returns the updated billing summary. */
 export const setFamilyAutoReload = (
   orgId: string,
   familyId: string,
-  input: SetAutoReloadPayload,
+  /** `atCheckout`: accepted while booking, so the first reload waits. */
+  input: SetAutoReloadPayload & { atCheckout?: boolean },
 ) => apiPut<FamilyBillingSummaryVM>(`${family(orgId, familyId)}/auto-reload`, input);
 
 export const fetchBookingOptions = (orgId: string, signal?: AbortSignal) =>
@@ -381,9 +384,8 @@ export const startBookingCheckout = (
   input: {
     quoteVersion: string;
     returnPath: string;
-    autopayConsentText?: string;
     ui?: CheckoutUi;
-  },
+  } & CheckoutCardPayload,
 ) =>
   apiPost<CheckoutStartVM>(
     `${booking(orgId)}/holds/${encodeURIComponent(holdId)}/checkout`,

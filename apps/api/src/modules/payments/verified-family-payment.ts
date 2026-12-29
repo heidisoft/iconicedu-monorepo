@@ -1,4 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { checkoutAutoReloadStart } from '@iconicedu/api/modules/billing/family-credit-plan';
+import type { PendingAutoReload } from '@iconicedu/api/modules/billing/checkout-card';
 import { notifyPaymentFailed } from '@iconicedu/api/modules/billing/billing-notice-event';
 import type {
   FamilyPaymentEvent,
@@ -59,9 +61,10 @@ export async function recordFamilyPaymentResult(
 }
 
 /**
- * Activates a saved card once its session completes, with any autopay consent
- * given alongside it. The previous card stops being used, and its consent ends
- * with it, as when a card is removed.
+ * Activates a saved card once its session completes, with any autopay or
+ * auto-reload accepted alongside it. The previous card stops being used. Its autopay
+ * consent ends with it when the family replaced the card, but carries over to a card
+ * saved while paying: autopay was already on, so checkout didn't ask about it.
  */
 export async function recordSavedPaymentMethod(
   prisma: Pick<PrismaClient, '$transaction'>,
@@ -75,11 +78,14 @@ export async function recordSavedPaymentMethod(
         orgId: string;
         billingAccountId: string;
         status: string;
+        currency: string;
         consentedBy: string | null;
+        autoReload: PendingAutoReload | null;
       }>
     >`
-      select org_id as "orgId", billing_account_id as "billingAccountId", status,
-             autopay_consented_by_account_id as "consentedBy"
+      select org_id as "orgId", billing_account_id as "billingAccountId", status, currency,
+             autopay_consented_by_account_id as "consentedBy",
+             pending_auto_reload as "autoReload"
         from public.family_payment_methods
        where id = ${event.methodId}::uuid and stripe_account_id = ${accountId}
          and stripe_setup_session_id = ${event.setupSessionId}
@@ -87,6 +93,18 @@ export async function recordSavedPaymentMethod(
     `;
     if (!method) throw new Error('Saved card does not match a setup request');
     if (method.status !== 'pending') return;
+    const [previous] = await tx.$queryRaw<
+      Array<{ by: string | null; at: Date | null; text: string | null }>
+    >`
+      select autopay_consented_by_account_id as by, autopay_consented_at as at,
+             autopay_consent_text as text
+        from public.family_payment_methods
+       where org_id = ${method.orgId}::uuid and billing_account_id = ${method.billingAccountId}::uuid
+         and status = 'active' and id <> ${event.methodId}::uuid
+       for update
+    `;
+    const kept =
+      'paymentIntentId' in event && !method.consentedBy && previous?.at ? previous : null;
     await tx.$executeRaw`
       update public.family_payment_methods
          set status = 'removed', autopay_consented_at = null,
@@ -99,7 +117,10 @@ export async function recordSavedPaymentMethod(
          set status = 'active', stripe_payment_method_id = ${card.paymentMethodId},
              card_brand = ${card.brand}, card_last4 = ${card.last4},
              card_exp_month = ${card.expMonth}, card_exp_year = ${card.expYear},
-             card_country = ${card.country}
+             card_country = ${card.country}, pending_auto_reload = null,
+             autopay_consented_by_account_id = coalesce(autopay_consented_by_account_id, ${kept?.by ?? null}::uuid),
+             autopay_consented_at = coalesce(autopay_consented_at, ${kept?.at ?? null}::timestamptz),
+             autopay_consent_text = coalesce(autopay_consent_text, ${kept?.text ?? null}::text)
        where id = ${event.methodId}::uuid
     `;
     // Consent given with the card takes effect now that the card can be charged.
@@ -115,5 +136,47 @@ export async function recordSavedPaymentMethod(
         beforeValues: { autopay: false },
         afterValues: { autopay: true },
       });
+    if (method.autoReload) await startAutoReload(tx, method, method.autoReload);
+  });
+}
+
+/** Turns on the auto-reload accepted at checkout, unless it was turned on meanwhile. */
+async function startAutoReload(
+  tx: Prisma.TransactionClient,
+  account: { orgId: string; billingAccountId: string; currency: string },
+  accepted: PendingAutoReload,
+) {
+  const where = { billingAccountId: account.billingAccountId };
+  const existing = await tx.familyAutoReloadSetting.findUnique({ where });
+  if (existing?.enabled) return;
+  const now = new Date();
+  const { thresholdMinor, reloadMinor, weeklyCapMinor } = accepted;
+  const amounts = { thresholdMinor, reloadMinor, weeklyCapMinor };
+  const values = {
+    enabled: true,
+    thresholdMinor: BigInt(thresholdMinor),
+    reloadMinor: BigInt(reloadMinor),
+    weeklyCapMinor: BigInt(weeklyCapMinor),
+    consentedByAccountId: accepted.consentedByAccountId,
+    consentedAt: new Date(accepted.consentedAt),
+    consentText: accepted.consentText,
+    firstChargeAfter: checkoutAutoReloadStart(now),
+    updatedAt: now,
+  };
+  await tx.familyAutoReloadSetting.upsert({
+    where,
+    create: { ...where, orgId: account.orgId, currency: account.currency, ...values },
+    update: values,
+  });
+  await recordBillingAudit(tx, {
+    orgId: account.orgId,
+    actorKind: 'guardian',
+    actorId: accepted.consentedByAccountId,
+    action: 'auto_reload_enabled',
+    targetId: account.billingAccountId,
+    reason: 'Guardian turned on auto-reload at checkout',
+    requestSource: 'stripe-webhook',
+    beforeValues: { enabled: false },
+    afterValues: { enabled: true, ...amounts },
   });
 }

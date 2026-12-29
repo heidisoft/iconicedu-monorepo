@@ -321,7 +321,7 @@ it('turns on Adaptive Pricing only when the organization offers it', async () =>
   expect(family!.adaptive_pricing).toEqual({ enabled: true });
 });
 
-it('saves the card for later charges only when the family accepted autopay', async () => {
+it('saves the card for later charges only when the family chose to keep it', async () => {
   mockCreate.mockResolvedValue({
     id: 'cs_fixture',
     url: 'https://checkout.example.invalid',
@@ -407,4 +407,40 @@ it('reads a saved card from a paid booking session, never from an unpaid one', (
     paymentIntentId: 'pi_fixture',
   });
   expect(savedPaymentMethodEvent(callback('unpaid'))).toBeUndefined();
+});
+
+it('saves the card a bill or credit is paid with only when the family chose to', async () => {
+  mockCreate.mockResolvedValue({
+    id: 'cs_fixture',
+    url: 'https://checkout.example.invalid',
+  });
+  const payment = {
+    paymentId: '00000000-0000-4000-8000-000000000001',
+    accountId: 'acct_fixture',
+    customerId: 'cus_fixture',
+    amountMinor: 4500,
+    currency: 'USD',
+    description: 'Lesson credit',
+    successUrl: 'https://academy.example.invalid/success',
+    cancelUrl: 'https://academy.example.invalid/cancel',
+    adaptivePricing: true,
+  };
+  await gateway.createFamilyCheckoutSession(payment);
+  await gateway.createFamilyCheckoutSession({ ...payment, saveCardMethodId: 'method-a' });
+  const [plain, saving] = mockCreate.mock.calls;
+  expect(JSON.stringify(plain)).not.toContain('setup_future_usage');
+  expect(plain![0]).toMatchObject({ allowed_payment_method_types: ['card', 'link'] });
+  expect(saving![0]).toMatchObject({
+    customer: 'cus_fixture',
+    allowed_payment_method_types: ['card'],
+    payment_intent_data: {
+      setup_future_usage: 'off_session',
+      metadata: { family_payment_id: payment.paymentId, origin: 'checkout' },
+    },
+    adaptive_pricing: { enabled: false },
+    metadata: {
+      family_payment_id: payment.paymentId,
+      family_payment_method_id: 'method-a',
+    },
+  });
 });

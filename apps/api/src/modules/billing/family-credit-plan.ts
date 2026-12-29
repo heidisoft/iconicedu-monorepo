@@ -1,4 +1,7 @@
-import type { AutoReloadHoldReason } from '@iconicedu/shared-types';
+import {
+  CHECKOUT_AUTO_RELOAD_WAIT_DAYS,
+  type AutoReloadHoldReason,
+} from '@iconicedu/shared-types';
 
 /**
  * Family credit (add credit any time, auto-reload with a weekly cap): the pure
@@ -10,6 +13,9 @@ import type { AutoReloadHoldReason } from '@iconicedu/shared-types';
  *   processing;
  * - it pauses after AUTO_RELOAD_MAX_FAILURES failed charges until the family
  *   saves a new card, turns it on again, or a reload succeeds;
+ * - accepted at checkout, it waits CHECKOUT_AUTO_RELOAD_WAIT_DAYS before its first
+ *   charge: a new booking sets its credit aside at once, so it would otherwise
+ *   charge again minutes after the family paid;
  * - one charge is in flight at a time, and at most `maxReloadsPerDay` attempts
  *   run in any 24 hours, failed ones included.
  */
@@ -17,6 +23,11 @@ import type { AutoReloadHoldReason } from '@iconicedu/shared-types';
 export const AUTO_RELOAD_MAX_FAILURES = 3;
 export const AUTO_RELOAD_WINDOW_MS = 7 * 24 * 60 * 60_000;
 export const AUTO_RELOAD_DAY_MS = 24 * 60 * 60_000;
+
+/** When auto-reload accepted while paying or booking may first charge. */
+export function checkoutAutoReloadStart(now: Date) {
+  return new Date(now.getTime() + CHECKOUT_AUTO_RELOAD_WAIT_DAYS * 24 * 60 * 60_000);
+}
 
 export interface CreditBounds {
   topUpMinMinor: number;
@@ -99,6 +110,8 @@ export interface AutoReloadState {
   weeklyCapMinor: number;
   bounds: CreditBounds;
   hasCard: boolean;
+  /** Accepted at checkout, and its first charge may not run yet. */
+  waitingToStart?: boolean;
   /** Auto-reload charges in the last 7 days that are open or paid. */
   spentLast7dMinor: number;
   /** Auto-reload attempts in the last 24 hours, failed ones included. */
@@ -124,6 +137,7 @@ export function planAutoReload(state: AutoReloadState): AutoReloadDecision {
     state.reloadMinor < state.bounds.topUpMinMinor
   )
     return { action: 'hold', reason: 'outside_limits' };
+  if (state.waitingToStart) return { action: 'wait' };
   if (state.availableMinor >= state.thresholdMinor) return { action: 'wait' };
   if (state.inFlight) return { action: 'wait' };
   const cap = Math.min(state.weeklyCapMinor, state.bounds.weeklyCapMaxMinor);

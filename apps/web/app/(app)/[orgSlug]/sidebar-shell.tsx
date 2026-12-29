@@ -45,8 +45,7 @@ import { addPersonaAction } from '@iconicedu/web/app/actions/add-persona';
 import { switchActivePersonaAction } from '@iconicedu/web/app/actions/switch-active-persona';
 import { switchFamilyViewAction } from '@iconicedu/web/app/actions/switch-family-view';
 import { determineOnboardingStep } from '@iconicedu/web/lib/onboarding/determineOnboardingStep';
-import { BookingDialog } from '@iconicedu/web/components/booking/booking-dialog';
-import { openBookingDialog } from '@iconicedu/web/lib/booking/booking-dialog-url';
+import { bookingPath } from '@iconicedu/web/lib/booking/booking-url';
 import { takeTutorLinkCode } from '@iconicedu/web/lib/booking/tutor-link-cookie';
 import { onboardingCompletionNext } from '@iconicedu/web/lib/onboarding/completion-destination';
 import {
@@ -390,11 +389,17 @@ export function SidebarShell({
         sidebarData.user.profile.kind,
         bookingEnabledForGuardian,
       ) === 'booking';
-    // Sign-up continues in the same place: the booking dialog replaces this one.
+    // Sign-up continues straight into booking the first class.
     // A tutor's invitation link (ADR-032) carries its code through sign-up.
     const tutorCode = takeTutorLinkCode();
-    if (toBooking) openBookingDialog({ fromSignup: true, tutorCode });
-    else router.push(dashboardBasePath);
+    router.push(
+      toBooking
+        ? bookingPath(dashboardBasePath.replace(/^\/|\/$/g, ''), {
+            fromSignup: true,
+            tutorCode,
+          })
+        : dashboardBasePath,
+    );
     // The page underneath was loaded before there was a name or a child.
     router.refresh();
     return toBooking;
@@ -2514,15 +2519,6 @@ export function SidebarShell({
     [sidebarOrgId],
   );
 
-  // Children are listed in the order the family added them.
-  const firstChild =
-    sidebarData.user.profile.kind === 'guardian'
-      ? sidebarData.user.profile.children?.items?.[0]
-      : undefined;
-  const firstLearner = firstChild
-    ? { id: firstChild.ids.id, firstName: firstChild.profile.firstName ?? null }
-    : null;
-
   const workspace = useWorkspaceNavigation({
     menu: adminMenu,
     sections: adminSections ?? null,
@@ -2587,12 +2583,6 @@ export function SidebarShell({
             />
           ) : null
         }
-      />
-      <BookingDialog
-        orgId={sidebarOrgId}
-        orgSlug={dashboardBasePath.replace(/^\/|\/$/g, '')}
-        enabled={bookingEnabledForGuardian && !computedOnboardingStep}
-        learner={firstLearner}
       />
       <SidebarInset>
         <LiveSessionJoinProvider

@@ -2,6 +2,7 @@ import type {
   BookableTutorsVM,
   BookingHoldVM,
   BookingOptionsVM,
+  CheckoutCardPayload,
   CheckoutStartVM,
   CheckoutStateVM,
   CheckoutUi,
@@ -95,23 +96,21 @@ export function bookingApi(api: ApiClient, orgId: string) {
       input: {
         quoteVersion: string;
         returnPath: string;
-        autopayConsentText?: string;
         ui?: CheckoutUi;
-      },
+      } & CheckoutCardPayload,
     ) =>
       api.post<CheckoutStartVM>(
         `${base(orgId)}/holds/${encodeURIComponent(holdId)}/checkout`,
         input,
       ),
-    /** Saves a card, on our own page or Stripe's; nothing is charged. Consent also turns autopay on. */
+    /** Saves a card, on our own page or Stripe's; nothing is charged. What was accepted with it is then on. */
     addCard: (
       familyId: string,
       input: {
         currency: string;
         returnPath: string;
-        autopayConsentText?: string;
         ui?: CheckoutUi;
-      },
+      } & CheckoutCardPayload,
     ) =>
       api.post<CheckoutStartVM>(
         `/billing/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/billing/card`,
@@ -122,6 +121,15 @@ export function bookingApi(api: ApiClient, orgId: string) {
       api.put<unknown>(
         `/billing/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/billing/autopay`,
         { ...input, enabled: true },
+      ),
+    /** The same for auto-reload; the first reload waits, as when accepted at checkout. */
+    turnOnAutoReload: (
+      familyId: string,
+      input: { currency: string } & NonNullable<CheckoutCardPayload['autoReload']>,
+    ) =>
+      api.put<unknown>(
+        `/billing/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/billing/auto-reload`,
+        { ...input, enabled: true, atCheckout: true },
       ),
   };
 }
@@ -185,9 +193,4 @@ export function addWeeks(weekStart: string, weeks: number) {
   return day.toISOString().slice(0, 10);
 }
 
-export const FIRST_PURCHASE_LABELS: Record<FirstCreditPurchaseOption, string> = {
-  first_lesson: 'First lesson',
-  rest_of_month: 'Rest of this month',
-  this_and_next_month: 'This month and next',
-  lesson_count: 'A set number of lessons',
-};
+export { FIRST_PURCHASE_LABELS } from '@iconicedu/shared-types';

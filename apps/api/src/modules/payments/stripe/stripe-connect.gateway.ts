@@ -150,8 +150,8 @@ export interface BookingCheckoutSessionInput {
   /** Let Stripe show and charge the family's local currency (Adaptive Pricing). */
   adaptivePricing?: boolean;
   /**
-   * The pending card row this payment also saves for autopay. Set only with the
-   * guardian's consent; the paid session then reports the card as saved.
+   * The pending card row this payment also saves. Set only when the guardian
+   * chose to; the paid session then reports the card as saved.
    */
   saveCardMethodId?: string;
   /** The expired session this one replaces, so Stripe does not replay it. */
@@ -368,6 +368,8 @@ export interface FamilyCheckoutInput {
   lines?: Array<{ name: string; amountMinor: number }>;
   /** Let Stripe show and charge the family's local currency (Adaptive Pricing). */
   adaptivePricing?: boolean;
+  /** The pending card row this payment also saves, when the guardian chose to. */
+  saveCardMethodId?: string;
 }
 
 /** Checkout line items for a family payment: the itemized lines when they add up, else one. */
@@ -1233,20 +1235,42 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
     const session = await stripe.checkout.sessions.create(
       {
         mode: 'payment',
-        allowed_payment_method_types: ['card', 'link'],
+        // As in booking: a payment that saves the card takes cards only.
+        allowed_payment_method_types: input.saveCardMethodId
+          ? ['card']
+          : ['card', 'link'],
         ...(input.customerId
           ? { customer: input.customerId }
           : { customer_creation: 'always' as const }),
         payment_intent_data: {
           metadata: { family_payment_id: input.paymentId, origin: 'checkout' },
+          ...(input.saveCardMethodId
+            ? { setup_future_usage: 'off_session' as const }
+            : {}),
         },
         ...checkoutUiParams(input.ui, input),
         client_reference_id: input.paymentId,
-        metadata: { family_payment_id: input.paymentId },
+        metadata: {
+          family_payment_id: input.paymentId,
+          ...(input.saveCardMethodId
+            ? { family_payment_method_id: input.saveCardMethodId }
+            : {}),
+        },
         line_items: familyCheckoutLines(input),
-        ...(input.adaptivePricing ? { adaptive_pricing: { enabled: true } } : {}),
+        ...(input.saveCardMethodId
+          ? { adaptive_pricing: { enabled: false } }
+          : input.adaptivePricing
+            ? { adaptive_pricing: { enabled: true } }
+            : {}),
       },
-      { idempotencyKey: uiKey(`family-payment:${input.paymentId}`, input.ui) },
+      {
+        idempotencyKey: uiKey(
+          ['family-payment', input.paymentId, input.saveCardMethodId]
+            .filter(Boolean)
+            .join(':'),
+          input.ui,
+        ),
+      },
     );
     return checkoutSessionHandle(session, input.ui);
   }

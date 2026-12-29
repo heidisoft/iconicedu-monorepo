@@ -7,7 +7,7 @@ export default function Loading() {
     <div className="flex flex-1 flex-col">
       <DashboardHeader title="Book a class" />
       <main className="flex flex-1 flex-col gap-6 p-4 lg:p-6">
-        <BookingSkeleton />
+        <BookingSkeleton page />
       </main>
     </div>
   );

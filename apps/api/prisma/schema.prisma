@@ -1545,6 +1545,8 @@ model FamilyPaymentMethod {
   autopayConsentedByAccountId String?   @map("autopay_consented_by_account_id") @db.Uuid
   autopayConsentedAt          DateTime? @map("autopay_consented_at") @db.Timestamptz(6)
   autopayConsentText          String?   @map("autopay_consent_text")
+  /// Auto-reload accepted at checkout, waiting for this card to be saved.
+  pendingAutoReload           Json?     @map("pending_auto_reload")
   createdAt                   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
@@ -1563,6 +1565,8 @@ model FamilyAutoReloadSetting {
   consentedByAccountId String?   @map("consented_by_account_id") @db.Uuid
   consentedAt          DateTime? @map("consented_at") @db.Timestamptz(6)
   consentText          String?   @map("consent_text")
+  /// No automatic reload before this time; null when it may charge at once.
+  firstChargeAfter     DateTime? @map("first_charge_after") @db.Timestamptz(6)
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 

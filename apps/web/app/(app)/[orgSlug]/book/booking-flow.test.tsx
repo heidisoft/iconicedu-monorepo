@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AUTOPAY_CONSENT_TEXT } from '@iconicedu/shared-types';
+import { AUTOPAY_CONSENT_TEXT, autoReloadConsentText } from '@iconicedu/shared-types';
 import type { BookingHoldVM, WeeklySlotVM } from '@iconicedu/shared-types';
 
 import { BookingFlow } from '@iconicedu/web/app/(app)/[orgSlug]/book/booking-flow';
@@ -27,6 +27,21 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
   createSupabaseBrowserClient: () => ({}),
+}));
+
+// Stripe's form is an iframe; here it is ready to pay and always accepts.
+vi.mock('@stripe/stripe-js', () => ({ loadStripe: () => Promise.resolve({}) }));
+vi.mock('@stripe/react-stripe-js/checkout', () => ({
+  CheckoutElementsProvider: ({ children }: { children: React.ReactNode }) => children,
+  PaymentElement: () => <div>Card details</div>,
+  useCheckoutElements: () => ({
+    type: 'success',
+    checkout: {
+      email: 'parent@example.invalid',
+      canConfirm: true,
+      confirm: () => Promise.resolve({ type: 'success' }),
+    },
+  }),
 }));
 
 type Api = ReturnType<typeof bookingApi>;
@@ -161,6 +176,7 @@ function fakeApi(overrides: Partial<Api> = {}): Api {
       .fn()
       .mockResolvedValue({ kind: 'redirect', url: 'https://checkout.stripe.test/card' }),
     turnOnAutopay: vi.fn().mockResolvedValue({}),
+    turnOnAutoReload: vi.fn().mockResolvedValue({}),
     startCheckout: vi
       .fn()
       .mockResolvedValue({ kind: 'redirect', url: 'https://checkout.stripe.test/hold' }),
@@ -328,9 +344,7 @@ describe('BookingFlow', () => {
     });
     await chooseTime(api);
     await userEvent.click(await screen.findByRole('checkbox'));
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Confirm booking · nothing to pay today' }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm booking' }));
     expect(await screen.findByText('Booking confirmed')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Book another class' }));
     expect(screen.queryByText('Booking confirmed')).toBeNull();
@@ -464,7 +478,9 @@ describe('BookingFlow', () => {
     expect(availableTime).not.toHaveTextContent('weekly openings');
     expect(availableTime).not.toHaveTextContent('Sam');
     expect(availableTime).not.toHaveTextContent('Ana');
-    expect(screen.getByText('Live availability')).toBeTruthy();
+    expect(
+      screen.getByText('$45.00 a lesson · 60 minutes · pay ahead with lesson credit'),
+    ).toBeTruthy();
     await waitFor(() =>
       expect(document.activeElement).toBe(
         document.getElementById('available-weekly-times'),
@@ -683,7 +699,7 @@ describe('BookingFlow', () => {
     );
   });
 
-  it('starts on the first of several students, with the step open to confirm (ADR-040 §9)', async () => {
+  it('asks which of several students the class is for, with none selected', async () => {
     const api = fakeApi({
       options: vi.fn().mockResolvedValue({
         learners: [
@@ -698,9 +714,10 @@ describe('BookingFlow', () => {
       }),
     });
     render(<BookingFlow orgId="org-1" orgSlug="iconic" api={api} timezone="UTC" />);
-    expect(await screen.findByRole('radio', { name: 'Maya' })).toBeChecked();
+    expect(await screen.findByRole('radio', { name: 'Maya' })).not.toBeChecked();
     expect(screen.getByRole('radio', { name: 'Leo' })).not.toBeChecked();
-    // Choosing another student moves on with them.
+    expect(screen.queryByRole('group', { name: 'Subject' })).toBeNull();
+    // Choosing a student moves on with them.
     await userEvent.click(screen.getByRole('radio', { name: 'Leo' }));
     expect(screen.queryByRole('radiogroup')).toBeNull();
     expect(screen.getByRole('group', { name: 'Subject' })).toBeTruthy();
@@ -826,8 +843,8 @@ describe('BookingFlow', () => {
   it('charges today exactly the credit added, with nothing on top (ADR-040 §6)', async () => {
     const api = fakeApi({ createHold: vi.fn().mockResolvedValue(creditHold()) });
     await chooseTime(api);
-    await screen.findByRole('button', { name: 'Add $45.00 credit and book' });
-    expect(screen.getByText('Charged today: $45.00')).toBeTruthy();
+    await screen.findByRole('button', { name: 'Continue to payment' });
+    expect(screen.getByText('Total due today').nextSibling).toHaveTextContent('$45.00');
     expect(screen.queryByText(/card processing fee/)).toBeNull();
   });
 
@@ -851,11 +868,11 @@ describe('BookingFlow', () => {
         displayTimezone: 'UTC',
       }),
     );
-    const pay = await screen.findByRole('button', { name: 'Add $45.00 credit and book' });
-    expect(screen.getByText(/Matched with Sam/)).toBeTruthy();
-    expect(screen.getByText('Reserved for you')).toBeTruthy();
-    expect(screen.getByText(/remaining · until/)).toBeTruthy();
-    expect(screen.getByText('Charged today: $45.00')).toBeTruthy();
+    const pay = await screen.findByRole('button', { name: 'Continue to payment' });
+    expect(screen.getByText(/With Sam · 60 minutes/)).toBeTruthy();
+    expect(screen.getByText(/Held for you/)).toBeTruthy();
+    expect(screen.getByRole('timer')).toBeTruthy();
+    expect(screen.getByText('Total due today').nextSibling).toHaveTextContent('$45.00');
     expect(api.createHold).toHaveBeenCalledWith(
       expect.objectContaining({
         learnerProfileId: 'maya',
@@ -944,12 +961,20 @@ describe('BookingFlow', () => {
       }),
     });
     await chooseTime(api);
-    expect(await screen.findByText('Nothing to pay today')).toBeTruthy();
+    expect(await screen.findByText(/^Nothing to pay today\./)).toBeTruthy();
     const confirm = screen.getByRole('button', {
-      name: 'Confirm booking · nothing to pay today',
+      name: 'Confirm booking',
     });
-    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Review and book' })).toHaveFocus(),
+    );
+    // Booking without agreeing says what is missing instead of doing nothing.
+    await userEvent.click(confirm);
+    expect(screen.getByRole('alert')).toHaveTextContent('Tick this box to book.');
+    expect(screen.getByRole('checkbox')).toHaveFocus();
+    expect(api.acceptPayAfter).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('checkbox'));
+    expect(screen.queryByRole('alert')).toBeNull();
     await userEvent.click(confirm);
     expect(await screen.findByText('Booking confirmed')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open classroom' })).toHaveAttribute(
@@ -994,50 +1019,123 @@ describe('BookingFlow', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('in a dialog, starts with the first student and gives an unpaid time back', async () => {
-    searchParams.value = new URLSearchParams('booking=1&from=signup');
-    window.history.replaceState(null, '', '/iconic/billing?booking=1&from=signup');
-    const ready = await fakeApi().options();
-    const api = fakeApi({
-      options: vi.fn().mockResolvedValue({
-        ...ready,
-        learners: [
-          { learnerProfileId: 'ada', displayName: 'Ada', gradeRequired: false },
-          { learnerProfileId: 'maya', displayName: 'Maya', gradeRequired: false },
-        ],
-      }),
-    });
+  it('gives an unpaid time back when the family leaves', async () => {
+    const api = fakeApi();
     const { unmount } = render(
-      <BookingFlow
-        orgId="org-1"
-        orgSlug="iconic"
-        api={api}
-        timezone="UTC"
-        inDialog
-        firstLearnerId="maya"
-      />,
+      <BookingFlow orgId="org-1" orgSlug="iconic" api={api} timezone="UTC" />,
     );
-    await userEvent.click(await screen.findByRole('button', { name: 'Algebra' }));
-    expect(api.searchSlots).toHaveBeenCalledWith(
-      expect.objectContaining({ learnerProfileId: 'maya' }),
-    );
+    await selectSubject('Algebra');
     await userEvent.click(
       (await screen.findAllByRole('button', { name: /^Choose / }))[0]!,
     );
-    await screen.findByRole('button', { name: /credit and book/ });
-    expect(window.location.pathname + window.location.search).toBe(
-      '/iconic/billing?booking=1&from=signup&hold=hold-1',
-    );
+    await screen.findByRole('button', { name: 'Continue to payment' });
     expect(api.releaseHold).not.toHaveBeenCalled();
     unmount();
     expect(api.releaseHold).toHaveBeenCalledWith('hold-1');
+  });
+
+  it('keeps a time it was only sent to, such as a tutor’s offer, when they leave', async () => {
+    searchParams.value = new URLSearchParams('hold=hold-1');
+    const api = fakeApi({ getHold: vi.fn().mockResolvedValue(creditHold()) });
+    const { unmount } = render(
+      <BookingFlow orgId="org-1" orgSlug="iconic" api={api} timezone="UTC" />,
+    );
+    await screen.findByRole('button', { name: 'Continue to payment' });
+    unmount();
+    expect(api.releaseHold).not.toHaveBeenCalled();
+  });
+
+  it('leads back to where it was opened, and greets a family from sign-up', async () => {
+    searchParams.value = new URLSearchParams('from=billing');
+    const { unmount } = render(
+      <BookingFlow orgId="org-1" orgSlug="iconic" api={fakeApi()} timezone="UTC" />,
+    );
+    expect(screen.getByRole('link', { name: 'Billing' })).toHaveAttribute(
+      'href',
+      '/iconic/billing',
+    );
+    unmount();
+    searchParams.value = new URLSearchParams('from=signup');
+    render(<BookingFlow orgId="org-1" orgSlug="iconic" api={fakeApi()} timezone="UTC" />);
+    expect(
+      await screen.findByRole('heading', { name: 'Next, book Maya’s first class' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  describe('paying on the page', () => {
+    const inPage = {
+      kind: 'in_page' as const,
+      sessionId: 'cs_1',
+      clientSecret: 'cs_1_secret',
+      publishableKey: 'pk_test',
+      stripeAccount: null,
+    };
+    const openForm = async (overrides: Partial<Api> = {}) => {
+      const api = fakeApi({
+        startCheckout: vi.fn().mockResolvedValue(inPage),
+        checkoutState: vi.fn().mockResolvedValue({
+          kind: 'booking',
+          state: 'settled',
+          bookingOutcome: 'confirmed',
+        }),
+        ...overrides,
+      });
+      await chooseTime(api);
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Continue to payment' }),
+      );
+      await screen.findByRole('region', { name: 'Pay and book' });
+      return api;
+    };
+
+    it('opens the form in the review, with the total still in view, and can go back', async () => {
+      await openForm();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByText('Total due today')).toBeTruthy();
+      expect(screen.queryByRole('radiogroup')).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Change' }));
+      expect(screen.getByRole('radiogroup')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Continue to payment' })).toBeTruthy();
+    });
+
+    it('waits for the booking once Stripe is paid, and keeps the hold', async () => {
+      const api = await openForm({
+        getHold: vi
+          .fn()
+          .mockResolvedValueOnce(creditHold())
+          .mockResolvedValue(
+            creditHold({
+              status: 'confirmed',
+              enrollmentId: 'e-1',
+              classroom: { status: 'ready', classroomId: 'c', channelId: 'channel-a' },
+            }),
+          ),
+      });
+      await userEvent.click(screen.getByRole('button', { name: 'Pay $45.00 now' }));
+      expect(await screen.findByText('Booking confirmed')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Continue to payment' })).toBeNull();
+      expect(api.releaseHold).not.toHaveBeenCalled();
+    });
+
+    it('lets the family pay again when the payment failed', async () => {
+      await openForm({
+        checkoutState: vi
+          .fn()
+          .mockResolvedValue({ kind: 'booking', state: 'failed', bookingOutcome: null }),
+      });
+      await userEvent.click(screen.getByRole('button', { name: 'Pay $45.00 now' }));
+      expect(await screen.findByText(/Nothing was charged/)).toBeTruthy();
+      await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.getByRole('button', { name: 'Continue to payment' })).toBeTruthy();
+    });
   });
 
   it('keeps the held time in the address, so a refresh or Back returns to it', async () => {
     searchParams.value = new URLSearchParams('from=signup');
     const api = fakeApi();
     await chooseTime(api);
-    await screen.findByRole('button', { name: /credit and book/ });
+    await screen.findByRole('button', { name: 'Continue to payment' });
     expect(`${window.location.pathname}${window.location.search}`).toBe(
       '/iconic/book?from=signup&hold=hold-1',
     );
@@ -1073,14 +1171,17 @@ describe('BookingFlow', () => {
 
   describe('asking for a card and offering autopay', () => {
     const noCard = { familyId: 'family-1', savedCard: null, autopay: false };
+    const amounts = { thresholdMinor: 4500, reloadMinor: 18000, weeklyCapMinor: 36000 };
+    const autoReload = {
+      ...amounts,
+      consentText: autoReloadConsentText({ currency: 'USD', ...amounts }),
+    };
+    const box = (name: string) => screen.getByRole('checkbox', { name });
     const agree = () =>
       userEvent.click(
         screen.getByRole('checkbox', { name: /I agree to pay monthly for the lessons/ }),
       );
-    const tickAutopay = () =>
-      userEvent.click(
-        screen.getByRole('checkbox', { name: 'Pay my bills automatically (optional)' }),
-      );
+    const toggleAutopay = () => userEvent.click(box('Pay my bills automatically'));
     const payAfterApi = (held: Partial<BookingHoldVM>, overrides: Partial<Api> = {}) =>
       fakeApi({
         createHold: vi.fn().mockResolvedValue({ ...payAfterHold, ...held }),
@@ -1110,25 +1211,29 @@ describe('BookingFlow', () => {
         ),
       ).toBeTruthy();
       await agree();
+      await toggleAutopay();
       await userEvent.click(screen.getByRole('button', { name: /^Add card and book/ }));
       await waitFor(() =>
         expect(navigate).toHaveBeenCalledWith('https://checkout.stripe.test/card'),
       );
       expect(api.acceptPayAfter).toHaveBeenCalledTimes(1);
-      // No consent was given, so none is sent.
+      // Autopay was unticked, so no consent is sent.
       expect(api.addCard).toHaveBeenCalledWith('family-1', {
         currency: 'USD',
         returnPath: '/iconic/book?hold=hold-1',
+        saveCard: true,
         ui: 'in_page',
       });
     });
 
-    it('sends the autopay terms with the card only when the family ticks them', async () => {
+    it('sends the autopay terms with the card unless the family unticks them', async () => {
       const api = payAfterApi({ cardOffer: noCard });
       await chooseTime(api);
       await screen.findByText(AUTOPAY_CONSENT_TEXT);
+      expect(box('Pay my bills automatically')).toBeChecked();
+      // The button itself saves the card, and pay-after has no credit to reload.
+      expect(screen.queryByRole('checkbox', { name: 'Save this card' })).toBeNull();
       await agree();
-      await tickAutopay();
       await userEvent.click(screen.getByRole('button', { name: /^Add card and book/ }));
       await waitFor(() =>
         expect(api.addCard).toHaveBeenCalledWith(
@@ -1166,10 +1271,9 @@ describe('BookingFlow', () => {
         cardOffer: { ...noCard, savedCard: { brand: 'visa', last4: '4242' } },
       });
       const navigate = await chooseTime(api);
-      await screen.findByText(/Uses your card ending 4242/);
+      await screen.findByText(/use your card ending 4242/);
       expect(screen.queryByText('Add a card for later')).toBeNull();
       await agree();
-      await tickAutopay();
       await userEvent.click(screen.getByRole('button', { name: /^Confirm booking/ }));
       expect(await screen.findByText('Booking confirmed')).toBeTruthy();
       expect(api.turnOnAutopay).toHaveBeenCalledWith('family-1', {
@@ -1181,18 +1285,54 @@ describe('BookingFlow', () => {
 
     it('saves the card with the payment when credit is bought, and only offers it once', async () => {
       const api = fakeApi({
-        createHold: vi.fn().mockResolvedValue(creditHold({ cardOffer: noCard })),
+        createHold: vi
+          .fn()
+          .mockResolvedValue(
+            creditHold({ cardOffer: { ...noCard, autoReload: amounts } }),
+          ),
       });
       await chooseTime(api);
-      await screen.findByText(/This saves the card you pay with/);
+      // Everything starts ticked, each with its full terms on the page.
+      expect(await screen.findByText(AUTOPAY_CONSENT_TEXT)).toBeTruthy();
+      expect(screen.getByText(new RegExp('at least 7 days from now'))).toHaveTextContent(
+        autoReload.consentText,
+      );
+      expect(box('Save this card')).toBeChecked();
+      expect(box('Pay my bills automatically')).toBeChecked();
+      expect(box('Reload my lesson credit automatically')).toBeChecked();
       expect(screen.queryByText('Add a card for later')).toBeNull();
-      await tickAutopay();
-      await userEvent.click(screen.getByRole('button', { name: /credit and book/ }));
+      await userEvent.click(screen.getByRole('button', { name: 'Continue to payment' }));
       await waitFor(() =>
         expect(api.startCheckout).toHaveBeenCalledWith('hold-1', {
           quoteVersion: 'h'.repeat(64),
           returnPath: '/iconic/book',
+          saveCard: true,
           autopayConsentText: AUTOPAY_CONSENT_TEXT,
+          autoReload,
+          ui: 'in_page',
+        }),
+      );
+    });
+
+    it('sends nothing about the card once the family unticks keeping it', async () => {
+      const api = fakeApi({
+        createHold: vi
+          .fn()
+          .mockResolvedValue(
+            creditHold({ cardOffer: { ...noCard, autoReload: amounts } }),
+          ),
+      });
+      await chooseTime(api);
+      await screen.findByText(AUTOPAY_CONSENT_TEXT);
+      await userEvent.click(box('Save this card'));
+      // Both charge the saved card, so they go with it.
+      expect(box('Pay my bills automatically')).not.toBeChecked();
+      expect(box('Reload my lesson credit automatically')).not.toBeChecked();
+      await userEvent.click(screen.getByRole('button', { name: 'Continue to payment' }));
+      await waitFor(() =>
+        expect(api.startCheckout).toHaveBeenCalledWith('hold-1', {
+          quoteVersion: 'h'.repeat(64),
+          returnPath: '/iconic/book',
           ui: 'in_page',
         }),
       );
@@ -1207,7 +1347,7 @@ describe('BookingFlow', () => {
         },
       });
       await chooseTime(api);
-      await screen.findByText('Nothing to pay today');
+      await screen.findByText(/^Nothing to pay today\./);
       expect(screen.queryByText(AUTOPAY_CONSENT_TEXT)).toBeNull();
     });
   });
@@ -1239,9 +1379,7 @@ describe('BookingFlow', () => {
     });
     await chooseTime(api);
     await userEvent.click(await screen.findByRole('checkbox'));
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Confirm booking · nothing to pay today' }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm booking' }));
     expect(
       await screen.findByRole('button', { name: /^Choose Tuesday at 5:00 PM/ }),
     ).toBeTruthy();
@@ -1258,12 +1396,10 @@ describe('BookingFlow', () => {
     });
     await chooseTime(api);
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Add $45.00 credit and book' }),
+      await screen.findByRole('button', { name: 'Continue to payment' }),
     );
     await waitFor(() => expect(api.startCheckout).toHaveBeenCalled());
-    expect(
-      screen.getByRole('button', { name: 'Add $45.00 credit and book' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continue to payment' })).toBeTruthy();
     expect(api.searchSlots).toHaveBeenCalledTimes(1);
   });
 
@@ -1325,7 +1461,7 @@ describe('BookingFlow', () => {
       .mockResolvedValueOnce({ ...ready, slots: [alternate] });
     await chooseTime(api);
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Add $45.00 credit and book' }),
+      await screen.findByRole('button', { name: 'Continue to payment' }),
     );
     expect(await screen.findByText('That time is no longer available')).toBeTruthy();
     await userEvent.click(
@@ -1353,6 +1489,43 @@ describe('BookingFlow', () => {
       <BookingFlow orgId="org-1" orgSlug="iconic" api={api} timezone="UTC" pollMs={5} />,
     );
     expect(await screen.findByText(/Confirming payment/)).toBeTruthy();
+    expect(await screen.findByText('Booking confirmed')).toBeTruthy();
+  });
+
+  it('says so when confirming takes long, and still shows the booking once it is confirmed', async () => {
+    searchParams.value = new URLSearchParams('checkout=success&hold=hold-1');
+    let confirmed = false;
+    const getHold = vi
+      .fn()
+      .mockImplementation(() =>
+        Promise.resolve(
+          confirmed
+            ? creditHold({ status: 'confirmed', enrollmentId: 'e-1' })
+            : creditHold(),
+        ),
+      );
+    render(
+      <BookingFlow
+        orgId="org-1"
+        orgSlug="iconic"
+        api={fakeApi({ getHold })}
+        timezone="UTC"
+        pollMs={5}
+        slowAfterMs={20}
+      />,
+    );
+    expect(await screen.findByText('This is taking longer than usual')).toBeTruthy();
+    expect(screen.getByText(/please don’t pay again/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Go to Billing' })).toHaveAttribute(
+      'href',
+      '/iconic/billing',
+    );
+    expect(screen.queryByRole('button', { name: 'Continue to payment' })).toBeNull();
+    // A failed read does not end the wait.
+    getHold.mockRejectedValueOnce(new Error('offline'));
+    const reads = getHold.mock.calls.length;
+    await waitFor(() => expect(getHold.mock.calls.length).toBeGreaterThan(reads + 1));
+    confirmed = true;
     expect(await screen.findByText('Booking confirmed')).toBeTruthy();
   });
 

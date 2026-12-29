@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { movedBookingPath } from '@iconicedu/web/lib/booking/booking-url';
 import { refreshSupabaseSessionWithToken } from '@iconicedu/web/lib/supabase/middleware';
 import {
   adminForbiddenPage,
@@ -32,6 +33,9 @@ function htmlResponse(html: string, status: number, session: NextResponse) {
 
 // flag-exempt: maintenance correction to existing authentication session handling
 export async function middleware(request: NextRequest) {
+  const booking = movedBookingPath(request.nextUrl);
+  if (booking) return NextResponse.redirect(new URL(booking, request.url));
+
   const { response, accessToken } = await refreshSupabaseSessionWithToken(request);
 
   // Admin pages are checked before they render: see lib/admin/admin-route-gate.ts.

@@ -32,6 +32,7 @@ import {
   type TutoringPaymentOption,
 } from '@iconicedu/shared-types';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
+import { CheckoutCardDto } from '@iconicedu/api/modules/billing/checkout-card.dto';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import { BookingAdminService } from './booking-admin.service';
 import { BookingCheckoutService } from './booking-checkout.service';
@@ -109,13 +110,11 @@ class AcceptPayAfterDto {
   @IsString() @Length(1, 64) @Matches(/\S/) termsVersion!: string;
 }
 
-class StartCheckoutDto {
+class StartCheckoutDto extends CheckoutCardDto {
   /** The quote the family accepted; checkout refuses if the hold has changed. */
   @Matches(/^[0-9a-f]{64}$/) quoteVersion!: string;
   /** Web app path to return to after paying or cancelling. */
   @IsString() @Length(1, 300) returnPath!: string;
-  /** The autopay terms the guardian accepted; the payment then saves its card. */
-  @IsOptional() @IsString() @Length(1, 1000) autopayConsentText?: string;
   /** The form on our own page, or Stripe's hosted page (default) (ADR-030). */
   @IsOptional() @IsIn(CHECKOUT_UIS) ui?: CheckoutUi;
 }

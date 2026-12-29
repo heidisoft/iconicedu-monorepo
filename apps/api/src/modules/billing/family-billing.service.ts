@@ -10,11 +10,22 @@ import {
 } from '@nestjs/common';
 import { adaptivePricingEnabled } from './adaptive-pricing';
 import { acceptedAutopayConsent } from './autopay-consent';
+import {
+  acceptedCardChoices,
+  createPendingCard,
+  dropPendingCard,
+  readPendingCard,
+  REMOVED_CARD,
+  samePendingChoices,
+  type AcceptedCardChoices,
+} from './checkout-card';
+import { checkoutAutoReloadStart } from './family-credit-plan';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { getLocalDate } from '@iconicedu/utils';
 import type {
   BillingDocumentVM,
+  CheckoutCardPayload,
   CheckoutStartVM,
   CheckoutStateVM,
   CheckoutUi,
@@ -259,14 +270,16 @@ export class FamilyBillingService implements OnModuleInit {
       selection: FamilyPaymentSelection;
       quoteVersion: string;
       returnPath: string;
+      payerEmail?: string;
       ui?: CheckoutUi;
-    },
+    } & CheckoutCardPayload,
   ): Promise<CheckoutStartVM> {
     const guardianId = await requireGuardianForFamily(this.prisma, {
       authUserId,
       orgId,
       familyId,
     });
+    const choices = await acceptedCardChoices(this.prisma, { ...input, orgId });
     const stripeAccountId = await this.payments.requireStripeCheckoutAccount(orgId);
     const gateway = this.stripe.gateway;
     const origin = webOrigin();
@@ -320,6 +333,7 @@ export class FamilyBillingService implements OnModuleInit {
       account,
       returnUrl,
       ui: input.ui,
+      card: { choices, guardianId, email: input.payerEmail },
       description:
         payment.quote?.items.length === 1
           ? payment.quote.items[0]!.description
@@ -342,7 +356,13 @@ export class FamilyBillingService implements OnModuleInit {
     authUserId: string,
     orgId: string,
     familyId: string,
-    input: { currency: string; amountMinor: number; returnPath: string; ui?: CheckoutUi },
+    input: {
+      currency: string;
+      amountMinor: number;
+      returnPath: string;
+      payerEmail?: string;
+      ui?: CheckoutUi;
+    } & CheckoutCardPayload,
   ): Promise<CheckoutStartVM> {
     const guardianId = await requireGuardianForFamily(this.prisma, {
       authUserId,
@@ -354,6 +374,7 @@ export class FamilyBillingService implements OnModuleInit {
       await readCreditBounds(this.prisma, orgId),
     );
     if (amountError) throw new BadRequestException(amountError);
+    const choices = await acceptedCardChoices(this.prisma, { ...input, orgId });
     const stripeAccountId = await this.payments.requireStripeCheckoutAccount(orgId);
     const origin = webOrigin();
     if (!this.stripe.gateway || !origin)
@@ -400,6 +421,7 @@ export class FamilyBillingService implements OnModuleInit {
       account,
       returnUrl,
       ui: input.ui,
+      card: { choices, guardianId, email: input.payerEmail },
       description: 'Account credit',
       lines: [{ name: 'Account credit', amountMinor: input.amountMinor }],
       retry: () => this.addCredit(authUserId, orgId, familyId, input),
@@ -500,7 +522,8 @@ export class FamilyBillingService implements OnModuleInit {
 
   /**
    * Reopens an open Checkout page, or creates one for a new payment. A page made
-   * for the other UI (ADR-030) is closed and the payment made again.
+   * for the other UI (ADR-030), or that would save the card differently from what
+   * the family chooses now, is closed and the payment made again.
    */
   private async openCheckout(
     payment:
@@ -514,6 +537,8 @@ export class FamilyBillingService implements OnModuleInit {
       account: Account;
       returnUrl: string;
       ui: CheckoutUi | undefined;
+      /** What the guardian accepted for the card they pay with. */
+      card?: { choices: AcceptedCardChoices | null; guardianId: string; email?: string };
       description: string;
       lines: Array<{ name: string; amountMinor: number }>;
       retry: () => Promise<CheckoutStartVM>;
@@ -531,7 +556,13 @@ export class FamilyBillingService implements OnModuleInit {
         accountId: input.stripeAccountId,
         sessionId,
       });
-      if (open && sessionUi(open) === ui) return toCheckoutStart(open, client);
+      const saving = await readPendingCard(this.prisma, input.account.orgId, sessionId);
+      if (
+        open &&
+        sessionUi(open) === ui &&
+        samePendingChoices(saving, input.card?.choices ?? null)
+      )
+        return toCheckoutStart(open, client);
       if (
         open &&
         !(await gateway.expireCheckoutSession({
@@ -547,9 +578,27 @@ export class FamilyBillingService implements OnModuleInit {
         where: { id: payment.reuse.id, status: 'open' },
         data: { status: 'expired' },
       });
+      if (saving) await dropPendingCard(this.prisma, saving.id);
       return input.retry();
     }
-    const customerId = await this.savedCustomerId(input.account.id);
+    let customerId = await this.savedCustomerId(input.account.id);
+    let saveCardMethodId: string | undefined;
+    if (input.card?.choices) {
+      customerId ??= await gateway.ensureCustomer({
+        accountId: input.stripeAccountId,
+        billingAccountId: input.account.id,
+        email: input.card.email,
+      });
+      const method = await createPendingCard(this.prisma, {
+        orgId: input.account.orgId,
+        account: input.account,
+        stripeAccountId: input.stripeAccountId,
+        customerId,
+        guardianId: input.card.guardianId,
+        choices: input.card.choices,
+      });
+      saveCardMethodId = method.id;
+    }
     const amountMinor = Number(payment.created.amountMinor);
     const session = await gateway.createFamilyCheckoutSession({
       paymentId: payment.created.id,
@@ -568,7 +617,13 @@ export class FamilyBillingService implements OnModuleInit {
         undefined,
         input.account.currency,
       ),
+      ...(saveCardMethodId ? { saveCardMethodId } : {}),
     });
+    if (saveCardMethodId)
+      await this.prisma.familyPaymentMethod.update({
+        where: { id: saveCardMethodId },
+        data: { stripeSetupSessionId: session.id },
+      });
     await this.prisma.familyPayment.update({
       where: { id: payment.created.id },
       data: { stripeSessionId: session.id },
@@ -669,8 +724,8 @@ export class FamilyBillingService implements OnModuleInit {
   }
 
   /**
-   * Opens a Stripe setup page to save a card for autopay (TASK-013). Consent sent
-   * with it turns autopay on once the card is saved.
+   * Opens a Stripe setup page to save a card (TASK-013). Autopay or auto-reload
+   * accepted with it is on once the card is saved.
    */
   async startCardSetup(
     authUserId: string,
@@ -679,19 +734,18 @@ export class FamilyBillingService implements OnModuleInit {
     input: {
       currency: string;
       returnPath: string;
-      autopayConsentText?: string;
       /** The signed-in guardian's email, to fill in at Stripe. */
       payerEmail?: string;
       /** The form on our own page, or Stripe's hosted page (default). */
       ui?: CheckoutUi;
-    },
+    } & CheckoutCardPayload,
   ): Promise<CheckoutStartVM> {
     const guardianId = await requireGuardianForFamily(this.prisma, {
       authUserId,
       orgId,
       familyId,
     });
-    const consentText = acceptedAutopayConsent(input.autopayConsentText);
+    const choices = await acceptedCardChoices(this.prisma, { ...input, orgId });
     const stripeAccountId = await this.payments.requireStripeCheckoutAccount(orgId);
     const gateway = this.stripe.gateway;
     const origin = webOrigin();
@@ -714,22 +768,13 @@ export class FamilyBillingService implements OnModuleInit {
         billingAccountId: account.id,
         email: input.payerEmail,
       }));
-    const method = await this.prisma.familyPaymentMethod.create({
-      data: {
-        orgId,
-        billingAccountId: account.id,
-        currency: account.currency,
-        provider: 'stripe',
-        stripeAccountId,
-        stripeCustomerId: customerId,
-        ...(consentText
-          ? {
-              autopayConsentedByAccountId: guardianId,
-              autopayConsentedAt: new Date(),
-              autopayConsentText: consentText,
-            }
-          : {}),
-      },
+    const method = await createPendingCard(this.prisma, {
+      orgId,
+      account,
+      stripeAccountId,
+      customerId,
+      guardianId,
+      choices,
     });
     const client: CheckoutClient | null = await this.payments.checkoutClient(
       orgId,
@@ -819,6 +864,7 @@ export class FamilyBillingService implements OnModuleInit {
       reloadMinor?: number;
       weeklyCapMinor?: number;
       consentText?: string;
+      atCheckout?: boolean;
     },
   ) {
     const guardianId = await requireGuardianForFamily(this.prisma, {
@@ -866,6 +912,8 @@ export class FamilyBillingService implements OnModuleInit {
           consentedByAccountId: guardianId,
           consentedAt: now,
           consentText: input.consentText!.trim(),
+          // Chosen on Billing itself, it may charge as soon as credit is low.
+          firstChargeAfter: input.atCheckout ? checkoutAutoReloadStart(now) : null,
           updatedAt: now,
         }
       : {
@@ -950,12 +998,7 @@ export class FamilyBillingService implements OnModuleInit {
     await this.prisma.$transaction(async (tx) => {
       await tx.familyPaymentMethod.update({
         where: { id: method.id },
-        data: {
-          status: 'removed',
-          autopayConsentedByAccountId: null,
-          autopayConsentedAt: null,
-          autopayConsentText: null,
-        },
+        data: REMOVED_CARD,
       });
       // Auto-reload charges the saved card; it stops with it.
       await tx.familyAutoReloadSetting.updateMany({

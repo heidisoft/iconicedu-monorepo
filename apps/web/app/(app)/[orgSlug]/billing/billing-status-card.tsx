@@ -18,13 +18,11 @@ const FIRST_ITEMS = 4;
 /** Nothing owed. */
 export function PaidUpCard() {
   return (
-    <section className="flex min-w-0 items-center gap-4 rounded-3xl bg-primary-subtle p-5 shadow-soft sm:p-7">
+    <section className="flex min-w-0 flex-wrap items-center gap-4 rounded-3xl bg-primary-subtle px-5 py-4 sm:px-6">
       <SectionIcon icon={CheckCircle2} tone="bg-card text-primary" />
-      <div className="min-w-0">
-        <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">
-          {BILLING_COPY.paidUp}
-        </h2>
-        <p className="mt-1 text-sm text-accent-foreground">{BILLING_COPY.paidUpNote}</p>
+      <div className="min-w-0 flex-1 basis-56">
+        <h2 className="text-lg font-semibold tracking-tight">{BILLING_COPY.paidUp}</h2>
+        <p className="text-sm text-accent-foreground">{BILLING_COPY.paidUpNote}</p>
       </div>
     </section>
   );
@@ -39,12 +37,18 @@ export function BillingStatusCard({
   onlinePayments,
   busy,
   preselectedItemIds,
+  payment,
+  cardOptions,
   onPay,
 }: {
   account: FamilyBillingAccountVM;
   onlinePayments: boolean;
   busy: string | null;
   preselectedItemIds: string[];
+  /** The open payment form; the pay buttons make way for it. */
+  payment?: React.ReactNode;
+  /** What paying also sets up, for every pay button here. */
+  cardOptions?: React.ReactNode;
   onPay: (selection: FamilyPaymentSelection) => void;
 }) {
   const headingId = React.useId();
@@ -98,7 +102,7 @@ export function BillingStatusCard({
             ) : null}
           </div>
         </div>
-        {onlinePayments ? (
+        {onlinePayments && !payment ? (
           <Button
             size="lg"
             className="shrink-0"
@@ -111,7 +115,16 @@ export function BillingStatusCard({
         ) : null}
       </div>
 
-      {onlinePayments && preselected.length > 0 && preselected.length < items.length ? (
+      {payment ? (
+        <div className="mt-5">{payment}</div>
+      ) : onlinePayments ? (
+        <div className="mt-5 empty:hidden">{cardOptions}</div>
+      ) : null}
+
+      {onlinePayments &&
+      !payment &&
+      preselected.length > 0 &&
+      preselected.length < items.length ? (
         <Button
           variant="outline"
           size="sm"
@@ -141,7 +154,10 @@ export function BillingStatusCard({
             <div className="flex shrink-0 items-center gap-3">
               <span className="tabular-nums">{money(item.outstandingMinor)}</span>
               {/* Lessons already taken are part of every payment, so only bills stand alone. */}
-              {onlinePayments && item.kind === 'document' && items.length > 1 ? (
+              {onlinePayments &&
+              !payment &&
+              item.kind === 'document' &&
+              items.length > 1 ? (
                 <Button
                   size="sm"
                   variant="outline"

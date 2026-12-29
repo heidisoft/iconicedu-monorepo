@@ -76,6 +76,28 @@ export function weeklyLabel(weekday: WeekdayVM, localTime: string) {
   return `${WEEKDAY_NAMES[weekday]} at ${hour12}:${String(minutes).padStart(2, '0')} ${period}`;
 }
 
+/** "Every Monday at 5:00 PM" for a lesson start, on the clock of `timeZone`. */
+export function everyWeekLabel(startAt: string, timeZone: string) {
+  const start = new Date(startAt);
+  const day = start.toLocaleDateString('en-US', { weekday: 'long', timeZone });
+  const time = start.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone,
+  });
+  return `Every ${day} at ${time}`;
+}
+
+/** A lesson's day, e.g. "Tue, Jan 5". */
+export function lessonDateLabel(startAt: string, timeZone: string) {
+  return new Date(startAt).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone,
+  });
+}
+
 /** The web app page payment returns to; the API only accepts web app paths. */
 export function webReturnPath(orgSlug: string, page: 'billing' | 'book') {
   return `/${encodeURIComponent(orgSlug)}/${page}`;

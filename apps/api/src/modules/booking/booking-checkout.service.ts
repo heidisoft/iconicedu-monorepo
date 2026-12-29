@@ -1,10 +1,19 @@
 import type {
   BookingCheckoutExceptionsVM,
+  CheckoutCardPayload,
   CheckoutStartVM,
   CheckoutUi,
 } from '@iconicedu/shared-types';
 import { adaptivePricingEnabled } from '@iconicedu/api/modules/billing/adaptive-pricing';
 import { acceptedAutopayConsent } from '@iconicedu/api/modules/billing/autopay-consent';
+import {
+  acceptedCardChoices,
+  createPendingCard,
+  dropPendingCard,
+  readPendingCard,
+  samePendingChoices,
+  type AcceptedCardChoices,
+} from '@iconicedu/api/modules/billing/checkout-card';
 import { ensureBillingAccount } from '@iconicedu/api/modules/billing/credit-ledger.repository';
 import {
   BadRequestException,
@@ -137,8 +146,8 @@ export class BookingCheckoutService implements OnModuleInit {
   }
 
   /**
-   * A pending card carrying the guardian's autopay consent. The paid checkout
-   * activates both; a payment that never happens leaves a row nothing charges.
+   * A pending card carrying what the guardian accepted. The paid checkout
+   * activates it; a payment that never happens leaves a row nothing charges.
    */
   private async prepareCard(input: {
     orgId: string;
@@ -147,8 +156,8 @@ export class BookingCheckoutService implements OnModuleInit {
     stripeAccountId: string;
     customerId?: string;
     email?: string;
-    consentedByAccountId: string;
-    consentText: string;
+    guardianId: string;
+    choices: AcceptedCardChoices;
   }) {
     const account = await this.prisma.$transaction((tx) =>
       ensureBillingAccount(tx, {
@@ -164,19 +173,13 @@ export class BookingCheckoutService implements OnModuleInit {
         billingAccountId: account.id,
         email: input.email,
       }));
-    const method = await this.prisma.familyPaymentMethod.create({
-      data: {
-        orgId: input.orgId,
-        billingAccountId: account.id,
-        currency: account.currency,
-        provider: 'stripe',
-        stripeAccountId: input.stripeAccountId,
-        stripeCustomerId: customerId,
-        autopayConsentedByAccountId: input.consentedByAccountId,
-        autopayConsentedAt: new Date(),
-        autopayConsentText: input.consentText,
-      },
-      select: { id: true },
+    const method = await createPendingCard(this.prisma, {
+      orgId: input.orgId,
+      account,
+      stripeAccountId: input.stripeAccountId,
+      customerId,
+      guardianId: input.guardianId,
+      choices: input.choices,
     });
     return { methodId: method.id, customerId };
   }
@@ -188,14 +191,13 @@ export class BookingCheckoutService implements OnModuleInit {
     input: {
       quoteVersion: string;
       returnPath: string;
-      autopayConsentText?: string;
       /** The signed-in guardian's email, to fill in at Stripe. */
       payerEmail?: string;
       /** The form on our own page, or Stripe's hosted page (default). */
       ui?: CheckoutUi;
-    },
+    } & CheckoutCardPayload,
   ): Promise<CheckoutStartVM> {
-    const autopayConsent = acceptedAutopayConsent(input.autopayConsentText);
+    acceptedAutopayConsent(input.autopayConsentText);
     const stripeAccountId = await this.payments.requireStripeCheckoutAccount(orgId);
     const gateway = this.stripe.gateway;
     const origin = webOrigin();
@@ -212,20 +214,24 @@ export class BookingCheckoutService implements OnModuleInit {
       quoteVersion: input.quoteVersion,
       stripeAccountId,
     });
+    const [row, hold] = await Promise.all([
+      this.prisma.bookingCheckoutAttempt.findUniqueOrThrow({ where: { id: attempt.id } }),
+      this.prisma.bookingHold.findUniqueOrThrow({ where: { id: holdId } }),
+    ]);
+    const choices = await acceptedCardChoices(this.prisma, {
+      orgId,
+      currency: hold.currency,
+      saveCard: input.saveCard,
+      autopayConsentText: input.autopayConsentText,
+      autoReload: input.autoReload,
+    });
     const client = await this.payments.checkoutClient(orgId, stripeAccountId);
     const ui = checkoutUiFor(input.ui, client);
     let replacesSessionId: string | undefined;
     const savingCard = attempt.stripeSessionId
-      ? await this.prisma.familyPaymentMethod.findFirst({
-          where: {
-            orgId,
-            stripeSetupSessionId: attempt.stripeSessionId,
-            status: 'pending',
-          },
-          select: { id: true },
-        })
+      ? await readPendingCard(this.prisma, orgId, attempt.stripeSessionId)
       : null;
-    if (attempt.stripeSessionId && Boolean(savingCard) === Boolean(autopayConsent)) {
+    if (attempt.stripeSessionId && samePendingChoices(savingCard, choices)) {
       // A repeated click returns the same payment page while it is still open.
       const open = await gateway.openCheckoutSession({
         accountId: stripeAccountId,
@@ -239,7 +245,7 @@ export class BookingCheckoutService implements OnModuleInit {
       if (sessionUi(open) === ui) return toCheckoutStart(open, client);
     }
     if (attempt.stripeSessionId) {
-      // The autopay choice changed since the page opened, or the family now pays
+      // The card choices changed since the page opened, or the family now pays
       // on the other page (ADR-030). The open page would save (or not save) the
       // card against the family's choice, or can't load here, so a new one
       // replaces it.
@@ -252,23 +258,10 @@ export class BookingCheckoutService implements OnModuleInit {
           code: 'checkout_closed',
           message: 'This payment page has closed. Choose a time again.',
         });
-      if (savingCard)
-        await this.prisma.familyPaymentMethod.update({
-          where: { id: savingCard.id },
-          data: {
-            status: 'removed',
-            autopayConsentedByAccountId: null,
-            autopayConsentedAt: null,
-            autopayConsentText: null,
-          },
-        });
+      if (savingCard) await dropPendingCard(this.prisma, savingCard.id);
       replacesSessionId = attempt.stripeSessionId;
     }
 
-    const [row, hold] = await Promise.all([
-      this.prisma.bookingCheckoutAttempt.findUniqueOrThrow({ where: { id: attempt.id } }),
-      this.prisma.bookingHold.findUniqueOrThrow({ where: { id: holdId } }),
-    ]);
     const adaptivePricing = await adaptivePricingEnabled(
       this.prisma,
       orgId,
@@ -281,7 +274,7 @@ export class BookingCheckoutService implements OnModuleInit {
       currency: hold.currency,
       stripeAccountId,
     });
-    const saving = autopayConsent
+    const saving = choices
       ? await this.prepareCard({
           orgId,
           familyId: hold.billingFamilyId,
@@ -289,8 +282,8 @@ export class BookingCheckoutService implements OnModuleInit {
           stripeAccountId,
           customerId: savedCustomerId,
           email: input.payerEmail,
-          consentedByAccountId: row.payerAccountId,
-          consentText: autopayConsent,
+          guardianId: row.payerAccountId,
+          choices,
         })
       : null;
     const customerId = saving?.customerId ?? savedCustomerId;

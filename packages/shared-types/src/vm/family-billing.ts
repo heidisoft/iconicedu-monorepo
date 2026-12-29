@@ -146,6 +146,8 @@ export interface AutoReloadVM {
   /** Set when auto-reload is on but will not charge until something changes. */
   holdReason: AutoReloadHoldReason | null;
   consentedAt: string | null;
+  /** Accepted at checkout and still waiting: no reload before this time. */
+  startsAt?: string | null;
 }
 
 /** The organization's bounds for credit, with amounts suggested from weekly lessons. */
@@ -225,13 +227,33 @@ export interface FamilyOffersVM {
 }
 
 /** Add credit now through Stripe Checkout; bounded by the organization's limits. */
-export interface AddFamilyCreditPayload {
+export interface AddFamilyCreditPayload extends CheckoutCardPayload {
   currency: string;
   amountMinor: number;
   /** A path on the web app to return to after Stripe Checkout. */
   returnPath: string;
   /** The form on our own page, or Stripe's hosted page (default). */
   ui?: CheckoutUi;
+}
+
+export interface AutoReloadAmounts {
+  thresholdMinor: number;
+  reloadMinor: number;
+  weeklyCapMinor: number;
+}
+
+/**
+ * What the family accepted for the card they pay with. Autopay and auto-reload
+ * need a saved card, so either one saves it too. All of it takes effect only when
+ * Stripe reports the payment, or the card, as done.
+ */
+export interface CheckoutCardPayload {
+  /** Keep the card for next time. */
+  saveCard?: boolean;
+  /** The exact AUTOPAY_CONSENT_TEXT; turns autopay on. */
+  autopayConsentText?: string;
+  /** The amounts with their exact autoReloadConsentText; turns auto-reload on. */
+  autoReload?: AutoReloadAmounts & { consentText: string };
 }
 
 export interface SetAutoReloadPayload {
@@ -289,9 +311,102 @@ export const BOOKING_CARD_COPY = {
       ? "Your free trial lesson won't be charged."
       : `Your ${count} free trial lessons won't be charged.`,
   onlyWithAutopay:
-    'Stripe keeps your card safe. We never charge it on its own unless you turn on automatic payments.',
-  autopayLabel: 'Pay my bills automatically (optional)',
+    'Stripe keeps your card safe. We only charge it on its own for the automatic payments you leave ticked.',
 } as const;
+
+/** What checkout can still offer this family; what is already on is not offered. */
+export interface CheckoutCardOffer {
+  savedCard: { last4: string | null } | null;
+  autopay: boolean;
+  /** The amounts to offer auto-reload with, or null not to offer it. */
+  autoReload: AutoReloadAmounts | null;
+}
+
+export interface CheckoutCardChoices {
+  saveCard: boolean;
+  autopay: boolean;
+  autoReload: boolean;
+}
+
+/** Everything starts ticked; the family unticks what they don't want. */
+export const CHECKOUT_CARD_DEFAULTS: CheckoutCardChoices = {
+  saveCard: true,
+  autopay: true,
+  autoReload: true,
+};
+
+/** Auto-reload accepted at checkout waits this long before its first charge. */
+export const CHECKOUT_AUTO_RELOAD_WAIT_DAYS = 7;
+
+export const CHECKOUT_CARD_COPY = {
+  title: 'For next time',
+  optOut: 'Untick anything you don’t want. You can change it later in Billing.',
+  saveCard: 'Save this card',
+  saveCardNote: 'Stripe keeps your card safe, so you don’t type it again.',
+  autopay: 'Pay my bills automatically',
+  autoReload: 'Reload my lesson credit automatically',
+  autoReloadWait: `The first reload is at least ${CHECKOUT_AUTO_RELOAD_WAIT_DAYS} days from now.`,
+  usesPaidCard: 'Automatic payments use the card you pay with.',
+  usesSavedCard: (last4: string) => `Automatic payments use your card ending ${last4}.`,
+} as const;
+
+/**
+ * Autopay and auto-reload charge the saved card, so ticking one keeps the card and
+ * not keeping the card unticks both.
+ */
+export function changeCheckoutCardChoice(
+  choices: CheckoutCardChoices,
+  key: keyof CheckoutCardChoices,
+  checked: boolean,
+): CheckoutCardChoices {
+  if (key === 'saveCard')
+    return checked
+      ? { ...choices, saveCard: true }
+      : { saveCard: false, autopay: false, autoReload: false };
+  return {
+    ...choices,
+    [key]: checked,
+    saveCard: checked || choices.saveCard,
+  };
+}
+
+/** The accepted choices as the API takes them: only what was offered and left ticked. */
+export function checkoutCardPayload(
+  offer: CheckoutCardOffer | null | undefined,
+  choices: CheckoutCardChoices,
+  currency: string,
+): CheckoutCardPayload {
+  if (!offer) return {};
+  return {
+    ...(!offer.savedCard && choices.saveCard ? { saveCard: true } : {}),
+    ...(offer.autopay && choices.autopay
+      ? { autopayConsentText: AUTOPAY_CONSENT_TEXT }
+      : {}),
+    ...(offer.autoReload && choices.autoReload
+      ? {
+          autoReload: {
+            ...offer.autoReload,
+            consentText: autoReloadConsentText({ currency, ...offer.autoReload }),
+          },
+        }
+      : {}),
+  };
+}
+
+/** What Billing can still offer on a payment; auto-reload only where credit is bought. */
+export function billingCardOffer(
+  account: FamilyBillingAccountVM,
+  forCredit: boolean,
+): CheckoutCardOffer {
+  return {
+    savedCard: account.savedCard,
+    autopay: !account.savedCard?.autopay,
+    autoReload:
+      forCredit && !account.autoReload?.enabled
+        ? (account.creditLimits?.suggested ?? null)
+        : null,
+  };
+}
 
 /**
  * What autopay charges next, for showing it ahead of time: everything due on the

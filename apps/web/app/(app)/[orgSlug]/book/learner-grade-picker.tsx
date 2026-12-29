@@ -23,7 +23,7 @@ export function LearnerGradePicker({
   const [grade, setGrade] = React.useState('');
   const id = React.useId();
   return (
-    <div className="flex flex-col gap-2 rounded-md border border-border p-3">
+    <div className="flex flex-col gap-2 rounded-2xl border border-border p-4">
       <Label htmlFor={id}>What grade is {learnerName} in?</Label>
       <p className="text-sm text-muted-foreground">
         We use it to show tutors who teach that grade. You can change it later in their

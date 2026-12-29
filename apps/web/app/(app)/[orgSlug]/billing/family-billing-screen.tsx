@@ -4,6 +4,10 @@ import * as React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AUTOPAY_CONSENT_TEXT,
+  billingCardOffer,
+  CHECKOUT_CARD_DEFAULTS,
+  checkoutCardPayload,
+  type CheckoutCardChoices,
   type FamilyBillingAccountVM,
   type FamilyBillingSummaryVM,
   type FamilyPaymentSelection,
@@ -14,12 +18,14 @@ import {
 import { Button, toast } from '@iconicedu/ui-web';
 import { currencyDisplayName } from '@iconicedu/utils';
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
-import {
-  PendingCheckoutDialog,
-  useCheckout,
-} from '@iconicedu/web/components/payments/use-checkout';
+import { CheckoutCardOptions } from '@iconicedu/web/components/payments/checkout-card-options';
+import { InlineCheckout } from '@iconicedu/web/components/payments/inline-checkout';
+import { useCheckout } from '@iconicedu/web/components/payments/use-checkout';
 import { LessonTimeZoneProvider } from '@iconicedu/web/components/lessons/lesson-timezone';
-import { familyBillingApi } from '@iconicedu/web/lib/billing/family-billing.api';
+import {
+  familyBillingApi,
+  formatMinor,
+} from '@iconicedu/web/lib/billing/family-billing.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { AutomaticPaymentsCard } from './automatic-payments-card';
 import { BillingHistoryCard } from './billing-history-card';
@@ -106,8 +112,13 @@ export function FamilyBillingScreen({
   );
   const billingPath = `/${orgSlug}/billing`;
   const [state, setState] = React.useState<LoadState>({ kind: 'loading' });
-  const [busy, setBusy] = React.useState<string | null>(null);
+  const [running, setBusy] = React.useState<string | null>(null);
+  // Stripe has a payment made here and the API has not settled it yet.
+  const [confirming, setConfirming] = React.useState(false);
+  const busy = running ?? (confirming ? 'confirming' : null);
   const checkout = useCheckout(navigate);
+  // What a payment also sets up; one answer for the whole page, ticked to start with.
+  const [cardChoices, setCardChoices] = React.useState(CHECKOUT_CARD_DEFAULTS);
 
   const load = React.useCallback(
     async (preferredFamilyId?: string) => {
@@ -193,7 +204,12 @@ export function FamilyBillingScreen({
     void load(familyId);
   };
 
-  const pay = (account: FamilyBillingAccountVM, selection: FamilyPaymentSelection) =>
+  const pay = (
+    account: FamilyBillingAccountVM,
+    selection: FamilyPaymentSelection,
+    // Only from a button beside the terms, so nothing is accepted unseen.
+    choices?: CheckoutCardChoices,
+  ) =>
     run(
       `pay:${'payAll' in selection ? 'all' : selection.itemIds.join(',')}`,
       async () => {
@@ -203,11 +219,19 @@ export function FamilyBillingScreen({
           selection,
           quoteVersion: quote.quoteVersion,
           returnPath: billingPath,
+          ...(choices
+            ? checkoutCardPayload(
+                billingCardOffer(account, false),
+                choices,
+                account.currency,
+              )
+            : {}),
         };
         checkout.open(await api.pay(familyId, { ...request, ui: 'in_page' }), {
+          place: `${account.currency}:due`,
           purpose: 'payment',
-          title: 'Pay',
-          submitLabel: 'Pay now',
+          title: 'Payment details',
+          submitLabel: `Pay ${formatMinor(quote.totalMinor, account.currency)} now`,
           hosted: () => api.pay(familyId, { ...request, ui: 'hosted' }),
           onSettled: paid,
         });
@@ -218,8 +242,9 @@ export function FamilyBillingScreen({
     run('card', async () => {
       const request = { currency: account.currency, returnPath: billingPath };
       checkout.open(await api.saveCard(familyId, { ...request, ui: 'in_page' }), {
+        place: `${account.currency}:card`,
         purpose: 'card',
-        title: 'Save a card',
+        title: 'Your card',
         submitLabel: 'Save card',
         hosted: () => api.saveCard(familyId, { ...request, ui: 'hosted' }),
         onSettled: () => {
@@ -272,11 +297,17 @@ export function FamilyBillingScreen({
         currency: account.currency,
         amountMinor,
         returnPath: billingPath,
+        ...checkoutCardPayload(
+          billingCardOffer(account, true),
+          cardChoices,
+          account.currency,
+        ),
       };
       checkout.open(await api.addCredit(familyId, { ...request, ui: 'in_page' }), {
+        place: `${account.currency}:credit`,
         purpose: 'payment',
-        title: 'Add credit',
-        submitLabel: 'Add credit',
+        title: 'Payment details',
+        submitLabel: `Pay ${formatMinor(amountMinor, account.currency)} now`,
         hosted: () => api.addCredit(familyId, { ...request, ui: 'hosted' }),
         onSettled: paid,
       });
@@ -304,6 +335,34 @@ export function FamilyBillingScreen({
     ? summary.classrooms.find((classroom) => classroom.classroomId === linkedClassroom)
     : undefined;
 
+  /** The payment form, in the part of the page that asked for it. */
+  const formFor = (place: string) =>
+    checkout.pending?.place === place ? (
+      <InlineCheckout
+        pending={checkout.pending}
+        close={() => {
+          checkout.close();
+          setConfirming(false);
+          void load(familyId);
+        }}
+        navigate={navigate}
+        readState={api.checkoutState}
+        onConfirming={() => setConfirming(true)}
+        onEnded={() => setConfirming(false)}
+      />
+    ) : null;
+
+  const cardOptions = (account: FamilyBillingAccountVM, forCredit: boolean) => (
+    <CheckoutCardOptions
+      offer={billingCardOffer(account, forCredit)}
+      choices={cardChoices}
+      onChange={setCardChoices}
+      currency={account.currency}
+      disabled={busy !== null}
+      paying
+    />
+  );
+
   // About the whole family, not one currency's account.
   const familyWide = (
     <>
@@ -319,15 +378,6 @@ export function FamilyBillingScreen({
 
   return (
     <div className="mx-auto flex w-full max-w-[80rem] flex-col gap-4">
-      <PendingCheckoutDialog
-        pending={checkout.pending}
-        close={() => {
-          checkout.close();
-          void load(familyId);
-        }}
-        navigate={navigate}
-        readState={api.checkoutState}
-      />
       {manageable.length > 1 ? (
         <div
           className="flex w-fit flex-wrap gap-1 rounded-full bg-muted p-1"
@@ -368,6 +418,7 @@ export function FamilyBillingScreen({
               returnPath={billingPath}
               pay={(result, hosted) =>
                 checkout.open(result.checkout, {
+                  place: 'offers',
                   purpose: 'payment',
                   title: 'Pay for extra lessons',
                   submitLabel: 'Pay now',
@@ -385,6 +436,7 @@ export function FamilyBillingScreen({
               }
               refreshBilling={() => load(familyId)}
             />
+            {formFor('offers')}
           </LessonTimeZoneProvider>
         ) : null}
         {summary.classrooms.map((classroom) => (
@@ -427,7 +479,9 @@ export function FamilyBillingScreen({
             onlinePayments={summary.onlinePayments}
             busy={busy}
             preselectedItemIds={linkedItems}
-            onPay={(selection) => pay(account, selection)}
+            payment={formFor(`${account.currency}:due`)}
+            cardOptions={cardOptions(account, false)}
+            onPay={(selection) => pay(account, selection, cardChoices)}
           />
           <div className="grid items-start gap-4 lg:grid-cols-[13fr_7fr]">
             <div className="flex min-w-0 flex-col gap-4">
@@ -439,6 +493,8 @@ export function FamilyBillingScreen({
                 onlinePayments={summary.onlinePayments}
                 busy={busy}
                 bonus={summary.offers?.topUpBonus}
+                payment={formFor(`${account.currency}:credit`)}
+                cardOptions={cardOptions(account, true)}
                 onAddCredit={(amountMinor) => addCredit(account, amountMinor)}
                 onRefund={(amountMinor, reason) =>
                   requestRefund(account, amountMinor, reason)
@@ -456,6 +512,7 @@ export function FamilyBillingScreen({
                 <AutomaticPaymentsCard
                   account={account}
                   busy={busy}
+                  cardForm={formFor(`${account.currency}:card`)}
                   onSaveCard={() => saveCard(account)}
                   onRemoveCard={removeCard}
                   onAutopay={(enabled) => setAutopay(account, enabled)}

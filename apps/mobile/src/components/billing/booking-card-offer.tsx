@@ -1,11 +1,13 @@
 import React from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { Text } from 'react-native';
 import {
-  AUTOPAY_CONSENT_TEXT,
   BOOKING_CARD_COPY,
+  bookingCheckoutCardOffer,
   type BookingHoldVM,
+  type CheckoutCardChoices,
 } from '@iconicedu/shared-types';
 import type { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
+import { CheckoutCardOptions } from './checkout-card-options';
 
 /** Nothing to pay today and no card saved: booking asks for one to keep for later. */
 export function asksForCard(hold: BookingHoldVM, dueTodayMinor: number) {
@@ -13,33 +15,38 @@ export function asksForCard(hold: BookingHoldVM, dueTodayMinor: number) {
 }
 
 /**
- * Asks for a card when a booking costs nothing today, and offers autopay (same as
- * web). Nothing shows without card payments or once autopay is on.
+ * Keeping the card, autopay and auto-reload while booking (same as web); asks for a
+ * card when the booking costs nothing today.
  */
 export function BookingCardOffer({
   hold,
   dueTodayMinor,
-  autopay,
+  choices,
   disabled,
-  onAutopayChange,
+  onChange,
   s,
 }: {
   hold: BookingHoldVM;
   dueTodayMinor: number;
-  autopay: boolean;
+  choices: CheckoutCardChoices;
   disabled: boolean;
-  onAutopayChange: (autopay: boolean) => void;
+  onChange: (choices: CheckoutCardChoices) => void;
   s: ReturnType<typeof makeBillingStyles>;
 }) {
-  const offer = hold.cardOffer;
-  if (!offer || offer.autopay) return null;
   const freeLessons = hold.introductoryOffer
     ? (hold.introductoryOffer.freeLessonCount ?? 1)
     : 0;
-  const last4 = offer.savedCard?.last4;
   return (
-    <View style={s.card}>
-      {asksForCard(hold, dueTodayMinor) && (
+    <CheckoutCardOptions
+      offer={bookingCheckoutCardOffer(hold)}
+      choices={choices}
+      onChange={onChange}
+      currency={hold.currency}
+      disabled={disabled}
+      paying={dueTodayMinor > 0}
+      s={s}
+    >
+      {asksForCard(hold, dueTodayMinor) ? (
         <>
           <Text style={s.title}>{BOOKING_CARD_COPY.title}</Text>
           <Text style={s.body}>
@@ -48,28 +55,7 @@ export function BookingCardOffer({
           </Text>
           <Text style={s.muted}>{BOOKING_CARD_COPY.onlyWithAutopay}</Text>
         </>
-      )}
-      <TouchableOpacity
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: autopay, disabled }}
-        accessibilityLabel={`${BOOKING_CARD_COPY.autopayLabel}. ${AUTOPAY_CONSENT_TEXT}`}
-        disabled={disabled}
-        onPress={() => onAutopayChange(!autopay)}
-        style={[s.chip, autopay && s.chipSelected, { borderRadius: 12 }]}
-      >
-        <Text style={s.chipText}>
-          {autopay ? '☑ ' : '☐ '}
-          {BOOKING_CARD_COPY.autopayLabel}
-        </Text>
-      </TouchableOpacity>
-      <Text style={s.muted}>
-        {AUTOPAY_CONSENT_TEXT}
-        {dueTodayMinor > 0
-          ? ' This saves the card you pay with.'
-          : last4
-            ? ` Uses your card ending ${last4}.`
-            : ''}
-      </Text>
-    </View>
+      ) : undefined}
+    </CheckoutCardOptions>
   );
 }

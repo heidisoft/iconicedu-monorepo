@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { View } from 'react-native';
 import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
+import { makeBookingStyles } from '@/lib/billing/booking-screen-styles';
 import { useTheme } from '@/providers/theme-provider';
 import { PulseBox } from './pulse-box';
 import { SkeletonRegion } from './skeleton-region';
@@ -63,17 +64,16 @@ export function BillingSkeleton() {
   );
 }
 
-/** Booking: the subject and learner choices the form opens with. */
+/** Booking: the first step's card, with a row for each child. */
 export function BookingSkeleton() {
+  const { colors } = useTheme();
+  const s = useMemo(() => makeBookingStyles(colors), [colors]);
   return (
-    <SkeletonRegion label="Loading booking options" style={GAP}>
-      <PulseBox width={68} height={13} />
-      <Chips widths={[72, 96, 84, 110]} />
-      <PulseBox width={170} height={13} />
-      <PulseBox width={250} height={14} />
-      <Chips widths={[90, 76]} />
-      <PulseBox width={72} height={13} />
-      <Chips widths={[88, 80]} />
+    <SkeletonRegion label="Loading booking options" style={s.card}>
+      <PulseBox width={190} height={22} />
+      {[0, 1, 2].map((index) => (
+        <PulseBox key={index} width="100%" height={62} radius={16} />
+      ))}
     </SkeletonRegion>
   );
 }

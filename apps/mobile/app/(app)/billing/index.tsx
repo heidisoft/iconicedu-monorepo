@@ -7,6 +7,10 @@ import * as WebBrowser from 'expo-web-browser';
 import { ChevronLeft } from 'lucide-react-native';
 import {
   AUTOPAY_CONSENT_TEXT,
+  billingCardOffer,
+  CHECKOUT_CARD_DEFAULTS,
+  checkoutCardPayload,
+  type CheckoutCardPayload,
   BILLING_COPY,
   formatCalendarDate,
   LESSON_CREDIT_EXPLAINER,
@@ -19,6 +23,7 @@ import { BillingSkeleton } from '@/components/skeletons';
 import { AutopayCard } from '@/components/billing/autopay-card';
 import { BillingHistoryCard } from '@/components/billing/billing-history-card';
 import { FamilyCurrencyCard } from '@/components/billing/family-currency-card';
+import { CheckoutCardOptions } from '@/components/billing/checkout-card-options';
 import { FamilyCreditPanel } from '@/components/billing/family-credit-panel';
 import { MonthlyOffersCard } from '@/components/billing/monthly-offers-card';
 import { FamilyClassOffers } from '@/components/billing/family-class-offers';
@@ -56,12 +61,15 @@ function OwedCard({
   canPay,
   busy,
   onPay,
+  cardOptions,
   s,
 }: {
   account: FamilyBillingAccountVM;
   canPay: boolean;
   busy: boolean;
   onPay: () => void;
+  /** What paying also sets up, above the button. */
+  cardOptions: React.ReactNode;
   s: ReturnType<typeof makeBillingStyles>;
 }) {
   const total = formatMinor(account.totalDueMinor, account.currency);
@@ -76,6 +84,7 @@ function OwedCard({
           {BILLING_COPY.due(formatCalendarDate(due), due < localToday())}
         </Text>
       ) : null}
+      {canPay ? cardOptions : null}
       {canPay ? (
         <TouchableOpacity
           accessibilityRole="button"
@@ -189,6 +198,8 @@ export default function BillingScreen() {
   const orgSlug = families.data?.orgSlug ?? null;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  // What a payment also sets up; one answer for the whole page, ticked to start with.
+  const [cardChoices, setCardChoices] = useState(CHECKOUT_CARD_DEFAULTS);
 
   const summary = useQuery({
     queryKey: ['family-billing-summary', orgId, familyId],
@@ -212,7 +223,8 @@ export default function BillingScreen() {
   }, [orgId, queryClient]);
 
   const pay = useCallback(
-    async (currency: string, itemIds?: string[]) => {
+    // `card`: only from a button beside the terms, so nothing is accepted unseen.
+    async (currency: string, itemIds?: string[], card: CheckoutCardPayload = {}) => {
       if (!familyId || !orgSlug) return;
       setBusy(true);
       setProblem('');
@@ -226,6 +238,7 @@ export default function BillingScreen() {
                 quoteVersion: quote.quoteVersion,
                 returnPath,
                 ui: 'in_page',
+                ...card,
               }),
             )
           : await quoteFamilyPayAll(orgId, familyId, currency).then((quote) =>
@@ -234,6 +247,7 @@ export default function BillingScreen() {
                 quoteVersion: quote.quoteVersion,
                 returnPath,
                 ui: 'in_page',
+                ...card,
               }),
             );
         reportCheckout(await openCheckout(orgId, start));
@@ -252,7 +266,7 @@ export default function BillingScreen() {
   );
 
   const addCredit = useCallback(
-    async (currency: string, amountMinor: number) => {
+    async (currency: string, amountMinor: number, card: CheckoutCardPayload) => {
       if (!familyId || !orgSlug) return;
       setBusy(true);
       setProblem('');
@@ -262,6 +276,7 @@ export default function BillingScreen() {
           amountMinor,
           returnPath: webReturnPath(orgSlug, 'billing'),
           ui: 'in_page',
+          ...card,
         });
         reportCheckout(await openCheckout(orgId, start));
         await refresh();
@@ -320,6 +335,20 @@ export default function BillingScreen() {
       webAppUrl(`${webReturnPath(orgSlug, 'billing')}${family}`),
     );
   }, [familyId, orgSlug]);
+
+  const acceptedFor = (acct: FamilyBillingAccountVM, forCredit: boolean) =>
+    checkoutCardPayload(billingCardOffer(acct, forCredit), cardChoices, acct.currency);
+  const cardOptions = (acct: FamilyBillingAccountVM, forCredit: boolean) => (
+    <CheckoutCardOptions
+      offer={billingCardOffer(acct, forCredit)}
+      choices={cardChoices}
+      onChange={setCardChoices}
+      currency={acct.currency}
+      disabled={busy}
+      paying
+      s={s}
+    />
+  );
 
   const data = summary.data;
   const canManage = Boolean(selectedFamily?.canManageBilling);
@@ -466,7 +495,8 @@ export default function BillingScreen() {
             account={acct}
             canPay={canPay}
             busy={busy}
-            onPay={() => void pay(acct.currency)}
+            onPay={() => void pay(acct.currency, undefined, acceptedFor(acct, false))}
+            cardOptions={cardOptions(acct, false)}
             s={s}
           />
         ))}
@@ -545,7 +575,10 @@ export default function BillingScreen() {
               <FamilyCreditPanel
                 account={acct}
                 busy={busy}
-                onAddCredit={(amountMinor) => void addCredit(acct.currency, amountMinor)}
+                onAddCredit={(amountMinor) =>
+                  void addCredit(acct.currency, amountMinor, acceptedFor(acct, true))
+                }
+                cardOptions={cardOptions(acct, true)}
                 onSaveAutoReload={(input) => void saveAutoReload(input)}
                 onSaveCardOnWeb={openWebBilling}
                 bonus={data.offers?.topUpBonus}

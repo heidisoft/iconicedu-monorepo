@@ -13,6 +13,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { IntersectionType } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
   IsArray,
@@ -35,6 +36,7 @@ import {
 } from '@iconicedu/shared-types';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
+import { CheckoutCardDto } from './checkout-card.dto';
 import { BillingDocumentsService } from './billing-documents.service';
 import { FamilyBillingService } from './family-billing.service';
 
@@ -49,7 +51,7 @@ class SelectionDto {
   itemIds?: string[];
 }
 
-class StartPaymentDto extends SelectionDto {
+class StartPaymentDto extends IntersectionType(SelectionDto, CheckoutCardDto) {
   @Matches(/^[0-9a-f]{64}$/) quoteVersion!: string;
   @IsString() @MaxLength(300) returnPath!: string;
   /** The form on our own page, or Stripe's hosted page (default) (ADR-030). */
@@ -63,11 +65,9 @@ class ExternalPaymentDto extends SelectionDto {
   @IsOptional() @IsString() @MaxLength(1000) reason?: string;
 }
 
-class CardSetupDto {
+class CardSetupDto extends CheckoutCardDto {
   @Matches(/^[A-Za-z]{3}$/) currency!: string;
   @IsString() @MaxLength(300) returnPath!: string;
-  /** The autopay terms the guardian accepted; absent saves the card only. */
-  @IsOptional() @IsString() @MaxLength(1000) autopayConsentText?: string;
   /** The form on our own page, or Stripe's hosted page (default) (ADR-030). */
   @IsOptional() @IsIn(CHECKOUT_UIS) ui?: CheckoutUi;
 }
@@ -78,7 +78,7 @@ class AutopayDto {
   @IsOptional() @IsString() @MaxLength(1000) consentText?: string;
 }
 
-class AddCreditDto {
+class AddCreditDto extends CheckoutCardDto {
   @Matches(/^[A-Za-z]{3}$/) currency!: string;
   @IsInt() @Min(1) @Max(100_000_000) amountMinor!: number;
   @IsString() @MaxLength(300) returnPath!: string;
@@ -93,6 +93,8 @@ class AutoReloadDto {
   @IsOptional() @IsInt() @Min(1) @Max(100_000_000) reloadMinor?: number;
   @IsOptional() @IsInt() @Min(1) @Max(100_000_000) weeklyCapMinor?: number;
   @IsOptional() @IsString() @MaxLength(1000) consentText?: string;
+  /** Accepted while booking, so the first reload waits as it does after a payment. */
+  @IsOptional() @IsBoolean() atCheckout?: boolean;
 }
 
 class ReconcilePaymentDto {
@@ -169,6 +171,10 @@ export class FamilyBillingController {
       quoteVersion: body.quoteVersion,
       returnPath: body.returnPath,
       ui: body.ui,
+      saveCard: body.saveCard,
+      autopayConsentText: body.autopayConsentText,
+      autoReload: body.autoReload,
+      payerEmail: req.user.email,
     });
   }
 
@@ -203,7 +209,10 @@ export class FamilyBillingController {
     @Param('familyId', ParseUUIDPipe) familyId: string,
     @Body() body: AddCreditDto,
   ) {
-    return this.billing.addCredit(req.user.id, orgId, familyId, body);
+    return this.billing.addCredit(req.user.id, orgId, familyId, {
+      ...body,
+      payerEmail: req.user.email,
+    });
   }
 
   /** Auto-reload: threshold, reload amount and weekly maximum, with consent. */

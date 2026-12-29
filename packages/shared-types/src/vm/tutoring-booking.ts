@@ -1,5 +1,6 @@
 import type { UnavailableFamilyCurrencyVM } from './family-currency';
 import type { WeekdayVM } from './class-schedule';
+import type { AutoReloadAmounts, CheckoutCardOffer } from './family-billing';
 
 export const TUTORING_PAYMENT_OPTIONS = ['lesson_credit', 'pay_after'] as const;
 export type TutoringPaymentOption = (typeof TUTORING_PAYMENT_OPTIONS)[number];
@@ -186,6 +187,21 @@ export interface BookingCardOfferVM {
   familyId: string;
   savedCard: { brand: string | null; last4: string | null } | null;
   autopay: boolean;
+  /** Amounts to offer auto-reload with, counting this class; null when it is not offered. */
+  autoReload?: AutoReloadAmounts | null;
+}
+
+/** What booking can still offer this family. */
+export function bookingCheckoutCardOffer(
+  hold: Pick<BookingHoldVM, 'cardOffer'>,
+): CheckoutCardOffer | null {
+  const offer = hold.cardOffer;
+  if (!offer) return null;
+  return {
+    savedCard: offer.savedCard,
+    autopay: !offer.autopay,
+    autoReload: offer.autoReload ?? null,
+  };
 }
 
 export interface BookingHoldVM {
@@ -247,3 +263,11 @@ export interface BookingOptionsVM {
   /** The academy-wide family offer, for the add-a-child prompt; absent when off. */
   familyOffer?: { label: string; basisPoints: number; minChildren: number } | null;
 }
+
+/** What a family can pay for first when it pays ahead, as booking names it. */
+export const FIRST_PURCHASE_LABELS: Record<FirstCreditPurchaseOption, string> = {
+  first_lesson: 'First lesson',
+  rest_of_month: 'Rest of this month',
+  this_and_next_month: 'This month and next',
+  lesson_count: 'A set number of lessons',
+};

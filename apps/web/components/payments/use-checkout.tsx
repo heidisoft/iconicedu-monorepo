@@ -7,6 +7,8 @@ import type { InPageCheckout } from '@iconicedu/web/lib/payments/checkout.api';
 import { CheckoutDialog, type CheckoutDialogProps } from './checkout-dialog';
 
 export type CheckoutRequest = {
+  /** Which part of the page asked, when several can show the form in place. */
+  place?: string;
   purpose: 'payment' | 'card';
   title: string;
   submitLabel: string;
@@ -15,14 +17,14 @@ export type CheckoutRequest = {
   onSettled: (state: CheckoutStateVM) => void;
 };
 
-type Pending = CheckoutRequest & { checkout: InPageCheckout };
+export type PendingCheckout = CheckoutRequest & { checkout: InPageCheckout };
 
 /**
  * Opens what the API returned (ADR-030): the form on our own page, or Stripe's
  * hosted page when the API answered `redirect`.
  */
 export function useCheckout(navigate: (url: string) => void) {
-  const [pending, setPending] = React.useState<Pending | null>(null);
+  const [pending, setPending] = React.useState<PendingCheckout | null>(null);
   const open = React.useCallback(
     (start: CheckoutStartVM, request: CheckoutRequest) => {
       if (start.kind === 'redirect') navigate(start.url);
@@ -33,6 +35,19 @@ export function useCheckout(navigate: (url: string) => void) {
   return { pending, open, close: () => setPending(null) };
 }
 
+/** Leaves the form for Stripe's own page, for the same payment. */
+export function openHostedCheckout(
+  pending: PendingCheckout,
+  navigate: (url: string) => void,
+) {
+  void pending.hosted().then(
+    (start) => {
+      if (start.kind === 'redirect') navigate(start.url);
+    },
+    () => toast.error("Stripe's payment page couldn't open. Try again."),
+  );
+}
+
 export function PendingCheckoutDialog({
   pending,
   close,
@@ -40,7 +55,7 @@ export function PendingCheckoutDialog({
   readState,
   ...rest
 }: {
-  pending: Pending | null;
+  pending: PendingCheckout | null;
   close: () => void;
   navigate: (url: string) => void;
   readState: (sessionId: string) => Promise<CheckoutStateVM>;
@@ -61,12 +76,7 @@ export function PendingCheckoutDialog({
       onUseHostedPage={() => {
         if (!pending) return;
         close();
-        void pending.hosted().then(
-          (start) => {
-            if (start.kind === 'redirect') navigate(start.url);
-          },
-          () => toast.error("Stripe's payment page couldn't open. Try again."),
-        );
+        openHostedCheckout(pending, navigate);
       }}
     />
   );

@@ -11,6 +11,7 @@ import type {
   ExtraLessonOptionsVM,
   ExtraLessonResultVM,
   BillingDocumentDetailVM,
+  CheckoutCardPayload,
   CheckoutStartVM,
   CheckoutStateVM,
   CheckoutUi,
@@ -180,7 +181,7 @@ export function familyBillingApi(api: ApiClient, orgId: string) {
         quoteVersion: string;
         returnPath: string;
         ui?: CheckoutUi;
-      },
+      } & CheckoutCardPayload,
     ) =>
       api.post<CheckoutStartVM>(`${family(familyId)}/billing/payments`, {
         currency: input.currency,
@@ -188,6 +189,10 @@ export function familyBillingApi(api: ApiClient, orgId: string) {
         quoteVersion: input.quoteVersion,
         returnPath: input.returnPath,
         ...(input.ui ? { ui: input.ui } : {}),
+        ...(input.saveCard ? { saveCard: true } : {}),
+        ...(input.autopayConsentText
+          ? { autopayConsentText: input.autopayConsentText }
+          : {}),
       }),
     saveCard: (
       familyId: string,

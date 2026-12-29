@@ -167,6 +167,9 @@ export async function readAutoReloadState(
       weeklyCapMinor: Number(setting.weeklyCapMinor),
       bounds: input.bounds,
       hasCard: Boolean(card),
+      waitingToStart: Boolean(
+        setting.firstChargeAfter && setting.firstChargeAfter > input.now,
+      ),
       ...activity,
     },
   };
@@ -196,6 +199,9 @@ export async function readCreditVM(
             spentThisWeekMinor: state.spentLast7dMinor,
             holdReason: decision?.action === 'hold' ? decision.reason : null,
             consentedAt: setting.consentedAt?.toISOString() ?? null,
+            startsAt: state.waitingToStart
+              ? (setting.firstChargeAfter?.toISOString() ?? null)
+              : null,
           }
         : null,
     creditLimits: {

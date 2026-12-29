@@ -19,7 +19,7 @@ import {
 import { BILLING_SECTION, SectionIcon } from './billing-ui';
 import { AddCreditForm } from './family-credit-form';
 
-type Panel = 'add' | 'how' | 'refund';
+type Panel = 'how' | 'refund';
 
 /** Whole lessons the credit covers at the average price now; null when nothing is priced. */
 function lessonsCovered(creditMinor: number, classrooms: FamilyBillingClassroomVM[]) {
@@ -35,7 +35,7 @@ function lessonsCovered(creditMinor: number, classrooms: FamilyBillingClassroomV
 
 /**
  * The family's lesson credit (ADR-041): the balance and one sentence on what it is.
- * Adding more, how it works and asking for it back open when asked for.
+ * Adding more is right there; how it works and asking for it back open when asked for.
  */
 export function LessonCreditCard({
   account,
@@ -43,6 +43,8 @@ export function LessonCreditCard({
   onlinePayments,
   busy,
   bonus,
+  payment,
+  cardOptions,
   onAddCredit,
   onRefund,
 }: {
@@ -52,6 +54,10 @@ export function LessonCreditCard({
   onlinePayments: boolean;
   busy: string | null;
   bonus?: FamilyOffersVM['topUpBonus'];
+  /** The payment form for credit being added. */
+  payment?: React.ReactNode;
+  /** What paying also sets up, above the button that starts it. */
+  cardOptions?: React.ReactNode;
   onAddCredit: (amountMinor: number) => void;
   onRefund: (amountMinor: number, reason: string) => void;
 }) {
@@ -66,14 +72,11 @@ export function LessonCreditCard({
   if (!paysAhead && !canAdd && !usableMinor && !account.reservedCreditMinor) return null;
   const covered = lessonsCovered(usableMinor, classrooms);
 
-  const toggle = (
-    value: Panel,
-    label: string,
-    variant: 'default' | 'outline' | 'ghost',
-  ) => (
+  const toggle = (value: Panel, label: string) => (
     <Button
       size="sm"
-      variant={variant}
+      variant="ghost"
+      className="text-muted-foreground first:-ml-3"
       aria-expanded={panel === value}
       aria-controls={panelId}
       onClick={() => setPanel((open) => (open === value ? null : value))}
@@ -127,20 +130,26 @@ export function LessonCreditCard({
           ) : null}
         </dl>
       ) : null}
-      <div className="mt-4 flex flex-wrap gap-2">
-        {canAdd ? toggle('add', 'Add credit', 'outline') : null}
-        {paysAhead ? toggle('how', 'How credit works', 'ghost') : null}
-        {canRefund ? toggle('refund', 'Get a refund', 'ghost') : null}
-      </div>
-      <div id={panelId} className="mt-4 border-t pt-4 empty:hidden">
-        {panel === 'add' ? (
+      {canAdd ? (
+        <div className="mt-6 flex flex-col gap-4">
+          <h3 className="text-sm font-semibold">Add credit</h3>
           <AddCreditForm
             account={account}
             busy={busy}
             onAddCredit={onAddCredit}
             bonus={bonus}
+            paying={Boolean(payment)}
+            cardOptions={cardOptions}
           />
-        ) : panel === 'how' ? (
+          {payment}
+        </div>
+      ) : null}
+      <div className="mt-4 flex flex-wrap gap-1 empty:hidden">
+        {canAdd || paysAhead ? toggle('how', 'How credit works') : null}
+        {canRefund ? toggle('refund', 'Get a refund') : null}
+      </div>
+      <div id={panelId} className="mt-3 rounded-2xl bg-muted/50 p-4 empty:hidden">
+        {panel === 'how' ? (
           <>
             <h3 className="text-sm font-medium">{LESSON_CREDIT_EXPLAINER.title}</h3>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
@@ -186,6 +195,7 @@ function RefundForm({
   const [amount, setAmount] = React.useState('');
   const [reason, setReason] = React.useState('');
   const amountMinor = parseMajorToMinor(amount, account.currency);
+  const tooMuch = amountMinor !== null && amountMinor > account.availableCreditMinor;
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
@@ -199,8 +209,15 @@ function RefundForm({
           id={`refund-${account.currency}`}
           inputMode="decimal"
           value={amount}
+          aria-invalid={tooMuch || undefined}
           onChange={(event) => setAmount(event.target.value)}
         />
+        {tooMuch ? (
+          <p role="alert" className="text-xs text-destructive">
+            You can ask for up to{' '}
+            {formatMinor(account.availableCreditMinor, account.currency)}.
+          </p>
+        ) : null}
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`refund-reason-${account.currency}`}>Reason (optional)</Label>
@@ -214,9 +231,7 @@ function RefundForm({
       </div>
       <Button
         className="self-start"
-        disabled={
-          busy !== null || !amountMinor || amountMinor > account.availableCreditMinor
-        }
+        disabled={busy !== null || !amountMinor || tooMuch}
         onClick={() => onRefund(amountMinor!, reason.trim())}
       >
         Request refund

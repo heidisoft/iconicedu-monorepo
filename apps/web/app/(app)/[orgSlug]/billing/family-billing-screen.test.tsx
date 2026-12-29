@@ -27,6 +27,21 @@ vi.mock('@iconicedu/web/lib/supabase/client', () => ({
   createSupabaseBrowserClient: () => ({}),
 }));
 
+// Stripe's form is an iframe; here it is ready to pay and always accepts.
+vi.mock('@stripe/stripe-js', () => ({ loadStripe: () => Promise.resolve({}) }));
+vi.mock('@stripe/react-stripe-js/checkout', () => ({
+  CheckoutElementsProvider: ({ children }: { children: React.ReactNode }) => children,
+  PaymentElement: () => <div>Card details</div>,
+  useCheckoutElements: () => ({
+    type: 'success',
+    checkout: {
+      email: 'parent@example.invalid',
+      canConfirm: true,
+      confirm: () => Promise.resolve({ type: 'success' }),
+    },
+  }),
+}));
+
 type Api = ReturnType<typeof familyBillingApi>;
 
 function account(
@@ -205,8 +220,56 @@ describe('FamilyBillingScreen', () => {
       selection: { payAll: true },
       quoteVersion: 'a'.repeat(64),
       returnPath: '/iconic/billing',
+      // Ticked unless the family says otherwise.
+      saveCard: true,
+      autopayConsentText: AUTOPAY_CONSENT_TEXT,
       ui: 'in_page',
     });
+  });
+
+  it('pays without keeping the card or autopay once that is unticked', async () => {
+    const api = fakeApi();
+    renderScreen(api);
+    const due = await screen.findByRole('region', { name: 'You have $170.00 to pay' });
+    await userEvent.click(within(due).getByRole('checkbox', { name: 'Save this card' }));
+    expect(
+      within(due).getByRole('checkbox', { name: 'Pay my bills automatically' }),
+    ).not.toBeChecked();
+    await userEvent.click(within(due).getByRole('button', { name: /Pay all due/ }));
+    await waitFor(() =>
+      expect(api.pay).toHaveBeenCalledWith('family-1', {
+        currency: 'USD',
+        selection: { payAll: true },
+        quoteVersion: 'a'.repeat(64),
+        returnPath: '/iconic/billing',
+        ui: 'in_page',
+      }),
+    );
+  });
+
+  it('takes the payment in the card that asked for it, then shows what changed', async () => {
+    const paidUp = summary({ accounts: [account({ totalDueMinor: 0, openItems: [] })] });
+    const api = fakeApi({
+      summary: vi.fn().mockResolvedValueOnce(summary()).mockResolvedValue(paidUp),
+      pay: vi.fn().mockResolvedValue({
+        kind: 'in_page',
+        sessionId: 'cs_1',
+        clientSecret: 'cs_1_secret',
+        publishableKey: 'pk_test',
+        stripeAccount: null,
+      }),
+      checkoutState: vi
+        .fn()
+        .mockResolvedValue({ kind: 'payment', state: 'settled', bookingOutcome: null }),
+    });
+    renderScreen(api);
+    const due = await screen.findByRole('region', { name: 'You have $170.00 to pay' });
+    await userEvent.click(within(due).getByRole('button', { name: /Pay all due/ }));
+    const pay = await within(due).findByRole('button', { name: 'Pay $170.00 now' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(due).queryByRole('button', { name: /Pay all due/ })).toBeNull();
+    await userEvent.click(pay);
+    expect(await screen.findByText(BILLING_COPY.paidUp)).toBeInTheDocument();
   });
 
   it('says so when there is nothing to pay', async () => {
@@ -221,6 +284,7 @@ describe('FamilyBillingScreen', () => {
     );
     expect(await screen.findByText(BILLING_COPY.paidUp)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Pay all due/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Book a class' })).toBeNull();
   });
 
   it('tells a family on autopay that they need to do nothing', async () => {
@@ -328,7 +392,7 @@ describe('FamilyBillingScreen', () => {
     const turnOn = screen.getByRole('button', { name: 'Turn on autopay' });
     expect(screen.getByText('VISA ending 4242 · expires 04/2030')).toBeTruthy();
     expect((turnOn as HTMLButtonElement).disabled).toBe(true);
-    await userEvent.click(screen.getByRole('checkbox'));
+    await userEvent.click(screen.getByRole('checkbox', { name: AUTOPAY_CONSENT_TEXT }));
     await userEvent.click(turnOn);
     await waitFor(() =>
       expect(api.setAutopay).toHaveBeenCalledWith('family-1', {
