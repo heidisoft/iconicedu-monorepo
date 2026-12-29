@@ -1,17 +1,25 @@
 import type { ReactNode } from 'react';
+import { Wallet } from 'lucide-react';
 
-/** The page heading and width, the same while loading and once loaded. */
+import {
+  AdminPageHeading,
+  AdminPageShell,
+} from '@iconicedu/web/components/admin/admin-page-layout';
+
+/** The page's header, heading and width, the same while loading and once loaded. */
 export function EarningsFrame({ children }: { children: ReactNode }) {
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 md:p-8">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Earnings</h1>
-        <p className="text-sm text-muted-foreground">
-          Estimated pay from your rate and lesson minutes. Payable lessons are ready to
-          pay; lessons paid on collection wait for the family&apos;s payment.
-        </p>
-      </div>
+    <AdminPageShell title="Earnings" className="max-w-6xl">
+      <AdminPageHeading
+        title="Your earnings"
+        description="Estimated pay from your rate and lesson minutes. Payable lessons are ready to pay; lessons paid on collection wait for the family’s payment."
+        icon={
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-accent-lime text-accent-lime-foreground">
+            <Wallet className="size-6" />
+          </span>
+        }
+      />
       {children}
-    </main>
+    </AdminPageShell>
   );
 }

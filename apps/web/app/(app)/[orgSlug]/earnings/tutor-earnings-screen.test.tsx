@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TutorEarningLessonVM, TutorEarningsVM } from '@iconicedu/shared-types';
 
@@ -107,14 +107,12 @@ describe('TutorEarningsScreen', () => {
 
     expect(await screen.findByRole('heading', { name: 'December 2026' })).toBeTruthy();
     expect(mine).toHaveBeenCalledWith(undefined);
-    expect(screen.getByText('Payable', { selector: 'h3' })).toBeTruthy();
-    const waiting = screen.getByText('Waiting for family payment', {
-      selector: 'h3',
-    }).parentElement!;
+    expect(screen.getByRole('group', { name: 'Payable' })).toBeTruthy();
+    const waiting = screen.getByRole('group', { name: 'Waiting for family payment' });
     expect(within(waiting).getByText('Theo')).toBeTruthy();
     expect(within(waiting).getByText(/family payment pending/)).toBeTruthy();
     expect(screen.getByText(/15 minutes for Maya/)).toBeTruthy();
-    expect(screen.getByText(/due by 2027-01-01/)).toBeTruthy();
+    expect(screen.getByText(/Due by .*2027/)).toBeTruthy();
     expect(screen.queryByText('Family price')).toBeNull();
   });
 
@@ -164,6 +162,50 @@ describe('TutorEarningsScreen', () => {
     render(<TutorEarningsScreen orgId="org-1" api={{ mine }} />);
     expect((await screen.findAllByText(/LKR\s?2,000\.00/)).length).toBeGreaterThan(0);
     expect(screen.queryByText('$15.00')).toBeNull();
+  });
+
+  it('says how each unpaid lesson stands, and folds a long list', async () => {
+    const other = Array.from({ length: 7 }, (_, index) =>
+      lesson({ key: `o${index}`, learnerName: `Learner ${index}`, status: 'scheduled' }),
+    );
+    other[0] = {
+      ...other[0]!,
+      kind: 'late_cancel',
+      status: 'not_paid',
+      statusReason: 'Learner absent',
+    };
+    const mine = vi.fn().mockResolvedValue(
+      earnings({
+        coverUpsOwed: [],
+        periods: [
+          {
+            ...earnings().periods[0]!,
+            payable: [],
+            waitingForFamilyPayment: [],
+            other,
+            adjustments: [
+              {
+                key: 'a1',
+                startAt: '2026-11-03T17:00:00.000Z',
+                learnerName: 'Ana',
+                forMonth: '2026-11',
+                deltaMinor: -1500,
+                reason: 'Lesson was shorter',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    render(<TutorEarningsScreen orgId="org-1" api={{ mine }} />);
+    expect(await screen.findByText('Not paid')).toBeTruthy();
+    expect(screen.getByText('Late cancellation')).toBeTruthy();
+    expect(screen.getByText('Learner absent')).toBeTruthy();
+    expect(screen.getByText('For November 2026 · Lesson was shorter')).toBeTruthy();
+    expect(screen.getByText('-$15.00')).toBeTruthy();
+    expect(screen.queryByText('Learner 6')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 7' }));
+    expect(screen.getByText('Learner 6')).toBeTruthy();
   });
 
   it('marks a payout staff cancelled, so it doesn’t read as paid', async () => {

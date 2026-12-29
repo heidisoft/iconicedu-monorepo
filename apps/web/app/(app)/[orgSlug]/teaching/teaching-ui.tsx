@@ -108,10 +108,11 @@ export function TeachingStatus({ error, notice }: { error: string; notice: strin
 const TONES = {
   waiting: 'bg-warning/10 text-warning',
   done: 'bg-success/10 text-success',
+  upcoming: 'bg-accent-periwinkle text-accent-periwinkle-foreground',
   closed: 'bg-muted text-muted-foreground',
 };
 
-/** Where a proposal, an offer or terms stand. */
+/** Where a proposal, an offer, terms or a lesson's pay stand. */
 export function StatusBadge({
   tone,
   children,

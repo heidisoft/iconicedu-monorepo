@@ -2,23 +2,36 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import type {
-  TutorEarningLessonVM,
-  TutorEarningsPeriodVM,
-  TutorEarningsVM,
-} from '@iconicedu/shared-types';
-import { Badge } from '@iconicedu/ui-web';
+import { Banknote, CalendarClock, Wallet } from 'lucide-react';
+import type { TutorEarningsVM } from '@iconicedu/shared-types';
+import { cn } from '@iconicedu/ui-web/lib/utils';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
-  EARNING_KIND_LABELS,
-  EARNING_STATUS_LABELS,
-  monthLabel,
   tutorEarningsApi,
   type TutorEarningsApi,
 } from '@iconicedu/web/lib/billing/tutor-earnings.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import { formatDate } from '../billing/billing-ui';
+import {
+  StatusBadge,
+  TeachingCard,
+  TeachingColumns,
+  TeachingEmpty,
+  TeachingStatus,
+} from '../teaching/teaching-ui';
+import { EarningsPeriod } from './earnings-period';
 import { EarningsSkeleton } from './earnings-skeleton';
+
+/** For example "Wed, Dec 2, 5:00 PM", where the reader is. */
+const lessonMoment = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 
 /**
  * TASK-031: a tutor's estimated pay for this month and next (or the month a
@@ -52,232 +65,86 @@ export function TutorEarningsScreen({
     };
   }, [client, month]);
 
-  if (error)
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {error}
-      </p>
-    );
+  if (error) return <TeachingStatus error={error} notice="" />;
   if (!earnings) return <EarningsSkeleton />;
 
-  return <TutorEarningsDetails earnings={earnings} reader="tutor" />;
-}
-
-/**
- * A tutor's periods, cover-ups and payouts: the tutor's own screen, and staff on the tutor's
- * page. Family prices show only when the reader may see them (staff with the role).
- */
-export function TutorEarningsDetails({
-  earnings,
-  reader,
-  showsFamilyPrice = false,
-}: {
-  earnings: TutorEarningsVM;
-  /** Who is reading: the tutor ("you") or staff ("they"). */
-  reader: 'tutor' | 'staff';
-  showsFamilyPrice?: boolean;
-}) {
-  return (
-    <div className="flex flex-col gap-8">
-      {earnings.coverUpsOwed.length > 0 && (
-        <section aria-labelledby="cover-ups-heading" className="space-y-2">
-          <h2 id="cover-ups-heading" className="text-lg font-semibold">
-            {reader === 'tutor' ? 'Cover-ups you owe' : 'Cover-ups they owe'}
-          </h2>
-          <ul className="space-y-2">
-            {earnings.coverUpsOwed.map((cover) => (
-              <li key={cover.id} className="rounded-md border p-3 text-sm">
-                {cover.missingMinutes} minutes for {cover.learnerName ?? 'a learner'}{' '}
-                (lesson on {cover.startAt.slice(0, 10)}) — due by {cover.deadline}
-                {cover.overdue && (
-                  <Badge variant="destructive" className="ml-2">
-                    Overdue
-                  </Badge>
-                )}
-                {cover.scheduledFor && (
-                  <span className="ml-2 text-muted-foreground">
-                    Scheduled {cover.scheduledFor.slice(0, 16).replace('T', ' ')}
-                  </span>
-                )}
+  const { coverUpsOwed, periods, payouts } = earnings;
+  const main = (
+    <>
+      {coverUpsOwed.length > 0 && (
+        <TeachingCard
+          icon={CalendarClock}
+          title="Cover-ups you owe"
+          className="px-5 py-1"
+        >
+          <ul className="divide-y divide-border/60">
+            {coverUpsOwed.map((cover) => (
+              <li key={cover.id} className="space-y-1 py-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-medium">
+                    {cover.missingMinutes} minutes for {cover.learnerName ?? 'a learner'}
+                  </p>
+                  {cover.overdue && <StatusBadge tone="waiting">Overdue</StatusBadge>}
+                  {cover.scheduledFor && (
+                    <StatusBadge tone="upcoming">
+                      Scheduled {lessonMoment(cover.scheduledFor)}
+                    </StatusBadge>
+                  )}
+                </div>
+                <p className="text-muted-foreground">
+                  From the lesson on {lessonMoment(cover.startAt)}. Due by{' '}
+                  {formatDate(cover.deadline)}.
+                </p>
               </li>
             ))}
           </ul>
-        </section>
+        </TeachingCard>
       )}
-      {earnings.periods.length === 0 && (
-        <p className="text-sm text-muted-foreground">No lessons in this period yet.</p>
+      {periods.length === 0 && (
+        <TeachingEmpty icon={Wallet}>No lessons in this period yet.</TeachingEmpty>
       )}
-      {earnings.periods.map((period) => (
-        <PeriodSection
-          key={`${period.month}-${period.currency}`}
-          period={period}
-          showsFamilyPrice={showsFamilyPrice}
-        />
+      {periods.map((period) => (
+        <EarningsPeriod key={`${period.month}-${period.currency}`} period={period} />
       ))}
-      {earnings.payouts.length > 0 && (
-        <section aria-labelledby="payouts-heading" className="space-y-2">
-          <h2 id="payouts-heading" className="text-lg font-semibold">
-            Payouts
-          </h2>
-          <ul className="space-y-1 text-sm">
-            {earnings.payouts.map((payout) => (
-              <li key={payout.id}>
-                <span
-                  className={
-                    payout.voided ? 'text-muted-foreground line-through' : undefined
-                  }
+    </>
+  );
+  if (!payouts.length) return <div className="flex min-w-0 flex-col gap-6">{main}</div>;
+  return (
+    <TeachingColumns
+      main={main}
+      side={
+        <TeachingCard icon={Banknote} title="Payouts" className="px-5 py-1">
+          <ul className="divide-y divide-border/60">
+            {payouts.map((payout) => (
+              <li
+                key={payout.id}
+                className="flex items-start justify-between gap-4 py-3 text-sm"
+              >
+                <div className="min-w-0 space-y-1">
+                  <p className="font-medium">{formatDate(payout.paidOn)}</p>
+                  {payout.reference && (
+                    <p className="break-words text-muted-foreground">
+                      {payout.reference}
+                    </p>
+                  )}
+                  {payout.voided && (
+                    // Recorded in error: it was not paid, or a corrected one replaces it.
+                    <StatusBadge tone="closed">Cancelled</StatusBadge>
+                  )}
+                </div>
+                <p
+                  className={cn(
+                    'shrink-0 font-medium tabular-nums',
+                    payout.voided && 'text-muted-foreground line-through',
+                  )}
                 >
-                  {payout.paidOn}: {formatMinor(payout.amountMinor, payout.currency)}
-                  {payout.reference ? ` (${payout.reference})` : ''}
-                </span>
-                {payout.voided && (
-                  // Recorded in error: it was not paid, or a corrected one replaces it.
-                  <Badge variant="secondary" className="ml-2">
-                    Cancelled
-                  </Badge>
-                )}
+                  {formatMinor(payout.amountMinor, payout.currency)}
+                </p>
               </li>
             ))}
           </ul>
-        </section>
-      )}
-    </div>
-  );
-}
-
-function PeriodSection({
-  period,
-  showsFamilyPrice,
-}: {
-  period: TutorEarningsPeriodVM;
-  showsFamilyPrice: boolean;
-}) {
-  const money = (amount: number) => formatMinor(amount, period.currency);
-  const headingId = `period-${period.month}-${period.currency}`;
-  const totals: Array<[string, number]> = [
-    ['Earned', period.totals.earnedMinor],
-    ['Pending', period.totals.pendingMinor],
-    ['Scheduled', period.totals.scheduledMinor],
-    ['Payable', period.totals.payableMinor],
-    ['Waiting for family payment', period.totals.waitingMinor],
-  ];
-  return (
-    <section aria-labelledby={headingId} className="space-y-4">
-      <h2 id={headingId} className="text-xl font-semibold">
-        {monthLabel(period.month)}
-      </h2>
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {totals.map(([label, amount]) => (
-          <div key={label} className="rounded-md border p-3">
-            <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className="text-lg font-semibold">{money(amount)}</dd>
-          </div>
-        ))}
-      </dl>
-      <LessonList
-        title="Payable"
-        lessons={period.payable}
-        money={money}
-        showsFamilyPrice={showsFamilyPrice}
-      />
-      <LessonList
-        title="Waiting for family payment"
-        lessons={period.waitingForFamilyPayment}
-        money={money}
-        showsFamilyPrice={showsFamilyPrice}
-      />
-      <LessonList
-        title="Pending, scheduled and not paid"
-        lessons={period.other}
-        money={money}
-        showsFamilyPrice={showsFamilyPrice}
-      />
-      {period.adjustments.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="font-medium">Late adjustments</h3>
-          <ul className="space-y-1 text-sm">
-            {period.adjustments.map((item) => (
-              <li key={item.key}>
-                {item.learnerName ?? 'Lesson'} on {item.startAt.slice(0, 10)} (for{' '}
-                {monthLabel(item.forMonth)}): {money(item.deltaMinor)} — {item.reason}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </section>
-  );
-}
-
-function LessonList({
-  title,
-  lessons,
-  money,
-  showsFamilyPrice,
-}: {
-  title: string;
-  lessons: TutorEarningLessonVM[];
-  money: (amount: number) => string;
-  showsFamilyPrice: boolean;
-}) {
-  if (!lessons.length) return null;
-  return (
-    <div className="space-y-2">
-      <h3 className="font-medium">{title}</h3>
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="text-xs text-muted-foreground">
-            <tr>
-              <th className="py-1 pr-3">Date</th>
-              <th className="py-1 pr-3">Learner</th>
-              <th className="py-1 pr-3">Subject</th>
-              <th className="py-1 pr-3">Minutes</th>
-              <th className="py-1 pr-3">Status</th>
-              <th className="py-1 pr-3">Pay</th>
-              {showsFamilyPrice && <th className="py-1 pr-3">Family price</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {lessons.map((lesson) => (
-              <tr key={lesson.key} className="border-t">
-                <td className="py-1 pr-3">{lesson.date}</td>
-                <td className="py-1 pr-3">{lesson.learnerName ?? '—'}</td>
-                <td className="py-1 pr-3">
-                  {lesson.subjectName ?? '—'}
-                  {lesson.kind !== 'lesson' && (
-                    <Badge variant="secondary" className="ml-2">
-                      {EARNING_KIND_LABELS[lesson.kind]}
-                    </Badge>
-                  )}
-                </td>
-                <td className="py-1 pr-3">{lesson.minutes}</td>
-                <td className="py-1 pr-3">
-                  {EARNING_STATUS_LABELS[lesson.status]}
-                  {lesson.familyPayment && (
-                    <span className="text-muted-foreground">
-                      {' '}
-                      · family payment {lesson.familyPayment}
-                    </span>
-                  )}
-                  {lesson.statusReason && (
-                    <span className="block text-xs text-muted-foreground">
-                      {lesson.statusReason}
-                    </span>
-                  )}
-                </td>
-                <td className="py-1 pr-3">{money(lesson.payMinor)}</td>
-                {showsFamilyPrice && (
-                  <td className="py-1 pr-3">
-                    {lesson.familyPriceMinor == null
-                      ? '—'
-                      : money(lesson.familyPriceMinor)}
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+        </TeachingCard>
+      }
+    />
   );
 }
