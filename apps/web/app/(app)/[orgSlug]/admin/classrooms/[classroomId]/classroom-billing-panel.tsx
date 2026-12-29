@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { CalendarClock, HandCoins, History, Users } from 'lucide-react';
 import { describeGrades, rateStartMessage } from '@iconicedu/shared-types';
 import type {
@@ -11,7 +12,10 @@ import type {
 } from '@iconicedu/shared-types';
 import { Badge } from '@iconicedu/ui-web';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
-import { billingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
+import {
+  billingOperationsApi,
+  type BillingOperationsApi,
+} from '@iconicedu/web/lib/billing/billing-operations.api';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
   tutorRatesAdminApi,
@@ -22,10 +26,8 @@ import {
   ActionStatus,
   useStaffAction,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
-import {
-  JoinPaymentForms,
-  type JoinPaymentOps,
-} from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/join-payment-forms';
+import { JoinPaymentForms } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/join-payment-forms';
+import { LessonChangesPanel } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/lesson-changes-panel';
 import { RateNotice, RateSection } from '@iconicedu/web/components/rates/rate-list';
 import {
   ClassPricesRow,
@@ -38,11 +40,7 @@ import {
   type ClassPricesInput,
 } from '@iconicedu/web/components/rates/class-prices';
 import { classStudents } from './class-students';
-import {
-  PAYMENT_OPTION_LABEL,
-  PaymentOptionRow,
-  type PaymentOptionOps,
-} from './payment-option-row';
+import { PAYMENT_OPTION_LABEL, PaymentOptionRow } from './payment-option-row';
 
 function today() {
   return new Date().toISOString().slice(0, 10);
@@ -189,7 +187,8 @@ function withoutOwnPrice(student: ClassroomStudentBillingVM) {
 
 /**
  * Billing staff, on a classroom's admin page (ADR-042): what the tutor is paid and
- * the family pays here, who pays for each student, and every audited change. In a
+ * the family pays here, how each family pays, changes to lessons and the class, and
+ * every audited change. In a
  * group class each student can also have their own prices.
  */
 export function ClassroomBillingPanel({
@@ -204,21 +203,22 @@ export function ClassroomBillingPanel({
   classroomId: string;
   /** Changing prices needs `billing.settings`; without it the tab is read-only. */
   canEdit: boolean;
-  /** Changing between prepaid and postpaid needs `billing.operate`. */
+  /** How families pay, and changes to lessons or the class, need `billing.operate`. */
   canSwitch?: boolean;
   api?: TutorRatesAdminApi;
-  ops?: PaymentOptionOps & JoinPaymentOps;
+  ops?: BillingOperationsApi;
 }) {
   const client = useMemo(
     () =>
       api ?? tutorRatesAdminApi(createApiClient(createSupabaseBrowserClient()), orgId),
     [api, orgId],
   );
-  const operations = useMemo<PaymentOptionOps & JoinPaymentOps>(
+  const operations = useMemo(
     () =>
       ops ?? billingOperationsApi(createApiClient(createSupabaseBrowserClient()), orgId),
     [ops, orgId],
   );
+  const router = useRouter();
   const [billing, setBilling] = useState<ClassroomBillingVM>();
   const [editing, setEditing] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
@@ -274,11 +274,10 @@ export function ClassroomBillingPanel({
   const enrolled = current.flatMap(({ enrollment, learnerName }) =>
     enrollment ? [{ enrollment, title: learnerName ?? 'Student' }] : [],
   );
-  const prepaid = billing
-    ? classStudents(billing).filter(
-        (student) => student.prepaid && student.status !== 'withdrawn',
-      )
-    : [];
+  const inBilling = billing ? classStudents(billing) : [];
+  const prepaid = inBilling.filter(
+    (student) => student.prepaid && student.status !== 'withdrawn',
+  );
   const billed = students.filter((student) => student.enrollment?.status === 'active');
   const only = billing && !billing.group ? (current[0] ?? students[0]) : undefined;
   const fromElsewhere =
@@ -385,7 +384,7 @@ export function ClassroomBillingPanel({
         {canEdit
           ? 'Prices apply to lessons from their start date and are recorded in the history below.'
           : canSwitch
-            ? 'Your role can change how families pay here, but not the prices.'
+            ? 'Your role can change lessons and how families pay here, but not the prices.'
             : 'Your role can see this classroom’s billing but not change it.'}
       </RateNotice>
       <ActionStatus error={error || formError} notice={notice} />
@@ -459,6 +458,17 @@ export function ClassroomBillingPanel({
           ops={operations}
           students={prepaid}
           onSaved={() => void load()}
+        />
+      ) : null}
+      {canSwitch && inBilling.length ? (
+        <LessonChangesPanel
+          ops={operations}
+          students={inBilling}
+          onChanged={() => {
+            void load();
+            // The editor's other tabs show the class's tutor and schedule.
+            router.refresh();
+          }}
         />
       ) : null}
 

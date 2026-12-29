@@ -15,7 +15,6 @@ import {
 import { AuditEventList } from '@iconicedu/web/components/audit/audit-event-list';
 import { DedicatedStaffEditor } from '@iconicedu/web/components/admin/dedicated-staff-editor';
 import { AdminEditorCard } from '@iconicedu/web/components/admin/admin-editor-tabs';
-import { ClassChangesPanel } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/[classroomId]/class-changes-panel';
 import { ClassroomBillingPanel } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/[classroomId]/classroom-billing-panel';
 import { loadClassroomDefaults } from '@iconicedu/web/lib/admin/classroom-defaults.server';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
@@ -84,10 +83,6 @@ export default async function EditClassroomPage({
       canSwitch={permissions.includes('billing.operate')}
     />
   ) : undefined;
-  const changesPanel =
-    permissions.includes('billing.view') && permissions.includes('billing.operate') ? (
-      <ClassChangesPanel orgId={org.id} classroomId={classroomId} />
-    ) : undefined;
 
   return (
     <AdminPageShell
@@ -116,7 +111,6 @@ export default async function EditClassroomPage({
         canEditSchedule={actions.schedule}
         classroomDefaults={classroomDefaults}
         billingPanel={billingPanel}
-        changesPanel={changesPanel}
         historyPanel={
           <AuditEventList
             path={`/audit/${encodeURIComponent(org.id)}/history/classroom/${encodeURIComponent(classroomId)}`}

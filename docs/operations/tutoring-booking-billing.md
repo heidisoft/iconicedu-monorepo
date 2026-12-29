@@ -500,7 +500,7 @@ A learner joining a lesson-credit lesson whose credit is not reserved is let in 
 
 ## Staff Lesson And Classroom Changes (TASK-014, TASK-015, TASK-016)
 
-**Admin → Classrooms → [classroom] → Class changes** holds these actions, already set to the class's students (`class-changes-panel.tsx`). **Admin → Billing → Classroom tools → Lesson and classroom changes** offers the same forms for any enrollment, and lists the academy's pending adjustments. After a change the editor takes the class's new people and schedule, so its **Save changes** doesn't put the old ones back. They need the organization's billing permission (`requireBillingStaff`). The routes are in `apps/api/src/modules/booking/lesson-changes.controller.ts`. Calendar writes go through `SchedulesService` with the staff member's own session, so the booking conflict guard, reminders and schedule activity apply as they do for any schedule edit.
+**Admin → Classrooms → [classroom] → Billing → Class changes** holds these actions, already set to the class's students. **Admin → Billing → Classroom tools → Lesson and classroom changes** offers the same forms for any enrollment, and lists the academy's pending adjustments. After a change the editor takes the class's new people and schedule, so its **Save changes** doesn't put the old ones back. They need the organization's billing permission (`requireBillingStaff`). The routes are in `apps/api/src/modules/booking/lesson-changes.controller.ts`. Calendar writes go through `SchedulesService` with the staff member's own session, so the booking conflict guard, reminders and schedule activity apply as they do for any schedule edit.
 
 **One lesson** (`tutoring_lesson_changes`, append-only, idempotent by `operationKey`):
 

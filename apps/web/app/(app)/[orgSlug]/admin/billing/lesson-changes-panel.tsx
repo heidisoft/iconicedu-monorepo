@@ -5,6 +5,7 @@ import { ADMIN_SURFACE_CLASS } from '@iconicedu/web/components/admin/admin-table
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import { ADMIN_TABLE_CLASS } from '@iconicedu/web/components/admin/admin-table';
 import { useState, useId, type FormEvent } from 'react';
+import { CalendarCog } from 'lucide-react';
 import type {
   EnrollmentChangeInput,
   EnrollmentChangeKind,
@@ -250,12 +251,27 @@ export function LessonChangesPanel({
   const result = preview?.result;
   return (
     <section aria-labelledby="lesson-changes-heading" className="space-y-6">
-      <h2
-        id="lesson-changes-heading"
-        className={students ? 'sr-only' : 'text-base font-semibold tracking-tight'}
-      >
-        Lesson and classroom changes
-      </h2>
+      {students ? (
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <CalendarCog className="size-4 text-muted-foreground" aria-hidden />
+            <h3 id="lesson-changes-heading" className="text-sm font-semibold">
+              Class changes
+            </h3>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Change one lesson, or the class from a date. The family’s credit and bills
+            follow.
+          </p>
+        </div>
+      ) : (
+        <h2
+          id="lesson-changes-heading"
+          className="text-base font-semibold tracking-tight"
+        >
+          Lesson and classroom changes
+        </h2>
+      )}
       <ActionStatus error={error} notice={notice} />
 
       <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
