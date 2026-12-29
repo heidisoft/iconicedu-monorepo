@@ -54,7 +54,13 @@ export function useStaffAction() {
     [],
   );
 
-  return { busy, error, notice, run };
+  /** Drops the last outcome, for example when a form opens. */
+  const clear = useCallback(() => {
+    setError('');
+    setNotice('');
+  }, []);
+
+  return { busy, error, notice, run, clear };
 }
 
 /** The staff panels' result line: the shared admin form status. */

@@ -678,24 +678,24 @@ function cancellationTermsText(payload: Record<string, unknown>) {
 /** Tutor rate notices: staff review the request; the tutor sees their rates. */
 const TUTOR_RATE_PATHS: Record<string, string> = {
   submitted: 'admin/billing/tutor-rates',
-  approved: 'teaching?tab=rates',
-  declined: 'teaching?tab=rates',
+  approved: 'teaching/rates',
+  declined: 'teaching/rates',
 };
 const CANCELLATION_TERMS_PATHS: Record<string, string> = {
   submitted: 'admin/billing/tutor-rates',
-  approved: 'teaching?tab=cancellations',
-  declined: 'teaching?tab=cancellations',
+  approved: 'teaching/cancellations',
+  declined: 'teaching/cancellations',
 };
 
 /** A tutor's proposal (ADR-032): each reader opens where they act on it. */
 const LESSON_PROPOSAL_PATHS: Record<string, string> = {
-  tutor: 'teaching?tab=extra',
+  tutor: 'teaching/extra',
   staff: 'admin/billing/proposals',
 };
 
 /** A tutor's new class offer (ADR-032 §7); families open Billing, where the offer is. */
 const CLASS_OFFER_PATHS: Record<string, string> = {
-  tutor: 'teaching?tab=new-class',
+  tutor: 'teaching/new-class',
   staff: 'admin/billing/proposals',
 };
 

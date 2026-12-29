@@ -70,9 +70,10 @@ it('says when the academy has not turned it on for the class', async () => {
     withdraw: vi.fn(),
   };
   render(<ExtraLessonsPanel api={api} />);
-  await userEvent.selectOptions(await screen.findByRole('combobox'), 'e-1');
+  await userEvent.click(await screen.findByRole('button', { name: 'Propose lessons' }));
+  await userEvent.selectOptions(screen.getByRole('combobox'), 'e-1');
   expect(await screen.findAllByText(LESSON_PROPOSAL_COPY.notAllowed)).not.toHaveLength(0);
-  expect(screen.queryByRole('button', { name: /Propose/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Propose' })).toBeDisabled();
 });
 
 it('proposes free times up to the weekly limit, then lists and withdraws', async () => {
@@ -86,7 +87,8 @@ it('proposes free times up to the weekly limit, then lists and withdraws', async
     withdraw: vi.fn().mockResolvedValue({ ...sent, status: 'withdrawn' }),
   };
   render(<ExtraLessonsPanel api={api} />);
-  await userEvent.selectOptions(await screen.findByRole('combobox'), 'e-1');
+  await userEvent.click(await screen.findByRole('button', { name: 'Propose lessons' }));
+  await userEvent.selectOptions(screen.getByRole('combobox'), 'e-1');
   const boxes = await screen.findAllByRole('checkbox');
   await userEvent.click(boxes[0]!);
   // One already used this week, one chosen: the week is full.
@@ -101,6 +103,7 @@ it('proposes free times up to the weekly limit, then lists and withdraws', async
     }),
   );
   expect(await screen.findByText('Sent to the family.')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).toBeNull();
   await userEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
   await waitFor(() => expect(api.withdraw).toHaveBeenCalledWith('p-1'));
 });

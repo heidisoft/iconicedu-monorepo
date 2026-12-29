@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { Skeleton } from '@iconicedu/ui-web';
 
 import { LoadingRegion } from '@iconicedu/web/components/admin/admin-skeletons';
@@ -39,10 +39,10 @@ export function AvailabilitySkeleton() {
   );
 }
 
-/** Upcoming away times: dates and a reason, with Edit and Remove. */
-export function AwayTimesSkeleton() {
+/** A list page: each row's text on the left, its buttons on the right. */
+export function ListSkeleton({ label }: { label: string }) {
   return (
-    <LoadingRegion label="Loading away times…" className="rounded-2xl border">
+    <LoadingRegion label={label} className="rounded-2xl border">
       {Array.from({ length: 3 }).map((_, index) => (
         <div
           key={index}
@@ -57,6 +57,10 @@ export function AwayTimesSkeleton() {
       ))}
     </LoadingRegion>
   );
+}
+
+export function AwayTimesSkeleton() {
+  return <ListSkeleton label="Loading away times…" />;
 }
 
 /** One rate per subject: name and source on the left, amount on the right. */
@@ -82,22 +86,13 @@ export function RatesSkeleton() {
   );
 }
 
-/** The terms in force, then the form that proposes new ones. */
+/** The terms in force. */
 export function CancellationTermsSkeleton() {
   return (
     <LoadingRegion label="Loading cancellation terms…" className="gap-4">
       <div className="flex flex-col gap-2 rounded-2xl border p-4">
         <Skeleton className="h-4 w-44 rounded-md" />
         <Skeleton className="h-4 w-80 max-w-full rounded-md" />
-      </div>
-      <div className="flex flex-col gap-4 rounded-2xl border p-4">
-        <Skeleton className="h-4 w-56 max-w-full rounded-md" />
-        <Skeleton className="h-9 w-24 rounded-md" />
-        <div className="flex items-center gap-2">
-          <Skeleton className="size-4 rounded-sm" />
-          <Skeleton className="h-4 w-64 max-w-full rounded-md" />
-        </div>
-        <Skeleton className="h-9 w-36 rounded-full" />
       </div>
     </LoadingRegion>
   );
@@ -126,12 +121,12 @@ const SKELETONS: Record<TeachingTab, () => ReactNode> = {
   away: () => <AwayTimesSkeleton />,
   rates: () => <RatesSkeleton />,
   cancellations: () => <CancellationTermsSkeleton />,
-  extra: () => <FormSkeleton label="Loading extra lessons…" />,
+  extra: () => <ListSkeleton label="Loading extra lessons…" />,
   'new-class': () => <FormSkeleton label="Loading class offers…" />,
   invite: () => <FormSkeleton label="Loading your invitation link…" />,
 };
 
-/** The placeholder shaped like the page `?tab=` opens. */
+/** The placeholder shaped like the page the address names. */
 export function TeachingLoading() {
-  return SKELETONS[teachingSection(useSearchParams()?.get('tab')).id]();
+  return SKELETONS[teachingSection(useParams<{ tab?: string }>()?.tab).id]();
 }

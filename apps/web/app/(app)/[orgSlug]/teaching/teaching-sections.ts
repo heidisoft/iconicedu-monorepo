@@ -20,7 +20,7 @@ export type TeachingTab =
   | 'invite';
 
 export type TeachingSection = {
-  /** The `?tab=` value; notices and older links open a page with it. */
+  /** The last part of the page's address, and the `?tab=` value older links have. */
   id: TeachingTab;
   /** The short name in the side menu. */
   label: string;
@@ -29,6 +29,8 @@ export type TeachingSection = {
   icon: LucideIcon;
   /** The pastel behind the page's icon. */
   accent: string;
+  /** Its panel puts a button beside the heading (`TeachingActions`). */
+  hasAction?: boolean;
 };
 
 /** The Teaching pages, grouped as the side menu shows them. */
@@ -54,6 +56,7 @@ export const TEACHING_GROUPS: readonly {
         description:
           'Families cannot book you while you are away. Classes already booked stay booked; the academy will move or cancel them with the families.',
         icon: Plane,
+        hasAction: true,
         accent: 'bg-accent-periwinkle text-accent-periwinkle-foreground',
       },
     ],
@@ -75,6 +78,7 @@ export const TEACHING_GROUPS: readonly {
         title: TUTOR_CANCELLATION_TERMS_COPY.title,
         description: TUTOR_CANCELLATION_TERMS_COPY.intro,
         icon: CalendarX2,
+        hasAction: true,
         accent: 'bg-accent-coral text-accent-coral-foreground',
       },
     ],
@@ -89,6 +93,7 @@ export const TEACHING_GROUPS: readonly {
         description:
           'Offer a family one-off lessons from your free hours. They choose which to accept, and pay for them the way they pay for their weekly class.',
         icon: CalendarPlus,
+        hasAction: true,
         accent: 'bg-accent-pink text-accent-pink-foreground',
       },
       {
@@ -115,7 +120,7 @@ export const TEACHING_GROUPS: readonly {
 
 const SECTIONS = TEACHING_GROUPS.flatMap(({ sections }) => sections);
 
-/** The page `?tab=` names; Availability when it is missing or no longer exists. */
+/** The page with this id; Availability when it is missing or no longer exists. */
 export function teachingSection(tab?: string | null): TeachingSection {
   return SECTIONS.find(({ id }) => id === tab) ?? SECTIONS[0]!;
 }

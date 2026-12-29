@@ -10,17 +10,21 @@ import {
   type LessonProposalVM,
   type TutorLessonProposalsVM,
 } from '@iconicedu/shared-types';
-import { CalendarPlus, Inbox } from 'lucide-react';
+import { CalendarPlus, Inbox, Plus } from 'lucide-react';
 import { Button, Textarea } from '@iconicedu/ui-web';
 import { useStaffAction } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
-import { AdminNativeSelect } from '@iconicedu/web/components/admin/admin-form';
+import {
+  AdminNativeSelect,
+  AdminSubmitButton,
+} from '@iconicedu/web/components/admin/admin-form';
 import { formatLessonMoment } from '@iconicedu/web/lib/lessons/lesson-format';
-import { FormSkeleton } from './teaching-skeletons';
+import { ListSkeleton } from './teaching-skeletons';
 import {
   ChoiceTile,
   StatusBadge,
+  TeachingActions,
   TeachingCard,
-  TeachingColumns,
+  TeachingDialog,
   TeachingEmpty,
   TeachingStatus,
 } from './teaching-ui';
@@ -59,7 +63,8 @@ export function ExtraLessonsPanel({ api }: { api: ExtraLessonsPanelApi }) {
   const [chosen, setChosen] = useState<string[]>([]);
   const [note, setNote] = useState('');
   const [operationKey, setOperationKey] = useState(() => crypto.randomUUID());
-  const { busy, error, notice, run } = useStaffAction();
+  const [open, setOpen] = useState(false);
+  const { busy, error, notice, run, clear } = useStaffAction();
 
   const load = useCallback(async () => {
     const result = await run(() => api.list(), {
@@ -73,17 +78,24 @@ export function ExtraLessonsPanel({ api }: { api: ExtraLessonsPanelApi }) {
     void load();
   }, [load]);
 
-  /** `keepMessages`: a reload after proposing keeps its confirmation on screen. */
-  const choose = async (next: string, keepMessages = false) => {
+  const choose = async (next: string) => {
     setEnrollmentId(next);
     setOptions(undefined);
     setChosen([]);
     if (!next) return;
     const result = await run(() => api.options(next), {
       fallback: 'Could not load your free times.',
-      keepMessages,
     });
     if (result) setOptions(result);
+  };
+
+  const openForm = () => {
+    clear();
+    setEnrollmentId('');
+    setOptions(undefined);
+    setChosen([]);
+    setNote('');
+    setOpen(true);
   };
 
   const classroom = view?.classrooms.find((row) => row.enrollmentId === enrollmentId);
@@ -132,9 +144,8 @@ export function ExtraLessonsPanel({ api }: { api: ExtraLessonsPanelApi }) {
     );
     if (!result) return;
     setOperationKey(crypto.randomUUID());
-    setChosen([]);
-    setNote('');
-    await Promise.all([load(), choose(enrollmentId, true)]);
+    setOpen(false);
+    await load();
   };
 
   const withdraw = async (proposalId: string) => {
@@ -149,124 +160,126 @@ export function ExtraLessonsPanel({ api }: { api: ExtraLessonsPanelApi }) {
 
   return (
     <section className="space-y-6" aria-label="Extra lessons">
-      <TeachingStatus error={error} notice={notice} />
+      {view?.classrooms.length ? (
+        <TeachingActions>
+          <Button size="sm" onClick={openForm}>
+            <Plus aria-hidden />
+            Propose lessons
+          </Button>
+        </TeachingActions>
+      ) : null}
+      <TeachingStatus error={open ? '' : error} notice={notice} />
       {view && !view.classrooms.length ? (
         <TeachingEmpty icon={CalendarPlus}>
           You have no weekly classes to add lessons to.
         </TeachingEmpty>
       ) : null}
       {view && (view.classrooms.length || proposals.length) ? (
-        <TeachingColumns
-          main={
-            view.classrooms.length ? (
-              <TeachingCard
-                icon={CalendarPlus}
-                title="Propose lessons"
-                description="Pick a class, then the times that suit you."
-                className="space-y-5"
-              >
-                <label className="flex flex-col gap-2 text-sm font-medium">
-                  Class
-                  <AdminNativeSelect
-                    value={enrollmentId}
-                    disabled={busy}
-                    onChange={(event) => void choose(event.target.value)}
-                  >
-                    <option value="">Choose a class</option>
-                    {view.classrooms.map((row) => (
-                      <option key={row.enrollmentId} value={row.enrollmentId}>
-                        {[row.classroomTitle ?? 'Class', row.learnerName]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </option>
-                    ))}
-                  </AdminNativeSelect>
-                </label>
-                {classroom && !classroom.allowed && !options?.unavailable ? (
-                  <p className="text-sm">{COPY.notAllowed}</p>
-                ) : null}
-                {options?.unavailable ? (
-                  <p className="text-sm">{UNAVAILABLE[options.unavailable]}</p>
-                ) : null}
-                {options && !options.unavailable ? (
-                  <>
-                    <p className="text-sm text-muted-foreground">
-                      Up to {lessons(limit)} a week for this learner, counting ones
-                      already added or waiting for an answer.
-                    </p>
-                    {options.options.length ? (
-                      <ul
-                        className="grid gap-2 sm:grid-cols-2"
-                        aria-label="Your free times"
-                      >
-                        {options.options.map((option) => {
-                          const on = chosen.includes(option.startAt);
-                          const label = formatLessonMoment(option.startAt);
-                          return (
-                            <li key={option.startAt}>
-                              <ChoiceTile
-                                type="checkbox"
-                                checked={on}
-                                disabled={busy || (!on && full(option.startAt))}
-                                onChange={() => toggle(option.startAt)}
-                              >
-                                {label}
-                              </ChoiceTile>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    ) : (
-                      <p className="text-sm">
-                        No free times in the next {options.settings.lookAheadDays} days.
-                      </p>
-                    )}
-                    <label className="flex flex-col gap-2 text-sm font-medium">
-                      Note for the family (optional)
-                      <Textarea
-                        value={note}
-                        maxLength={LESSON_PROPOSAL_NOTE_MAX}
-                        disabled={busy}
-                        placeholder="What these lessons are for"
-                        onChange={(event) => setNote(event.target.value)}
-                      />
-                    </label>
-                    <p className="text-sm text-muted-foreground">{COPY.heldNote}</p>
-                    <Button
-                      type="button"
-                      disabled={busy || !chosen.length}
-                      onClick={() => void propose()}
-                    >
-                      {chosen.length ? `Propose ${lessons(chosen.length)}` : 'Propose'}
-                    </Button>
-                  </>
-                ) : null}
-              </TeachingCard>
-            ) : null
-          }
-          side={
-            <TeachingCard icon={Inbox} title="Your proposals" className="px-5 py-1">
-              {proposals.length ? (
-                <ul className="divide-y divide-border/60">
-                  {proposals.map((proposal) => (
-                    <ProposalRow
-                      key={proposal.proposalId}
-                      proposal={proposal}
-                      busy={busy}
-                      withdraw={() => void withdraw(proposal.proposalId)}
-                    />
-                  ))}
-                </ul>
-              ) : (
-                <p className="py-4 text-sm text-muted-foreground">
-                  Lessons you propose appear here with the family’s answer.
-                </p>
-              )}
-            </TeachingCard>
-          }
-        />
+        <TeachingCard
+          icon={Inbox}
+          title="Your proposals"
+          className={proposals.length ? 'px-5 py-1' : undefined}
+        >
+          {proposals.length ? (
+            <ul className="divide-y divide-border/60">
+              {proposals.map((proposal) => (
+                <ProposalRow
+                  key={proposal.proposalId}
+                  proposal={proposal}
+                  busy={busy}
+                  withdraw={() => void withdraw(proposal.proposalId)}
+                />
+              ))}
+            </ul>
+          ) : (
+            <TeachingEmpty icon={Inbox}>
+              Lessons you propose appear here with the family’s answer.
+            </TeachingEmpty>
+          )}
+        </TeachingCard>
       ) : null}
-      {!view && !error ? <FormSkeleton label="Loading extra lessons…" /> : null}
+      {!view && !error ? <ListSkeleton label="Loading extra lessons…" /> : null}
+      <TeachingDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Propose lessons"
+        description="Pick a class, then the times that suit you."
+        busy={busy}
+        error={error}
+        onSubmit={() => void propose()}
+        submit={
+          <AdminSubmitButton pending={busy} disabled={!chosen.length}>
+            {chosen.length ? `Propose ${lessons(chosen.length)}` : 'Propose'}
+          </AdminSubmitButton>
+        }
+      >
+        <label className="flex flex-col gap-2 text-sm font-medium">
+          Class
+          <AdminNativeSelect
+            value={enrollmentId}
+            disabled={busy}
+            onChange={(event) => void choose(event.target.value)}
+          >
+            <option value="">Choose a class</option>
+            {view?.classrooms.map((row) => (
+              <option key={row.enrollmentId} value={row.enrollmentId}>
+                {[row.classroomTitle ?? 'Class', row.learnerName]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </option>
+            ))}
+          </AdminNativeSelect>
+        </label>
+        {classroom && !classroom.allowed && !options?.unavailable ? (
+          <p className="text-sm">{COPY.notAllowed}</p>
+        ) : null}
+        {options?.unavailable ? (
+          <p className="text-sm">{UNAVAILABLE[options.unavailable]}</p>
+        ) : null}
+        {options && !options.unavailable ? (
+          <>
+            <p className="text-sm text-muted-foreground">
+              Up to {lessons(limit)} a week for this learner, counting ones already added
+              or waiting for an answer.
+            </p>
+            {options.options.length ? (
+              <ul className="grid gap-2 sm:grid-cols-2" aria-label="Your free times">
+                {options.options.map((option) => {
+                  const on = chosen.includes(option.startAt);
+                  const label = formatLessonMoment(option.startAt);
+                  return (
+                    <li key={option.startAt}>
+                      <ChoiceTile
+                        type="checkbox"
+                        checked={on}
+                        disabled={busy || (!on && full(option.startAt))}
+                        onChange={() => toggle(option.startAt)}
+                      >
+                        {label}
+                      </ChoiceTile>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-sm">
+                No free times in the next {options.settings.lookAheadDays} days.
+              </p>
+            )}
+            <label className="flex flex-col gap-2 text-sm font-medium">
+              Note for the family (optional)
+              <Textarea
+                value={note}
+                maxLength={LESSON_PROPOSAL_NOTE_MAX}
+                disabled={busy}
+                placeholder="What these lessons are for"
+                onChange={(event) => setNote(event.target.value)}
+              />
+            </label>
+            <p className="text-sm text-muted-foreground">{COPY.heldNote}</p>
+          </>
+        ) : null}
+      </TeachingDialog>
     </section>
   );
 }

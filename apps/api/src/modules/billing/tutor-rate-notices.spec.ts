@@ -64,8 +64,8 @@ describe('tutor rate notices', () => {
 
   it.each([
     ['submitted', '/acme/admin/billing/tutor-rates', 'Sam Tutor asked for a new rate'],
-    ['approved', '/acme/teaching?tab=rates', 'Your rate for Math was approved'],
-    ['declined', '/acme/teaching?tab=rates', 'Your rate for Math wasn’t approved'],
+    ['approved', '/acme/teaching/rates', 'Your rate for Math was approved'],
+    ['declined', '/acme/teaching/rates', 'Your rate for Math wasn’t approved'],
   ])('opens the right screen for a %s rate', (tutorRate, href, headline) => {
     const item = getActivityEventDefinition(`billing.tutor_rate.${tutorRate}`)!.render({
       payload: { ...rate, declineReason: 'Too high.', orgSlug: 'acme', tutorRate },

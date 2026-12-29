@@ -108,6 +108,7 @@ describe('AwayTimesPanel', () => {
     });
     render(<AwayTimesPanel api={api} />);
     await screen.findByText('No upcoming away times.');
+    await userEvent.click(screen.getByRole('button', { name: 'Add away time' }));
 
     await userEvent.type(screen.getByLabelText('First day'), '2027-01-04');
     await userEvent.type(screen.getByLabelText('Reason (optional, private)'), 'Trip');
@@ -121,6 +122,9 @@ describe('AwayTimesPanel', () => {
       reason: 'Trip',
     });
     expect(screen.getByRole('button', { name: 'Add away time' })).toBeDisabled();
+    // Another time has to be checked again.
+    await userEvent.type(screen.getByLabelText('Reason (optional, private)'), 's');
+    expect(screen.getByRole('button', { name: 'Check this time' })).toBeEnabled();
     expect(api.createAway).not.toHaveBeenCalled();
   });
 
@@ -160,6 +164,7 @@ describe('AwayTimesPanel', () => {
     });
     render(<AwayTimesPanel api={api} />);
     await screen.findByText('No upcoming away times.');
+    await userEvent.click(screen.getByRole('button', { name: 'Add away time' }));
 
     await userEvent.click(screen.getByLabelText('All day'));
     await userEvent.type(screen.getByLabelText('Start date'), '2027-01-04');
@@ -177,6 +182,12 @@ describe('AwayTimesPanel', () => {
       ),
     );
     expect(await screen.findByText(/Jan 4, 2027, 09:00 to 12:00/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText('Away time added.')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('dialog', { name: 'Change away time' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Start time')).toHaveValue('09:00');
   });
 });
 

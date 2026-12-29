@@ -86,13 +86,13 @@ describe('tutor cancellation terms notices', () => {
     ],
     [
       'approved',
-      '/acme/teaching?tab=cancellations',
+      '/acme/teaching/cancellations',
       'Your cancellation terms were approved',
       'Classes already booked keep their terms.',
     ],
     [
       'declined',
-      '/acme/teaching?tab=cancellations',
+      '/acme/teaching/cancellations',
       'Your cancellation terms weren’t approved',
       'Reason: Too many',
     ],

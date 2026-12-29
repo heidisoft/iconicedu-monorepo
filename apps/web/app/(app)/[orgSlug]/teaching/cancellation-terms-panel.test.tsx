@@ -32,6 +32,7 @@ it('shows a declined request and sends new terms for approval (ADR-020)', async 
   render(<CancellationTermsPanel api={api} />);
   expect(await screen.findByText(/Reason: Too many/)).toBeInTheDocument();
   expect(screen.getByText(/academy’s own settings apply/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Propose new terms' }));
   const allowance = screen.getByLabelText(/Late cancellations forgiven/);
   await userEvent.clear(allowance);
   await userEvent.type(allowance, '2');
@@ -40,6 +41,7 @@ it('shows a declined request and sends new terms for approval (ADR-020)', async 
   expect(
     await screen.findByText('Sent to the academy for approval.'),
   ).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(api.submitCancellationTerms).toHaveBeenCalledWith({
     lateCancelAllowancePerMonth: 2,
     lateMovesCount: true,

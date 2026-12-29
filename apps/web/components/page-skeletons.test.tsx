@@ -12,12 +12,20 @@ import CalendarLoading from '@iconicedu/web/app/(app)/[orgSlug]/class-schedule/l
 import EarningsLoading from '@iconicedu/web/app/(app)/[orgSlug]/earnings/loading';
 import LiveSessionLoading from '@iconicedu/web/app/(app)/[orgSlug]/live-sessions/[sessionId]/loading';
 import NotificationsLoading from '@iconicedu/web/app/(app)/[orgSlug]/notifications/loading';
-import TeachingLoading from '@iconicedu/web/app/(app)/[orgSlug]/teaching/loading';
+import TeachingTabLoading from '@iconicedu/web/app/(app)/[orgSlug]/teaching/[tab]/loading';
+import { TeachingFrame } from '@iconicedu/web/app/(app)/[orgSlug]/teaching/teaching-frame';
 
 vi.mock('@iconicedu/ui-web', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@iconicedu/ui-web')>()),
   DashboardHeader: ({ title }: { title?: string }) => <h1>{title}</h1>,
 }));
+
+/** Teaching's layout draws the frame round its loading screen. */
+const TeachingLoading = () => (
+  <TeachingFrame basePath="/acme/teaching">
+    <TeachingTabLoading />
+  </TeachingFrame>
+);
 
 describe('page loading screens', () => {
   it.each([

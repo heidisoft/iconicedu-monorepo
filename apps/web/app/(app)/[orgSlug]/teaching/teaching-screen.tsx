@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { describeGrades, describeOwnPayRequest } from '@iconicedu/shared-types';
 import type {
   PriceTableClassVM,
@@ -14,7 +14,7 @@ import type {
   TutorPayRequestVM,
 } from '@iconicedu/shared-types';
 import { Button, Input, Label, Switch, Textarea } from '@iconicedu/ui-web';
-import { CalendarClock, Pencil, Plane, School, Trash2 } from 'lucide-react';
+import { CalendarClock, Pencil, Plane, Plus, School, Trash2 } from 'lucide-react';
 import { PriceTable } from '@iconicedu/web/components/rates/price-table';
 import { RateNotice, RateSection } from '@iconicedu/web/components/rates/rate-list';
 import { AvailabilityScheduler } from '@iconicedu/ui-web/components/shared/availability-scheduler';
@@ -38,11 +38,15 @@ import {
   RatesSkeleton,
 } from './teaching-skeletons';
 import { useStaffAction } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
-import { AdminSaveBar } from '@iconicedu/web/components/admin/admin-form';
+import {
+  AdminSaveBar,
+  AdminSubmitButton,
+} from '@iconicedu/web/components/admin/admin-form';
 import { teachingSection } from './teaching-sections';
 import {
+  TeachingActions,
   TeachingCard,
-  TeachingColumns,
+  TeachingDialog,
   TeachingEmpty,
   TeachingStatus,
 } from './teaching-ui';
@@ -201,8 +205,8 @@ export function AwayTimesPanel({ api }: { api: TutorBookingApi }) {
   const [allDay, setAllDay] = useState(true);
   const [preview, setPreview] = useState<TutorAwayPreviewVM>();
   const [pending, setPending] = useState<TutorAwayPeriodInput>();
-  const [formKey, setFormKey] = useState(0);
-  const { busy, error, notice, run } = useStaffAction();
+  const [open, setOpen] = useState(false);
+  const { busy, error, notice, run, clear } = useStaffAction();
 
   const load = useCallback(async () => {
     const result = await run(() => api.listAway(), {
@@ -219,17 +223,22 @@ export function AwayTimesPanel({ api }: { api: TutorBookingApi }) {
     void load();
   }, [load]);
 
-  const reset = () => {
-    setEditing(null);
-    setAllDay(true);
+  const clearPreview = () => {
     setPreview(undefined);
     setPending(undefined);
-    setFormKey((key) => key + 1);
   };
 
-  const onPreview = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const input = awayInput(event.currentTarget, allDay);
+  /** The form for a new away time, or for changing one. */
+  const openForm = (period: TutorAwayPeriodVM | null) => {
+    clear();
+    setEditing(period);
+    setAllDay(period?.allDay ?? true);
+    clearPreview();
+    setOpen(true);
+  };
+
+  const onPreview = async (form: HTMLFormElement) => {
+    const input = awayInput(form, allDay);
     const result = await run(() => api.previewAway(input), {
       fallback: 'Could not check that time.',
     });
@@ -249,7 +258,7 @@ export function AwayTimesPanel({ api }: { api: TutorBookingApi }) {
       },
     );
     if (saved) {
-      reset();
+      setOpen(false);
       await load();
     }
   };
@@ -259,209 +268,196 @@ export function AwayTimesPanel({ api }: { api: TutorBookingApi }) {
       fallback: 'Could not remove that away time.',
       done: 'Away time removed.',
     });
-    if (removed) {
-      if (editing?.id === period.id) reset();
-      await load();
-    }
-  };
-
-  const startEdit = (period: TutorAwayPeriodVM) => {
-    setEditing(period);
-    setAllDay(period.allDay);
-    setPreview(undefined);
-    setPending(undefined);
-    setFormKey((key) => key + 1);
+    if (removed) await load();
   };
 
   return (
     <section className="space-y-6" aria-label="Away times">
-      <TeachingStatus error={error} notice={notice} />
-      <TeachingColumns
-        main={
-          <TeachingCard
-            icon={Plane}
-            title={editing ? 'Change away time' : 'Add away time'}
-            description={`Only you and staff see your reason.${timezone ? ` Times are in ${timezone}.` : ''}`}
-          >
-            <form
-              key={formKey}
-              className="grid gap-4 sm:grid-cols-2"
-              onSubmit={(event) => void onPreview(event)}
-              onChange={() => {
-                setPreview(undefined);
-                setPending(undefined);
-              }}
-            >
-              <div className="flex items-center gap-2 sm:col-span-2">
-                <Switch
-                  id="away-all-day"
-                  checked={allDay}
-                  onCheckedChange={(checked) => {
-                    setAllDay(checked);
-                    setPreview(undefined);
-                  }}
-                />
-                <Label htmlFor="away-all-day">All day</Label>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="away-start-date">
-                  {allDay ? 'First day' : 'Start date'}
-                </Label>
-                <Input
-                  id="away-start-date"
-                  name="startDate"
-                  type="date"
-                  required
-                  min={today()}
-                  defaultValue={editing?.startDate}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="away-end-date">{allDay ? 'Last day' : 'End date'}</Label>
-                <Input
-                  id="away-end-date"
-                  name="endDate"
-                  type="date"
-                  min={today()}
-                  defaultValue={editing?.endDate}
-                />
-              </div>
-              {allDay ? null : (
-                <>
-                  <div className="space-y-2">
-                    <Label htmlFor="away-start-time">Start time</Label>
-                    <Input
-                      id="away-start-time"
-                      name="startTime"
-                      type="time"
-                      required
-                      defaultValue={editing?.startTime ?? undefined}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="away-end-time">End time</Label>
-                    <Input
-                      id="away-end-time"
-                      name="endTime"
-                      type="time"
-                      required
-                      defaultValue={editing?.endTime ?? undefined}
-                    />
-                  </div>
-                </>
-              )}
-              <div className="space-y-2 sm:col-span-2">
-                <Label htmlFor="away-reason">Reason (optional, private)</Label>
-                <Textarea
-                  id="away-reason"
-                  name="reason"
-                  maxLength={500}
-                  defaultValue={editing?.reason ?? undefined}
-                />
-              </div>
-              <div className="flex gap-2 sm:col-span-2">
-                <Button
-                  type="submit"
-                  variant={preview ? 'outline' : 'default'}
-                  disabled={busy}
+      <TeachingActions>
+        <Button size="sm" onClick={() => openForm(null)}>
+          <Plus aria-hidden />
+          Add away time
+        </Button>
+      </TeachingActions>
+      <TeachingStatus error={open ? '' : error} notice={notice} />
+      {periods ? (
+        <TeachingCard
+          icon={CalendarClock}
+          title="Upcoming"
+          description={timezone ? `Times are in ${timezone}.` : undefined}
+          className={periods.length ? 'px-5 py-1' : undefined}
+        >
+          {periods.length ? (
+            <ul className="divide-y divide-border/60">
+              {periods.map((period) => (
+                <li
+                  key={period.id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm"
                 >
-                  Check this time
-                </Button>
-                {editing ? (
-                  <Button type="button" variant="ghost" onClick={reset}>
-                    Cancel edit
-                  </Button>
-                ) : null}
-              </div>
-            </form>
-            {preview ? (
-              <div
-                className="mt-5 space-y-3 rounded-xl bg-muted/50 p-4"
-                aria-label="Away time preview"
-              >
-                <p className="text-sm font-medium">
-                  {formatRangeInZone(preview.startAt, preview.endAt, preview.timezone)}
-                </p>
-                {preview.activeHolds.length ? (
-                  <p className="text-sm text-destructive" role="alert">
-                    A family is holding{' '}
-                    {preview.activeHolds.length === 1
-                      ? 'a time'
-                      : `${preview.activeHolds.length} times`}{' '}
-                    with you in this period. Try again after the hold ends, or ask staff
-                    to release it.
-                  </p>
-                ) : null}
-                {preview.affectedLessons.length ? (
-                  <div className="text-sm">
-                    <p>
-                      These booked classes stay booked. Staff will move or cancel them
-                      with the families:
-                    </p>
-                    <ul className="list-disc pl-5">
-                      {preview.affectedLessons.map((lesson) => (
-                        <li key={`${lesson.startAt}-${lesson.title}`}>
-                          {lesson.title}, {formatInZone(lesson.startAt, preview.timezone)}
-                        </li>
-                      ))}
-                    </ul>
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-medium">{describeAway(period)}</p>
+                    {period.reason ? (
+                      <p className="text-muted-foreground">{period.reason}</p>
+                    ) : null}
                   </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    No booked classes in this time.
-                  </p>
-                )}
-                <Button disabled={busy || !preview.canSave} onClick={() => void onSave()}>
-                  {editing ? 'Save changes' : 'Add away time'}
-                </Button>
-              </div>
-            ) : null}
-          </TeachingCard>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => openForm(period)}
+                    >
+                      <Pencil aria-hidden />
+                      Edit
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => void onRemove(period)}
+                    >
+                      <Trash2 aria-hidden />
+                      Remove
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <TeachingEmpty icon={Plane}>No upcoming away times.</TeachingEmpty>
+          )}
+        </TeachingCard>
+      ) : error ? null : (
+        <AwayTimesSkeleton />
+      )}
+      <TeachingDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title={editing ? 'Change away time' : 'Add away time'}
+        description={`Only you and staff see your reason.${timezone ? ` Times are in ${timezone}.` : ''}`}
+        busy={busy}
+        error={error}
+        onSubmit={(form) => void (preview ? onSave() : onPreview(form))}
+        onChange={clearPreview}
+        submit={
+          preview ? (
+            <AdminSubmitButton key="save" pending={busy} disabled={!preview.canSave}>
+              {editing ? 'Save changes' : 'Add away time'}
+            </AdminSubmitButton>
+          ) : (
+            <AdminSubmitButton key="check" pending={busy}>
+              Check this time
+            </AdminSubmitButton>
+          )
         }
-        side={
-          periods ? (
-            <TeachingCard icon={CalendarClock} title="Upcoming" className="px-5 py-1">
-              {periods.length ? (
-                <ul className="divide-y divide-border/60">
-                  {periods.map((period) => (
-                    <li key={period.id} className="space-y-2 py-4 text-sm">
-                      <p className="font-medium">{describeAway(period)}</p>
-                      {period.reason ? (
-                        <p className="text-muted-foreground">{period.reason}</p>
-                      ) : null}
-                      <div className="flex gap-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => startEdit(period)}
-                        >
-                          <Pencil aria-hidden />
-                          Edit
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={busy}
-                          onClick={() => void onRemove(period)}
-                        >
-                          <Trash2 aria-hidden />
-                          Remove
-                        </Button>
-                      </div>
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="flex items-center gap-2 sm:col-span-2">
+            <Switch
+              id="away-all-day"
+              checked={allDay}
+              onCheckedChange={(checked) => {
+                setAllDay(checked);
+                clearPreview();
+              }}
+            />
+            <Label htmlFor="away-all-day">All day</Label>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="away-start-date">{allDay ? 'First day' : 'Start date'}</Label>
+            <Input
+              id="away-start-date"
+              name="startDate"
+              type="date"
+              required
+              min={today()}
+              defaultValue={editing?.startDate}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="away-end-date">{allDay ? 'Last day' : 'End date'}</Label>
+            <Input
+              id="away-end-date"
+              name="endDate"
+              type="date"
+              min={today()}
+              defaultValue={editing?.endDate}
+            />
+          </div>
+          {allDay ? null : (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="away-start-time">Start time</Label>
+                <Input
+                  id="away-start-time"
+                  name="startTime"
+                  type="time"
+                  required
+                  defaultValue={editing?.startTime ?? undefined}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="away-end-time">End time</Label>
+                <Input
+                  id="away-end-time"
+                  name="endTime"
+                  type="time"
+                  required
+                  defaultValue={editing?.endTime ?? undefined}
+                />
+              </div>
+            </>
+          )}
+          <div className="space-y-2 sm:col-span-2">
+            <Label htmlFor="away-reason">Reason (optional, private)</Label>
+            <Textarea
+              id="away-reason"
+              name="reason"
+              maxLength={500}
+              defaultValue={editing?.reason ?? undefined}
+            />
+          </div>
+        </div>
+        {preview ? (
+          <div
+            className="space-y-3 rounded-xl bg-muted/50 p-4"
+            aria-label="Away time preview"
+          >
+            <p className="text-sm font-medium">
+              {formatRangeInZone(preview.startAt, preview.endAt, preview.timezone)}
+            </p>
+            {preview.activeHolds.length ? (
+              <p className="text-sm text-destructive" role="alert">
+                A family is holding{' '}
+                {preview.activeHolds.length === 1
+                  ? 'a time'
+                  : `${preview.activeHolds.length} times`}{' '}
+                with you in this period. Try again after the hold ends, or ask staff to
+                release it.
+              </p>
+            ) : null}
+            {preview.affectedLessons.length ? (
+              <div className="text-sm">
+                <p>
+                  These booked classes stay booked. Staff will move or cancel them with
+                  the families:
+                </p>
+                <ul className="list-disc pl-5">
+                  {preview.affectedLessons.map((lesson) => (
+                    <li key={`${lesson.startAt}-${lesson.title}`}>
+                      {lesson.title}, {formatInZone(lesson.startAt, preview.timezone)}
                     </li>
                   ))}
                 </ul>
-              ) : (
-                <p className="py-4 text-sm text-muted-foreground">
-                  No upcoming away times.
-                </p>
-              )}
-            </TeachingCard>
-          ) : error ? null : (
-            <AwayTimesSkeleton />
-          )
-        }
-      />
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                No booked classes in this time.
+              </p>
+            )}
+          </div>
+        ) : null}
+      </TeachingDialog>
     </section>
   );
 }
@@ -631,7 +627,7 @@ export function RatesPanel({
   );
 }
 
-/** The Teaching page `?tab=` names; `TeachingFrame` draws the menu and heading round it. */
+/** The Teaching page the address names; `TeachingFrame` draws the menu and heading round it. */
 export function TeachingScreen({
   orgId,
   api,
@@ -648,7 +644,7 @@ export function TeachingScreen({
   extraApi?: ExtraLessonsPanelApi;
   /** Test seam: new classes the tutor offers families they teach. */
   newClassApi?: NewClassPanelApi;
-  /** From `?tab=`, so a rate notice opens Rates. */
+  /** The page's id, the last part of its address. */
   tab?: string;
 }) {
   const client = useMemo(

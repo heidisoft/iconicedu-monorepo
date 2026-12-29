@@ -1,9 +1,106 @@
 'use client';
 
-import type { ComponentProps, ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useRef,
+  type ComponentProps,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { CircleAlert, CircleCheck, type LucideIcon } from 'lucide-react';
-import { Badge } from '@iconicedu/ui-web';
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
+
+const ActionsSlot = createContext<HTMLElement | null>(null);
+/** Where the frame's heading takes a page's button. */
+export const TeachingActionsSlot = ActionsSlot.Provider;
+
+/** A page's main button, shown beside its heading as **Invite Users** is on Users. */
+export function TeachingActions({ children }: { children: ReactNode }) {
+  const slot = useContext(ActionsSlot);
+  return slot ? createPortal(children, slot) : <>{children}</>;
+}
+
+/**
+ * A page's form, opened by its button. It stays open while busy, and scrolls between its
+ * title and its buttons when it is long.
+ */
+export function TeachingDialog({
+  open,
+  onClose,
+  title,
+  description,
+  busy,
+  error,
+  submit,
+  onSubmit,
+  onChange,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  description: ReactNode;
+  busy: boolean;
+  error: string;
+  /** The button that sends the form. */
+  submit: ReactNode;
+  onSubmit: (form: HTMLFormElement) => void;
+  /** Runs when a field changes. */
+  onChange?: () => void;
+  children: ReactNode;
+}) {
+  const opener = useRef<Element | null>(null);
+  return (
+    <Dialog open={open} onOpenChange={(next) => (next || busy ? undefined : onClose())}>
+      <DialogContent
+        className="flex max-h-[85dvh] flex-col sm:max-w-lg"
+        onOpenAutoFocus={() => {
+          opener.current = document.activeElement;
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (opener.current instanceof HTMLElement) opener.current.focus();
+        }}
+      >
+        <DialogHeader className="pr-8">
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        <form
+          className="flex min-h-0 flex-col gap-5"
+          onSubmit={(event: FormEvent<HTMLFormElement>) => {
+            event.preventDefault();
+            onSubmit(event.currentTarget);
+          }}
+          onChange={onChange}
+        >
+          <div className="-mx-1 min-h-0 space-y-5 overflow-y-auto px-1 pb-1">
+            {children}
+          </div>
+          <TeachingStatus error={error} notice="" />
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+              Cancel
+            </Button>
+            {submit}
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 /** A titled card: every block on a Teaching page sits in one. */
 export function TeachingCard({

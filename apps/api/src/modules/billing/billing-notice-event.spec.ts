@@ -120,7 +120,7 @@ describe('billing notices', () => {
       tutorRate: 'approved',
     });
     expect(approved.summary).toContain('from 2038-01-01');
-    expect(approved.actionButton?.href).toBe('/acme/teaching?tab=rates');
+    expect(approved.actionButton?.href).toBe('/acme/teaching/rates');
     expect(
       render('billing.tutor_pay_request.declined', {
         amountMinor: 200000,
