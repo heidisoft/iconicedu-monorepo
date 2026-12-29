@@ -83,8 +83,8 @@ export function ReviewPanel({ ops }: { ops: BillingOperationsApi }) {
 
   return (
     <section aria-labelledby="review-heading" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="review-heading" className="text-base font-semibold tracking-tight">
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <h2 id="review-heading" className="sr-only">
           Month-end review
         </h2>
         <Button

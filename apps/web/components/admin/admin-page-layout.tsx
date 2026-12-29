@@ -4,6 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 
 import { Button, DashboardHeader } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
+import { AdminMenuPageIcon } from './admin-page-icon';
 
 type AdminPageShellProps = {
   title: string;
@@ -70,14 +71,17 @@ type AdminPageHeadingProps = {
   back?: { href: string; label: string };
   /** Status badges shown beside the title, outside the heading itself. */
   badges?: ReactNode;
-  /** A decorative mark left of the title, such as a subject's icon. */
+  /**
+   * A decorative mark left of the title, such as a subject's icon. Omitted, an admin
+   * page shows the icon its side menu gives it.
+   */
   icon?: ReactNode;
   className?: string;
 };
 
 /**
- * The heading every admin page starts with: optional back link, the page's only
- * `h1`, badges, a description and actions on the right.
+ * The heading every admin page starts with: optional back link, the page's icon, its
+ * only `h1`, badges, a description and actions on the right.
  */
 export function AdminPageHeading({
   title,
@@ -97,7 +101,7 @@ export function AdminPageHeading({
       )}
     >
       <div className="flex min-w-0 items-center gap-3">
-        {icon ? <div aria-hidden>{icon}</div> : null}
+        {icon ? <div aria-hidden>{icon}</div> : <AdminMenuPageIcon />}
         <div className="min-w-0">
           {eyebrow ? (
             <div className="mb-2 text-xs font-medium text-muted-foreground">

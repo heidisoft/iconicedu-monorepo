@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Wallet } from 'lucide-react';
 
+import { PageIcon } from '@iconicedu/web/components/admin/page-icon';
 import {
   AdminPageHeading,
   AdminPageShell,
@@ -14,9 +15,7 @@ export function EarningsFrame({ children }: { children: ReactNode }) {
         title="Your earnings"
         description="Estimated pay from your rate and lesson minutes. Payable lessons are ready to pay; lessons paid on collection wait for the family’s payment."
         icon={
-          <span className="flex size-12 items-center justify-center rounded-2xl bg-accent-lime text-accent-lime-foreground">
-            <Wallet className="size-6" />
-          </span>
+          <PageIcon icon={Wallet} accent="bg-accent-lime text-accent-lime-foreground" />
         }
       />
       {children}

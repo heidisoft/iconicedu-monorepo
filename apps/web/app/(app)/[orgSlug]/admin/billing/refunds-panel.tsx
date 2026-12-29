@@ -78,7 +78,7 @@ export function RefundsPanel({ ops }: { ops: BillingOperationsApi }) {
 
   return (
     <section aria-labelledby="refunds-heading" className="space-y-4">
-      <h2 id="refunds-heading" className="text-base font-semibold tracking-tight">
+      <h2 id="refunds-heading" className="sr-only">
         Refunds
       </h2>
       <ActionStatus error={error} notice={notice} />

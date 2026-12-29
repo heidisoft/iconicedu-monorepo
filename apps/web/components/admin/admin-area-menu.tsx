@@ -74,6 +74,7 @@ import {
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/settings/payments/payment-settings-sections';
 import {
   AdminSideMenu,
+  findActiveItemId,
   type AdminSideMenuGroup,
   type AdminSideMenuItem,
 } from './admin-side-menu';
@@ -556,6 +557,26 @@ export function buildAdminAreaGroups(
       return groups.filter((group) => group.items.length > 0);
     }
   }
+}
+
+/**
+ * The menu entry for a URL in any area, by its longest matching path. `key` names the
+ * area too, because two areas can use the same id.
+ */
+export function findAdminMenuPage(
+  options: AdminMenuOptions,
+  pathname: string,
+): { key: string; icon: AdminSideMenuItem['icon'] } | undefined {
+  if (!pathname.startsWith(`${options.basePath}/admin`)) return undefined;
+  const groups = (Object.keys(AREA_LABELS) as AdminArea[]).flatMap((area) =>
+    buildAdminAreaGroups(area, options).map((group) => ({
+      ...group,
+      items: group.items.map((item) => ({ ...item, id: `${area}:${item.id}` })),
+    })),
+  );
+  const key = findActiveItemId(groups, pathname);
+  const item = groups.flatMap(({ items }) => items).find(({ id }) => id === key);
+  return item ? { key: item.id, icon: item.icon } : undefined;
 }
 
 /**

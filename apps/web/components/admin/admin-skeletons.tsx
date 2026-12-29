@@ -44,9 +44,12 @@ export function AdminHeadingSkeleton({
     <div className="flex flex-col gap-3">
       {back && <Skeleton className="h-4 w-24 rounded-md" />}
       <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-2">
-          <Skeleton className="h-8 w-56 rounded-lg" />
-          <Skeleton className="h-4 w-80 max-w-full rounded-md" />
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <Skeleton className="size-12 shrink-0 rounded-2xl" />
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <Skeleton className="h-8 w-56 max-w-full rounded-lg" />
+            <Skeleton className="h-4 w-80 max-w-full rounded-md" />
+          </div>
         </div>
         {actions && <Skeleton className="h-9 w-28 shrink-0 rounded-full" />}
       </div>

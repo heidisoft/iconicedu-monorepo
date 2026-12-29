@@ -323,7 +323,7 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
 
   return (
     <AdminEditorPanel
-      title="Book for a family"
+      title="Class details"
       description="Hold a time, then send the family a link to pay, or record their agreement to pay after lessons. Phone card payments are not taken here."
     >
       {!holdOpen && <ActionStatus error={error} notice={notice} />}

@@ -4,6 +4,7 @@ import { openingPermissions } from '@iconicedu/shared-types';
 
 import { BillingOperations } from './billing-operations';
 import {
+  billingSectionHeading,
   billingSectionHref,
   resolveBillingSection,
   type BillingOperationSection,
@@ -51,10 +52,7 @@ export async function renderBillingSectionPage(
       title="Billing"
       menu={<AdminAreaMenu area="billing" activeId={active} />}
     >
-      <AdminPageHeading
-        title="Billing"
-        description="Month-end review, bills and top-ups, refunds, payment exceptions, classroom activation and booking for families. Every action is recorded in the billing audit log."
-      />
+      <AdminPageHeading {...billingSectionHeading(active)} />
       {/* flag-exempt: Navigation for existing billing operations retains their existing gates. */}
       <BillingOperations
         orgId={org.id}

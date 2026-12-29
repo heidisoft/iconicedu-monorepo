@@ -255,7 +255,7 @@ export function LegacyPaymentsPanel({ ops }: { ops: BillingOperationsApi }) {
 
   return (
     <AdminEditorPanel
-      title="Legacy payment links"
+      title="Recorded payments"
       description="Payments families made through Stripe Payment Links before monthly billing. Record each one by its transaction id (pi_, ch_ or cs_); only the verified, unused part becomes credit. Recording never charges anyone."
       actions={
         <>

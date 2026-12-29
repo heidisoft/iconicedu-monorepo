@@ -142,10 +142,7 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
 
   return (
     <section aria-labelledby="enrollment-tools-heading" className="space-y-6">
-      <h2
-        id="enrollment-tools-heading"
-        className="text-base font-semibold tracking-tight"
-      >
+      <h2 id="enrollment-tools-heading" className="sr-only">
         Classroom billing tools
       </h2>
       <ActionStatus error={error} notice={notice} />

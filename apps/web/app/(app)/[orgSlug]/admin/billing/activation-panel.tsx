@@ -278,7 +278,7 @@ export function ActivationPanel({ ops }: { ops: BillingOperationsApi }) {
 
   return (
     <AdminEditorPanel
-      title="Classroom activation"
+      title="Classrooms to activate"
       description={
         dryRun?.manualChecks.length
           ? dryRun.manualChecks.join(' ')

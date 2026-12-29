@@ -159,10 +159,6 @@ export function TutorRatesPanel({
 
   return (
     <section className="space-y-4" aria-label="Tutor rates waiting for approval">
-      <p className="text-sm text-muted-foreground">
-        Rates tutors have asked for. An approved rate applies to lessons from its start
-        date, or after the family&apos;s notice when it raises their price.
-      </p>
       <ActionStatus error={error} notice={notice} />
       {pending && !pending.length ? (
         <p className="text-sm text-muted-foreground">No tutor rates are waiting.</p>

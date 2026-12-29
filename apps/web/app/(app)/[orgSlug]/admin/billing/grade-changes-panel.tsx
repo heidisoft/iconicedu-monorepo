@@ -88,15 +88,9 @@ export function GradeChangesPanel({ ops }: { ops: BillingOperationsApi }) {
 
   return (
     <section aria-labelledby="grade-changes-heading" className="space-y-4">
-      <div className="space-y-1">
-        <h2 id="grade-changes-heading" className="text-base font-semibold tracking-tight">
-          Grade changes
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          These students moved to a grade with another price. Families keep paying what
-          they pay now until you choose the new price here.
-        </p>
-      </div>
+      <h2 id="grade-changes-heading" className="sr-only">
+        Grade changes
+      </h2>
       <ActionStatus error={error} notice={notice} />
       {rows && !rows.length ? (
         <p className="text-sm text-muted-foreground">

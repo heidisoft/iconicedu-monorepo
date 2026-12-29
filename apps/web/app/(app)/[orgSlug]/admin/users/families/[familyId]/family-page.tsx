@@ -281,11 +281,6 @@ export function FamilyPage({
     <div className="flex min-w-0 flex-col gap-6">
       <AdminPageHeading
         back={{ href: listHref, label: FAMILY_VIEWS[from].label }}
-        icon={
-          <div className="flex size-10 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground">
-            <Users className="size-5" />
-          </div>
-        }
         title={family.displayName}
         badges={
           archived ? (

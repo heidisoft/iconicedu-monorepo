@@ -90,7 +90,8 @@ function Section({
 }) {
   return (
     <section aria-labelledby={id} className="space-y-4">
-      <h2 id={id} className="text-base font-semibold tracking-tight">
+      {/* The page heading shows it. */}
+      <h2 id={id} className="sr-only">
         {title}
       </h2>
       {children}

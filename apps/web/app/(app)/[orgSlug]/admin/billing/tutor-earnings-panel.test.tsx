@@ -111,7 +111,6 @@ describe('Tutor earnings sections (ADR-040 §7)', () => {
     const earningsApi = api();
     render(<TutorMarginPanel earningsApi={earningsApi} />);
     expect(await screen.findByText('1 at a loss')).toBeTruthy();
-    expect(screen.getByText(/before Stripe's fees/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Payouts to bank' })).toHaveAttribute(
       'href',
       '/academy/admin/billing/payouts',

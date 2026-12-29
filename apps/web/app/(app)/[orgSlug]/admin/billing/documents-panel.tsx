@@ -137,8 +137,8 @@ export function DocumentsPanel({ ops }: { ops: BillingOperationsApi }) {
 
   return (
     <section aria-labelledby="documents-heading" className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <h2 id="documents-heading" className="text-base font-semibold tracking-tight">
+      <div className="flex flex-wrap items-end justify-end gap-3">
+        <h2 id="documents-heading" className="sr-only">
           Bills and top-ups
         </h2>
         {canClose && (

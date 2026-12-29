@@ -125,7 +125,7 @@ export function CurriculumTreeEditor({
         icon={
           subject.icon ? (
             <span
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-2xl"
+              className="flex size-12 shrink-0 items-center justify-center rounded-2xl text-2xl"
               style={{
                 backgroundColor: subject.color ? `${subject.color}20` : undefined,
               }}

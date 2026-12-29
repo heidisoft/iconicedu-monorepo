@@ -4,6 +4,7 @@ import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions
 
 import {
   BILLING_OPERATION_GROUPS,
+  billingSectionHeading,
   billingSectionHref,
   resolveBillingSection,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/billing-sections';
@@ -19,6 +20,7 @@ import {
   AdminAreaMenu,
   AdminMenuProvider,
   buildAdminAreaGroups,
+  findAdminMenuPage,
   type AdminArea,
   type AdminMenuOptions,
 } from './admin-area-menu';
@@ -50,6 +52,8 @@ it('lists every billing operations section once, grouped by category', () => {
   expect(ids).toHaveLength(21);
   expect(resolveBillingSection('tutor-rates')).toBe('tutor-rates');
   expect(resolveBillingSection('nope')).toBe('overview');
+  expect(billingSectionHeading('overview').title).toBe('Billing');
+  expect(billingSectionHeading('tutor-rates').title).toBe('Rate approvals');
   expect(billingSectionHref('i', 'overview')).toBe('/i/admin/billing');
   expect(billingSectionHref('i', 'documents')).toBe('/i/admin/billing/documents');
 
@@ -432,4 +436,22 @@ it('lists the dedicated staff views', () => {
       '/i/admin/users/teams/newcomers',
     ]),
   );
+});
+
+it.each([
+  'users',
+  'classrooms',
+  'assessments',
+  'channels',
+  'billing',
+  'reports',
+  'settings',
+  'system',
+] as const)('finds the icon of every %s page from its address', (area) => {
+  const options = { ...OPTIONS, memberPolicies: true, assessments: true };
+  const pages = buildAdminAreaGroups(area, options).flatMap(({ items }) => items);
+  expect(pages).not.toHaveLength(0);
+  for (const { id, href, icon } of pages) {
+    expect(findAdminMenuPage(options, href)).toEqual({ key: `${area}:${id}`, icon });
+  }
 });

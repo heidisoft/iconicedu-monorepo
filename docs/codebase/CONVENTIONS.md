@@ -98,7 +98,9 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
 `apps/web/components/admin/`:
 
 - `AdminPageShell` for the dashboard header and page frame.
-- `AdminPageHeading` for the page's only `h1`. On a detail page, pass `back` for the
+- `AdminPageHeading` for the page's only `h1`. It shows the icon the page has in its
+  area's menu, so a new page only needs a menu entry; pass `icon` just for a record's own
+  mark, such as a subject's. On a detail page, pass `back` for the
   link to the parent list and `badges` for status such as "Editing". Do not hand-roll
   a back button or heading.
 - `AdminAreaMenu`, passed as the shell's `menu`, on every page an area's menu links

@@ -59,25 +59,21 @@ function useEarningsApi({ orgId, earningsApi }: TutorPanelProps) {
   );
 }
 
+/** A panel's name for screen readers (the page heading shows it), and its controls. */
 function PanelHeading({
   id,
   title,
-  description,
   children,
 }: {
   id: string;
   title: string;
-  description: string;
   children?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <div className="space-y-1">
-        <h2 id={id} className="text-base font-semibold tracking-tight">
-          {title}
-        </h2>
-        <p className="text-sm text-muted-foreground">{description}</p>
-      </div>
+    <div className="flex flex-wrap items-end justify-end gap-3">
+      <h2 id={id} className="sr-only">
+        {title}
+      </h2>
       {children}
     </div>
   );
@@ -126,11 +122,7 @@ export function TutorEarningsPanel(props: TutorPanelProps) {
 
   return (
     <section aria-labelledby="tutor-earnings-heading" className="space-y-6">
-      <PanelHeading
-        id="tutor-earnings-heading"
-        title="Tutor earnings"
-        description="What each tutor earned this month: payable now, waiting for a family to pay, and already paid out."
-      >
+      <PanelHeading id="tutor-earnings-heading" title="Tutor earnings">
         <div className={adminFieldRowClass}>
           <MonthField value={month} onChange={setMonth} />
           <Button type="button" disabled={busy} onClick={() => void exportCsv()}>
@@ -242,11 +234,7 @@ export function TutorCoverUpsPanel(props: TutorPanelProps) {
 
   return (
     <section aria-labelledby="tutor-cover-ups-heading" className="space-y-6">
-      <PanelHeading
-        id="tutor-cover-ups-heading"
-        title="Cover-ups owed"
-        description="Minutes a tutor still owes a learner after a short lesson. Confirm them once delivered, or return the family's share as credit."
-      />
+      <PanelHeading id="tutor-cover-ups-heading" title="Cover-ups owed" />
       <ActionStatus error={error} notice={notice} />
       <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
         {coverUps?.length === 0 && (
@@ -383,11 +371,7 @@ export function TutorPayoutsPanel(props: TutorPanelProps) {
 
   return (
     <section aria-labelledby="tutor-payouts-heading" className="space-y-6">
-      <PanelHeading
-        id="tutor-payouts-heading"
-        title="Tutor payouts"
-        description="Pay tutors outside the app, then record each payout here. A wrong one is voided or corrected, never deleted."
-      >
+      <PanelHeading id="tutor-payouts-heading" title="Tutor payouts">
         <MonthField value={month} onChange={setMonth} />
       </PanelHeading>
       <ActionStatus error={error} notice={notice} />
@@ -545,11 +529,7 @@ export function TutorMarginPanel(props: TutorPanelProps) {
 
   return (
     <section aria-labelledby="tutor-margin-heading" className="space-y-6">
-      <PanelHeading
-        id="tutor-margin-heading"
-        title="Margin"
-        description="What families paid less tutor pay, before Stripe's fees."
-      >
+      <PanelHeading id="tutor-margin-heading" title="Margin">
         <MonthField value={month} onChange={setMonth} />
       </PanelHeading>
       <ActionStatus error={error} notice={notice} />
