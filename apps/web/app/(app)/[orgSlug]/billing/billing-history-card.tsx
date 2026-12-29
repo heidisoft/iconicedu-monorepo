@@ -76,7 +76,11 @@ export function BillingHistoryCard({
                   ? -document.subtotalMinor
                   : document.totalDueMinor,
               ),
-              status: DOCUMENT_STATUS_LABELS[document.status] ?? document.status,
+              status:
+                // Money given back is never "To pay".
+                document.kind === 'credit_note' && document.status === 'issued'
+                  ? 'Credited'
+                  : (DOCUMENT_STATUS_LABELS[document.status] ?? document.status),
             }))}
           />
         </TabsContent>
