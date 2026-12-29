@@ -21,7 +21,7 @@ import {
   lookAfterSummary,
   teamHref,
   teamsHref,
-} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/teams/team-shared';
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/teams/team-format';
 
 /**
  * The teams a staff member is on (ADR-040 §5), each with what it looks after and a link

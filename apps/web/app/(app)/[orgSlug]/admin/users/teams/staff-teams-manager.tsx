@@ -46,13 +46,13 @@ import { DefaultFamilyLeadSetting } from '@iconicedu/web/components/admin/defaul
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffTeamsApi } from '@iconicedu/web/lib/api/staff-teams';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import { ArchiveTeamDialog } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/teams/team-shared';
 import {
-  ArchiveTeamDialog,
   errorText,
   lookAfterSummary,
   newTeamHref,
   teamHref,
-} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/teams/team-shared';
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/teams/team-format';
 
 type Load =
   | { kind: 'loading' }

@@ -51,12 +51,12 @@ import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
 import { staffTeamsApi } from '@iconicedu/web/lib/api/staff-teams';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import { ArchiveTeamDialog } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/teams/team-shared';
 import {
-  ArchiveTeamDialog,
   classes,
   errorText,
   teamsHref,
-} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/teams/team-shared';
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/teams/team-format';
 
 type Load =
   | { kind: 'loading' }

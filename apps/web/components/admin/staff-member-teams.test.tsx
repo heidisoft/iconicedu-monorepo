@@ -1,8 +1,13 @@
 import { render, screen, within } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { StaffTeamVM } from '@iconicedu/shared-types';
 
 import { StaffMemberTeams } from './staff-member-teams';
+
+// The profile page draws this on the server, which can't call into a 'use client' file.
+vi.mock('@iconicedu/web/app/(app)/[orgSlug]/admin/users/teams/team-shared', () => {
+  throw new Error('StaffMemberTeams must not import the client-only team-shared file');
+});
 
 const team: StaffTeamVM = {
   id: 't1',
