@@ -1,12 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
-import {
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Clock,
-  ShieldCheck,
-} from 'lucide-react-native';
+import { CheckCircle2, Clock, ShieldCheck } from 'lucide-react-native';
 import {
   FIRST_PURCHASE_LABELS,
   LATE_CANCEL_ALLOWANCE_COPY,
@@ -24,6 +18,7 @@ import {
 } from '@/lib/billing/billing-format';
 import type { BookingStyles } from '@/lib/billing/booking-screen-styles';
 import { useTheme } from '@/providers/theme-provider';
+import { Bullets, Disclosure, Summary } from './billing-parts';
 import { asksForCard, BookingCardOffer } from './booking-card-offer';
 import { OpenStep, RadioMark } from './booking-steps';
 import { TickBox } from './tick-box';
@@ -239,6 +234,7 @@ export function BookingReview({
                   ]
                 : []),
             ]}
+            totalLabel="Total due today"
             total={money(selected.chargeTodayMinor)}
             note={
               selected.chargeTodayMinor === 0
@@ -266,6 +262,7 @@ export function BookingReview({
                   ]
                 : []
             }
+            totalLabel="Total due today"
             total={money(0)}
             note={
               terms.estimate.firstBillEstimateMinor > 0
@@ -278,7 +275,30 @@ export function BookingReview({
       ) : null}
 
       {prepaid && hold.lessonCreditTerms ? (
-        <Protections terms={hold.lessonCreditTerms} s={s} />
+        <View style={s.card}>
+          <Disclosure title={LESSON_CREDIT_SAFETY_COPY.title} icon={ShieldCheck} s={s}>
+            <Bullets
+              lines={[
+                LESSON_CREDIT_SAFETY_COPY.available,
+                LESSON_CREDIT_SAFETY_COPY.neverExpires,
+                LESSON_CREDIT_SAFETY_COPY.cancellation(
+                  hold.lessonCreditTerms.cancellationCutoffHours,
+                ),
+                hold.lessonCreditTerms.lateCancelAllowancePerMonth
+                  ? LATE_CANCEL_ALLOWANCE_COPY.terms(
+                      hold.lessonCreditTerms.lateCancelAllowancePerMonth,
+                    )
+                  : null,
+                hold.lessonCreditTerms.lateMovesCount
+                  ? LATE_CANCEL_ALLOWANCE_COPY.moveTerms
+                  : null,
+                LESSON_CREDIT_SAFETY_COPY.refund,
+                LESSON_CREDIT_SAFETY_COPY.promotion,
+              ]}
+              s={s}
+            />
+          </Disclosure>
+        </View>
       ) : null}
 
       {prepaid ? (selected ? cardOffer : null) : terms ? cardOffer : null}
@@ -527,102 +547,6 @@ export function BookingConfirmed({
   );
 }
 
-/** What it comes to, line by line, with the total last. */
-function Summary({
-  rows,
-  total,
-  note,
-  dimmed = false,
-  s,
-}: {
-  rows: ReadonlyArray<readonly [label: string, value: string]>;
-  total: string;
-  note: string | null;
-  dimmed?: boolean;
-  s: BookingStyles;
-}) {
-  return (
-    <View style={[{ gap: 10 }, dimmed && s.disabled]}>
-      {rows.map(([label, value]) => (
-        <View key={label} style={s.row}>
-          <Text style={s.summaryLabel}>{label}</Text>
-          <Text style={s.summaryValue}>{value}</Text>
-        </View>
-      ))}
-      {rows.length ? <View style={s.divider} /> : null}
-      <View style={s.row}>
-        <Text style={s.total}>Total due today</Text>
-        <Text style={s.total}>{total}</Text>
-      </View>
-      {note ? <Text style={s.muted}>{note}</Text> : null}
-    </View>
-  );
-}
-
-function Bullets({
-  lines,
-  s,
-}: {
-  lines: ReadonlyArray<string | null>;
-  s: BookingStyles;
-}) {
-  return (
-    <View style={{ gap: 6 }}>
-      {lines.map((line) =>
-        line ? (
-          <View key={line} style={{ flexDirection: 'row', gap: 8 }}>
-            <Text style={s.muted}>•</Text>
-            <Text style={[s.muted, s.grow]}>{line}</Text>
-          </View>
-        ) : null,
-      )}
-    </View>
-  );
-}
-
-function Protections({
-  terms,
-  s,
-}: {
-  terms: NonNullable<BookingHoldVM['lessonCreditTerms']>;
-  s: BookingStyles;
-}) {
-  const { colors } = useTheme();
-  const [open, setOpen] = useState(false);
-  const Chevron = open ? ChevronUp : ChevronDown;
-  return (
-    <View style={s.card}>
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        hitSlop={12}
-        onPress={() => setOpen((value) => !value)}
-        style={s.inline}
-      >
-        <ShieldCheck size={20} color={colors.primary} />
-        <Text style={[s.title, s.grow]}>{LESSON_CREDIT_SAFETY_COPY.title}</Text>
-        <Chevron size={18} color={colors.textMuted} />
-      </TouchableOpacity>
-      {open ? (
-        <Bullets
-          lines={[
-            LESSON_CREDIT_SAFETY_COPY.available,
-            LESSON_CREDIT_SAFETY_COPY.neverExpires,
-            LESSON_CREDIT_SAFETY_COPY.cancellation(terms.cancellationCutoffHours),
-            terms.lateCancelAllowancePerMonth
-              ? LATE_CANCEL_ALLOWANCE_COPY.terms(terms.lateCancelAllowancePerMonth)
-              : null,
-            terms.lateMovesCount ? LATE_CANCEL_ALLOWANCE_COPY.moveTerms : null,
-            LESSON_CREDIT_SAFETY_COPY.refund,
-            LESSON_CREDIT_SAFETY_COPY.promotion,
-          ]}
-          s={s}
-        />
-      ) : null}
-    </View>
-  );
-}
-
 function LessonDates({
   hold,
   timezone,
@@ -632,32 +556,17 @@ function LessonDates({
   timezone: string;
   s: BookingStyles;
 }) {
-  const { colors } = useTheme();
-  const [open, setOpen] = useState(false);
   if (!hold.lessons.length) return null;
-  const Chevron = open ? ChevronUp : ChevronDown;
   return (
-    <View style={{ gap: 10 }}>
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        hitSlop={12}
-        onPress={() => setOpen((value) => !value)}
-        style={[s.inline, { alignSelf: 'flex-start', gap: 4 }]}
-      >
-        <Text style={s.muted}>Upcoming lessons</Text>
-        <Chevron size={16} color={colors.textMuted} />
-      </TouchableOpacity>
-      {open ? (
-        <View style={s.chips}>
-          {hold.lessons.slice(0, 8).map((lesson) => (
-            <View key={lesson.startAt} style={s.date}>
-              <Text style={s.dateText}>{lessonDateLabel(lesson.startAt, timezone)}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-    </View>
+    <Disclosure title="Upcoming lessons" s={s}>
+      <View style={s.chips}>
+        {hold.lessons.slice(0, 8).map((lesson) => (
+          <View key={lesson.startAt} style={s.date}>
+            <Text style={s.dateText}>{lessonDateLabel(lesson.startAt, timezone)}</Text>
+          </View>
+        ))}
+      </View>
+    </Disclosure>
   );
 }
 

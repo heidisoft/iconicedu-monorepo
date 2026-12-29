@@ -172,9 +172,11 @@ it('shows credit protections in Billing', async () => {
   });
   renderWithQuery(<BillingScreen />);
   await screen.findByText(BILLING_COPY.paidUp);
-  expect(screen.getByText('Enough for about 2 more lessons')).toBeTruthy();
-  expect(screen.getByText(/^Never expires\./)).toBeTruthy();
-  expect(screen.getByText(/promotional credit, which is not refundable/)).toBeTruthy();
+  expect(screen.getByText('Enough for about 2 lessons')).toBeTruthy();
+  expect(screen.getByText(/can’t be refunded/)).toBeTruthy();
+  expect(screen.queryByText(/Credit never expires/)).toBeNull();
+  fireEvent.press(screen.getByText('How credit works'));
+  expect(screen.getByText(/Credit never expires/)).toBeTruthy();
   fireEvent.press(screen.getByRole('button', { name: 'Request refund on web' }));
   expect(mockOpenBrowser).toHaveBeenCalledWith(
     expect.stringContaining('/iconic-academy/billing?family=family-1'),
@@ -275,7 +277,7 @@ it('pays everything owed in the browser and refreshes afterwards', async () => {
   });
 
   renderWithQuery(<BillingScreen />);
-  expect(await screen.findByText('Why you keep a month of credit')).toBeTruthy();
+  expect(await screen.findByText('Lesson credit')).toBeTruthy();
   expect(screen.getByText(BILLING_COPY.toPay('$90.00'))).toBeTruthy();
   fireEvent.press(await screen.findByText('Pay $90.00'));
 
@@ -336,7 +338,6 @@ it('pays on IconicEdu’s own page and says when the payment did not go through 
   });
 
   renderWithQuery(<BillingScreen />);
-  expect(await screen.findByText('Why you keep a month of credit')).toBeTruthy();
   fireEvent.press(await screen.findByText('Pay $90.00'));
 
   await waitFor(() =>
@@ -429,8 +430,54 @@ it('opens on a notice’s family and items and a highlighted classroom with its 
       quoteVersion: 'q2',
       returnPath: '/iconic-academy/billing',
       ui: 'in_page',
+      // The terms are on the same card as this button.
+      saveCard: true,
+      autopayConsentText: AUTOPAY_CONSENT_TEXT,
     }),
   );
+});
+
+it('saves a card in the app, then asks for the terms of what it was for', async () => {
+  const account = {
+    currency: 'USD',
+    availableCreditMinor: 0,
+    promoCreditMinor: 0,
+    reservedCreditMinor: 0,
+    totalDueMinor: 0,
+    openItems: [],
+    documents: [],
+    payments: [],
+    savedCard: null as unknown,
+  };
+  const summary = (savedCard: unknown) => ({
+    familyId: 'family-1',
+    classrooms: [],
+    onlinePayments: true,
+    accounts: [{ ...account, savedCard }],
+  });
+  mockApi.fetchFamilyBillingSummary
+    .mockResolvedValueOnce(summary(null))
+    .mockResolvedValue(
+      summary({ id: 'card-1', brand: 'visa', last4: '4242', autopay: false }),
+    );
+  mockApi.startFamilyCardSetup.mockResolvedValue({
+    kind: 'redirect',
+    url: 'https://stripe.test/card',
+  });
+  renderWithQuery(<BillingScreen />);
+  fireEvent(await screen.findByLabelText('Autopay for bills'), 'valueChange', true);
+  await waitFor(() =>
+    expect(mockOpenBrowser).toHaveBeenCalledWith('https://stripe.test/card'),
+  );
+  expect(mockApi.startFamilyCardSetup).toHaveBeenCalledWith('org-1', 'family-1', {
+    currency: 'USD',
+    returnPath: '/iconic-academy/billing',
+    ui: 'in_page',
+  });
+  expect(await screen.findByText(/VISA ending 4242/)).toBeTruthy();
+  // Saving a card turns nothing on by itself.
+  expect(screen.getByText('Turn on autopay')).toBeTruthy();
+  expect(mockApi.setFamilyAutopay).not.toHaveBeenCalled();
 });
 
 it('shows which payment paid each lesson and earlier payment link payments (TASK-008, TASK-042)', async () => {

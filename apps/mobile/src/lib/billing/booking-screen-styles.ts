@@ -3,8 +3,9 @@ import type { AppColors } from '@/lib/theme';
 import { makeBillingStyles } from './billing-screen-styles';
 
 /**
- * Book a class, shaped like the web page: soft borderless cards and round buttons.
- * It keeps every Billing style name, so parts shared with Billing fit both.
+ * Book a class and Billing, shaped like their web pages: soft borderless cards and
+ * round buttons. It keeps every `makeBillingStyles` name, so the parts other screens
+ * also use fit both looks.
  */
 export function makeBookingStyles(C: AppColors) {
   const base = makeBillingStyles(C);
@@ -100,6 +101,47 @@ export function makeBookingStyles(C: AppColors) {
       },
       doneText: { flexShrink: 1, fontSize: 15, fontWeight: '600', color: C.text },
       doneChange: { fontSize: 14, color: C.textMuted },
+      /** An amount to choose, two to a row. */
+      tile: {
+        flexGrow: 1,
+        flexBasis: '45%',
+        minHeight: 78,
+        justifyContent: 'center',
+        gap: 2,
+        borderRadius: 16,
+        borderWidth: 1.5,
+        borderColor: C.border,
+        backgroundColor: C.pageBg,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+      },
+      /** A quieter box inside a card. */
+      inset: {
+        borderRadius: 16,
+        borderWidth: 0,
+        borderColor: 'transparent',
+        backgroundColor: C.pageBg,
+        padding: 16,
+        gap: 12,
+      },
+      /** Nothing owed, in the colour of good news. */
+      paidUp: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+        borderRadius: 24,
+        backgroundColor: C.primarySubtle,
+        padding: 20,
+      },
+      small: {
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: C.border,
+        paddingHorizontal: 16,
+        paddingVertical: 9,
+      },
+      smallText: { fontSize: 14, fontWeight: '600', color: C.text },
+      late: { color: C.warning, fontWeight: '600' },
       /** One answer of several, as a full-width row. */
       option: {
         minHeight: 56,

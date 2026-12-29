@@ -15,6 +15,7 @@ import {
 } from '@/lib/api/lesson-proposals';
 import { formatMinor } from '@/lib/billing/billing-format';
 import type { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
+import { TickBox } from './tick-box';
 
 type Styles = ReturnType<typeof makeBillingStyles>;
 
@@ -173,11 +174,10 @@ function ProposalCard({
           time.priceMinor != null ? ` · ${money(time.priceMinor)}` : ''
         }`;
         return (
-          <TouchableOpacity
+          <TickBox
             key={time.timeId}
-            accessibilityRole="checkbox"
-            accessibilityLabel={label}
-            accessibilityState={{ checked: on, disabled: busy || paying }}
+            checked={on}
+            label={label}
             disabled={busy || paying}
             onPress={() =>
               setChosen((current) =>
@@ -186,10 +186,7 @@ function ProposalCard({
                   : [...current, time.timeId],
               )
             }
-            style={[s.chip, on && s.chipSelected]}
-          >
-            <Text style={s.chipText}>{label}</Text>
-          </TouchableOpacity>
+          />
         );
       })}
       {picked.length ? (

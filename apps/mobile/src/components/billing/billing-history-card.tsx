@@ -66,10 +66,15 @@ function HistoryRow({
   return (
     <View style={s.historyRow}>
       <View style={s.row}>
-        <Text style={[s.body, { flex: 1 }]}>{title}</Text>
-        <Text style={s.body}>{status ? `${amount} · ${status}` : amount}</Text>
+        <Text style={[s.body, { flex: 1, fontWeight: '600' }]}>{title}</Text>
+        <Text style={s.body}>{amount}</Text>
       </View>
-      {detail ? <Text style={s.muted}>{detail}</Text> : null}
+      {detail || status ? (
+        <View style={s.row}>
+          <Text style={[s.muted, { flex: 1 }]}>{detail}</Text>
+          {status ? <Text style={s.muted}>{status}</Text> : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -196,7 +201,12 @@ export function BillingHistoryCard({
                   : document.totalDueMinor,
                 document.currency,
               )}
-              status={DOCUMENT_STATUS_LABELS[document.status]}
+              status={
+                // Money given back is never "To pay".
+                document.kind === 'credit_note' && document.status === 'issued'
+                  ? 'Credited'
+                  : DOCUMENT_STATUS_LABELS[document.status]
+              }
               s={s}
             />
           ))

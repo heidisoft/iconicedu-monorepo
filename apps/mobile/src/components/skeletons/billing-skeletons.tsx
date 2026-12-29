@@ -42,24 +42,37 @@ function Chips({ widths }: { widths: number[] }) {
   );
 }
 
-/** Billing: what is owed, then the classrooms and their cost. */
+/** Billing: whether anything is owed, then lesson credit and how the family pays. */
 export function BillingSkeleton() {
-  const s = useBillingStyles();
-  return (
-    <SkeletonRegion label="Loading billing" style={GAP}>
-      <View style={s.card}>
-        <PulseBox width={72} height={14} />
-        <PulseBox width={128} height={30} />
-        <PulseBox width={210} height={14} />
-        <PulseBox width="100%" height={44} radius={12} />
+  const { colors } = useTheme();
+  const s = useMemo(() => makeBookingStyles(colors), [colors]);
+  const heading = (width: number) => (
+    <View style={[s.inline, { gap: 14 }]}>
+      <PulseBox width={42} height={42} radius={21} />
+      <View style={{ gap: 8 }}>
+        <PulseBox width={width} height={18} />
+        <PulseBox width={120} height={14} />
       </View>
-      <PulseBox width={96} height={13} />
-      {[176, 148].map((width) => (
-        <View key={width} style={s.card} testID="billing-skeleton-classroom">
-          <PulseBox width={width} height={16} />
-          <PulseBox width={220} height={14} />
+    </View>
+  );
+  return (
+    <SkeletonRegion label="Loading billing" style={{ gap: 14 }}>
+      <View style={s.card}>{heading(180)}</View>
+      <View style={s.card}>
+        {heading(110)}
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          {[0, 1].map((tile) => (
+            <View key={tile} style={{ flex: 1 }}>
+              <PulseBox width="100%" height={78} radius={16} />
+            </View>
+          ))}
         </View>
-      ))}
+        <PulseBox width="100%" height={50} radius={25} />
+      </View>
+      <View style={s.card}>
+        <PulseBox width={110} height={18} />
+        <PulseBox width="100%" height={84} radius={16} />
+      </View>
     </SkeletonRegion>
   );
 }

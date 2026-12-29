@@ -35,7 +35,7 @@ import type {
   WeeklySlotSearchVM,
   WeeklySlotVM,
 } from '@iconicedu/shared-types';
-import { apiGet, apiPost, apiPut } from './http-client';
+import { apiDelete, apiGet, apiPost, apiPut } from './http-client';
 
 const billing = (orgId: string) => `/billing/${encodeURIComponent(orgId)}`;
 const booking = (orgId: string) => `/booking/${encodeURIComponent(orgId)}`;
@@ -295,6 +295,12 @@ export const startFamilyCardSetup = (
     ui?: CheckoutUi;
   } & CheckoutCardPayload,
 ) => apiPost<CheckoutStartVM>(`${family(orgId, familyId)}/card`, input);
+
+/** Removes the saved card, which also turns automatic payments off. */
+export const removeFamilyCard = (orgId: string, familyId: string, methodId: string) =>
+  apiDelete<FamilyBillingSummaryVM>(
+    `${family(orgId, familyId)}/card/${encodeURIComponent(methodId)}`,
+  );
 
 /** Auto-reload amounts and consent; returns the updated billing summary. */
 export const setFamilyAutoReload = (

@@ -84,14 +84,17 @@ it('shows one tab at a time, without drafts', () => {
   show([account]);
   expect(screen.getByRole('tab', { name: 'Bills', selected: true })).toBeTruthy();
   expect(screen.getByText('Lessons bill #12')).toBeTruthy();
-  expect(screen.getByText('$90.00 · To pay')).toBeTruthy();
-  expect(screen.getByText(/^-\$20\.00/)).toBeTruthy();
+  expect(screen.getByText('$90.00')).toBeTruthy();
+  expect(screen.getByText('To pay')).toBeTruthy();
+  expect(screen.getByText('-$20.00')).toBeTruthy();
+  expect(screen.getByText('Credited')).toBeTruthy();
   expect(screen.queryByText('Top-up')).toBeNull();
   expect(screen.queryByText('Autopay')).toBeNull();
 
   fireEvent.press(screen.getByRole('tab', { name: 'Payments' }));
   expect(screen.getByText('Autopay')).toBeTruthy();
-  expect(screen.getByText('$45.00 · Paid')).toBeTruthy();
+  expect(screen.getByText('$45.00')).toBeTruthy();
+  expect(screen.getByText('Paid')).toBeTruthy();
   expect(screen.queryByText('Lessons bill #12')).toBeNull();
 });
 
