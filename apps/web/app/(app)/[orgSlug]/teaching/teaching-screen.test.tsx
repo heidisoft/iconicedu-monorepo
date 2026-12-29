@@ -62,7 +62,8 @@ describe('AvailabilityPanel', () => {
 
     const busyHour = await screen.findByRole('button', { name: '10:00 (busy: Class)' });
     expect(busyHour).toHaveAttribute('data-busy', 'lesson');
-    expect(screen.getByText('Algebra with Maya')).toBeInTheDocument();
+    expect(screen.getByText(/Marked hours are taken this week/)).toBeInTheDocument();
+    expect(screen.queryByText('Busy this week')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: '11:00' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save availability' }));
@@ -72,17 +73,12 @@ describe('AvailabilityPanel', () => {
       ),
     );
     expect(await screen.findByText('Availability saved.')).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Next week' }));
-    expect(api.calendar).toHaveBeenLastCalledWith('2026-12-14');
   });
 
-  it('keeps unsaved hours while looking at another week', async () => {
+  it('discards hours that are not saved', async () => {
     const api = fakeApi({ calendar: vi.fn().mockResolvedValue(calendar) });
     render(<AvailabilityPanel api={api} />);
     await userEvent.click(await screen.findByRole('button', { name: '11:00' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Next week' }));
-    await waitFor(() => expect(api.calendar).toHaveBeenCalledTimes(2));
     expect(screen.getByRole('button', { name: '11:00' })).toHaveAttribute(
       'aria-pressed',
       'true',

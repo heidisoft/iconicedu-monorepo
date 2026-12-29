@@ -13,17 +13,8 @@ import type {
   TutorCalendarVM,
   TutorPayRequestVM,
 } from '@iconicedu/shared-types';
-import { Badge, Button, Input, Label, Switch, Textarea } from '@iconicedu/ui-web';
-import {
-  CalendarCheck,
-  CalendarClock,
-  ChevronLeft,
-  ChevronRight,
-  Pencil,
-  Plane,
-  School,
-  Trash2,
-} from 'lucide-react';
+import { Button, Input, Label, Switch, Textarea } from '@iconicedu/ui-web';
+import { CalendarClock, Pencil, Plane, School, Trash2 } from 'lucide-react';
 import { PriceTable } from '@iconicedu/web/components/rates/price-table';
 import { RateNotice, RateSection } from '@iconicedu/web/components/rates/rate-list';
 import { AvailabilityScheduler } from '@iconicedu/ui-web/components/shared/availability-scheduler';
@@ -55,14 +46,6 @@ import {
   TeachingEmpty,
   TeachingStatus,
 } from './teaching-ui';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function shiftDate(date: string, days: number) {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS)
-    .toISOString()
-    .slice(0, 10);
-}
 
 function today() {
   return new Date().toISOString().slice(0, 10);
@@ -119,42 +102,24 @@ export function describeAway(period: TutorAwayPeriodVM) {
   }${endTime}`;
 }
 
-const BUSY_KIND_TONES = {
-  lesson: 'bg-primary-subtle text-primary',
-  hold: 'bg-warning/10 text-warning',
-  away: 'bg-accent-periwinkle text-accent-periwinkle-foreground',
-  closure: 'bg-muted text-muted-foreground',
-} as const;
-
-const BUSY_KIND_LABELS = {
-  lesson: 'Class',
-  hold: 'Held for a family',
-  away: 'Away',
-  closure: 'Academy closed',
-} as const;
-
-/** TASK-037: weekly availability with this week's classes, holds and away time shown as busy. */
+/** TASK-037: weekly availability with this week's classes, holds and away time marked on the hours. */
 export function AvailabilityPanel({ api }: { api: TutorBookingApi }) {
   const [calendar, setCalendar] = useState<TutorCalendarVM>();
   const [saved, setSaved] = useState<DayAvailability>();
   const [draft, setDraft] = useState<DayAvailability>();
   const { busy, error, notice, run } = useStaffAction();
 
-  const load = useCallback(
-    async (weekStart?: string) => {
-      const result = await run(() => api.calendar(weekStart), {
-        fallback: 'Could not load your calendar.',
-        keepMessages: true,
-      });
-      if (result) {
-        setCalendar(result);
-        setSaved(result.availability);
-        // Looking at another week keeps hours changed but not saved yet.
-        setDraft((current) => current ?? result.availability);
-      }
-    },
-    [api, run],
-  );
+  const load = useCallback(async () => {
+    const result = await run(() => api.calendar(), {
+      fallback: 'Could not load your calendar.',
+      keepMessages: true,
+    });
+    if (result) {
+      setCalendar(result);
+      setSaved(result.availability);
+      setDraft(result.availability);
+    }
+  }, [api, run]);
 
   useEffect(() => {
     void load();
@@ -183,97 +148,35 @@ export function AvailabilityPanel({ api }: { api: TutorBookingApi }) {
   }
   return (
     <section aria-label="Weekly availability">
-      <TeachingColumns
-        main={
-          <TeachingCard
-            icon={CalendarClock}
-            title="Hours families can book"
-            description={`The same every week. Times are in ${calendar.timezone}.`}
-            className="space-y-5"
-          >
-            <AvailabilityScheduler
-              value={draft}
-              onChange={setDraft}
-              busyHours={calendar.busyHours}
-            />
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void save();
-              }}
-            >
-              <AdminSaveBar
-                dirty={dirty}
-                pending={busy}
-                error={error}
-                notice={dirty ? '' : notice}
-                onDiscard={() => setDraft(saved)}
-                saveLabel="Save availability"
-              />
-            </form>
-          </TeachingCard>
-        }
-        side={
-          <TeachingCard
-            icon={CalendarCheck}
-            title="Busy this week"
-            description={
-              <span data-testid="week-start">
-                {`${formatDay(calendar.weekStart)} to ${formatDay(shiftDate(calendar.weekStart, 6))}`}
-              </span>
-            }
-            className="space-y-4"
-          >
-            <div className="flex justify-between gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => void load(shiftDate(calendar.weekStart, -7))}
-              >
-                <ChevronLeft aria-hidden />
-                Previous week
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => void load(shiftDate(calendar.weekStart, 7))}
-              >
-                Next week
-                <ChevronRight aria-hidden />
-              </Button>
-            </div>
-            {calendar.busy.length ? (
-              <ul className="divide-y divide-border/60 text-sm">
-                {calendar.busy.map((period, index) => (
-                  <li
-                    // Two classes can share a time, so the time alone is not unique.
-                    key={`${period.kind}-${period.startAt}-${index}`}
-                    className="space-y-1 py-3"
-                  >
-                    <Badge variant="secondary" className={BUSY_KIND_TONES[period.kind]}>
-                      {BUSY_KIND_LABELS[period.kind]}
-                    </Badge>
-                    {period.title ? <p className="font-medium">{period.title}</p> : null}
-                    <p className="text-muted-foreground">
-                      {formatRangeInZone(period.startAt, period.endAt, calendar.timezone)}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <TeachingEmpty icon={CalendarCheck}>
-                Nothing booked this week.
-              </TeachingEmpty>
-            )}
-            <p className="text-xs text-muted-foreground">
-              Hours marked busy have a class, a family’s hold, your away time or an
-              academy closure in this week.
-            </p>
-          </TeachingCard>
-        }
-      />
+      <TeachingCard
+        icon={CalendarClock}
+        title="Hours families can book"
+        description={`The same every week. Times are in ${calendar.timezone}.${
+          calendar.busyHours.length ? ' Marked hours are taken this week.' : ''
+        }`}
+        className="space-y-5"
+      >
+        <AvailabilityScheduler
+          value={draft}
+          onChange={setDraft}
+          busyHours={calendar.busyHours}
+        />
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <AdminSaveBar
+            dirty={dirty}
+            pending={busy}
+            error={error}
+            notice={dirty ? '' : notice}
+            onDiscard={() => setDraft(saved)}
+            saveLabel="Save availability"
+          />
+        </form>
+      </TeachingCard>
     </section>
   );
 }

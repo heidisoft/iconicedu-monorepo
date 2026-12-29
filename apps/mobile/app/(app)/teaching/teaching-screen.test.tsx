@@ -145,7 +145,8 @@ it('marks busy hours over the availability and saves the grid through the API', 
   renderScreen('availability');
 
   expect(await screen.findByLabelText('10:00 (busy: Class)')).toBeTruthy();
-  expect(screen.getByText('Algebra with Maya')).toBeTruthy();
+  expect(screen.getByText(/Marked hours are taken this week/)).toBeTruthy();
+  expect(screen.queryByText('Busy this week')).toBeNull();
   fireEvent.press(screen.getByLabelText('11:00'));
   fireEvent.press(screen.getByLabelText('Save availability'));
   await waitFor(() =>
@@ -157,7 +158,7 @@ it('marks busy hours over the availability and saves the grid through the API', 
   expect(await screen.findByText('Availability saved.')).toBeTruthy();
 });
 
-it('keeps unsaved hours while another week is shown, and when it can’t load', async () => {
+it('discards hours that are not saved', async () => {
   renderScreen('availability');
   const save = () => screen.getByLabelText('Save availability');
   await screen.findByLabelText('11:00');
@@ -165,27 +166,15 @@ it('keeps unsaved hours while another week is shown, and when it can’t load', 
   fireEvent.press(screen.getByLabelText('11:00'));
   expect(save().props.accessibilityState.disabled).toBe(false);
 
-  mockApi.fetchTutorCalendar.mockRejectedValueOnce(new Error('offline'));
-  fireEvent.press(screen.getByLabelText('Next week'));
-  expect(await screen.findByText('Could not load your calendar.')).toBeTruthy();
-  expect(screen.getByLabelText('11:00').props.accessibilityState.selected).toBe(true);
-
-  // The same week is asked for again.
-  mockApi.fetchTutorCalendar.mockResolvedValueOnce({
-    timezone: 'UTC',
-    weekStart: '2026-12-14',
-    availability: { ...EMPTY, Mon: [9] },
-    busy: [],
-    busyHours: [],
-  });
-  fireEvent.press(screen.getByLabelText('Next week'));
-  expect(await screen.findByText('Nothing booked this week.')).toBeTruthy();
-  expect(mockApi.fetchTutorCalendar).toHaveBeenLastCalledWith('org-1', '2026-12-14');
-  expect(screen.getByLabelText('11:00').props.accessibilityState.selected).toBe(true);
-
   fireEvent.press(screen.getByLabelText('Discard'));
   expect(screen.getByLabelText('11:00').props.accessibilityState.selected).toBe(false);
   expect(save().props.accessibilityState.disabled).toBe(true);
+});
+
+it('says when the calendar can’t load', async () => {
+  mockApi.fetchTutorCalendar.mockRejectedValueOnce(new Error('offline'));
+  renderScreen('availability');
+  expect(await screen.findByText('Could not load your calendar.')).toBeTruthy();
 });
 
 it('previews an away time and blocks saving while a family holds the time', async () => {
