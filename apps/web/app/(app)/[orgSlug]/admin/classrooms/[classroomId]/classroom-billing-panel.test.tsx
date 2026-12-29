@@ -42,7 +42,6 @@ const billing: ClassroomBillingVM = {
         subject: 'Maths',
         paymentOption: 'pay_after',
         upcomingPaymentOption: null,
-        paymentAllowance: { weeks: 1, source: 'academy' },
         billingStartDate: '2026-12-01',
       },
       tutorPay: { current: null, upcoming: null },
@@ -409,15 +408,27 @@ describe('ClassroomBillingPanel', () => {
       );
       return { api, payment: await section('Prepaid or postpaid') };
     };
+    const pausePreview = {
+      enrollmentId: 'enrollment-a',
+      classroomTitle: 'Mia · Maths',
+      currency: 'USD',
+      kind: 'pause',
+      effectiveFrom: '2027-02-01',
+      lessons: [],
+      releasedCreditMinor: 0,
+      refundableCreditMinor: 0,
+      slotReleasedOn: null,
+      conflicts: [],
+      refusal: null,
+      history: [],
+    };
     const fakeOps = (result = preview()) => ({
       previewSwitch: vi.fn().mockResolvedValue(result),
       switchOption: vi.fn().mockResolvedValue(result),
-      cancelLesson: vi.fn().mockResolvedValue({ cancellation: 'tutor', billable: false }),
-      extraLessonOptions: vi
+      previewEnrollmentChange: vi.fn().mockResolvedValue(pausePreview),
+      applyEnrollmentChange: vi
         .fn()
-        .mockResolvedValue({ unavailable: 'not_active', options: [] }),
-      overrideLesson: vi.fn().mockResolvedValue({}),
-      overrideAllowance: vi.fn().mockResolvedValue({ allowanceWeeks: 0 }),
+        .mockResolvedValue({ changeId: 'change-a', preview: pausePreview }),
       lookups: vi.fn().mockResolvedValue({
         families: [
           {
@@ -538,75 +549,41 @@ describe('ClassroomBillingPanel', () => {
       expect(within(payment).queryByRole('button')).toBeNull();
     });
 
-    it('sets how long a prepaid student may join unpaid, for the class or the family', async () => {
-      const ops = fakeOps();
-      const { api } = await show(
-        ops,
-        withOption({
-          paymentOption: 'lesson_credit',
-          paymentAllowance: { weeks: 2, source: 'family' },
-        }),
-      );
-      expect(screen.getByText(/Now 2 weeks, set for this family\./)).toBeInTheDocument();
-      const form = screen
-        .getByRole('button', { name: 'Set allowance' })
-        .closest('form') as HTMLElement;
-      expect(within(form).getByLabelText(/Weeks/)).toHaveValue('2');
-      await userEvent.selectOptions(within(form).getByLabelText(/Weeks/), '0');
-      await userEvent.type(within(form).getByLabelText(/Reason/), 'Pay first');
-      await userEvent.click(within(form).getByRole('button', { name: 'Set allowance' }));
-      expect(ops.overrideAllowance).toHaveBeenLastCalledWith({
-        enrollmentId: 'enrollment-a',
-        allowanceWeeks: 0,
-        reason: 'Pay first',
-      });
-      expect(await screen.findByText('Allowance set to 0 weeks.')).toBeInTheDocument();
-      await waitFor(() => expect(api.classroomBilling).toHaveBeenCalledTimes(2));
-
-      await userEvent.selectOptions(within(form).getByLabelText('For'), 'family');
-      await userEvent.click(within(form).getByRole('button', { name: 'Set allowance' }));
-      expect(ops.overrideAllowance).toHaveBeenLastCalledWith(
-        expect.objectContaining({ familyId: 'family-a' }),
-      );
-    });
-
-    it('leaves the unpaid allowance out for a postpaid class', async () => {
-      await show(fakeOps());
-      expect(screen.queryByText('Unpaid lesson allowance')).toBeNull();
-    });
-
-    it("changes a lesson of the class's only student without looking them up", async () => {
+    it('changes the class of its only student from a date without looking them up', async () => {
       const ops = fakeOps();
       const { api } = await show(ops);
       expect(screen.getByRole('heading', { name: 'Class changes' })).toBeInTheDocument();
       expect(screen.queryByLabelText(/^(Enrollment|Student)/)).toBeNull();
-      const form = screen.getByRole('form', { name: 'Change one lesson' });
+      const form = screen.getByRole('form', { name: 'Change the classroom from a date' });
+      await userEvent.selectOptions(within(form).getByLabelText('Change'), 'pause');
+      await userEvent.type(within(form).getByLabelText(/^From/), '2027-02-01');
       await userEvent.type(
-        within(form).getByLabelText(/Lesson start/),
-        '2027-01-05T17:00',
+        within(form).getByLabelText(/Lessons resume on/),
+        '2027-03-01',
       );
-      await userEvent.selectOptions(
-        within(form).getByLabelText('What happened'),
-        'cancel_tutor',
+      await userEvent.click(within(form).getByRole('button', { name: 'Preview change' }));
+      await userEvent.type(
+        await screen.findByLabelText(/Reason for the change/),
+        'Family is travelling',
       );
-      await userEvent.type(within(form).getByLabelText(/Reason/), 'Tutor is ill');
-      await userEvent.click(
-        within(form).getByRole('button', { name: 'Record lesson change' }),
-      );
-      expect(ops.cancelLesson).toHaveBeenCalledWith(
+      await userEvent.click(screen.getByRole('button', { name: 'Confirm change' }));
+      expect(ops.applyEnrollmentChange).toHaveBeenCalledWith(
         'enrollment-a',
-        expect.objectContaining({ cancelledBy: 'tutor' }),
+        expect.objectContaining({ kind: 'pause', resumeOn: '2027-03-01' }),
       );
       // The class is read again, and the result stays on screen.
       await waitFor(() => expect(api.classroomBilling).toHaveBeenCalledTimes(2));
       expect(router.refresh).toHaveBeenCalled();
-      expect(screen.getByText(/Lesson cancelled by the tutor/)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Pause lessons applied from 2027-02-01/),
+      ).toBeInTheDocument();
       // The academy's own adjustments stay under Classroom tools.
       expect(screen.queryByText('Billing adjustments')).toBeNull();
+    });
 
-      const extra = screen.getByRole('form', { name: 'Book an extra lesson' });
-      await userEvent.click(within(extra).getByRole('button', { name: 'Find times' }));
-      expect(ops.extraLessonOptions).toHaveBeenCalledWith('enrollment-a');
+    it('leaves payment exceptions to the academy’s settings for a prepaid class', async () => {
+      await show(fakeOps(), withOption({ paymentOption: 'lesson_credit' }));
+      expect(screen.queryByText(/without payment|allowance/i)).toBeNull();
     });
 
     it('asks which student in a group class', async () => {
@@ -624,7 +601,7 @@ describe('ClassroomBillingPanel', () => {
           },
         ],
       });
-      const form = screen.getByRole('form', { name: 'Change one lesson' });
+      const form = screen.getByRole('form', { name: 'Record who attended a lesson' });
       expect(
         within(within(form).getByLabelText(/Student/))
           .getAllByRole('option')

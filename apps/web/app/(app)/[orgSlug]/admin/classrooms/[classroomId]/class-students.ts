@@ -8,13 +8,8 @@ export function classStudents(billing: ClassroomBillingVM): ClassStudent[] {
       ? [
           {
             enrollmentId: enrollment.id,
-            familyId: enrollment.familyId,
             name: learnerName ?? 'Student',
             status: enrollment.status,
-            prepaid:
-              enrollment.paymentOption === 'lesson_credit' ||
-              enrollment.upcomingPaymentOption?.option === 'lesson_credit',
-            allowance: enrollment.paymentAllowance,
           },
         ]
       : [],

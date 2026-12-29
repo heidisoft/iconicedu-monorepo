@@ -282,6 +282,7 @@ export function BillingSettingsEditor({
               completionCutoffDays: optionalInt(text(fields, 'completionCutoffDays')),
               dueWindowDays: optionalInt(text(fields, 'dueWindowDays')),
               gracePeriodDays: optionalInt(text(fields, 'gracePeriodDays')),
+              paymentAllowanceWeeks: optionalInt(text(fields, 'paymentAllowanceWeeks')),
               refundTargetBusinessDays: optionalInt(
                 text(fields, 'refundTargetBusinessDays'),
               ),
@@ -366,7 +367,10 @@ export function BillingSettingsEditor({
                   defaultValue={seed?.refundTargetBusinessDays}
                 />
               </Group>
-              <Group legend="Bills and payments">
+              <Group
+                legend="Bills and payments"
+                description="Unpaid lessons allowed is how long a prepaid student can keep joining lessons their credit doesn’t cover."
+              >
                 <Field
                   label="Due window"
                   name="dueWindowDays"
@@ -382,6 +386,17 @@ export function BillingSettingsEditor({
                   min="0"
                   suffix="days"
                   defaultValue={seed?.gracePeriodDays}
+                />
+                <Select
+                  label="Unpaid lessons allowed"
+                  name="paymentAllowanceWeeks"
+                  defaultValue={String(seed?.paymentAllowanceWeeks ?? 1)}
+                  options={Array.from({ length: 9 }, (_, weeks) => ({
+                    value: String(weeks),
+                    label:
+                      ['None: pay before every lesson', 'For 1 week'][weeks] ??
+                      `For ${weeks} weeks`,
+                  }))}
                 />
                 <Select
                   label="Month-end bills"

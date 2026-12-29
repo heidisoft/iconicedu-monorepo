@@ -446,8 +446,6 @@ export interface ClassroomBillingEnrollmentVM {
     option: 'lesson_credit' | 'pay_after';
     effectiveFrom: string;
   } | null;
-  /** How long a prepaid student may join lessons their credit doesn't cover (TASK-032). */
-  paymentAllowance: { weeks: number; source: 'class' | 'family' | 'academy' };
   billingStartDate: string;
 }
 

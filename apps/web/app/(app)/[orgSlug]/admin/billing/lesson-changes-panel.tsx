@@ -33,18 +33,14 @@ import {
 } from '@iconicedu/web/lib/billing/billing-operations.api';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import { EnrollmentField, type ClassStudent } from './enrollment-field';
-import { StaffExtraLessonForm } from './staff-extra-lesson-form';
 import { ActionStatus, useStaffAction } from './use-staff-action';
 
-const LESSON_ACTIONS = {
-  cancel_family: 'Cancelled by the family',
-  cancel_tutor: 'Cancelled by the tutor',
+const ATTENDANCE = {
   no_show: 'Learner did not attend (no-show)',
-  completed: 'Lesson happened (completed)',
   tutor_absent: 'Tutor did not attend',
-  make_up: 'Schedule a make-up',
+  completed: 'Lesson happened',
 } as const;
-type LessonAction = keyof typeof LESSON_ACTIONS;
+type Attendance = keyof typeof ATTENDANCE;
 
 const CHANGE_KINDS: Record<EnrollmentChangeKind, string> = {
   tutor: 'Change tutor',
@@ -74,12 +70,6 @@ const REFUSALS: Record<NonNullable<EnrollmentChangePreviewVM['refusal']>, string
   no_rate: 'There is no rate for that tutor or subject yet.',
 };
 
-const CANCELLATION_LABELS = {
-  family_on_time: 'on time (before the cutoff)',
-  family_late: 'late (after the cutoff)',
-  tutor: 'by the tutor',
-} as const;
-
 function field(form: HTMLFormElement, name: string) {
   return String(new FormData(form).get(name) ?? '').trim();
 }
@@ -93,11 +83,11 @@ function when(iso: string | null) {
 }
 
 /**
- * Staff lesson and classroom changes (TASK-014–016): cancel a lesson, correct
- * attendance, book a make-up or an extra lesson (ADR-025); and change a classroom's tutor, time,
- * subject, pause, withdrawal or billing family from a date, after a preview
- * of the affected lessons, amounts, credit movements and slot release date.
- * Billing applies each change (TASK-015); pending adjustments are listed.
+ * The staff changes no other screen makes: a booked class's tutor, time, subject, pause,
+ * withdrawal or billing family from a date, after a preview of the lessons, amounts and
+ * credit it moves (TASK-016); and who attended a lesson, which settles whether it is
+ * charged (TASK-014). Single lessons are cancelled and moved from their session, and
+ * added in the class's schedule. Pending adjustments are listed (TASK-015).
  */
 export function LessonChangesPanel({
   ops,
@@ -113,7 +103,7 @@ export function LessonChangesPanel({
   const fid = useId();
   const { busy, error, notice, run } = useStaffAction();
   const lookups = useBillingLookups(ops);
-  const [lessonAction, setLessonAction] = useState<LessonAction>('cancel_family');
+  const [attendance, setAttendance] = useState<Attendance>('no_show');
   const [changeKind, setChangeKind] = useState<EnrollmentChangeKind>('tutor');
   const [preview, setPreview] = useState<{
     enrollmentId: string;
@@ -122,65 +112,21 @@ export function LessonChangesPanel({
   }>();
   const [adjustments, setAdjustments] = useState<LessonAdjustmentsVM>();
 
-  async function changeLesson(event: FormEvent<HTMLFormElement>) {
+  async function recordAttendance(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const enrollmentId = field(form, 'enrollmentId');
-    const occurrenceKey = isoOf(field(form, 'lessonStart'));
-    const reason = field(form, 'reason');
-    if (lessonAction === 'cancel_family' || lessonAction === 'cancel_tutor') {
-      const cancelled = await run(
-        () =>
-          ops.cancelLesson(enrollmentId, {
-            occurrenceKey,
-            cancelledBy: lessonAction === 'cancel_tutor' ? 'tutor' : 'family',
-            reason,
-            operationKey: operationKey('cancel'),
-          }),
-        {
-          fallback: 'Could not cancel the lesson.',
-          done: (result) =>
-            `Lesson cancelled ${CANCELLATION_LABELS[result.cancellation ?? 'tutor']}. ${
-              result.billable
-                ? 'It is charged under the booking’s late-cancellation policy.'
-                : 'It is not charged; any reserved credit is back with the family.'
-            }`,
-        },
-      );
-      if (cancelled) onChanged?.();
-      return;
-    }
-    if (lessonAction === 'make_up') {
-      const booked = await run(
-        () =>
-          ops.scheduleMakeUp(enrollmentId, {
-            occurrenceKey,
-            startAt: isoOf(field(form, 'makeUpStart')),
-            endAt: isoOf(field(form, 'makeUpEnd')),
-            reason,
-            operationKey: operationKey('makeup'),
-          }),
-        {
-          fallback: 'Could not schedule the make-up.',
-          done: (result) =>
-            `Make-up booked for ${when(result.replacementStartAt)}. It replaces the original lesson and is charged once.`,
-        },
-      );
-      if (booked) onChanged?.();
-      return;
-    }
     const minutes = field(form, 'verifiedMinutes');
     await run(
       () =>
-        ops.correctAttendance(enrollmentId, {
-          occurrenceKey,
-          correction: lessonAction,
+        ops.correctAttendance(field(form, 'enrollmentId'), {
+          occurrenceKey: isoOf(field(form, 'lessonStart')),
+          correction: attendance,
           verifiedMinutes: minutes ? Number(minutes) : undefined,
-          reason,
+          reason: field(form, 'reason'),
         }),
       {
-        fallback: 'Could not correct the attendance.',
-        done: 'Attendance corrected. Billing applies it after the one-minute undo window.',
+        fallback: 'Could not record the attendance.',
+        done: 'Attendance recorded. Billing applies it after the one-minute undo window.',
       },
     );
   }
@@ -260,8 +206,8 @@ export function LessonChangesPanel({
             </h3>
           </div>
           <p className="text-sm text-muted-foreground">
-            Change one lesson, or the class from a date. The family’s credit and bills
-            follow.
+            Changes that also move the family’s credit, bills and the tutor’s pay. To
+            cancel or move one lesson, use Home or the Calendar. To add one, use Schedule.
           </p>
         </div>
       ) : (
@@ -273,113 +219,6 @@ export function LessonChangesPanel({
         </h2>
       )}
       <ActionStatus error={error} notice={notice} />
-
-      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
-        <h3 className="text-sm font-semibold">Change one lesson</h3>
-        <form
-          aria-label="Change one lesson"
-          className={adminFieldRowClass}
-          onSubmit={(e) => void changeLesson(e)}
-        >
-          <EnrollmentField
-            id={`${fid}-changeLesson-enrollmentId`}
-            students={students}
-            lookups={lookups}
-          />
-          <AdminField
-            id={`${fid}-changeLesson-lessonStart`}
-            label="Lesson start (as booked, your time)"
-            required
-          >
-            <Input
-              id={`${fid}-changeLesson-lessonStart`}
-              type="datetime-local"
-              name="lessonStart"
-              required
-            />
-          </AdminField>
-          <AdminField id={`${fid}-changeLesson-lessonAction`} label="What happened">
-            <AdminNativeSelect
-              id={`${fid}-changeLesson-lessonAction`}
-              name="lessonAction"
-              value={lessonAction}
-              onChange={(e) => setLessonAction(e.target.value as LessonAction)}
-            >
-              {Object.entries(LESSON_ACTIONS).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </AdminNativeSelect>
-          </AdminField>
-          {lessonAction === 'completed' && (
-            <AdminField
-              id={`${fid}-changeLesson-verifiedMinutes`}
-              label="Minutes taught (if short)"
-            >
-              <Input
-                id={`${fid}-changeLesson-verifiedMinutes`}
-                type="number"
-                name="verifiedMinutes"
-                min={1}
-                max={600}
-              />
-            </AdminField>
-          )}
-          {lessonAction === 'make_up' && (
-            <>
-              <AdminField
-                id={`${fid}-changeLesson-makeUpStart`}
-                label="Make-up starts"
-                required
-              >
-                <Input
-                  id={`${fid}-changeLesson-makeUpStart`}
-                  type="datetime-local"
-                  name="makeUpStart"
-                  required
-                />
-              </AdminField>
-              <AdminField
-                id={`${fid}-changeLesson-makeUpEnd`}
-                label="Make-up ends"
-                required
-              >
-                <Input
-                  id={`${fid}-changeLesson-makeUpEnd`}
-                  type="datetime-local"
-                  name="makeUpEnd"
-                  required
-                />
-              </AdminField>
-            </>
-          )}
-          <AdminField id={`${fid}-changeLesson-reason`} label="Reason" required>
-            <Input
-              id={`${fid}-changeLesson-reason`}
-              name="reason"
-              required
-              minLength={3}
-              maxLength={1000}
-            />
-          </AdminField>
-          <AdminSubmitButton pending={busy} variant="outline">
-            Record lesson change
-          </AdminSubmitButton>
-        </form>
-      </div>
-
-      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
-        <h3 className="text-sm font-semibold">Book an extra lesson</h3>
-        <StaffExtraLessonForm
-          ops={ops}
-          students={students}
-          lookups={lookups}
-          onBooked={onChanged}
-          busy={busy}
-          run={run}
-        />
-      </div>
 
       <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
         <h3 className="text-sm font-semibold">Change the classroom from a date</h3>
@@ -652,6 +491,79 @@ export function LessonChangesPanel({
             )}
           </div>
         )}
+      </div>
+
+      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
+        <div className="space-y-1">
+          <h3 className="text-sm font-semibold">Record who attended a lesson</h3>
+          <p className="text-sm text-muted-foreground">
+            For a no-show, or a lesson with a reported problem. A reported lesson isn’t
+            billed until you say what happened.
+          </p>
+        </div>
+        <form
+          aria-label="Record who attended a lesson"
+          className={adminFieldRowClass}
+          onSubmit={(e) => void recordAttendance(e)}
+        >
+          <EnrollmentField
+            id={`${fid}-attendance-enrollmentId`}
+            students={students}
+            lookups={lookups}
+          />
+          <AdminField
+            id={`${fid}-attendance-lessonStart`}
+            label="Lesson start (as booked, your time)"
+            required
+          >
+            <Input
+              id={`${fid}-attendance-lessonStart`}
+              type="datetime-local"
+              name="lessonStart"
+              required
+            />
+          </AdminField>
+          <AdminField id={`${fid}-attendance-outcome`} label="What happened">
+            <AdminNativeSelect
+              id={`${fid}-attendance-outcome`}
+              name="attendance"
+              value={attendance}
+              onChange={(e) => setAttendance(e.target.value as Attendance)}
+            >
+              {Object.entries(ATTENDANCE).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </AdminNativeSelect>
+          </AdminField>
+          {attendance === 'completed' && (
+            <AdminField
+              id={`${fid}-attendance-verifiedMinutes`}
+              label="Minutes taught (if short)"
+            >
+              <Input
+                id={`${fid}-attendance-verifiedMinutes`}
+                type="number"
+                name="verifiedMinutes"
+                min={1}
+                max={600}
+              />
+            </AdminField>
+          )}
+          <AdminField id={`${fid}-attendance-reason`} label="Reason" required>
+            <Input
+              id={`${fid}-attendance-reason`}
+              name="reason"
+              required
+              minLength={3}
+              maxLength={1000}
+            />
+          </AdminField>
+          <AdminSubmitButton pending={busy} variant="outline">
+            Record attendance
+          </AdminSubmitButton>
+        </form>
       </div>
 
       {/* Adjustments are the whole academy's, so a class page leaves them out. */}

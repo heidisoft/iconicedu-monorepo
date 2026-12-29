@@ -4,17 +4,12 @@ import type {
   BillingLookupsVM,
   StudentGradeChangeVM,
   ApplyEnrollmentChangePayload,
-  CancelLessonPayload,
   CorrectAttendancePayload,
   EnrollmentChangeInput,
   EnrollmentChangePreviewVM,
   EnrollmentChangeResultVM,
   LessonAdjustmentsVM,
   LessonChangeResultVM,
-  ScheduleMakeUpPayload,
-  ExtraLessonOptionsVM,
-  ExtraLessonResultVM,
-  StaffBookExtraLessonPayload,
   ActivateClassroomPayload,
   BillingDocumentDetailVM,
   BillingDocumentStatus,
@@ -185,35 +180,10 @@ export function billingOperationsApi(api: ApiClient, orgId: string) {
         `${billing}/enrollments/${id(enrollmentId)}/payment-option`,
         input,
       ),
-    overrideLesson: (enrollmentId: string, occurrenceKey: string, reason: string) =>
-      api.post<{ enrollmentId: string; occurrenceKey: string; overridden: boolean }>(
-        `${billing}/enrollments/${id(enrollmentId)}/join-override`,
-        { occurrenceKey, reason },
-      ),
-    /** TASK-014: staff lesson changes. */
-    cancelLesson: (enrollmentId: string, input: CancelLessonPayload) =>
-      api.post<LessonChangeResultVM>(
-        `${admin}/enrollments/${id(enrollmentId)}/lessons/cancel`,
-        input,
-      ),
+    /** TASK-014: who attended a lesson, which decides whether it is charged. */
     correctAttendance: (enrollmentId: string, input: CorrectAttendancePayload) =>
       api.post<LessonChangeResultVM>(
         `${admin}/enrollments/${id(enrollmentId)}/lessons/attendance`,
-        input,
-      ),
-    scheduleMakeUp: (enrollmentId: string, input: ScheduleMakeUpPayload) =>
-      api.post<LessonChangeResultVM>(
-        `${admin}/enrollments/${id(enrollmentId)}/lessons/make-up`,
-        input,
-      ),
-    /** ADR-025: one more lesson on a weekly class, at a time the tutor is free. */
-    extraLessonOptions: (enrollmentId: string) =>
-      api.get<ExtraLessonOptionsVM>(
-        `${admin}/enrollments/${id(enrollmentId)}/extra-lessons/options`,
-      ),
-    bookExtraLesson: (enrollmentId: string, input: StaffBookExtraLessonPayload) =>
-      api.post<ExtraLessonResultVM>(
-        `${admin}/enrollments/${id(enrollmentId)}/extra-lessons`,
         input,
       ),
     /** TASK-016: dated classroom changes, previewed before staff confirm. */
@@ -239,16 +209,6 @@ export function billingOperationsApi(api: ApiClient, orgId: string) {
         `${billing}/lesson-outcomes/adjustments`,
         {},
         NO_STORE,
-      ),
-    overrideAllowance: (input: {
-      enrollmentId?: string;
-      familyId?: string;
-      allowanceWeeks: number;
-      reason: string;
-    }) =>
-      api.post<{ overrideId: string; allowanceWeeks: number }>(
-        `${billing}/allowance-overrides`,
-        input,
       ),
 
     searchSlotsForFamily: (input: {

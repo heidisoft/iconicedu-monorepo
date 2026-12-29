@@ -286,6 +286,9 @@ it('groups billing settings and picks currency and timezone from lists', async (
     within(form).getByRole('combobox', { name: 'Billing timezone' }),
     'Australia/Sydney',
   );
+  const unpaid = within(form).getByRole('combobox', { name: 'Unpaid lessons allowed' });
+  expect(unpaid).toHaveValue('1');
+  await userEvent.selectOptions(unpaid, 'None: pay before every lesson');
   await userEvent.type(
     within(form).getByLabelText(/Reason for the change/),
     'Move to AUD',
@@ -299,6 +302,7 @@ it('groups billing settings and picks currency and timezone from lists', async (
     expect.objectContaining({
       currency: 'AUD',
       billingTimezone: 'Australia/Sydney',
+      paymentAllowanceWeeks: 0,
       autoReloadMaxPerDay: 1,
     }),
   );

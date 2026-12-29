@@ -137,7 +137,7 @@ describeDb('family billing (database)', () => {
     ).rejects.toThrow(Rollback);
   }
 
-  it("shows a later payment option change and the unpaid allowance on the classroom's billing", () =>
+  it("shows a later payment option change on the classroom's billing", () =>
     inRollback('lesson_credit', async ({ switches }, tx, ids) => {
       const pricing = new BillingPricingService(scopedClient(tx));
       jest.spyOn(pricing, 'seesClassFamilyPrices').mockResolvedValue(true);
@@ -165,30 +165,6 @@ describeDb('family billing (database)', () => {
       expect(await enrollment()).toMatchObject({
         paymentOption: 'lesson_credit',
         upcomingPaymentOption: { option: 'pay_after', effectiveFrom: '2099-01-01' },
-      });
-
-      // The class's own allowance is used before the family's, as when joining.
-      const allow = (allowanceWeeks: number, enrollmentId: string | null) =>
-        tx.paymentAllowanceOverride.create({
-          data: {
-            orgId: ids.org,
-            enrollmentId,
-            familyId: enrollmentId ? null : ids.family,
-            allowanceWeeks,
-            reason: 'Agreed',
-            actorAccountId: ids.staff,
-          },
-        });
-      expect(await enrollment()).toMatchObject({
-        paymentAllowance: { source: 'academy' },
-      });
-      await allow(3, null);
-      expect(await enrollment()).toMatchObject({
-        paymentAllowance: { weeks: 3, source: 'family' },
-      });
-      await allow(0, ids.enrollment);
-      expect(await enrollment()).toMatchObject({
-        paymentAllowance: { weeks: 0, source: 'class' },
       });
     }));
 

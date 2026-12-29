@@ -27,7 +27,6 @@ import {
   type BillingOperationsApi,
 } from '@iconicedu/web/lib/billing/billing-operations.api';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
-import { JoinPaymentForms } from './join-payment-forms';
 import { LessonChangesPanel } from './lesson-changes-panel';
 import { ActionStatus, useStaffAction } from './use-staff-action';
 
@@ -49,8 +48,7 @@ function field(event: FormEvent<HTMLFormElement>, name: string) {
 
 /**
  * Per-classroom billing tools for any enrollment: switch the payment option
- * (TASK-010), pay before join (TASK-032) and lesson changes. A classroom's own page
- * offers the same forms for its students.
+ * (TASK-010) and class changes. A classroom's own page offers the same for its students.
  */
 export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
   const fid = useId();
@@ -210,8 +208,6 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
           </div>
         )}
       </div>
-
-      <JoinPaymentForms ops={ops} />
 
       <LessonChangesPanel ops={ops} />
     </section>

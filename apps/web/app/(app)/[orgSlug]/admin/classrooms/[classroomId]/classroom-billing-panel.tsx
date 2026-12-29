@@ -26,7 +26,6 @@ import {
   ActionStatus,
   useStaffAction,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
-import { JoinPaymentForms } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/join-payment-forms';
 import { LessonChangesPanel } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/lesson-changes-panel';
 import { RateNotice, RateSection } from '@iconicedu/web/components/rates/rate-list';
 import {
@@ -275,9 +274,6 @@ export function ClassroomBillingPanel({
     enrollment ? [{ enrollment, title: learnerName ?? 'Student' }] : [],
   );
   const inBilling = billing ? classStudents(billing) : [];
-  const prepaid = inBilling.filter(
-    (student) => student.prepaid && student.status !== 'withdrawn',
-  );
   const billed = students.filter((student) => student.enrollment?.status === 'active');
   const only = billing && !billing.group ? (current[0] ?? students[0]) : undefined;
   const fromElsewhere =
@@ -384,7 +380,7 @@ export function ClassroomBillingPanel({
         {canEdit
           ? 'Prices apply to lessons from their start date and are recorded in the history below.'
           : canSwitch
-            ? 'Your role can change lessons and how families pay here, but not the prices.'
+            ? 'Your role can change the class and how families pay here, but not the prices.'
             : 'Your role can see this classroom’s billing but not change it.'}
       </RateNotice>
       <ActionStatus error={error || formError} notice={notice} />
@@ -453,13 +449,7 @@ export function ClassroomBillingPanel({
           ))}
         </RateSection>
       ) : null}
-      {canSwitch && prepaid.length ? (
-        <JoinPaymentForms
-          ops={operations}
-          students={prepaid}
-          onSaved={() => void load()}
-        />
-      ) : null}
+
       {canSwitch && inBilling.length ? (
         <LessonChangesPanel
           ops={operations}
