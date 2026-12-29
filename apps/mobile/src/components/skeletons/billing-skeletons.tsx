@@ -116,26 +116,29 @@ export function NextOpeningSkeleton() {
   );
 }
 
-/** Earnings: the month's five totals, then its lessons. */
+/** Earnings: the month with its totals, then its lessons. */
 export function EarningsSkeleton() {
-  const s = useBillingStyles();
+  const s = useBookingStyles();
   return (
-    <SkeletonRegion label="Loading earnings" style={GAP}>
-      <PulseBox width={110} height={13} />
+    <SkeletonRegion label="Loading earnings" style={{ gap: 14 }}>
       <View style={s.card}>
-        {[60, 66, 78, 62, 170].map((width, index) => (
-          <Row key={index} left={width} right={64} />
+        <PulseBox width={150} height={22} />
+        <PulseBox width="100%" height={84} radius={16} />
+        {[0, 1].map((row) => (
+          <View key={row} style={{ flexDirection: 'row', gap: 10 }}>
+            {[0, 1].map((tile) => (
+              <View key={tile} style={s.grow}>
+                <PulseBox width="100%" height={66} radius={16} />
+              </View>
+            ))}
+          </View>
         ))}
       </View>
       <View style={s.card}>
-        <PulseBox width={70} height={16} />
+        <PulseBox width={90} height={18} />
         {[0, 1, 2].map((index) => (
-          <View
-            key={index}
-            style={{ paddingVertical: 6, gap: 6 }}
-            testID="earnings-skeleton-lesson"
-          >
-            <Row left={170} right={56} />
+          <View key={index} style={{ gap: 6 }}>
+            <Row left={130} right={64} />
             <PulseBox width={200} height={13} />
           </View>
         ))}

@@ -1,8 +1,9 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TutorEarningsVM } from '@iconicedu/shared-types';
-import TutorEarningsScreen, { monthLabel } from './index';
+import { monthLabel } from '@/components/earnings/earnings-period';
+import TutorEarningsScreen from './index';
 
 const mockParams: { month?: string } = {};
 jest.mock('expo-router', () => ({
@@ -12,7 +13,10 @@ jest.mock('expo-router', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-jest.mock('lucide-react-native', () => ({ ChevronLeft: () => null }));
+jest.mock(
+  'lucide-react-native',
+  () => new Proxy({}, { get: (_, name) => name !== '__esModule' && (() => null) }),
+);
 jest.mock('@/providers/theme-provider', () => ({
   useTheme: () => ({ colors: new Proxy({}, { get: () => '#000000' }) }),
 }));
@@ -114,7 +118,7 @@ describe('Tutor Earnings screen', () => {
     expect(screen.getAllByText('Waiting for family payment').length).toBe(2);
     expect(screen.getByText(/family payment pending/)).toBeTruthy();
     expect(screen.getByText(/15 minutes for Maya/)).toBeTruthy();
-    expect(screen.getByText(/\(overdue\)/)).toBeTruthy();
+    expect(screen.getByText('Overdue')).toBeTruthy();
     expect(screen.queryByText(/family price/)).toBeNull();
   });
 
@@ -149,6 +153,82 @@ describe('Tutor Earnings screen', () => {
     renderScreen();
     expect(await screen.findByText(/LKR\s?2,000\.00/)).toBeTruthy();
     expect(screen.queryByText(/family price/)).toBeNull();
+  });
+
+  it('says how each unpaid lesson stands, and folds a long list', async () => {
+    const other = Array.from({ length: 7 }, (_, index) => ({
+      ...lesson,
+      key: `o${index}`,
+      learnerName: `Learner ${index}`,
+      status: 'scheduled' as const,
+    }));
+    mockFetch.mockResolvedValue({
+      ...earnings,
+      coverUpsOwed: [],
+      periods: [
+        {
+          ...earnings.periods[0]!,
+          payable: [],
+          waitingForFamilyPayment: [],
+          other: [
+            {
+              ...other[0]!,
+              kind: 'late_cancel',
+              status: 'not_paid',
+              statusReason: 'Learner absent',
+            },
+            ...other.slice(1),
+          ],
+        },
+      ],
+    });
+    renderScreen();
+    expect(await screen.findByText('Not paid')).toBeTruthy();
+    expect(screen.getByText('Late cancellation')).toBeTruthy();
+    expect(screen.getByText('Learner absent')).toBeTruthy();
+    expect(screen.queryByText('Learner 6')).toBeNull();
+    fireEvent.press(screen.getByText('Show all 7'));
+    expect(screen.getByText('Learner 6')).toBeTruthy();
+  });
+
+  it('marks a payout staff cancelled, so it doesn’t read as paid', async () => {
+    const payout = {
+      id: 'p1',
+      tutorProfileId: 't1',
+      tutorName: null,
+      currency: 'USD',
+      amountMinor: 5000,
+      paidOn: '2026-12-01',
+      method: 'bank_transfer' as const,
+      reference: 'REF-1',
+      periodMonth: '2026-11',
+      note: null,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      voided: null,
+      replacesPayoutId: null,
+      replacedByPayoutId: null,
+    };
+    mockFetch.mockResolvedValue({
+      ...earnings,
+      periods: [],
+      payouts: [
+        payout,
+        {
+          ...payout,
+          id: 'p2',
+          amountMinor: 7000,
+          voided: { at: '2026-12-02T00:00:00.000Z', reason: 'Wrong tutor' },
+        },
+      ],
+    });
+    renderScreen();
+    expect(await screen.findByText('$50.00')).toBeTruthy();
+    expect(screen.getAllByText('Cancelled')).toHaveLength(1);
+    expect(screen.getByText('$70.00')).toHaveStyle({
+      textDecorationLine: 'line-through',
+    });
+    // Why is between staff.
+    expect(screen.queryByText(/Wrong tutor/)).toBeNull();
   });
 
   it('labels months', () => {

@@ -3,141 +3,23 @@ import { RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft } from 'lucide-react-native';
-import type {
-  TutorEarningLessonVM,
-  TutorEarningsPeriodVM,
-} from '@iconicedu/shared-types';
+import { Banknote, CalendarClock, ChevronLeft, Wallet } from 'lucide-react-native';
+import { SectionIcon } from '@/components/billing/billing-parts';
+import { EarningsPeriod } from '@/components/earnings/earnings-period';
 import { EarningsSkeleton } from '@/components/skeletons';
+import { formatDay } from '@/components/teaching/teaching-format';
+import {
+  StatusBadge,
+  TeachingCard,
+  TeachingEmpty,
+  TeachingStatus,
+} from '@/components/teaching/teaching-ui';
 import { fetchMyTutorEarnings } from '@/lib/api/tutor-earnings';
 import { formatMinor } from '@/lib/billing/billing-format';
-import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
+import { makeBookingStyles } from '@/lib/billing/booking-screen-styles';
+import { lessonMoment } from '@/lib/billing/lesson-times';
 import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
-
-const STATUS_LABELS: Record<TutorEarningLessonVM['status'], string> = {
-  earned: 'Earned',
-  pending: 'Pending',
-  scheduled: 'Scheduled',
-  not_paid: 'Not paid',
-};
-
-const KIND_LABELS: Record<TutorEarningLessonVM['kind'], string> = {
-  lesson: '',
-  cover_up: ' · Cover-up',
-  cover_up_owed: ' · Cover-up owed',
-  late_cancel: ' · Late cancellation',
-};
-
-export function monthLabel(month: string) {
-  const date = new Date(`${month}-01T00:00:00Z`);
-  if (Number.isNaN(date.getTime())) return month;
-  return date.toLocaleDateString('en', {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
-}
-
-type Styles = ReturnType<typeof makeBillingStyles>;
-
-function LessonRows({
-  title,
-  lessons,
-  currency,
-  s,
-}: {
-  title: string;
-  lessons: TutorEarningLessonVM[];
-  currency: string;
-  s: Styles;
-}) {
-  if (!lessons.length) return null;
-  return (
-    <View style={s.card}>
-      <Text style={s.title}>{title}</Text>
-      {lessons.map((lesson) => (
-        <View key={lesson.key} style={{ paddingVertical: 6 }}>
-          <View style={s.row}>
-            <Text style={[s.body, { flex: 1 }]}>
-              {lesson.date} · {lesson.learnerName ?? 'Learner'}
-              {KIND_LABELS[lesson.kind]}
-            </Text>
-            <Text style={s.body}>{formatMinor(lesson.payMinor, currency)}</Text>
-          </View>
-          <Text style={s.muted}>
-            {[
-              lesson.subjectName,
-              `${lesson.minutes} min`,
-              STATUS_LABELS[lesson.status],
-              lesson.familyPayment ? `family payment ${lesson.familyPayment}` : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </Text>
-          {lesson.statusReason ? (
-            <Text style={s.muted}>{lesson.statusReason}</Text>
-          ) : null}
-        </View>
-      ))}
-    </View>
-  );
-}
-
-function Period({ period, s }: { period: TutorEarningsPeriodVM; s: Styles }) {
-  const money = (amount: number) => formatMinor(amount, period.currency);
-  const totals: Array<[string, number]> = [
-    ['Earned', period.totals.earnedMinor],
-    ['Pending', period.totals.pendingMinor],
-    ['Scheduled', period.totals.scheduledMinor],
-    ['Payable', period.totals.payableMinor],
-    ['Waiting for family payment', period.totals.waitingMinor],
-  ];
-  return (
-    <>
-      <Text style={s.sectionLabel} accessibilityRole="header">
-        {monthLabel(period.month)}
-      </Text>
-      <View style={s.card}>
-        {totals.map(([label, amount]) => (
-          <View key={label} style={s.row}>
-            <Text style={[s.muted, { flex: 1 }]}>{label}</Text>
-            <Text style={s.body}>{money(amount)}</Text>
-          </View>
-        ))}
-      </View>
-      <LessonRows
-        title="Payable"
-        lessons={period.payable}
-        currency={period.currency}
-        s={s}
-      />
-      <LessonRows
-        title="Waiting for family payment"
-        lessons={period.waitingForFamilyPayment}
-        currency={period.currency}
-        s={s}
-      />
-      <LessonRows
-        title="Pending, scheduled and not paid"
-        lessons={period.other}
-        currency={period.currency}
-        s={s}
-      />
-      {period.adjustments.length > 0 && (
-        <View style={s.card}>
-          <Text style={s.title}>Late adjustments</Text>
-          {period.adjustments.map((item) => (
-            <Text key={item.key} style={s.body}>
-              {item.learnerName ?? 'Lesson'} (for {monthLabel(item.forMonth)}):{' '}
-              {money(item.deltaMinor)} — {item.reason}
-            </Text>
-          ))}
-        </View>
-      )}
-    </>
-  );
-}
 
 /**
  * TASK-031: a tutor's estimated pay for this month and next (or the month a
@@ -147,7 +29,7 @@ function Period({ period, s }: { period: TutorEarningsPeriodVM; s: Styles }) {
 export default function TutorEarningsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
-  const s = useMemo(() => makeBillingStyles(colors), [colors]);
+  const s = useMemo(() => makeBookingStyles(colors), [colors]);
   const { account } = useFamilyView();
   const orgId = (account?.org_id as string | undefined) ?? '';
   const params = useLocalSearchParams<{ month?: string }>();
@@ -181,43 +63,87 @@ export default function TutorEarningsScreen() {
           />
         }
       >
-        {earnings.isPending && <EarningsSkeleton />}
-        {earnings.isError && (
-          <Text style={s.error} accessibilityRole="alert">
-            Could not load your earnings.
+        <View style={{ gap: 10, paddingHorizontal: 4, paddingBottom: 4 }}>
+          <View style={[s.inline, { gap: 14 }]}>
+            <SectionIcon icon={Wallet} background={colors.lime} color={colors.limeFg} />
+            <Text accessibilityRole="header" style={[s.stepTitle, s.grow]}>
+              Your earnings
+            </Text>
+          </View>
+          <Text style={s.muted}>
+            Estimated pay from your rate and lesson minutes. Payable lessons are ready to
+            pay; lessons paid on collection wait for the family’s payment.
           </Text>
-        )}
-        {data && data.coverUpsOwed.length > 0 && (
-          <View style={s.card}>
-            <Text style={s.title}>Cover-ups you owe</Text>
+        </View>
+        {earnings.isPending ? <EarningsSkeleton /> : null}
+        {earnings.isError ? (
+          <TeachingStatus error="Could not load your earnings. Pull down to try again." />
+        ) : null}
+        {data?.coverUpsOwed.length ? (
+          <TeachingCard icon={CalendarClock} title="Cover-ups you owe" s={s}>
             {data.coverUpsOwed.map((cover) => (
-              <Text key={cover.id} style={s.body}>
-                {cover.missingMinutes} minutes for {cover.learnerName ?? 'a learner'} —
-                due by {cover.deadline}
-                {cover.overdue ? ' (overdue)' : ''}
-              </Text>
+              <View key={cover.id} style={[s.historyRow, { gap: 6 }]}>
+                <Text style={[s.body, { fontWeight: '600' }]}>
+                  {cover.missingMinutes} minutes for {cover.learnerName ?? 'a learner'}
+                </Text>
+                <Text style={s.muted}>
+                  From the lesson on {lessonMoment(cover.startAt)}. Due by{' '}
+                  {formatDay(cover.deadline)}.
+                </Text>
+                {cover.overdue ? <StatusBadge tone="waiting">Overdue</StatusBadge> : null}
+                {cover.scheduledFor ? (
+                  <StatusBadge tone="away">
+                    {`Scheduled ${lessonMoment(cover.scheduledFor)}`}
+                  </StatusBadge>
+                ) : null}
+              </View>
             ))}
-          </View>
-        )}
-        {data && data.periods.length === 0 && (
-          <View style={s.card}>
-            <Text style={s.body}>No lessons in this period yet.</Text>
-          </View>
-        )}
+          </TeachingCard>
+        ) : null}
+        {data && !data.periods.length ? (
+          <TeachingEmpty icon={Wallet} s={s}>
+            No lessons in this period yet.
+          </TeachingEmpty>
+        ) : null}
         {data?.periods.map((period) => (
-          <Period key={`${period.month}-${period.currency}`} period={period} s={s} />
+          <EarningsPeriod
+            key={`${period.month}-${period.currency}`}
+            period={period}
+            s={s}
+          />
         ))}
-        {data && data.payouts.length > 0 && (
-          <View style={s.card}>
-            <Text style={s.title}>Payouts</Text>
+        {data?.payouts.length ? (
+          <TeachingCard icon={Banknote} title="Payouts" s={s}>
             {data.payouts.map((payout) => (
-              <Text key={payout.id} style={s.body}>
-                {payout.paidOn}: {formatMinor(payout.amountMinor, payout.currency)}
-                {payout.reference ? ` (${payout.reference})` : ''}
-              </Text>
+              <View key={payout.id} style={s.historyRow}>
+                <View style={s.row}>
+                  <Text style={[s.body, s.grow, { fontWeight: '600' }]}>
+                    {formatDay(payout.paidOn)}
+                  </Text>
+                  <Text
+                    style={[
+                      s.summaryValue,
+                      { fontWeight: '600' },
+                      payout.voided && {
+                        color: colors.textMuted,
+                        textDecorationLine: 'line-through',
+                      },
+                    ]}
+                  >
+                    {formatMinor(payout.amountMinor, payout.currency)}
+                  </Text>
+                </View>
+                {payout.reference ? (
+                  <Text style={s.muted}>{payout.reference}</Text>
+                ) : null}
+                {payout.voided ? (
+                  // Recorded in error: it was not paid, or a corrected one replaces it.
+                  <StatusBadge tone="closed">Cancelled</StatusBadge>
+                ) : null}
+              </View>
             ))}
-          </View>
-        )}
+          </TeachingCard>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
