@@ -25,7 +25,7 @@ export default async function TeachingPage({
 
   return (
     <TeachingFrame>
-      <TeachingScreen orgId={org.id} initialTab={tab} />
+      <TeachingScreen orgId={org.id} tab={tab} />
     </TeachingFrame>
   );
 }

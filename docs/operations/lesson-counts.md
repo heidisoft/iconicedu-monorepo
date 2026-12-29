@@ -12,15 +12,17 @@ Phase 2 of the [plan](../../plan/feature-tutor-self-service-1.md) is built.
 
 ## Where People See It
 
-| Who      | Web                                    | Mobile                 |
-| -------- | -------------------------------------- | ---------------------- |
-| Tutors   | Teaching → **Lessons**                 | Teaching → **Lessons** |
-| Families | Billing → **Lessons**, for that family | Billing → **Lessons**  |
+| Who      | Web       | Mobile                 |
+| -------- | --------- | ---------------------- |
+| Tutors   | Not shown | Teaching → **Lessons** |
+| Families | Not shown | Not shown              |
 
+Billing stopped showing the counts in
+[ADR-041](../decisions/041-lessons-change-in-the-classroom-and-a-plain-billing-page.md). The web Teaching pages no longer have a Lessons page; an old `?tab=lessons` link opens Availability.
 A tutor's admin page no longer has a Lessons tab
 ([ADR-040](../decisions/040-admin-polish-no-extra-fees-and-org-add-ons.md) §4).
 
-Each shows one month per classroom, with the previous and next month a tap away. Selecting a number
+It shows one month per classroom, with the previous and next month a tap away. Selecting a number
 lists the lessons behind it.
 
 ## What Is Counted

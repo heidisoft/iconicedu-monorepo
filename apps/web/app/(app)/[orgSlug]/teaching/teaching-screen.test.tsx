@@ -1,19 +1,11 @@
 import React from 'react';
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  emptyLessonTallyCounts,
-  type PriceTableVM,
-  type TutorCalendarVM,
-  type TutorPayRequestVM,
+import type {
+  PriceTableVM,
+  TutorCalendarVM,
+  TutorPayRequestVM,
 } from '@iconicedu/shared-types';
 
 import {
@@ -83,6 +75,23 @@ describe('AvailabilityPanel', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Next week' }));
     expect(api.calendar).toHaveBeenLastCalledWith('2026-12-14');
+  });
+
+  it('keeps unsaved hours while looking at another week', async () => {
+    const api = fakeApi({ calendar: vi.fn().mockResolvedValue(calendar) });
+    render(<AvailabilityPanel api={api} />);
+    await userEvent.click(await screen.findByRole('button', { name: '11:00' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    await waitFor(() => expect(api.calendar).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('button', { name: '11:00' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.getByRole('button', { name: '11:00' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
   });
 });
 
@@ -171,9 +180,7 @@ describe('AwayTimesPanel', () => {
         expect.objectContaining({ allDay: false, startTime: '09:00', endTime: '12:00' }),
       ),
     );
-    expect(
-      await screen.findByText('2027-01-04 09:00 to 2027-01-04 12:00'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Jan 4, 2027, 09:00 to 12:00/)).toBeInTheDocument();
   });
 });
 
@@ -331,46 +338,14 @@ describe('RatesPanel', () => {
   });
 
   it('opens on Rates from a rate notice', async () => {
-    render(<TeachingScreen orgId="org-1" api={ratesApi()} initialTab="rates" />);
-    expect(await screen.findByText('Your rates')).toBeInTheDocument();
+    render(<TeachingScreen orgId="org-1" api={ratesApi()} tab="rates" />);
+    expect(await screen.findByRole('region', { name: 'Your rates' })).toBeInTheDocument();
   });
 
-  it('counts only the classrooms the tutor teaches under Lessons', async () => {
-    const counts = emptyLessonTallyCounts();
-    counts.planned.regular = 3;
-    const row = {
-      classroomId: 'c',
-      familyId: 'f',
-      subject: null,
-      learnerName: null,
-      tutorName: null,
-      timezone: 'UTC',
-      counts,
-      lessons: [],
-    };
-    const loadTally = vi.fn(async ({ from, to }: { from: string; to: string }) => ({
-      from,
-      to,
-      total: counts,
-      classrooms: [
-        { ...row, enrollmentId: 'e1', role: 'tutor' as const, title: 'Algebra with Sam' },
-        { ...row, enrollmentId: 'e2', role: 'family' as const, title: 'My own child' },
-      ],
-    }));
-    render(
-      <TeachingScreen
-        orgId="org-1"
-        api={fakeApi()}
-        loadTally={loadTally}
-        initialTab="lessons"
-      />,
-    );
-    expect(
-      await screen.findByRole('region', { name: 'Algebra with Sam' }),
-    ).toHaveTextContent('3Weekly lessons');
-    expect(
-      screen.queryByRole('region', { name: 'My own child' }),
-    ).not.toBeInTheDocument();
+  it('opens Availability from a link to the removed Lessons page', async () => {
+    const api = fakeApi({ calendar: vi.fn().mockResolvedValue(calendar) });
+    render(<TeachingScreen orgId="org-1" api={api} tab="lessons" />);
+    expect(await screen.findByText('Hours families can book')).toBeInTheDocument();
   });
 
   it('reports an API refusal', async () => {

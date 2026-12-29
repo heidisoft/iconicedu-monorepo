@@ -12,13 +12,26 @@ import {
   type TutorClassOfferVM,
   type TutorClassOffersVM,
 } from '@iconicedu/shared-types';
-import { Badge, Button, Input, Textarea } from '@iconicedu/ui-web';
 import {
-  ActionStatus,
-  useStaffAction,
-} from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
+  ChevronLeft,
+  ChevronRight,
+  GraduationCap,
+  Inbox,
+  UsersRound,
+} from 'lucide-react';
+import { Button, Input, Textarea } from '@iconicedu/ui-web';
+import { useStaffAction } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
 import { AdminNativeSelect } from '@iconicedu/web/components/admin/admin-form';
 import { formatLessonMoment } from '@iconicedu/web/lib/lessons/lesson-format';
+import { FormSkeleton } from './teaching-skeletons';
+import {
+  ChoiceTile,
+  StatusBadge,
+  TeachingCard,
+  TeachingColumns,
+  TeachingEmpty,
+  TeachingStatus,
+} from './teaching-ui';
 
 export interface NewClassPanelApi {
   list: () => Promise<TutorClassOffersVM>;
@@ -140,185 +153,198 @@ export function NewClassPanel({ api }: { api: NewClassPanelApi }) {
   };
 
   const offers = view?.offers ?? [];
+  const canOffer = !!view?.families.length && !!allowedSubjects.length;
 
   return (
-    <section className="space-y-4" aria-label="New class">
-      <div>
-        <h2 className="text-lg font-semibold">New class</h2>
-        <p className="text-sm text-muted-foreground">
-          Offer a weekly class to a family you teach, for a brother or sister. The family
-          chooses which child it’s for, adds them if they aren’t on the app yet, and books
-          it at the usual price.
-        </p>
-      </div>
-      <ActionStatus error={error} notice={notice} />
+    <section className="space-y-6" aria-label="New class">
+      <TeachingStatus error={error} notice={notice} />
       {view && !view.families.length ? (
-        <p className="rounded-lg border p-4 text-sm">
+        <TeachingEmpty icon={UsersRound}>
           You can offer a class to families you teach now. To reach a new family, share
           your invitation link.
-        </p>
+        </TeachingEmpty>
       ) : null}
       {view?.families.length && !allowedSubjects.length ? (
-        <p className="rounded-lg border p-4 text-sm">{COPY.notAllowed}</p>
+        <TeachingEmpty icon={GraduationCap}>{COPY.notAllowed}</TeachingEmpty>
       ) : null}
-      {view?.families.length && allowedSubjects.length ? (
-        <div className="space-y-4 rounded-lg border p-4">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <label className="flex flex-col gap-2 text-sm font-medium">
-              Family
-              <AdminNativeSelect
-                value={familyId}
-                disabled={busy}
-                onChange={(event) => setFamilyId(event.target.value)}
+      {view && (canOffer || offers.length) ? (
+        <TeachingColumns
+          main={
+            canOffer ? (
+              <TeachingCard
+                icon={GraduationCap}
+                title="Offer a class"
+                description="Choose who it’s for, then a weekly time."
+                className="space-y-5"
               >
-                <option value="">Choose a family</option>
-                {view.families.map((row) => (
-                  <option key={row.familyId} value={row.familyId}>
-                    {row.label}
-                  </option>
-                ))}
-              </AdminNativeSelect>
-            </label>
-            <label className="flex flex-col gap-2 text-sm font-medium">
-              Subject
-              <AdminNativeSelect
-                value={subjectId}
-                disabled={busy}
-                onChange={(event) => setSubjectId(event.target.value)}
-              >
-                <option value="">Choose a subject</option>
-                {allowedSubjects.map((subject) => (
-                  <option key={subject.subjectId} value={subject.subjectId}>
-                    {subject.name}
-                  </option>
-                ))}
-              </AdminNativeSelect>
-            </label>
-            <label className="flex flex-col gap-2 text-sm font-medium">
-              Grade
-              <AdminNativeSelect
-                value={gradeId}
-                disabled={busy}
-                onChange={(event) => setGradeId(event.target.value)}
-              >
-                <option value="">The grade the family told you</option>
-                {view.grades.map((grade) => (
-                  <option key={grade.gradeId} value={grade.gradeId}>
-                    {grade.label}
-                  </option>
-                ))}
-              </AdminNativeSelect>
-            </label>
-          </div>
-          {family?.hasWaitingOffer ? (
-            <p className="text-sm">
-              You already have an open offer for this family. Withdraw it below, or wait
-              for their answer.
-            </p>
-          ) : null}
-          {ready && !family?.hasWaitingOffer ? (
-            <>
-              <div className="flex items-center justify-between gap-2 text-sm">
-                <span className="font-medium">
-                  Week of {weekStartIn(timezone, week)} ({timezone})
-                </span>
-                <span className="flex gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={busy || week === 0}
-                    onClick={() => setWeek((current) => current - 1)}
-                  >
-                    Earlier
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => setWeek((current) => current + 1)}
-                  >
-                    Later
-                  </Button>
-                </span>
-              </div>
-              {times?.unavailable ? (
-                <p className="text-sm">{UNAVAILABLE[times.unavailable]}</p>
-              ) : null}
-              {times && !times.unavailable ? (
-                times.times.length ? (
-                  <ul className="grid gap-2 sm:grid-cols-2" aria-label="Weekly times">
-                    {times.times.map((time) => (
-                      <li key={time.firstLessonAt}>
-                        <label className="flex items-center gap-2 text-sm">
-                          <input
-                            type="radio"
-                            name="new-class-time"
-                            className="size-4"
-                            checked={firstLessonAt === time.firstLessonAt}
-                            disabled={busy}
-                            onChange={() => setFirstLessonAt(time.firstLessonAt)}
-                          />
-                          {formatLessonMoment(time.firstLessonAt)} · weekly,{' '}
-                          {time.lessonCount} lessons
-                        </label>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <label className="flex flex-col gap-2 text-sm font-medium">
+                    Family
+                    <AdminNativeSelect
+                      value={familyId}
+                      disabled={busy}
+                      onChange={(event) => setFamilyId(event.target.value)}
+                    >
+                      <option value="">Choose a family</option>
+                      {view.families.map((row) => (
+                        <option key={row.familyId} value={row.familyId}>
+                          {row.label}
+                        </option>
+                      ))}
+                    </AdminNativeSelect>
+                  </label>
+                  <label className="flex flex-col gap-2 text-sm font-medium">
+                    Subject
+                    <AdminNativeSelect
+                      value={subjectId}
+                      disabled={busy}
+                      onChange={(event) => setSubjectId(event.target.value)}
+                    >
+                      <option value="">Choose a subject</option>
+                      {allowedSubjects.map((subject) => (
+                        <option key={subject.subjectId} value={subject.subjectId}>
+                          {subject.name}
+                        </option>
+                      ))}
+                    </AdminNativeSelect>
+                  </label>
+                  <label className="flex flex-col gap-2 text-sm font-medium">
+                    Grade
+                    <AdminNativeSelect
+                      value={gradeId}
+                      disabled={busy}
+                      onChange={(event) => setGradeId(event.target.value)}
+                    >
+                      <option value="">The grade the family told you</option>
+                      {view.grades.map((grade) => (
+                        <option key={grade.gradeId} value={grade.gradeId}>
+                          {grade.label}
+                        </option>
+                      ))}
+                    </AdminNativeSelect>
+                  </label>
+                </div>
+                {family?.hasWaitingOffer ? (
                   <p className="text-sm">
-                    No free weekly times this week. Try a later week.
+                    You already have an open offer for this family. Withdraw it below, or
+                    wait for their answer.
                   </p>
-                )
-              ) : null}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="flex flex-col gap-2 text-sm font-medium">
-                  The child’s first name, if you know it (optional)
-                  <Input
-                    value={nameHint}
-                    maxLength={CLASS_OFFER_NAME_HINT_MAX}
-                    disabled={busy}
-                    onChange={(event) => setNameHint(event.target.value)}
-                  />
-                </label>
-                <label className="flex flex-col gap-2 text-sm font-medium">
-                  Note for the family (optional)
-                  <Textarea
-                    value={note}
-                    maxLength={CLASS_OFFER_NOTE_MAX}
-                    disabled={busy}
-                    onChange={(event) => setNote(event.target.value)}
-                  />
-                </label>
-              </div>
-              <p className="text-sm text-muted-foreground">{COPY.heldNote}</p>
-              <Button
-                type="button"
-                disabled={busy || !firstLessonAt}
-                onClick={() => void offer()}
-              >
-                Offer this class
-              </Button>
-            </>
-          ) : null}
-        </div>
+                ) : null}
+                {ready && !family?.hasWaitingOffer ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <span className="font-medium">
+                        Week of {weekStartIn(timezone, week)} ({timezone})
+                      </span>
+                      <span className="flex gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy || week === 0}
+                          onClick={() => setWeek((current) => current - 1)}
+                        >
+                          <ChevronLeft aria-hidden />
+                          Earlier
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => setWeek((current) => current + 1)}
+                        >
+                          Later
+                          <ChevronRight aria-hidden />
+                        </Button>
+                      </span>
+                    </div>
+                    {times?.unavailable ? (
+                      <p className="text-sm">{UNAVAILABLE[times.unavailable]}</p>
+                    ) : null}
+                    {times && !times.unavailable ? (
+                      times.times.length ? (
+                        <ul
+                          className="grid gap-2 sm:grid-cols-2"
+                          aria-label="Weekly times"
+                        >
+                          {times.times.map((time) => (
+                            <li key={time.firstLessonAt}>
+                              <ChoiceTile
+                                type="radio"
+                                name="new-class-time"
+                                checked={firstLessonAt === time.firstLessonAt}
+                                disabled={busy}
+                                onChange={() => setFirstLessonAt(time.firstLessonAt)}
+                              >
+                                {formatLessonMoment(time.firstLessonAt)} · weekly,{' '}
+                                {time.lessonCount} lessons
+                              </ChoiceTile>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-sm">
+                          No free weekly times this week. Try a later week.
+                        </p>
+                      )
+                    ) : null}
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <label className="flex flex-col gap-2 text-sm font-medium">
+                        The child’s first name, if you know it (optional)
+                        <Input
+                          value={nameHint}
+                          maxLength={CLASS_OFFER_NAME_HINT_MAX}
+                          disabled={busy}
+                          onChange={(event) => setNameHint(event.target.value)}
+                        />
+                      </label>
+                      <label className="flex flex-col gap-2 text-sm font-medium">
+                        Note for the family (optional)
+                        <Textarea
+                          value={note}
+                          maxLength={CLASS_OFFER_NOTE_MAX}
+                          disabled={busy}
+                          onChange={(event) => setNote(event.target.value)}
+                        />
+                      </label>
+                    </div>
+                    <p className="text-sm text-muted-foreground">{COPY.heldNote}</p>
+                    <Button
+                      type="button"
+                      disabled={busy || !firstLessonAt}
+                      onClick={() => void offer()}
+                    >
+                      Offer this class
+                    </Button>
+                  </>
+                ) : null}
+              </TeachingCard>
+            ) : null
+          }
+          side={
+            <TeachingCard icon={Inbox} title="Your offers" className="px-5 py-1">
+              {offers.length ? (
+                <ul className="divide-y divide-border/60">
+                  {offers.map((row) => (
+                    <OfferRow
+                      key={row.offerId}
+                      offer={row}
+                      busy={busy}
+                      withdraw={() => void withdraw(row.offerId)}
+                    />
+                  ))}
+                </ul>
+              ) : (
+                <p className="py-4 text-sm text-muted-foreground">
+                  Classes you offer appear here with the family’s answer.
+                </p>
+              )}
+            </TeachingCard>
+          }
+        />
       ) : null}
-      {offers.length ? (
-        <div className="space-y-2">
-          <h3 className="text-base font-semibold">Your offers</h3>
-          <ul className="space-y-2">
-            {offers.map((row) => (
-              <OfferRow
-                key={row.offerId}
-                offer={row}
-                busy={busy}
-                withdraw={() => void withdraw(row.offerId)}
-              />
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      {!view && !error ? <FormSkeleton label="Loading class offers…" /> : null}
     </section>
   );
 }
@@ -334,14 +360,16 @@ function OfferRow({
 }) {
   const waiting = WAITING_CLASS_OFFER_STATUSES.includes(offer.status);
   return (
-    <li className="space-y-2 rounded-lg border p-3 text-sm">
+    <li className="space-y-2 py-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium">
           {[offer.subjectName ?? 'Class', offer.familyLabel].join(' · ')}
         </span>
-        <Badge variant={waiting ? 'secondary' : 'outline'}>
+        <StatusBadge
+          tone={waiting ? 'waiting' : offer.status === 'booked' ? 'done' : 'closed'}
+        >
           {COPY.status[offer.status]}
-        </Badge>
+        </StatusBadge>
       </div>
       <p className="text-muted-foreground">
         Weekly from {formatLessonMoment(offer.firstLessonAt)}

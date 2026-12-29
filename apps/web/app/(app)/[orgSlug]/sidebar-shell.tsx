@@ -2501,7 +2501,10 @@ export function SidebarShell({
   const educatorRatesContent = React.useMemo(
     () =>
       teachingEnabled && sidebarOrgId ? (
-        <RatesPanel api={tutorBookingApi(createApiClient(supabase), sidebarOrgId)} />
+        <RatesPanel
+          heading
+          api={tutorBookingApi(createApiClient(supabase), sidebarOrgId)}
+        />
       ) : undefined,
     [supabase, sidebarOrgId, teachingEnabled],
   );

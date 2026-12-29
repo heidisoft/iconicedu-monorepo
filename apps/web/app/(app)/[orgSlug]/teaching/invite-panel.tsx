@@ -6,11 +6,19 @@ import {
   tutorLinkPath,
   type MyTutorInviteVM,
 } from '@iconicedu/shared-types';
-import { Button, Input } from '@iconicedu/ui-web';
 import {
-  ActionStatus,
-  useStaffAction,
-} from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
+  Copy,
+  Link2,
+  RefreshCw,
+  Share2,
+  Unlink,
+  UserPlus,
+  UsersRound,
+} from 'lucide-react';
+import { Button, Input } from '@iconicedu/ui-web';
+import { useStaffAction } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
+import { FormSkeleton } from './teaching-skeletons';
+import { TeachingCard, TeachingEmpty, TeachingStatus } from './teaching-ui';
 
 export interface TutorInvitePanelApi {
   mine: () => Promise<MyTutorInviteVM>;
@@ -79,18 +87,16 @@ export function InvitePanel({ api }: { api: TutorInvitePanelApi }) {
   };
 
   return (
-    <section className="space-y-4" aria-label="Invite families">
-      <div>
-        <h2 className="text-lg font-semibold">Invite families</h2>
-        <p className="text-sm text-muted-foreground">
-          Share your own link. Families who open it sign up and see your free times first.
-        </p>
-      </div>
-      <ActionStatus error={error} notice={notice} />
-      {!invite ? null : !invite.allowed && !invite.link ? (
-        <p className="rounded-lg border p-4 text-sm">{COPY.notAllowed}</p>
+    <section className="space-y-6" aria-label="Invite families">
+      <TeachingStatus error={error} notice={notice} />
+      {!invite ? (
+        error ? null : (
+          <FormSkeleton label="Loading your invitation link…" />
+        )
+      ) : !invite.allowed && !invite.link ? (
+        <TeachingEmpty icon={UserPlus}>{COPY.notAllowed}</TeachingEmpty>
       ) : (
-        <div className="space-y-4 rounded-lg border p-4">
+        <TeachingCard icon={Link2} title="Your invitation link" className="space-y-5">
           {!invite.allowed ? <p className="text-sm">{COPY.notAllowed}</p> : null}
           {url ? (
             <>
@@ -102,6 +108,7 @@ export function InvitePanel({ api }: { api: TutorInvitePanelApi }) {
               />
               <div className="flex flex-wrap gap-2">
                 <Button type="button" onClick={() => void copy()} disabled={busy}>
+                  <Copy aria-hidden />
                   Copy link
                 </Button>
                 {typeof navigator !== 'undefined' && 'share' in navigator ? (
@@ -111,6 +118,7 @@ export function InvitePanel({ api }: { api: TutorInvitePanelApi }) {
                     onClick={() => void share()}
                     disabled={busy}
                   >
+                    <Share2 aria-hidden />
                     Share
                   </Button>
                 ) : null}
@@ -121,6 +129,7 @@ export function InvitePanel({ api }: { api: TutorInvitePanelApi }) {
                     onClick={() => void issue()}
                     disabled={busy}
                   >
+                    <RefreshCw aria-hidden />
                     New link
                   </Button>
                 ) : null}
@@ -130,6 +139,7 @@ export function InvitePanel({ api }: { api: TutorInvitePanelApi }) {
                   onClick={() => void revoke()}
                   disabled={busy}
                 >
+                  <Unlink aria-hidden />
                   Turn off link
                 </Button>
               </div>
@@ -141,14 +151,16 @@ export function InvitePanel({ api }: { api: TutorInvitePanelApi }) {
             <>
               <p className="text-sm">{COPY.noLink}</p>
               <Button type="button" onClick={() => void issue()} disabled={busy}>
+                <Link2 aria-hidden />
                 Create link
               </Button>
             </>
           )}
-          <p className="text-sm text-muted-foreground">
-            {COPY.familiesBooked(invite.familiesBooked)}
+          <p className="flex items-center gap-2.5 rounded-xl bg-primary-subtle px-4 py-3 text-sm font-medium text-primary">
+            <UsersRound className="size-4 shrink-0" aria-hidden />
+            <span>{COPY.familiesBooked(invite.familiesBooked)}</span>
           </p>
-        </div>
+        </TeachingCard>
       )}
     </section>
   );
