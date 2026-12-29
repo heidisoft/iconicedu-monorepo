@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { BookOpen, Coins, School } from 'lucide-react-native';
 import {
   describeGrades,
   describeOwnPayRequest,
@@ -11,7 +12,6 @@ import {
 import { majorToMinor } from '@iconicedu/utils';
 import { ChoiceSelect } from '@/components/forms/choice-select';
 import { RatesSkeleton } from '@/components/skeletons';
-import { ApiError } from '@/lib/api/http-client';
 import {
   fetchOwnPayOptions,
   fetchOwnPayRequest,
@@ -20,16 +20,18 @@ import {
   submitOwnPayRequest,
 } from '@/lib/api/tutor-booking';
 import { formatMinor } from '@/lib/billing/billing-format';
-import type { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
-
-type Styles = ReturnType<typeof makeBillingStyles>;
+import type { BookingStyles } from '@/lib/billing/booking-screen-styles';
+import { useTheme } from '@/providers/theme-provider';
+import { errorMessage } from './teaching-format';
+import {
+  Labelled,
+  TeachingButton,
+  TeachingCard,
+  TeachingEmpty,
+  TeachingStatus,
+} from './teaching-ui';
 
 const today = () => new Date().toISOString().slice(0, 10);
-
-const message = (error: unknown, fallback: string) =>
-  error instanceof ApiError && error.status < 500 && error.message
-    ? error.message
-    : fallback;
 
 /** One subject's rates by grade, and asking the academy for a new one. */
 function SubjectRates({
@@ -47,8 +49,9 @@ function SubjectRates({
   gradeIds: string[];
   canAsk: boolean;
   onSent: (notice: string) => Promise<void>;
-  s: Styles;
+  s: BookingStyles;
 }) {
+  const { colors } = useTheme();
   const [open, setOpen] = useState(false);
   const [grades, setGrades] = useState('all');
   const [rate, setRate] = useState('');
@@ -92,22 +95,21 @@ function SubjectRates({
           : 'Sent to the academy. Your current rates apply until they approve it.',
       );
     } catch (error) {
-      setProblem(message(error, 'Could not send your rate.'));
+      setProblem(errorMessage(error, 'Could not send your rate.'));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <View style={s.card}>
-      <Text style={s.title}>{subject.subject}</Text>
+    <TeachingCard icon={BookOpen} title={subject.subject} s={s}>
       {priceTableRanges(subject.rows).map(({ gradeIds: covered, rows }) => {
         const { tutorHourly, tutorPay } = rows[0]!;
         return (
           <View key={covered?.join('-') ?? 'all'} style={s.historyRow}>
             <View style={s.row}>
               <Text style={[s.body, { flex: 1 }]}>{describeGrades(covered)}</Text>
-              <Text style={s.body}>
+              <Text style={[s.body, { fontWeight: '600' }]}>
                 {tutorHourly ? `${money(tutorHourly.amountMinor)} an hour` : 'Not set'}
               </Text>
             </View>
@@ -126,67 +128,70 @@ function SubjectRates({
           hour.
         </Text>
       ) : null}
-      {canAsk ? (
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel={
-            open
-              ? `Cancel new ${subject.subject} rate`
-              : `Ask for a new ${subject.subject} rate`
-          }
-          accessibilityState={{ expanded: open }}
-          onPress={() => setOpen(!open)}
-          style={s.secondaryButton}
-        >
-          <Text style={s.secondaryButtonText}>
-            {open ? 'Cancel' : 'Ask for a new rate'}
-          </Text>
-        </TouchableOpacity>
-      ) : null}
       {open ? (
-        <View style={{ gap: 8 }}>
-          <ChoiceSelect
-            label="Grades"
-            title="Choose grades"
-            value={grades}
-            options={choices.map(({ value, label }) => ({ id: value, label }))}
-            onChange={setGrades}
-          />
-          <TextInput
-            accessibilityLabel={`Your rate (${currency})`}
-            keyboardType="decimal-pad"
-            value={rate}
-            placeholder={`${currency} an hour`}
-            onChangeText={setRate}
-            style={s.input}
-          />
-          <TextInput
-            accessibilityLabel="Anything the academy should know?"
-            value={note}
-            placeholder="Anything the academy should know?"
-            maxLength={1000}
-            onChangeText={setNote}
-            style={s.input}
-          />
-          {problem ? <Text style={s.error}>{problem}</Text> : null}
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Send to the academy"
-            accessibilityState={{ disabled: busy }}
+        <View style={s.inset}>
+          <Labelled label="Grades" s={s}>
+            <ChoiceSelect
+              label="Grades"
+              title="Choose grades"
+              value={grades}
+              options={choices.map(({ value, label }) => ({ id: value, label }))}
+              onChange={setGrades}
+            />
+          </Labelled>
+          <Labelled label={`Your rate (${currency} an hour)`} s={s}>
+            <TextInput
+              accessibilityLabel={`Your rate (${currency})`}
+              keyboardType="decimal-pad"
+              value={rate}
+              onChangeText={setRate}
+              style={[s.input, { backgroundColor: colors.card }]}
+            />
+          </Labelled>
+          <Labelled label="Anything the academy should know? (optional)" s={s}>
+            <TextInput
+              accessibilityLabel="Anything the academy should know?"
+              value={note}
+              maxLength={1000}
+              multiline
+              onChangeText={setNote}
+              style={[s.input, { backgroundColor: colors.card }]}
+            />
+          </Labelled>
+          <TeachingStatus error={problem} />
+          <TeachingButton
+            label="Send to the academy"
             disabled={busy}
             onPress={() => void send()}
-            style={[s.button, busy && s.disabled]}
-          >
-            <Text style={s.buttonText}>Send to the academy</Text>
-          </TouchableOpacity>
+            s={s}
+          />
         </View>
       ) : null}
-    </View>
+      {canAsk ? (
+        <View style={s.inline}>
+          <TeachingButton
+            kind="small"
+            label={
+              open
+                ? `Cancel new ${subject.subject} rate`
+                : `Ask for a new ${subject.subject} rate`
+            }
+            text={open ? 'Cancel' : 'Ask for a new rate'}
+            expanded={open}
+            onPress={() => {
+              setProblem('');
+              setOpen(!open);
+            }}
+            s={s}
+          />
+        </View>
+      ) : null}
+    </TeachingCard>
   );
 }
 
 /** ADR-043 §2: the tutor's rates by subject and grade, and what each class pays them. */
-export function RatesSection({ orgId, s }: { orgId: string; s: Styles }) {
+export function RatesSection({ orgId, s }: { orgId: string; s: BookingStyles }) {
   const client = useQueryClient();
   const [notice, setNotice] = useState('');
   const queryKey = ['tutor-rates', orgId];
@@ -202,27 +207,29 @@ export function RatesSection({ orgId, s }: { orgId: string; s: Styles }) {
       return { table, classes, request, canAsk: options.canAsk };
     },
   });
-  if (rates.error)
-    return (
-      <Text style={s.error}>{message(rates.error, 'Could not load your rates.')}</Text>
+  if (!rates.data)
+    return rates.error ? (
+      <TeachingStatus error={errorMessage(rates.error, 'Could not load your rates.')} />
+    ) : (
+      <RatesSkeleton />
     );
-  if (!rates.data) return <RatesSkeleton />;
   const { table, classes, request, canAsk } = rates.data;
   const requestText = request ? describeOwnPayRequest(request, formatMinor) : null;
   const names = new Map(table.subjects.map((item) => [item.subjectId, item.subject]));
   return (
-    <View style={{ gap: 12 }}>
-      <Text style={s.muted}>
-        What you are paid per hour for each subject and grade you teach.
-      </Text>
-      {notice ? <Text style={s.body}>{notice}</Text> : null}
+    <>
+      <TeachingStatus notice={notice} />
       {requestText ? (
-        <Text accessibilityLabel="Your pay request" style={s.muted}>
-          {requestText}
-        </Text>
+        <View style={s.offerNote}>
+          <Text accessibilityLabel="Your pay request" style={s.body}>
+            {requestText}
+          </Text>
+        </View>
       ) : null}
       {table.subjects.length ? null : (
-        <Text style={s.muted}>You have no subjects set up for booking yet.</Text>
+        <TeachingEmpty icon={Coins} s={s}>
+          You have no subjects set up for booking yet.
+        </TeachingEmpty>
       )}
       {table.subjects.map((subject) => (
         <SubjectRates
@@ -244,34 +251,43 @@ export function RatesSection({ orgId, s }: { orgId: string; s: Styles }) {
           The academy sets tutors’ rates. Contact them if you’d like yours changed.
         </Text>
       )}
-      <Text style={s.sectionLabel}>Your classes</Text>
-      <Text style={s.muted}>
-        {classes.length
-          ? 'What each class pays you. The academy sets it for the class, so it can differ from your rate.'
-          : 'Classes appear here once you teach them.'}
-      </Text>
-      {classes.map((room) => (
-        <View key={room.classroomId} style={s.card}>
-          <Text style={s.title}>{room.classroom ?? 'Class'}</Text>
-          <Text style={s.muted}>
-            {[
-              names.get(room.subjectId),
-              ...new Set(
-                room.gradeIds.flatMap((grade) =>
-                  grade ? [describeGrades([grade])] : [],
-                ),
-              ),
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </Text>
-          <Text style={s.body}>
-            {room.tutorHourlyMinor === null
-              ? 'No rate set yet'
-              : `${formatMinor(room.tutorHourlyMinor, table.payCurrency)} an hour`}
-          </Text>
-        </View>
-      ))}
-    </View>
+      <TeachingCard
+        icon={School}
+        title="Your classes"
+        description={
+          classes.length
+            ? 'What each class pays you. The academy sets it for the class, so it can differ from your rate.'
+            : 'Classes appear here once you teach them.'
+        }
+        s={s}
+      >
+        {classes.map((room) => (
+          <View key={room.classroomId} style={s.historyRow}>
+            <Text style={[s.body, { fontWeight: '600' }]}>
+              {room.classroom ?? 'Class'}
+            </Text>
+            <View style={s.row}>
+              <Text style={[s.muted, s.grow]}>
+                {[
+                  names.get(room.subjectId),
+                  ...new Set(
+                    room.gradeIds.flatMap((grade) =>
+                      grade ? [describeGrades([grade])] : [],
+                    ),
+                  ),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+              <Text style={s.body}>
+                {room.tutorHourlyMinor === null
+                  ? 'No rate set yet'
+                  : `${formatMinor(room.tutorHourlyMinor, table.payCurrency)} an hour`}
+              </Text>
+            </View>
+          </View>
+        ))}
+      </TeachingCard>
+    </>
   );
 }

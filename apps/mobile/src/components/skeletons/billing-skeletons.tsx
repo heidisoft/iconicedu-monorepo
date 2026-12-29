@@ -31,17 +31,6 @@ function Row({ left, right }: { left: number; right: number }) {
   );
 }
 
-function Chips({ widths }: { widths: number[] }) {
-  const s = useBillingStyles();
-  return (
-    <View style={s.chips}>
-      {widths.map((width, index) => (
-        <PulseBox key={index} width={width} height={32} radius={16} />
-      ))}
-    </View>
-  );
-}
-
 /** Billing: whether anything is owed, then lesson credit and how the family pays. */
 export function BillingSkeleton() {
   const { colors } = useTheme();
@@ -155,36 +144,55 @@ export function EarningsSkeleton() {
   );
 }
 
-/** Weekly availability: the days, then the 24 hours of the open one. */
+/** A Teaching card's heading: its icon, title and a line under it. */
+function CardHeading({ width }: { width: number }) {
+  return (
+    <View style={{ gap: 8 }}>
+      <PulseBox width={width} height={18} />
+      <PulseBox width={220} height={14} />
+    </View>
+  );
+}
+
+function useBookingStyles() {
+  const { colors } = useTheme();
+  return useMemo(() => makeBookingStyles(colors), [colors]);
+}
+
+/** Weekly availability: the days, then the hours of the open one. */
 export function AvailabilitySkeleton() {
-  const s = useBillingStyles();
+  const s = useBookingStyles();
   return (
     <SkeletonRegion label="Loading availability" style={s.card}>
-      <PulseBox width={150} height={16} />
-      <PulseBox width={250} height={14} />
-      <View style={s.row}>
-        <PulseBox width={120} height={40} radius={12} />
-        <PulseBox width={100} height={40} radius={12} />
-      </View>
-      <Chips widths={Array(7).fill(52)} />
-      <Chips widths={Array(24).fill(64)} />
-      <PulseBox width="100%" height={44} radius={12} />
+      <CardHeading width={190} />
+      <PulseBox width="100%" height={62} radius={16} />
+      {[0, 1, 2, 3].map((row) => (
+        <View key={row} style={{ flexDirection: 'row', gap: 8 }}>
+          {[0, 1, 2, 3].map((hour) => (
+            <View key={hour} style={{ flex: 1 }}>
+              <PulseBox width="100%" height={46} radius={14} />
+            </View>
+          ))}
+        </View>
+      ))}
+      <PulseBox width="100%" height={50} radius={25} />
     </SkeletonRegion>
   );
 }
 
 /** Upcoming away times: the dates, a reason, and Edit and Remove. */
 export function AwayTimesSkeleton() {
-  const s = useBillingStyles();
+  const s = useBookingStyles();
   return (
-    <SkeletonRegion label="Loading away times" style={GAP}>
+    <SkeletonRegion label="Loading away times" style={s.card}>
+      <PulseBox width={110} height={18} />
       {[190, 160].map((width) => (
-        <View key={width} style={s.card}>
+        <View key={width} style={{ gap: 8 }}>
           <PulseBox width={width} height={15} />
           <PulseBox width={110} height={14} />
-          <View style={s.row}>
-            <PulseBox width={70} height={40} radius={12} />
-            <PulseBox width={90} height={40} radius={12} />
+          <View style={s.inline}>
+            <PulseBox width={64} height={36} radius={18} />
+            <PulseBox width={90} height={36} radius={18} />
           </View>
         </View>
       ))}
@@ -194,37 +202,74 @@ export function AwayTimesSkeleton() {
 
 /** Rates: one card per subject with its rate and a button to change it. */
 export function RatesSkeleton() {
-  const s = useBillingStyles();
+  const s = useBookingStyles();
   return (
-    <SkeletonRegion label="Loading rates" style={GAP}>
-      <PulseBox width={260} height={14} />
+    <SkeletonRegion label="Loading rates" style={{ gap: 14 }}>
       {[120, 96, 140].map((width) => (
         <View key={width} style={s.card}>
-          <PulseBox width={width} height={16} />
-          <PulseBox width={190} height={14} />
-          <PulseBox width="100%" height={40} radius={12} />
+          <PulseBox width={width} height={18} />
+          <Row left={90} right={110} />
+          <PulseBox width={150} height={36} radius={18} />
         </View>
       ))}
     </SkeletonRegion>
   );
 }
 
-/** Cancellation terms: what applies now, the two choices, and Send. */
+/** Cancellation terms: the two choices and Send, then what applies now. */
 export function CancellationTermsSkeleton() {
-  const s = useBillingStyles();
+  const s = useBookingStyles();
   return (
-    <SkeletonRegion label="Loading cancellation terms" style={s.card}>
-      <PulseBox width={170} height={16} />
-      <PulseBox width={260} height={14} />
-      <PulseBox width={220} height={15} />
-      <PulseBox width="100%" height={38} radius={10} />
-      <View style={s.row}>
-        <View style={{ flex: 1 }}>
-          <PulseBox width={200} height={15} />
+    <SkeletonRegion label="Loading cancellation terms" style={{ gap: 14 }}>
+      <View style={s.card}>
+        <PulseBox width={170} height={18} />
+        <PulseBox width={230} height={15} />
+        <PulseBox width={96} height={48} radius={14} />
+        <View style={s.row}>
+          <View style={s.grow}>
+            <PulseBox width={200} height={15} />
+          </View>
+          <PulseBox width={50} height={30} radius={15} />
         </View>
-        <PulseBox width={50} height={30} radius={15} />
+        <PulseBox width="100%" height={50} radius={25} />
       </View>
-      <PulseBox width="100%" height={44} radius={12} />
+      <View style={s.card}>
+        <PulseBox width={110} height={18} />
+        <PulseBox width={220} height={15} />
+      </View>
     </SkeletonRegion>
+  );
+}
+
+/** Extra lessons, new class and the invitation link: a card with a few choices. */
+export function FormSkeleton({ label }: { label: string }) {
+  const s = useBookingStyles();
+  return (
+    <SkeletonRegion label={label} style={s.card}>
+      <CardHeading width={150} />
+      <Pills />
+      <PulseBox width="100%" height={50} radius={25} />
+    </SkeletonRegion>
+  );
+}
+
+/** A day's free times while they load. */
+export function TimesSkeleton() {
+  return (
+    <SkeletonRegion label="Loading times" style={GAP}>
+      <PulseBox width={130} height={16} />
+      <Pills />
+    </SkeletonRegion>
+  );
+}
+
+function Pills() {
+  const s = useBookingStyles();
+  return (
+    <View style={s.chips}>
+      {[104, 92, 116, 92].map((width, index) => (
+        <PulseBox key={index} width={width} height={44} radius={22} />
+      ))}
+    </View>
   );
 }

@@ -8,7 +8,7 @@ import {
   proposeLessons,
   withdrawLessonProposal,
 } from '@/lib/api/lesson-proposals';
-import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
+import { makeBookingStyles } from '@/lib/billing/booking-screen-styles';
 import { lightColors } from '@/lib/theme';
 import { ExtraLessonsSection } from './extra-lessons-section';
 
@@ -19,7 +19,11 @@ jest.mock('@/lib/api/lesson-proposals', () => ({
   withdrawLessonProposal: jest.fn(),
 }));
 
-const s = makeBillingStyles(lightColors);
+jest.mock('@/providers/theme-provider', () => ({
+  useTheme: () => ({ colors: jest.requireActual('@/lib/theme').lightColors }),
+}));
+
+const s = makeBookingStyles(lightColors);
 const list = fetchTutorLessonProposals as jest.Mock;
 const options = fetchLessonProposalOptions as jest.Mock;
 const propose = proposeLessons as jest.Mock;

@@ -8,10 +8,12 @@ import {
   CancellationTermsSkeleton,
   ClassListSkeleton,
   EarningsSkeleton,
+  FormSkeleton,
   NextOpeningSkeleton,
   RatesSkeleton,
   SessionHistorySkeleton,
   SettingsRowsSkeleton,
+  TimesSkeleton,
   WeeklyTimesSkeleton,
 } from '.';
 
@@ -30,6 +32,8 @@ describe('page skeletons', () => {
     ['Loading away times', <AwayTimesSkeleton key="s" />],
     ['Loading rates', <RatesSkeleton key="s" />],
     ['Loading cancellation terms', <CancellationTermsSkeleton key="s" />],
+    ['Loading extra lessons', <FormSkeleton key="s" label="Loading extra lessons" />],
+    ['Loading times', <TimesSkeleton key="s" />],
     ['Loading classes', <ClassListSkeleton key="s" />],
     ['Loading sessions', <SessionHistorySkeleton key="s" />],
     [

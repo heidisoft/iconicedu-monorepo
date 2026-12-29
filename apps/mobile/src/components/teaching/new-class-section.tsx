@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
-import { Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { GraduationCap, Inbox } from 'lucide-react-native';
 import {
   CLASS_OFFER_COPY as COPY,
   CLASS_OFFER_NAME_HINT_MAX,
   CLASS_OFFER_NOTE_MAX,
   WAITING_CLASS_OFFER_STATUSES,
   type ClassOfferTimesVM,
+  type TutorClassOfferVM,
 } from '@iconicedu/shared-types';
-import { ApiError } from '@/lib/api/http-client';
+import { FormSkeleton, TimesSkeleton } from '@/components/skeletons';
 import {
   fetchClassOfferTimes,
   fetchTutorClassOffers,
@@ -16,9 +18,22 @@ import {
   withdrawClassOffer,
 } from '@/lib/api/class-offers';
 import { operationKey } from '@/lib/billing/billing-format';
-import type { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
-
-type Styles = ReturnType<typeof makeBillingStyles>;
+import type { BookingStyles } from '@/lib/billing/booking-screen-styles';
+import { lessonMoment, lessonTime } from '@/lib/billing/lesson-times';
+import { useTheme } from '@/providers/theme-provider';
+import { errorMessage, formatDay, groupByDay } from './teaching-format';
+import {
+  ActionStatus,
+  Labelled,
+  StatusBadge,
+  TeachingButton,
+  TeachingCard,
+  TeachingEmpty,
+  TeachingPill,
+  TeachingStatus,
+  useTeachingAction,
+  WeekSwitcher,
+} from './teaching-ui';
 
 const UNAVAILABLE: Record<NonNullable<ClassOfferTimesVM['unavailable']>, string> = {
   not_allowed: COPY.notAllowed,
@@ -37,27 +52,12 @@ export function weekStartIn(timezone: string, weeks = 0, now = new Date()) {
   return new Date(day.getTime() + weeks * 7 * DAY_MS).toISOString().slice(0, 10);
 }
 
-function when(iso: string) {
-  return new Date(iso).toLocaleString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
-function message(error: unknown, fallback: string) {
-  return error instanceof ApiError && error.status < 500 && error.message
-    ? error.message
-    : fallback;
-}
-
 /**
  * ADR-032 §7 on mobile: the tutor offers a weekly class to a family they teach, for a
  * brother or sister. The family chooses or adds the child and books it.
  */
-export function NewClassSection({ orgId, s }: { orgId: string; s: Styles }) {
+export function NewClassSection({ orgId, s }: { orgId: string; s: BookingStyles }) {
+  const { colors } = useTheme();
   const queryClient = useQueryClient();
   const listKey = ['tutor-class-offers', orgId];
   const list = useQuery({
@@ -72,9 +72,8 @@ export function NewClassSection({ orgId, s }: { orgId: string; s: Styles }) {
   const [nameHint, setNameHint] = useState('');
   const [note, setNote] = useState('');
   const [key, setKey] = useState(() => operationKey('class-offer'));
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
-  const [notice, setNotice] = useState('');
+  const action = useTeachingAction();
+  const { busy } = action;
   const timezone = list.data?.timezone ?? 'UTC';
   const family = list.data?.families.find((row) => row.familyId === familyId);
   const ready = Boolean(familyId && subjectId && gradeId && !family?.hasWaitingOffer);
@@ -86,121 +85,114 @@ export function NewClassSection({ orgId, s }: { orgId: string; s: Styles }) {
       fetchClassOfferTimes(orgId, { familyId, subjectId, gradeId, weekStart }),
   });
 
-  const act = async (work: () => Promise<string>, fallback: string) => {
-    setBusy(true);
-    setProblem('');
-    setNotice('');
-    try {
-      setNotice(await work());
-    } catch (error) {
-      setProblem(message(error, fallback));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (list.error)
-    return (
-      <Text style={s.error}>
-        {message(list.error, 'Could not load your class offers.')}
-      </Text>
-    );
   const data = list.data;
-  if (!data) return null;
+  if (!data) {
+    return list.error ? (
+      <TeachingStatus
+        error={errorMessage(list.error, 'Could not load your class offers.')}
+      />
+    ) : (
+      <FormSkeleton label="Loading class offers" />
+    );
+  }
   const subjects = data.subjects.filter((subject) => subject.allowed);
 
-  const chips = <T,>(
+  const choice = <T,>(
+    title: string,
     rows: T[],
     id: (row: T) => string,
     label: (row: T) => string,
     value: string,
     set: (next: string) => void,
   ) => (
-    <View style={s.chips}>
-      {rows.map((row) => {
-        const on = id(row) === value;
-        return (
-          <TouchableOpacity
+    <Labelled label={title} s={s}>
+      <View style={s.chips}>
+        {rows.map((row) => (
+          <TeachingPill
             key={id(row)}
-            accessibilityRole="radio"
-            accessibilityLabel={label(row)}
-            accessibilityState={{ checked: on, disabled: busy }}
+            label={label(row)}
+            on={id(row) === value}
             disabled={busy}
             onPress={() => {
+              action.clear();
               set(id(row));
               setFirstLessonAt('');
             }}
-            style={[s.chip, on && s.chipSelected]}
-          >
-            <Text style={s.chipText}>{label(row)}</Text>
-          </TouchableOpacity>
-        );
-      })}
-    </View>
+            s={s}
+          />
+        ))}
+      </View>
+    </Labelled>
   );
+  const goTo = (weeks: number) => {
+    setWeek(weeks);
+    setFirstLessonAt('');
+  };
 
   const send = () =>
-    act(async () => {
-      const sent = await offerClass(orgId, {
-        familyId,
-        subjectId,
-        gradeId,
-        firstLessonAt,
-        childNameHint: nameHint.trim() || undefined,
-        note: note.trim() || undefined,
-        operationKey: key,
-      });
-      setKey(operationKey('class-offer'));
-      setFamilyId('');
-      setFirstLessonAt('');
-      setNameHint('');
-      setNote('');
-      await queryClient.invalidateQueries({ queryKey: listKey });
-      return sent.status === 'awaiting_staff'
-        ? 'Sent to the academy to approve first.'
-        : 'Sent to the family.';
-    }, 'Could not send your offer.');
+    void action.run(
+      'form',
+      async () => {
+        const sent = await offerClass(orgId, {
+          familyId,
+          subjectId,
+          gradeId,
+          firstLessonAt,
+          childNameHint: nameHint.trim() || undefined,
+          note: note.trim() || undefined,
+          operationKey: key,
+        });
+        setKey(operationKey('class-offer'));
+        setFamilyId('');
+        setFirstLessonAt('');
+        setNameHint('');
+        setNote('');
+        await queryClient.invalidateQueries({ queryKey: listKey });
+        return sent.status === 'awaiting_staff'
+          ? 'Sent to the academy to approve first.'
+          : 'Sent to the family.';
+      },
+      'Could not send your offer.',
+    );
+  const withdraw = (offerId: string) =>
+    void action.run(
+      'list',
+      async () => {
+        await withdrawClassOffer(orgId, offerId);
+        await queryClient.invalidateQueries({ queryKey: listKey });
+        return 'Withdrawn. The weekly time is free again.';
+      },
+      'Could not withdraw.',
+    );
+  const canOffer = data.families.length > 0 && subjects.length > 0;
 
   return (
-    <View style={{ gap: 12 }}>
-      <Text style={s.muted}>
-        Offer a weekly class to a family you teach, for a brother or sister. The family
-        chooses which child it’s for, adds them if needed, and books it at the usual
-        price.
-      </Text>
-      {problem ? <Text style={s.error}>{problem}</Text> : null}
-      {notice ? (
-        <Text accessibilityLiveRegion="polite" style={s.body}>
-          {notice}
-        </Text>
-      ) : null}
-      {!data.families.length ? (
-        <Text style={s.body}>
-          You can offer a class to families you teach now. To reach a new family, share
-          your invitation link.
-        </Text>
-      ) : !subjects.length ? (
-        <Text style={s.body}>{COPY.notAllowed}</Text>
-      ) : (
-        <View style={s.card}>
-          <Text style={s.sectionLabel}>Family</Text>
-          {chips(
+    <>
+      {canOffer ? (
+        <TeachingCard
+          icon={GraduationCap}
+          title="Offer a class"
+          description="Choose the family, subject and grade to see your free weekly times."
+          s={s}
+        >
+          {choice(
+            'Family',
             data.families,
             (row) => row.familyId,
             (row) => row.label,
             familyId,
             setFamilyId,
           )}
-          <Text style={s.sectionLabel}>Subject</Text>
-          {chips(
+          {choice(
+            'Subject',
             subjects,
             (row) => row.subjectId,
             (row) => row.name,
             subjectId,
             setSubjectId,
           )}
-          <Text style={s.sectionLabel}>The grade the family told you</Text>
-          {chips(
+          {choice(
+            'The grade the family told you',
             data.grades,
             (row) => row.gradeId,
             (row) => row.label,
@@ -215,117 +207,150 @@ export function NewClassSection({ orgId, s }: { orgId: string; s: Styles }) {
           ) : null}
           {ready ? (
             <>
-              <Text style={s.sectionLabel}>
-                Week of {weekStart} ({timezone})
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: busy || week === 0 }}
-                  disabled={busy || week === 0}
-                  onPress={() => setWeek((current) => current - 1)}
-                >
-                  <Text style={s.secondaryButtonText}>Earlier</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: busy }}
-                  disabled={busy}
-                  onPress={() => setWeek((current) => current + 1)}
-                >
-                  <Text style={s.secondaryButtonText}>Later</Text>
-                </TouchableOpacity>
-              </View>
-              {times.data?.unavailable ? (
+              <View style={s.divider} />
+              <WeekSwitcher
+                label={`Week of ${formatDay(weekStart)}`}
+                disabled={busy}
+                onEarlier={week === 0 ? null : () => goTo(week - 1)}
+                onLater={() => goTo(week + 1)}
+                s={s}
+              />
+              {!times.data ? (
+                times.error ? (
+                  <TeachingStatus
+                    error={errorMessage(times.error, 'Could not load your weekly times.')}
+                  />
+                ) : (
+                  <TimesSkeleton />
+                )
+              ) : times.data.unavailable ? (
                 <Text style={s.body}>{UNAVAILABLE[times.data.unavailable]}</Text>
-              ) : times.data && !times.data.times.length ? (
+              ) : times.data.times.length ? (
+                groupByDay(times.data.times, (time) => time.firstLessonAt).map((day) => (
+                  <Labelled key={day.label} label={day.label} s={s}>
+                    <View style={s.chips}>
+                      {day.times.map((time) => (
+                        <TeachingPill
+                          key={time.firstLessonAt}
+                          label={`${lessonMoment(time.firstLessonAt)} · weekly, ${time.lessonCount} lessons`}
+                          text={`${lessonTime(time.firstLessonAt)} · ${time.lessonCount} lessons`}
+                          on={time.firstLessonAt === firstLessonAt}
+                          disabled={busy}
+                          onPress={() => setFirstLessonAt(time.firstLessonAt)}
+                          s={s}
+                        />
+                      ))}
+                    </View>
+                  </Labelled>
+                ))
+              ) : (
                 <Text style={s.body}>
                   No free weekly times this week. Try a later week.
                 </Text>
-              ) : (
-                (times.data?.times ?? []).map((time) => {
-                  const on = time.firstLessonAt === firstLessonAt;
-                  const label = `${when(time.firstLessonAt)} · weekly, ${time.lessonCount} lessons`;
-                  return (
-                    <TouchableOpacity
-                      key={time.firstLessonAt}
-                      accessibilityRole="radio"
-                      accessibilityLabel={label}
-                      accessibilityState={{ checked: on, disabled: busy }}
-                      disabled={busy}
-                      onPress={() => setFirstLessonAt(time.firstLessonAt)}
-                      style={[s.chip, on && s.chipSelected]}
-                    >
-                      <Text style={s.chipText}>{label}</Text>
-                    </TouchableOpacity>
-                  );
-                })
               )}
-              <TextInput
-                accessibilityLabel="The child’s first name, if you know it"
-                placeholder="The child’s first name (optional)"
-                value={nameHint}
-                maxLength={CLASS_OFFER_NAME_HINT_MAX}
-                onChangeText={setNameHint}
-                style={s.input}
-              />
-              <TextInput
-                accessibilityLabel="Note for the family"
-                placeholder="Note for the family (optional)"
-                value={note}
-                maxLength={CLASS_OFFER_NOTE_MAX}
-                multiline
-                onChangeText={setNote}
-                style={s.input}
-              />
-              <Text style={s.muted}>{COPY.heldNote}</Text>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityState={{ disabled: busy || !firstLessonAt }}
-                disabled={busy || !firstLessonAt}
-                onPress={() => void send()}
-                style={[s.button, (busy || !firstLessonAt) && s.disabled]}
-              >
-                <Text style={s.buttonText}>Offer this class</Text>
-              </TouchableOpacity>
+              <Labelled label="The child’s first name (optional)" s={s}>
+                <TextInput
+                  accessibilityLabel="The child’s first name, if you know it"
+                  placeholder="If you know it"
+                  placeholderTextColor={colors.textMuted}
+                  value={nameHint}
+                  maxLength={CLASS_OFFER_NAME_HINT_MAX}
+                  onChangeText={setNameHint}
+                  style={s.input}
+                />
+              </Labelled>
+              <Labelled label="Note for the family (optional)" help={COPY.heldNote} s={s}>
+                <TextInput
+                  accessibilityLabel="Note for the family"
+                  value={note}
+                  maxLength={CLASS_OFFER_NOTE_MAX}
+                  multiline
+                  onChangeText={setNote}
+                  style={s.input}
+                />
+              </Labelled>
             </>
           ) : null}
-        </View>
+          <ActionStatus action={action} from="form" />
+          {ready ? (
+            <TeachingButton
+              label="Offer this class"
+              disabled={busy || !firstLessonAt}
+              onPress={send}
+              s={s}
+            />
+          ) : null}
+        </TeachingCard>
+      ) : (
+        <TeachingEmpty icon={GraduationCap} s={s}>
+          {data.families.length
+            ? COPY.notAllowed
+            : 'You can offer a class to families you teach now. To reach a new family, share your invitation link.'}
+        </TeachingEmpty>
       )}
-      {data.offers.length ? <Text style={s.sectionLabel}>Your offers</Text> : null}
-      {data.offers.map((offer) => {
-        const waiting = WAITING_CLASS_OFFER_STATUSES.includes(offer.status);
-        return (
-          <View key={offer.offerId} style={s.card}>
-            <Text style={s.title}>
-              {[offer.subjectName ?? 'Class', offer.familyLabel].join(' · ')}
-            </Text>
+      {canOffer || data.offers.length ? (
+        <TeachingCard icon={Inbox} title="Your offers" s={s}>
+          <ActionStatus action={action} from="list" />
+          {data.offers.length ? null : (
             <Text style={s.muted}>
-              {COPY.status[offer.status]} · weekly from {when(offer.firstLessonAt)}
-              {offer.learnerName ? ` · for ${offer.learnerName}` : ''}
+              Classes you offer appear here with the family’s answer.
             </Text>
-            {offer.declineReason ? (
-              <Text style={s.body}>“{offer.declineReason}”</Text>
-            ) : null}
-            {waiting ? (
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityState={{ disabled: busy }}
-                disabled={busy}
-                onPress={() =>
-                  void act(async () => {
-                    await withdrawClassOffer(orgId, offer.offerId);
-                    await queryClient.invalidateQueries({ queryKey: listKey });
-                    return 'Withdrawn. The weekly time is free again.';
-                  }, 'Could not withdraw.')
-                }
-              >
-                <Text style={s.secondaryButtonText}>Withdraw</Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        );
-      })}
+          )}
+          {data.offers.map((offer) => (
+            <OfferRow
+              key={offer.offerId}
+              offer={offer}
+              busy={busy}
+              withdraw={() => withdraw(offer.offerId)}
+              s={s}
+            />
+          ))}
+        </TeachingCard>
+      ) : null}
+    </>
+  );
+}
+
+function OfferRow({
+  offer,
+  busy,
+  withdraw,
+  s,
+}: {
+  offer: TutorClassOfferVM;
+  busy: boolean;
+  withdraw: () => void;
+  s: BookingStyles;
+}) {
+  const waiting = WAITING_CLASS_OFFER_STATUSES.includes(offer.status);
+  return (
+    <View style={[s.historyRow, { gap: 6 }]}>
+      <Text style={[s.body, { fontWeight: '600' }]}>
+        {[offer.subjectName ?? 'Class', offer.familyLabel].join(' · ')}
+      </Text>
+      <StatusBadge
+        tone={waiting ? 'waiting' : offer.status === 'booked' ? 'done' : 'closed'}
+      >
+        {COPY.status[offer.status]}
+      </StatusBadge>
+      <Text style={s.muted}>
+        Weekly from {lessonMoment(offer.firstLessonAt)}
+        {offer.gradeLabel ? ` · ${offer.gradeLabel}` : ''}
+        {offer.learnerName ? ` · for ${offer.learnerName}` : ''}
+      </Text>
+      {offer.declineReason ? <Text style={s.body}>“{offer.declineReason}”</Text> : null}
+      {waiting ? (
+        <View style={s.row}>
+          <Text style={[s.muted, s.grow]}>Expires {lessonMoment(offer.expiresAt)}</Text>
+          <TeachingButton
+            kind="small"
+            label="Withdraw"
+            disabled={busy}
+            onPress={withdraw}
+            s={s}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }

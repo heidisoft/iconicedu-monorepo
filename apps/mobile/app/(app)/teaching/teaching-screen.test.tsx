@@ -1,31 +1,30 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TeachingScreen from './index';
-import { emptyLessonTallyCounts } from '@iconicedu/shared-types';
 
+const mockPush = jest.fn();
 let mockParams: { tab?: string } = {};
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
-  useRouter: () => ({ back: jest.fn(), push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ back: jest.fn(), push: mockPush, replace: jest.fn() }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
-jest.mock('lucide-react-native', () => ({
-  Check: () => null,
-  Search: () => null,
-  X: () => null,
-  ChevronDown: () => null,
-  ChevronLeft: () => null,
-  ChevronRight: () => null,
-}));
-const mockTally = jest.fn(async (_org: string, period: { from: string; to: string }) => ({
-  ...period,
-  classrooms: [] as unknown[],
-  total: emptyLessonTallyCounts(),
-}));
+jest.mock(
+  'lucide-react-native',
+  () => new Proxy({}, { get: (_, name) => name !== '__esModule' && (() => null) }),
+);
+jest.mock('@react-native-community/datetimepicker', () => {
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: (props: object) => <View {...props} />,
+    DateTimePickerAndroid: { open: jest.fn() },
+  };
+});
 const mockInvite = {
   fetchMyTutorInvite: jest.fn(),
   issueMyTutorInvite: jest.fn(),
@@ -36,38 +35,6 @@ jest.mock('@/lib/api/tutor-invites', () => ({
   issueMyTutorInvite: (...args: unknown[]) => mockInvite.issueMyTutorInvite(...args),
   revokeMyTutorInvite: (...args: unknown[]) => mockInvite.revokeMyTutorInvite(...args),
 }));
-jest.mock('@/lib/api/lesson-tally', () => ({
-  fetchMyLessonTally: (...args: unknown[]) => mockTally(...args),
-}));
-
-function tallyRow(overrides: Record<string, unknown>) {
-  const counts = emptyLessonTallyCounts();
-  counts.planned.regular = 4;
-  counts.cancelled.tutor = 1;
-  return {
-    enrollmentId: 'enrollment-1',
-    classroomId: 'classroom-1',
-    role: 'family',
-    familyId: 'family-1',
-    title: 'Algebra with Sam',
-    subject: 'Algebra',
-    learnerName: 'Sam',
-    tutorName: 'Ada',
-    timezone: 'UTC',
-    counts,
-    lessons: [
-      {
-        scheduleId: 's',
-        occurrenceKey: '2026-12-08T15:00:00.000Z',
-        startAt: '2026-12-08T15:00:00.000Z',
-        endAt: '2026-12-08T16:00:00.000Z',
-        buckets: ['cancelled.tutor'],
-      },
-    ],
-    ...overrides,
-  };
-}
-
 jest.mock('@/providers/theme-provider', () => ({
   useTheme: () => ({ colors: new Proxy({}, { get: () => '#000000' }) }),
 }));
@@ -116,7 +83,8 @@ jest.mock('@/lib/api/tutor-booking', () =>
 );
 
 const clients: QueryClient[] = [];
-function renderScreen() {
+function renderScreen(tab?: string) {
+  mockParams = tab ? { tab } : {};
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
@@ -153,36 +121,31 @@ beforeEach(() => {
   });
 });
 
-it('counts only the classrooms the tutor teaches under Lessons', async () => {
-  mockTally.mockImplementationOnce(
-    async (_org: string, period: { from: string; to: string }) => ({
-      ...period,
-      total: emptyLessonTallyCounts(),
-      classrooms: [
-        tallyRow({ role: 'tutor' }),
-        tallyRow({ enrollmentId: 'enrollment-2', role: 'family', title: 'My own child' }),
-      ],
-    }),
-  );
+it('opens on a menu of its pages, without Lessons', () => {
   renderScreen();
-  fireEvent.press(screen.getByRole('tab', { name: 'Lessons' }));
-  expect(await screen.findByText('Algebra with Sam')).toBeTruthy();
-  expect(screen.queryByText('My own child')).toBeNull();
-  fireEvent.press(screen.getByLabelText('1 Cancelled by the tutor'));
-  expect(screen.getByText(/8 Dec|Dec 8/)).toBeTruthy();
-  fireEvent.press(screen.getByLabelText('Previous month'));
-  await waitFor(() => expect(mockTally).toHaveBeenCalledTimes(2));
-  expect(mockTally.mock.calls[1][1].to).toBe(mockTally.mock.calls[0][1].from);
+  expect(screen.getByText('Schedule')).toBeTruthy();
+  expect(screen.queryByText('Lessons')).toBeNull();
+  expect(mockApi.fetchTutorCalendar).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByLabelText('Away times'));
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: '/(app)/teaching',
+    params: { tab: 'away' },
+  });
+});
+
+it('shows the menu for a page that no longer exists', () => {
+  renderScreen('lessons');
+  expect(screen.getByLabelText('Availability')).toBeTruthy();
 });
 
 it('marks busy hours over the availability and saves the grid through the API', async () => {
   mockApi.saveTutorAvailability.mockResolvedValue({
     availability: { ...EMPTY, Mon: [9, 11] },
   });
-  renderScreen();
+  renderScreen('availability');
 
   expect(await screen.findByLabelText('10:00 (busy: Class)')).toBeTruthy();
-  expect(screen.getByText(/Algebra with Maya/)).toBeTruthy();
+  expect(screen.getByText('Algebra with Maya')).toBeTruthy();
   fireEvent.press(screen.getByLabelText('11:00'));
   fireEvent.press(screen.getByLabelText('Save availability'));
   await waitFor(() =>
@@ -192,6 +155,37 @@ it('marks busy hours over the availability and saves the grid through the API', 
     ),
   );
   expect(await screen.findByText('Availability saved.')).toBeTruthy();
+});
+
+it('keeps unsaved hours while another week is shown, and when it can’t load', async () => {
+  renderScreen('availability');
+  const save = () => screen.getByLabelText('Save availability');
+  await screen.findByLabelText('11:00');
+  expect(save().props.accessibilityState.disabled).toBe(true);
+  fireEvent.press(screen.getByLabelText('11:00'));
+  expect(save().props.accessibilityState.disabled).toBe(false);
+
+  mockApi.fetchTutorCalendar.mockRejectedValueOnce(new Error('offline'));
+  fireEvent.press(screen.getByLabelText('Next week'));
+  expect(await screen.findByText('Could not load your calendar.')).toBeTruthy();
+  expect(screen.getByLabelText('11:00').props.accessibilityState.selected).toBe(true);
+
+  // The same week is asked for again.
+  mockApi.fetchTutorCalendar.mockResolvedValueOnce({
+    timezone: 'UTC',
+    weekStart: '2026-12-14',
+    availability: { ...EMPTY, Mon: [9] },
+    busy: [],
+    busyHours: [],
+  });
+  fireEvent.press(screen.getByLabelText('Next week'));
+  expect(await screen.findByText('Nothing booked this week.')).toBeTruthy();
+  expect(mockApi.fetchTutorCalendar).toHaveBeenLastCalledWith('org-1', '2026-12-14');
+  expect(screen.getByLabelText('11:00').props.accessibilityState.selected).toBe(true);
+
+  fireEvent.press(screen.getByLabelText('Discard'));
+  expect(screen.getByLabelText('11:00').props.accessibilityState.selected).toBe(false);
+  expect(save().props.accessibilityState.disabled).toBe(true);
 });
 
 it('previews an away time and blocks saving while a family holds the time', async () => {
@@ -206,22 +200,82 @@ it('previews an away time and blocks saving while a family holds the time', asyn
     ],
     canSave: false,
   });
-  renderScreen();
-  fireEvent.press(screen.getByLabelText('Away times'));
+  renderScreen('away');
   expect(await screen.findByText('No upcoming away times.')).toBeTruthy();
 
-  fireEvent.changeText(screen.getByLabelText('First day'), '2027-01-04');
+  const pick = (label: string, date: Date) =>
+    act(() => screen.getByLabelText(label).props.onChange({ type: 'set' }, date));
+  pick('First day', new Date(2999, 0, 4, 12));
   fireEvent.press(screen.getByLabelText('Check this time'));
 
   expect(await screen.findByText(/A family is holding a time/)).toBeTruthy();
   expect(mockApi.previewTutorAway).toHaveBeenCalledWith('org-1', {
     allDay: true,
-    startDate: '2027-01-04',
-    endDate: '2027-01-04',
+    startDate: '2999-01-04',
+    // The last day follows the first.
+    endDate: '2999-01-04',
     reason: null,
   });
   fireEvent.press(screen.getByLabelText('Add away time'));
   expect(mockApi.createTutorAway).not.toHaveBeenCalled();
+
+  // A different time has to be checked again.
+  fireEvent(screen.getByLabelText('All day'), 'valueChange', false);
+  expect(screen.queryByLabelText('Add away time')).toBeNull();
+  pick('Start time', new Date(2000, 0, 1, 8, 30));
+  mockApi.previewTutorAway.mockResolvedValue({
+    startAt: '2999-01-04T08:30:00.000Z',
+    endAt: '2999-01-04T17:00:00.000Z',
+    timezone: 'UTC',
+    affectedLessons: [],
+    activeHolds: [],
+    canSave: true,
+  });
+  mockApi.createTutorAway.mockResolvedValue(undefined);
+  fireEvent.press(screen.getByLabelText('Check this time'));
+  fireEvent.press(await screen.findByLabelText('Add away time'));
+  expect(await screen.findByText('Away time added.')).toBeTruthy();
+  expect(mockApi.createTutorAway).toHaveBeenCalledWith('org-1', {
+    allDay: false,
+    startDate: '2999-01-04',
+    endDate: '2999-01-04',
+    startTime: '08:30',
+    endTime: '17:00',
+    reason: null,
+  });
+});
+
+it('edits an away time that has already begun without moving its first day', async () => {
+  const period = {
+    id: 'away-1',
+    allDay: true,
+    startDate: '2020-01-01',
+    endDate: '2999-01-04',
+    startTime: null,
+    endTime: null,
+    reason: 'Travel',
+  };
+  mockApi.fetchTutorAwayPeriods.mockResolvedValue({ timezone: 'UTC', periods: [period] });
+  mockApi.previewTutorAway.mockResolvedValue({
+    startAt: '2020-01-01T00:00:00.000Z',
+    endAt: '2999-01-05T00:00:00.000Z',
+    timezone: 'UTC',
+    affectedLessons: [],
+    activeHolds: [],
+    canSave: true,
+  });
+  mockApi.updateTutorAway.mockResolvedValue(undefined);
+  renderScreen('away');
+  fireEvent.press(await screen.findByLabelText('Edit'));
+  fireEvent.press(screen.getByLabelText('Check this time'));
+  fireEvent.press(await screen.findByLabelText('Save changes'));
+  expect(await screen.findByText('Away time updated.')).toBeTruthy();
+  expect(mockApi.updateTutorAway).toHaveBeenCalledWith('org-1', 'away-1', {
+    allDay: true,
+    startDate: '2020-01-01',
+    endDate: '2999-01-04',
+    reason: 'Travel',
+  });
 });
 
 const priceTable = {
@@ -271,20 +325,15 @@ const payRequest = {
 
 describe('Rates (ADR-043 §2)', () => {
   beforeEach(() => {
-    // A rate notice opens `?tab=rates`.
-    mockParams = { tab: 'rates' };
     mockApi.fetchOwnPriceTable.mockResolvedValue(priceTable);
     mockApi.fetchOwnPriceTableClasses.mockResolvedValue([]);
     mockApi.fetchOwnPayRequest.mockResolvedValue(null);
     mockApi.fetchOwnPayOptions.mockResolvedValue({ ranges: [], canAsk: true });
     mockApi.submitOwnPayRequest.mockResolvedValue(payRequest);
   });
-  afterEach(() => {
-    mockParams = {};
-  });
 
   it('asks for a grade’s rate inside the academy’s range', async () => {
-    renderScreen();
+    renderScreen('rates');
     fireEvent.press(await screen.findByLabelText('Ask for a new Math rate'));
     fireEvent.press(screen.getByLabelText('Grades'));
     fireEvent.press(screen.getByLabelText('Grade 6'));
@@ -309,7 +358,7 @@ describe('Rates (ADR-043 §2)', () => {
       decisionReason: 'Above the range for Math',
     });
     mockApi.fetchOwnPayOptions.mockResolvedValue({ ranges: [], canAsk: false });
-    renderScreen();
+    renderScreen('rates');
     expect(
       await screen.findByText(
         /Your request to be paid \$45\.00 an hour was declined: Above the range for Math\./,
@@ -329,7 +378,7 @@ describe('Rates (ADR-043 §2)', () => {
         tutorHourlyMinor: 5500,
       },
     ]);
-    renderScreen();
+    renderScreen('rates');
     expect(await screen.findByText('Algebra with Maya')).toBeTruthy();
     expect(screen.getByText('Math · Grade 6')).toBeTruthy();
     expect(screen.getByText('$55.00 an hour')).toBeTruthy();
@@ -347,8 +396,7 @@ it('sends the tutor’s cancellation terms to the academy (ADR-020)', async () =
     pending: { lateCancelAllowancePerMonth: 1, lateMovesCount: true, submittedAt: 'now' },
     declined: null,
   });
-  renderScreen();
-  fireEvent.press(screen.getByLabelText('Cancellations'));
+  renderScreen('cancellations');
   const allowance = await screen.findByLabelText(/Late cancellations forgiven/);
   fireEvent.changeText(allowance, '11');
   fireEvent.press(screen.getByLabelText('Send for approval'));
@@ -363,7 +411,8 @@ it('sends the tutor’s cancellation terms to the academy (ADR-020)', async () =
     lateCancelAllowancePerMonth: 1,
     lateMovesCount: true,
   });
-  expect(screen.getByText(/Waiting for the academy: One late cancellation/)).toBeTruthy();
+  expect(screen.getByText('Waiting for the academy')).toBeTruthy();
+  expect(screen.getByText(/^One late cancellation/)).toBeTruthy();
 });
 
 it('creates and shares the tutor’s invitation link (ADR-032)', async () => {
@@ -384,8 +433,7 @@ it('creates and shares the tutor’s invitation link (ADR-032)', async () => {
     link,
     familiesBooked: 1,
   });
-  mockParams = { tab: 'invite' };
-  renderScreen();
+  renderScreen('invite');
   fireEvent.press(await screen.findByLabelText('Create link'));
   expect(await screen.findByText(/\/t\/ABCDEFGHJKMN$/)).toBeTruthy();
   expect(screen.getByText('1 family booked through your link.')).toBeTruthy();
@@ -394,7 +442,6 @@ it('creates and shares the tutor’s invitation link (ADR-032)', async () => {
     expect.objectContaining({ url: expect.stringMatching(/\/t\/ABCDEFGHJKMN$/) }),
   );
   share.mockRestore();
-  mockParams = {};
 });
 
 it('tells a tutor when the academy hasn’t turned invitations on', async () => {
@@ -403,9 +450,7 @@ it('tells a tutor when the academy hasn’t turned invitations on', async () => 
     link: null,
     familiesBooked: 0,
   });
-  mockParams = { tab: 'invite' };
-  renderScreen();
+  renderScreen('invite');
   expect(await screen.findByText(/hasn’t turned on invitations for you/)).toBeTruthy();
   expect(screen.queryByLabelText('Create link')).toBeNull();
-  mockParams = {};
 });
