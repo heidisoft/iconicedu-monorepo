@@ -166,6 +166,47 @@ describe('TutorEarningsScreen', () => {
     expect(screen.queryByText('$15.00')).toBeNull();
   });
 
+  it('marks a payout staff cancelled, so it doesn’t read as paid', async () => {
+    const payout = {
+      id: 'p1',
+      tutorProfileId: 'tutor-1',
+      tutorName: null,
+      currency: 'USD',
+      amountMinor: 5000,
+      paidOn: '2026-12-01',
+      method: 'bank_transfer' as const,
+      reference: null,
+      periodMonth: '2026-11',
+      note: null,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      voided: null,
+      replacesPayoutId: null,
+      replacedByPayoutId: null,
+    };
+    const mine = vi.fn().mockResolvedValue(
+      earnings({
+        periods: [],
+        coverUpsOwed: [],
+        payouts: [
+          payout,
+          {
+            ...payout,
+            id: 'p2',
+            amountMinor: 7000,
+            voided: { at: '2026-12-02T00:00:00.000Z', reason: 'Wrong tutor' },
+          },
+        ],
+      }),
+    );
+    render(<TutorEarningsScreen orgId="org-1" api={{ mine }} />);
+    const [paid, cancelled] = await screen.findAllByRole('listitem');
+    expect(within(paid!).queryByText('Cancelled')).toBeNull();
+    expect(within(cancelled!).getByText(/\$70\.00/)).toBeTruthy();
+    expect(within(cancelled!).getByText('Cancelled')).toBeTruthy();
+    // Why is between staff.
+    expect(screen.queryByText(/Wrong tutor/)).toBeNull();
+  });
+
   it('reports a load failure', async () => {
     const mine = vi.fn().mockRejectedValue(new Error('nope'));
     render(<TutorEarningsScreen orgId="org-1" api={{ mine }} />);

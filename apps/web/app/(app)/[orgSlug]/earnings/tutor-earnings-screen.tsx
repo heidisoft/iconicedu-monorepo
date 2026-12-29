@@ -122,8 +122,20 @@ export function TutorEarningsDetails({
           <ul className="space-y-1 text-sm">
             {earnings.payouts.map((payout) => (
               <li key={payout.id}>
-                {payout.paidOn}: {formatMinor(payout.amountMinor, payout.currency)}
-                {payout.reference ? ` (${payout.reference})` : ''}
+                <span
+                  className={
+                    payout.voided ? 'text-muted-foreground line-through' : undefined
+                  }
+                >
+                  {payout.paidOn}: {formatMinor(payout.amountMinor, payout.currency)}
+                  {payout.reference ? ` (${payout.reference})` : ''}
+                </span>
+                {payout.voided && (
+                  // Recorded in error: it was not paid, or a corrected one replaces it.
+                  <Badge variant="secondary" className="ml-2">
+                    Cancelled
+                  </Badge>
+                )}
               </li>
             ))}
           </ul>
