@@ -1,38 +1,24 @@
 'use client';
 
 import * as React from 'react';
-import type { PaymentProviderVM, PaymentProvidersVM } from '@iconicedu/shared-types';
-import {
-  Badge,
-  Button,
-  Input,
-  Loader2,
-  Switch,
-  Textarea,
-  toast,
-} from '@iconicedu/ui-web';
-import {
-  AdminField,
-  AdminFormActions,
-  AdminSubmitButton,
-  AdminSwitchField,
-  adminFieldRowClass,
-} from '@iconicedu/web/components/admin/admin-form';
-import {
-  AdminEditorCard,
-  AdminEditorPanel,
-} from '@iconicedu/web/components/admin/admin-editor-tabs';
+import type { PaymentProvidersVM } from '@iconicedu/shared-types';
+import { Button, Loader2, toast } from '@iconicedu/ui-web';
+import { CreditCard } from 'lucide-react';
 import { AdminFieldsCardSkeleton } from '@iconicedu/web/components/admin/admin-skeletons';
 import { AdminEmptyState } from '@iconicedu/web/components/admin/admin-table-card';
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
-import {
-  PAYMENT_STATUS_LABELS,
-  paymentProvidersApi,
-} from '@iconicedu/web/lib/billing/payment-providers.api';
+import { paymentProvidersApi } from '@iconicedu/web/lib/billing/payment-providers.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { PaymentFormCheck } from '@iconicedu/web/components/payments/payment-form-check';
 import type { CheckoutDialogProps } from '@iconicedu/web/components/payments/checkout-dialog';
 import type { InPageCheckout } from '@iconicedu/web/lib/payments/checkout.api';
+import { ManualPaymentsCard, type ManualPaymentsInput } from './manual-payments-card';
+import {
+  ActionMessage,
+  PaymentMethodCard,
+  ReasonAction,
+  type ActionResult,
+} from './payment-method-ui';
 import { StripeApiKeyPanel } from './stripe-api-key-panel';
 
 type PaymentProvidersSettingsProps = {
@@ -49,24 +35,8 @@ type LoadState =
   | { kind: 'forbidden' }
   | { kind: 'error'; message: string };
 
-const MAX_INSTRUCTIONS = 2000;
-
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
-}
-
-function statusVariant(status: PaymentProviderVM['status']) {
-  if (status === 'active') return 'default' as const;
-  if (status === 'restricted' || status === 'disconnected') return 'destructive' as const;
-  return 'secondary' as const;
-}
-
-function StatusBadge({ provider }: { provider: PaymentProviderVM }) {
-  return (
-    <Badge variant={statusVariant(provider.status)}>
-      {PAYMENT_STATUS_LABELS[provider.status]}
-    </Badge>
-  );
 }
 
 /** Billing staff: how this organization accepts family payments (ADR-008). */
@@ -83,19 +53,12 @@ export function PaymentProvidersSettings({
 
   const [state, setState] = React.useState<LoadState>({ kind: 'loading' });
   const [busy, setBusy] = React.useState<string | null>(null);
-  const [stripeReason, setStripeReason] = React.useState('');
-  const [manualEnabled, setManualEnabled] = React.useState(false);
-  const [instructions, setInstructions] = React.useState('');
-  const [manualReason, setManualReason] = React.useState('');
+  const [result, setResult] = React.useState<ActionResult | null>(null);
   const [formTest, setFormTest] = React.useState<InPageCheckout | null>(null);
 
   const load = React.useCallback(async () => {
     try {
-      const data = await api.list();
-      setState({ kind: 'ready', data });
-      const manual = data.providers.find((provider) => provider.provider === 'manual');
-      setManualEnabled(manual?.status === 'active');
-      setInstructions(manual?.paymentInstructions ?? '');
+      setState({ kind: 'ready', data: await api.list() });
     } catch (error) {
       if (error instanceof ApiHttpError && error.status === 404)
         setState({ kind: 'unavailable' });
@@ -112,12 +75,18 @@ export function PaymentProvidersSettings({
   const run = React.useCallback(
     async (action: string, work: () => Promise<unknown>, success?: string) => {
       setBusy(action);
+      setResult(null);
       try {
         await work();
-        if (success) toast.success(success);
+        if (success) {
+          toast.success(success);
+          setResult({ action, ok: true, message: success });
+        }
         return true;
       } catch (error) {
-        toast.error(errorMessage(error, 'That did not work. Try again.'));
+        const message = errorMessage(error, 'That did not work. Try again.');
+        toast.error(message);
+        setResult({ action, ok: false, message });
         return false;
       } finally {
         setBusy(null);
@@ -149,12 +118,11 @@ export function PaymentProvidersSettings({
       setFormTest(start);
     });
 
-  const setStripeEnabled = (enabled: boolean) =>
+  const setStripeEnabled = (enabled: boolean, reason: string) =>
     run(
       'toggle-stripe',
       async () => {
-        await api.setStripeEnabled({ enabled, reason: stripeReason.trim() });
-        setStripeReason('');
+        await api.setStripeEnabled({ enabled, reason });
         await load();
       },
       enabled ? 'Card payments turned on' : 'Card payments turned off',
@@ -192,19 +160,16 @@ export function PaymentProvidersSettings({
       'Stripe key removed',
     );
 
-  const saveManual = () =>
+  const saveManual = (input: ManualPaymentsInput) =>
     run(
       'manual',
       async () => {
-        await api.configureManual({
-          enabled: manualEnabled,
-          paymentInstructions: instructions.trim() || undefined,
-          reason: manualReason.trim(),
-        });
-        setManualReason('');
+        await api.configureManual(input);
         await load();
       },
-      'Manual payments saved',
+      input.enabled
+        ? 'Saved. Families can pay by bank transfer, cash or phone.'
+        : 'Saved. Manual payments are off, so families don’t see them.',
     );
 
   if (state.kind === 'loading')
@@ -237,57 +202,46 @@ export function PaymentProvidersSettings({
 
   const stripe = state.data.providers.find((provider) => provider.provider === 'stripe');
   const manual = state.data.providers.find((provider) => provider.provider === 'manual');
-  const reasonReady = stripeReason.trim().length > 0;
-  const manualDirty =
-    manualEnabled !== (manual?.status === 'active') ||
-    instructions.trim() !== (manual?.paymentInstructions ?? '');
+  const connected =
+    stripe && stripe.status !== 'not_connected' && stripe.status !== 'disconnected';
+  const off = stripe?.status === 'disabled';
 
   return (
-    <AdminEditorPanel
-      title="Payment methods"
-      description="How families pay you. Turn each method on or off; changes are recorded in the billing audit log."
-    >
+    <div className="flex flex-col gap-6">
       {stripe ? (
-        <AdminEditorCard
+        <PaymentMethodCard
+          icon={CreditCard}
+          accent="bg-accent-periwinkle text-accent-periwinkle-foreground"
           title="Card payments with Stripe"
           description="Families pay by card, Link and wallets, and can save a card for top-ups. Money goes to your organisation’s own Stripe account; Stripe pays it out to your bank."
-          actions={<StatusBadge provider={stripe} />}
-          bodyClassName="flex flex-col gap-4 text-sm"
+          provider={stripe}
         >
-          {stripe.status === 'not_connected' || stripe.status === 'disconnected' ? (
+          <ActionMessage
+            result={result}
+            // A refused key is explained beside the button that sent it.
+            actions={[
+              'refresh',
+              'form-test',
+              'toggle-stripe',
+              'remove-key',
+              ...(result?.ok ? ['api-key'] : []),
+            ]}
+          />
+          {connected ? (
             <>
-              <p className="text-muted-foreground">
-                {stripe.status === 'disconnected'
-                  ? 'Stripe no longer accepts your key, or it was removed. Connect again with your own API key to take card payments.'
-                  : 'Connect your organisation’s Stripe account with your own API key.'}
-              </p>
-              <StripeApiKeyPanel
-                orgSlug={orgSlug}
-                stripe={stripe}
-                busy={busy}
-                onConnect={connectApiKey}
-                onRemove={removeApiKey}
-                onSetPublishableKey={setPublishableKey}
-              />
-            </>
-          ) : (
-            <>
-              <dl className="grid gap-2 sm:grid-cols-3">
-                <div>
-                  <dt className="text-xs text-muted-foreground">Card payments</dt>
-                  <dd>{stripe.chargesEnabled ? 'On' : 'Off'}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">Payouts to your bank</dt>
-                  <dd>{stripe.payoutsEnabled ? 'On' : 'Off'}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">Stripe account</dt>
-                  <dd className="font-mono text-xs">{stripe.externalAccountId}</dd>
-                </div>
+              <dl className="grid gap-3 sm:grid-cols-3">
+                <Stat label="Card payments">{stripe.chargesEnabled ? 'On' : 'Off'}</Stat>
+                <Stat label="Payouts to your bank">
+                  {stripe.payoutsEnabled ? 'On' : 'Off'}
+                </Stat>
+                <Stat label="Stripe account">
+                  <span className="break-all font-mono text-xs">
+                    {stripe.externalAccountId}
+                  </span>
+                </Stat>
               </dl>
               {stripe.requirementsDue.length > 0 ? (
-                <p className="text-muted-foreground">
+                <p className="rounded-xl bg-warning/10 px-4 py-3 text-warning">
                   Stripe needs {stripe.requirementsDue.length} more detail
                   {stripe.requirementsDue.length === 1 ? '' : 's'} before it can pay out
                   or keep taking payments. Finish them in your Stripe Dashboard.
@@ -327,133 +281,83 @@ export function PaymentProvidersSettings({
                   onClose={() => setFormTest(null)}
                 />
               ) : null}
-              <StripeApiKeyPanel
-                orgSlug={orgSlug}
-                stripe={stripe}
-                busy={busy}
-                onConnect={connectApiKey}
-                onRemove={removeApiKey}
-                onSetPublishableKey={setPublishableKey}
-              />
-              <form
-                className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-card/70 p-4 sm:p-5"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void setStripeEnabled(stripe.status === 'disabled');
-                }}
-              >
-                <div className={adminFieldRowClass}>
-                  <AdminField
-                    id="stripe-reason"
-                    label={
-                      stripe.status === 'disabled'
-                        ? 'Reason for turning card payments back on'
-                        : 'Reason for turning card payments off'
-                    }
-                    description={
-                      stripe.status === 'disabled'
-                        ? 'Families can pay by card again once Stripe allows it. Kept in the billing audit log.'
-                        : 'Families can no longer pay by card. Your Stripe account is not changed. Kept in the billing audit log.'
-                    }
-                    required
-                    className="flex-1"
-                  >
-                    <Input
-                      id="stripe-reason"
-                      value={stripeReason}
-                      maxLength={500}
-                      required
-                      onChange={(event) => setStripeReason(event.target.value)}
-                      disabled={busy !== null}
-                    />
-                  </AdminField>
-                  <AdminSubmitButton
-                    variant={stripe.status === 'disabled' ? 'default' : 'destructive'}
-                    pending={busy === 'toggle-stripe'}
-                    disabled={busy !== null || !reasonReady}
-                  >
-                    {stripe.status === 'disabled' ? 'Turn on' : 'Turn off'}
-                  </AdminSubmitButton>
-                </div>
-              </form>
             </>
-          )}
-        </AdminEditorCard>
+          ) : stripe.status === 'disconnected' ? (
+            <p className="rounded-xl bg-warning/10 px-4 py-3 text-warning">
+              Stripe no longer accepts your key, or it was removed. Connect again with
+              your own API key to take card payments.
+            </p>
+          ) : null}
+          <StripeApiKeyPanel
+            // A new connection or a removed key starts the panel afresh.
+            key={connected ? 'connected' : 'connect'}
+            orgSlug={orgSlug}
+            stripe={stripe}
+            busy={busy}
+            result={result}
+            onConnect={connectApiKey}
+            onSetPublishableKey={setPublishableKey}
+          />
+          {connected ? (
+            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border/60 pt-5">
+              <div className="min-w-0">
+                <p className="font-medium">
+                  {off ? 'Card payments are turned off' : 'Stop taking card payments'}
+                </p>
+                <p className="mt-0.5 text-muted-foreground">
+                  {off
+                    ? 'Turn them back on, or remove the key to disconnect Stripe.'
+                    : 'Turn them off for now, or remove the key to disconnect Stripe.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {stripe.connectionMethod === 'api_key' ? (
+                  <ReasonAction
+                    label="Remove key"
+                    title="Remove the Stripe key?"
+                    description="Families can no longer pay by card until you connect a key again. Your Stripe account is not changed."
+                    confirmLabel="Remove key"
+                    destructive
+                    disabled={busy !== null}
+                    onConfirm={removeApiKey}
+                  />
+                ) : null}
+                <ReasonAction
+                  label={off ? 'Turn on' : 'Turn off'}
+                  title={off ? 'Turn card payments back on?' : 'Turn card payments off?'}
+                  description={
+                    off
+                      ? 'Families can pay by card again once Stripe allows it.'
+                      : 'Families can no longer pay by card. Your key stays saved and your Stripe account is not changed.'
+                  }
+                  confirmLabel={off ? 'Turn on' : 'Turn off'}
+                  destructive={!off}
+                  disabled={busy !== null}
+                  onConfirm={(reason) => setStripeEnabled(Boolean(off), reason)}
+                />
+              </div>
+            </div>
+          ) : null}
+        </PaymentMethodCard>
       ) : null}
 
       {manual ? (
-        <AdminEditorCard
-          title="Bank transfer, cash and phone payments"
-          description="Families pay you directly and billing staff record each payment when it arrives. Nothing is charged automatically, and lesson-credit bookings wait for staff to confirm the payment."
-          actions={<StatusBadge provider={manual} />}
-        >
-          <form
-            className="flex flex-col gap-4"
-            aria-label="Manual payments"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void saveManual();
-            }}
-          >
-            <AdminSwitchField id="manual-enabled" label="Accept manual payments">
-              <Switch
-                id="manual-enabled"
-                checked={manualEnabled}
-                onCheckedChange={setManualEnabled}
-                disabled={busy !== null}
-              />
-            </AdminSwitchField>
-            <AdminField
-              id="manual-instructions"
-              label="What families see when paying"
-              description={
-                <>
-                  {instructions.length}/{MAX_INSTRUCTIONS}. Required while manual payments
-                  are on.
-                </>
-              }
-            >
-              <Textarea
-                id="manual-instructions"
-                value={instructions}
-                maxLength={MAX_INSTRUCTIONS}
-                rows={4}
-                placeholder="Bank name, account number, and the reference families should use"
-                onChange={(event) => setInstructions(event.target.value)}
-                disabled={busy !== null}
-              />
-            </AdminField>
-            <AdminField
-              id="manual-reason"
-              label="Reason for this change"
-              description="Kept in the billing audit log."
-              required
-            >
-              <Input
-                id="manual-reason"
-                value={manualReason}
-                maxLength={500}
-                required
-                onChange={(event) => setManualReason(event.target.value)}
-                disabled={busy !== null}
-              />
-            </AdminField>
-            <AdminFormActions>
-              <AdminSubmitButton
-                pending={busy === 'manual'}
-                disabled={
-                  busy !== null ||
-                  !manualDirty ||
-                  !manualReason.trim() ||
-                  (manualEnabled && !instructions.trim())
-                }
-              >
-                Save
-              </AdminSubmitButton>
-            </AdminFormActions>
-          </form>
-        </AdminEditorCard>
+        <ManualPaymentsCard
+          manual={manual}
+          busy={busy}
+          result={result}
+          onSave={saveManual}
+        />
       ) : null}
-    </AdminEditorPanel>
+    </div>
+  );
+}
+
+function Stat({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl bg-muted/50 px-4 py-3">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-1 font-medium">{children}</dd>
+    </div>
   );
 }

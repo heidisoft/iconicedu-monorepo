@@ -11,12 +11,12 @@ import {
   AdminField,
   AdminFormActions,
   AdminSubmitButton,
-  adminFieldRowClass,
 } from '@iconicedu/web/components/admin/admin-form';
 import {
   canRegisterWebhook,
   stripeAccountWebhookUrl,
 } from '@iconicedu/web/lib/billing/payment-providers.api';
+import { ActionMessage, focusField, type ActionResult } from './payment-method-ui';
 
 /**
  * Self-serve Stripe with the organization's own key (ADR-011). Staff paste a
@@ -29,15 +29,15 @@ export function StripeApiKeyPanel({
   orgSlug,
   stripe,
   busy,
+  result,
   onConnect,
-  onRemove,
   onSetPublishableKey,
 }: {
   orgSlug: string;
   stripe: PaymentProviderVM;
   busy: string | null;
+  result: ActionResult | null;
   onConnect: (input: ConnectStripeApiKeyPayload) => Promise<boolean>;
-  onRemove: (reason: string) => Promise<boolean>;
   onSetPublishableKey: (input: {
     publishableKey: string | null;
     reason: string;
@@ -55,13 +55,41 @@ export function StripeApiKeyPanel({
   const keyLooksRight = /^(sk|rk)_(live|test)_\S{16,}$/.test(apiKey.trim());
   const needsSecret = !autoWebhook;
   const publishableError = publishableKeyError(publishableKey, apiKey);
-  const ready =
-    keyLooksRight &&
-    !publishableError &&
-    reason.trim().length > 0 &&
-    (!needsSecret || webhookSecret.trim().startsWith('whsec_'));
+  const [tried, setTried] = React.useState(false);
+  const secretRight = webhookSecret.trim().startsWith('whsec_');
+  const errors = {
+    'stripe-api-key':
+      (apiKey || tried) && !keyLooksRight
+        ? apiKey.trim()
+          ? 'Use a key starting with sk_ or rk_. Publishable keys (pk_) will not work.'
+          : 'Paste your secret or restricted key.'
+        : undefined,
+    'stripe-webhook-secret':
+      (webhookSecret || (tried && needsSecret)) && !secretRight
+        ? 'Paste the signing secret. It starts with whsec_.'
+        : undefined,
+    'stripe-publishable-key': publishableError ?? undefined,
+    'stripe-connect-reason':
+      tried && !reason.trim() ? 'Say why you’re connecting this key.' : undefined,
+  };
+
+  const failed = result?.action === 'api-key' && !result.ok;
 
   const submit = async () => {
+    setTried(true);
+    const problem = !keyLooksRight
+      ? 'stripe-api-key'
+      : (needsSecret || webhookSecret.trim()) && !secretRight
+        ? 'stripe-webhook-secret'
+        : publishableError
+          ? 'stripe-publishable-key'
+          : !reason.trim()
+            ? 'stripe-connect-reason'
+            : null;
+    if (problem) {
+      focusField(problem);
+      return;
+    }
     const ok = await onConnect({
       apiKey: apiKey.trim(),
       reason: reason.trim(),
@@ -75,6 +103,7 @@ export function StripeApiKeyPanel({
     // The key leaves the page either way: it is never kept in the browser.
     setApiKey('');
     setWebhookSecret('');
+    setTried(false);
     if (ok) {
       setReason('');
       setPublishableKey('');
@@ -83,9 +112,11 @@ export function StripeApiKeyPanel({
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-card/70 p-4 sm:p-5">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-medium">Your own Stripe API key</p>
+        <h3 className="font-semibold">
+          {connected ? 'Your Stripe key' : 'Connect your Stripe account'}
+        </h3>
         {connected ? (
           <div className="flex gap-2">
             <Badge variant="secondary" className="font-mono">
@@ -115,159 +146,161 @@ export function StripeApiKeyPanel({
               Replace key
             </Button>
           </div>
-          <PublishableKeyForm stripe={stripe} busy={busy} onSave={onSetPublishableKey} />
-          <form
-            className={adminFieldRowClass}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void onRemove(reason.trim()).then((ok) => ok && setReason(''));
-            }}
-          >
-            <AdminField
-              id="stripe-remove-reason"
-              label="Reason for removing the key"
-              description="Kept in the billing audit log."
-              required
-              className="flex-1"
-            >
-              <Input
-                id="stripe-remove-reason"
-                value={reason}
-                maxLength={500}
-                required
-                onChange={(event) => setReason(event.target.value)}
-                disabled={busy !== null}
-              />
-            </AdminField>
-            <AdminSubmitButton
-              variant="destructive"
-              pending={busy === 'remove-key'}
-              disabled={busy !== null || !reason.trim()}
-            >
-              Remove key
-            </AdminSubmitButton>
-          </form>
+          <PublishableKeyForm
+            stripe={stripe}
+            busy={busy}
+            result={result}
+            onSave={onSetPublishableKey}
+          />
         </>
       ) : (
         <form
-          className="flex flex-col gap-3"
+          className="flex flex-col gap-6"
           aria-label="Connect with your own Stripe key"
+          noValidate
           onSubmit={(event) => {
             event.preventDefault();
             void submit();
           }}
         >
-          <p className="text-muted-foreground">
-            In your Stripe Dashboard, open Developers → API keys and create a restricted
-            key (or use your secret key). It needs write access to Checkout Sessions,
-            Payment Intents, Setup Intents, Payment Methods, Customers, Refunds and
-            Webhook Endpoints, and read access to your account, balance and payouts.
-          </p>
-          <AdminField
-            id="stripe-api-key"
-            label="Secret or restricted key"
-            required
-            error={
-              apiKey && !keyLooksRight
-                ? 'Use a key starting with sk_ or rk_. Publishable keys (pk_) will not work.'
-                : undefined
-            }
+          <Step
+            number={1}
+            title="Add your Stripe key"
+            hint="In your Stripe Dashboard, open Developers → API keys and create a restricted key, or use your secret key."
           >
-            <Input
+            <AdminField
               id="stripe-api-key"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="rk_live_… or sk_live_…"
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-              aria-invalid={apiKey && !keyLooksRight ? true : undefined}
-              disabled={busy !== null}
-            />
-          </AdminField>
-          <div className="flex flex-col gap-1 rounded-md bg-muted/50 p-3 text-xs">
-            <p className="font-medium">Webhook</p>
-            {autoWebhook ? (
-              <p className="text-muted-foreground">
-                We will register this webhook on your Stripe account:
-              </p>
-            ) : (
-              <p className="text-muted-foreground">
-                Add this endpoint in Stripe (Developers → Webhooks), or forward to it with{' '}
-                <code>stripe listen</code>, then paste its signing secret below.
-              </p>
-            )}
-            {webhookUrl ? (
-              <code className="break-all font-mono">{webhookUrl}</code>
-            ) : null}
-            {webhookUrl ? (
-              <p className="text-muted-foreground">
-                It uses your organisation&apos;s web address. If that changes, save your
-                key again so the webhook follows.
-              </p>
-            ) : (
-              <p className="text-destructive">The API address is not configured.</p>
-            )}
+              label="Secret or restricted key"
+              required
+              error={errors['stripe-api-key']}
+            >
+              <Input
+                id="stripe-api-key"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="rk_live_… or sk_live_…"
+                value={apiKey}
+                onChange={(event) => setApiKey(event.target.value)}
+                disabled={busy !== null}
+              />
+            </AdminField>
             <details>
               <summary className="cursor-pointer text-muted-foreground">
-                Events to send
+                What a restricted key needs
               </summary>
-              <ul className="mt-1 list-disc pl-5 font-mono">
-                {STRIPE_API_KEY_WEBHOOK_EVENTS.map((event) => (
-                  <li key={event}>{event}</li>
-                ))}
-              </ul>
+              <p className="mt-2 text-muted-foreground">
+                Write access to Checkout Sessions, Payment Intents, Setup Intents, Payment
+                Methods, Customers, Refunds and Webhook Endpoints, and read access to your
+                account, balance and payouts.
+              </p>
             </details>
-          </div>
-          <AdminField
-            id="stripe-publishable-key"
-            label="Publishable key"
-            description="Optional. From the same page (pk_…). With it, families pay on IconicEdu's own page instead of Stripe's."
-            error={publishableError ?? undefined}
+          </Step>
+          <Step
+            number={2}
+            title="Let Stripe tell us about payments"
+            hint={
+              autoWebhook ? (
+                'We will register this webhook on your Stripe account.'
+              ) : (
+                <>
+                  Add this endpoint in Stripe (Developers → Webhooks), or forward to it
+                  with <code>stripe listen</code>, then paste its signing secret.
+                </>
+              )
+            }
           >
-            <Input
-              id="stripe-publishable-key"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="pk_live_…"
-              value={publishableKey}
-              onChange={(event) => setPublishableKey(event.target.value)}
-              aria-invalid={publishableError ? true : undefined}
-              disabled={busy !== null}
-            />
-          </AdminField>
-          <AdminField
-            id="stripe-webhook-secret"
-            label="Webhook signing secret"
-            required={!autoWebhook}
-          >
-            <Input
+            <div className="flex flex-col gap-2 rounded-xl bg-muted/50 p-4">
+              {webhookUrl ? (
+                <>
+                  <code className="break-all font-mono text-xs">{webhookUrl}</code>
+                  <p className="text-xs text-muted-foreground">
+                    It uses your organisation&apos;s web address. If that changes, save
+                    your key again so the webhook follows.
+                  </p>
+                </>
+              ) : (
+                <p className="text-destructive">The API address is not configured.</p>
+              )}
+              <details className="text-xs">
+                <summary className="cursor-pointer text-muted-foreground">
+                  Events to send
+                </summary>
+                <ul className="mt-1 list-disc pl-5 font-mono">
+                  {STRIPE_API_KEY_WEBHOOK_EVENTS.map((event) => (
+                    <li key={event}>{event}</li>
+                  ))}
+                </ul>
+              </details>
+            </div>
+            <AdminField
               id="stripe-webhook-secret"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="whsec_…"
-              value={webhookSecret}
-              onChange={(event) => setWebhookSecret(event.target.value)}
-              disabled={busy !== null}
-            />
-          </AdminField>
-          <AdminField
-            id="stripe-connect-reason"
-            label="Reason for connecting with your key"
-            description="Kept in the billing audit log."
-            required
+              label="Webhook signing secret"
+              description={
+                autoWebhook ? 'Only if you set up the webhook yourself.' : undefined
+              }
+              required={needsSecret}
+              error={errors['stripe-webhook-secret']}
+            >
+              <Input
+                id="stripe-webhook-secret"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="whsec_…"
+                value={webhookSecret}
+                onChange={(event) => setWebhookSecret(event.target.value)}
+                disabled={busy !== null}
+              />
+            </AdminField>
+          </Step>
+          <Step
+            number={3}
+            title="Finish"
+            hint="We check the key with Stripe before saving it."
           >
-            <Input
+            <AdminField
+              id="stripe-publishable-key"
+              label="Publishable key"
+              description="Optional. From the same page (pk_…). With it, families pay on IconicEdu's own page instead of Stripe's."
+              error={errors['stripe-publishable-key']}
+            >
+              <Input
+                id="stripe-publishable-key"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="pk_live_…"
+                value={publishableKey}
+                onChange={(event) => setPublishableKey(event.target.value)}
+                disabled={busy !== null}
+              />
+            </AdminField>
+            <AdminField
               id="stripe-connect-reason"
-              value={reason}
-              maxLength={500}
+              label="Reason for connecting with your key"
+              description="Kept in the billing audit log."
               required
-              onChange={(event) => setReason(event.target.value)}
-              disabled={busy !== null}
-            />
-          </AdminField>
-          <AdminFormActions>
+              error={errors['stripe-connect-reason']}
+            >
+              <Input
+                id="stripe-connect-reason"
+                value={reason}
+                maxLength={500}
+                onChange={(event) => setReason(event.target.value)}
+                disabled={busy !== null}
+              />
+            </AdminField>
+          </Step>
+          {failed ? (
+            <div className="flex flex-col gap-2">
+              <ActionMessage result={result} actions={['api-key']} />
+              <p className="text-muted-foreground">
+                Nothing was saved. For safety we cleared the key and signing secret, so
+                paste them again.
+              </p>
+            </div>
+          ) : null}
+          <AdminFormActions divider>
             {connected ? (
               <Button
                 type="button"
@@ -280,13 +313,45 @@ export function StripeApiKeyPanel({
             ) : null}
             <AdminSubmitButton
               pending={busy === 'api-key'}
-              disabled={busy !== null || !ready}
+              pendingLabel="Checking with Stripe"
+              disabled={busy !== null}
             >
               {connected ? 'Save new key' : 'Connect with my key'}
             </AdminSubmitButton>
           </AdminFormActions>
         </form>
       )}
+    </div>
+  );
+}
+
+/** One numbered part of connecting Stripe: what to do on the left, its fields beside it. */
+function Step({
+  number,
+  title,
+  hint,
+  children,
+}: {
+  number: number;
+  title: string;
+  hint: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="grid gap-4 border-t border-border/60 pt-6 lg:grid-cols-[16rem_minmax(0,1fr)] lg:gap-8">
+      <div className="flex gap-3">
+        <span
+          aria-hidden
+          className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-subtle text-xs font-semibold text-primary"
+        >
+          {number}
+        </span>
+        <div className="min-w-0">
+          <h4 className="pt-1 font-medium">{title}</h4>
+          <p className="mt-1 text-muted-foreground">{hint}</p>
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-col gap-4">{children}</div>
     </div>
   );
 }
@@ -315,10 +380,12 @@ function publishableKeyError(value: string, secretKey: string | null) {
 function PublishableKeyForm({
   stripe,
   busy,
+  result,
   onSave,
 }: {
   stripe: PaymentProviderVM;
   busy: string | null;
+  result: ActionResult | null;
   onSave: (input: { publishableKey: string | null; reason: string }) => Promise<boolean>;
 }) {
   const [key, setKey] = React.useState('');
@@ -329,18 +396,33 @@ function PublishableKeyForm({
       : stripe.livemode
         ? 'live'
         : 'test';
-  const error = publishableKeyError(key, mode ? `sk_${mode}_` : null);
-  const save = (publishableKey: string | null) =>
+  const [tried, setTried] = React.useState<'save' | 'remove' | null>(null);
+  const error =
+    publishableKeyError(key, mode ? `sk_${mode}_` : null) ??
+    (tried === 'save' && !key.trim() ? 'Paste your publishable key.' : null);
+  const reasonMissing = tried !== null && !reason.trim();
+  const save = (publishableKey: string | null) => {
+    setTried(publishableKey === null ? 'remove' : 'save');
+    if (
+      publishableKey !== null &&
+      (!publishableKey ||
+        publishableKeyError(publishableKey, mode ? `sk_${mode}_` : null))
+    )
+      return focusField('stripe-saved-publishable-key');
+    if (!reason.trim()) return focusField('stripe-publishable-key-reason');
     void onSave({ publishableKey, reason: reason.trim() }).then((ok) => {
       if (ok) {
         setKey('');
         setReason('');
+        setTried(null);
       }
     });
+  };
 
   return (
     <form
-      className="flex flex-col gap-3 rounded-md bg-muted/50 p-3"
+      className="flex flex-col gap-4 rounded-xl bg-muted/50 p-4 sm:p-5"
+      noValidate
       aria-label="Payment form on your page"
       onSubmit={(event) => {
         event.preventDefault();
@@ -365,7 +447,6 @@ function PublishableKeyForm({
           placeholder={mode ? `pk_${mode}_…` : 'pk_live_…'}
           value={key}
           onChange={(event) => setKey(event.target.value)}
-          aria-invalid={error ? true : undefined}
           disabled={busy !== null}
         />
       </AdminField>
@@ -374,6 +455,7 @@ function PublishableKeyForm({
         label="Reason"
         description="Kept in the billing audit log."
         required
+        error={reasonMissing ? 'Say why you’re changing this.' : undefined}
       >
         <Input
           id="stripe-publishable-key-reason"
@@ -383,21 +465,19 @@ function PublishableKeyForm({
           disabled={busy !== null}
         />
       </AdminField>
+      <ActionMessage result={result} actions={['publishable-key']} />
       <AdminFormActions>
         {stripe.publishableKeySet ? (
           <Button
             type="button"
             variant="outline"
-            disabled={busy !== null || !reason.trim()}
+            disabled={busy !== null}
             onClick={() => save(null)}
           >
             Remove
           </Button>
         ) : null}
-        <AdminSubmitButton
-          pending={busy === 'publishable-key'}
-          disabled={busy !== null || !key.trim() || Boolean(error) || !reason.trim()}
-        >
+        <AdminSubmitButton pending={busy === 'publishable-key'} disabled={busy !== null}>
           Save publishable key
         </AdminSubmitButton>
       </AdminFormActions>
