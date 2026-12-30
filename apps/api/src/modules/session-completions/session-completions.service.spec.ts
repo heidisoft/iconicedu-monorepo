@@ -707,6 +707,35 @@ describe('SessionCompletionsService', () => {
       );
     });
 
+    it('goes back further for one class, a month at a time', async () => {
+      const older = {
+        orgId: ORG_ID,
+        learningSpaceId: '99999999-9999-4999-8999-999999999999',
+        completedSince: '2020-01-01T00:00:00.000Z',
+      };
+      const { completions } = setup([]);
+      await new SessionCompletionsService().listForAdmin(AUTH_USER_ID, {
+        ...older,
+        completedUntil: '2020-02-01T00:00:00.000Z',
+      });
+      expect(completions.eq).toHaveBeenCalledWith(
+        'learning_space_id',
+        older.learningSpaceId,
+      );
+      expect(completions.gte).toHaveBeenLastCalledWith(
+        'session_end_at',
+        older.completedSince,
+      );
+      await new SessionCompletionsService().listForAdmin(AUTH_USER_ID, {
+        ...older,
+        completedUntil: '2026-05-01T00:00:00.000Z',
+      });
+      expect(completions.gte).toHaveBeenLastCalledWith(
+        'session_end_at',
+        '2026-02-28T12:00:00.000Z',
+      );
+    });
+
     it('returns no rows for a month entirely outside the allowed window', async () => {
       const { completions } = setup([]);
       expect(

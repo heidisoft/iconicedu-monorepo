@@ -68,6 +68,7 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [041](041-lessons-change-in-the-classroom-and-a-plain-billing-page.md)   | Lessons change in the classroom, and Billing is only about money                                 | Accepted |
 | [042](042-class-prices-group-billing-and-self-service-lesson-changes.md) | Class prices for tutor and family, group billing, and self-service lesson changes as an add-on   | Accepted |
 | [043](043-prices-by-tutor-subject-and-grade.md)                          | Prices by tutor, subject and grade, class overrides, and currency agreed at sign-up              | Accepted |
+| [044](044-one-answer-completes-a-lesson-and-pay-is-reviewed.md)          | One answer completes a lesson, and tutor pay is reviewed before it goes out                      | Accepted |
 
 ## Creating a new ADR
 

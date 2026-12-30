@@ -158,6 +158,8 @@ export interface TutorEarningsReportVM {
 
 export interface TutorEarningsExportVM {
   filename: string;
+  /** Tutors left out because their month isn't approved for payment (ADR-044). */
+  notApproved: string[];
   csv: string;
 }
 
@@ -234,6 +236,72 @@ export interface ResolveCoverUpPayload {
   scheduledFor?: string;
   /** schedule: move the deadline (YYYY-MM-DD). */
   deadline?: string;
+}
+
+/**
+ * Who says a paid lesson took place (ADR-044). A tutor is paid for the lesson, so their
+ * word alone is worth a look before the money goes out.
+ */
+export type TutorPayoutEvidence =
+  /** The student or a parent confirmed it. */
+  | 'family'
+  /** Staff confirmed it or recorded what happened. */
+  | 'staff'
+  | 'tutor_only'
+  | 'nobody'
+  /** Pay that needs no confirmation, such as a late cancellation. */
+  | 'not_needed';
+
+export interface TutorPayoutReviewLessonVM {
+  key: string;
+  kind: TutorEarningKind;
+  startAt: string;
+  learnerName: string | null;
+  classroomTitle: string | null;
+  minutes: number;
+  payMinor: number;
+  evidence: TutorPayoutEvidence;
+  /** Somebody reported the lesson as wrongly marked complete. */
+  reported: boolean;
+}
+
+/** One tutor's month in one currency, as staff check it before paying (ADR-044). */
+export interface TutorPayoutReviewVM {
+  tutorProfileId: string;
+  tutorName: string | null;
+  currency: string;
+  payableMinor: number;
+  paidOutMinor: number;
+  lessons: TutorPayoutReviewLessonVM[];
+  adjustments: TutorEarningAdjustmentVM[];
+  /** Past lessons nobody confirmed: not paid until somebody does. */
+  unconfirmedCount: number;
+  /** Lessons with a problem or an absence staff still have to decide. */
+  onHoldCount: number;
+  /** Identifies exactly what is shown; approving sends it back. */
+  fingerprint: string;
+  /** The latest approval; `current` is false once the lessons or amounts changed. */
+  approval: {
+    approvedAt: string;
+    approvedByName: string | null;
+    approvedMinor: number;
+    note: string | null;
+    current: boolean;
+  } | null;
+}
+
+export interface TutorPayoutReviewsVM {
+  month: string;
+  reviews: TutorPayoutReviewVM[];
+}
+
+export interface ApproveTutorPayoutPayload {
+  tutorProfileId: string;
+  currency: string;
+  /** YYYY-MM */
+  month: string;
+  fingerprint: string;
+  note?: string;
 }
 
 export interface RecordTutorPayoutPayload {

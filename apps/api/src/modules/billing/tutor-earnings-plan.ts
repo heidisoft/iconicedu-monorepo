@@ -143,6 +143,10 @@ export interface EarningFacts {
 const lessonKey = (enrollmentId: string, occurrenceKey: string) =>
   `${enrollmentId}|${new Date(occurrenceKey).toISOString()}`;
 
+/** Why a past lesson isn't paid yet. */
+export const ON_HOLD_REASON = 'On hold until staff resolve it';
+export const UNCONFIRMED_REASON = 'Awaiting confirmation';
+
 export const monthOf = (date: string) => date.slice(0, 7);
 
 /**
@@ -443,8 +447,8 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
       status: occurrence.past ? 'pending' : 'scheduled',
       statusReason: occurrence.past
         ? occurrence.onHold
-          ? 'On hold until staff resolve it'
-          : 'Awaiting confirmation'
+          ? ON_HOLD_REASON
+          : UNCONFIRMED_REASON
         : null,
       payMinor: occurrence.estimatedPayMinor,
       payTiming: occurrence.payTiming,

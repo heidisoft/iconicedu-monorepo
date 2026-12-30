@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   AdminSessionCompletionVM,
   SessionAttendanceBillingVM,
@@ -66,6 +66,8 @@ function show(
       billing={{
         studentsBySchedule: { schedule: [student('a', 'Mia')] },
         decisions: [],
+        proposals: [],
+        canDecide: true,
         ...billing,
       }}
     />,
@@ -79,9 +81,11 @@ const save = (dialog: HTMLElement) =>
   userEvent.click(within(dialog).getByRole('button', { name: 'Record attendance' }));
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-05T00:00:00Z') });
   vi.clearAllMocks();
   post.mockResolvedValue({ undoable: false });
 });
+afterEach(() => vi.useRealTimers());
 
 describe('recording attendance for a billed session', () => {
   it('records a full lesson in two clicks, with no reason', async () => {
@@ -187,5 +191,74 @@ describe('recording attendance for a billed session', () => {
     show({ studentsBySchedule: {} });
     expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Record attendance' })).toBeNull();
+  });
+});
+
+describe('attendance staff who do not decide charges (ADR-044)', () => {
+  const proposal = {
+    scheduleId: 'schedule',
+    occurrenceKey: START,
+    outcome: 'completed' as const,
+    absentEnrollmentIds: [],
+    verifiedMinutes: 40,
+    reason: 'Left early',
+    recordedByName: 'Ada',
+    recordedAt: '2026-09-02T12:00:00.000Z',
+  };
+
+  it('use the same form and send an absence for approval', async () => {
+    post.mockResolvedValue({ undoable: false, waitingForBilling: true });
+    show({ canDecide: false });
+    const dialog = await open();
+    expect(
+      within(dialog).getByRole('button', { name: 'Record attendance' }),
+    ).toBeTruthy();
+    await userEvent.click(
+      within(dialog).getByRole('radio', { name: 'The student did not attend' }),
+    );
+    expect(within(dialog).getByText(/This needs approval/)).toBeTruthy();
+    await userEvent.type(within(dialog).getByLabelText(/^Reason/), 'Never joined');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Send for approval' }),
+    );
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        '/booking/org/admin/attendance',
+        expect.objectContaining({ outcome: 'no_show', reason: 'Never joined' }),
+      ),
+    );
+  });
+
+  it('give approvers their answer filled in', async () => {
+    show({ proposals: [proposal] });
+    expect(screen.getByText('Waiting for approval')).toBeTruthy();
+    expect(screen.getByText('Lesson took place for 40 minutes')).toBeTruthy();
+    const dialog = await open('Review');
+    expect(within(dialog).getByLabelText('Minutes taught')).toHaveValue(40);
+    expect(within(dialog).getByLabelText(/^Reason/)).toHaveValue('Left early');
+    await save(dialog);
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        '/booking/org/admin/attendance',
+        expect.objectContaining({ verifiedMinutes: 40, reason: 'Left early' }),
+      ),
+    );
+  });
+
+  it('see the final decision, with nothing left to press', () => {
+    show({ canDecide: false, decisions: [decision('a', 'teacher_absent')] });
+    expect(screen.getByText('Tutor did not attend')).toBeTruthy();
+    for (const name of ['Record attendance', 'Change', 'Confirm', 'Report a problem'])
+      expect(screen.queryByRole('button', { name })).toBeNull();
+  });
+
+  it('leave sessions older than three months to approvers', async () => {
+    vi.setSystemTime(new Date('2027-03-01T00:00:00Z'));
+    show({ canDecide: false });
+    expect(screen.getByText(/Only staff who approve attendance/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Record attendance' })).toBeNull();
+    cleanup();
+    show({});
+    expect(within(await open()).getByText(/may already be billed/)).toBeTruthy();
   });
 });

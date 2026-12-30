@@ -110,7 +110,7 @@ function ownerGrantedKeys(permissions: unknown): string[] {
 const STAFF_TEAM_ROLES: readonly RoleKey[] = ['owner', 'admin', 'staff'];
 
 const BILLING_OWNER_ONLY =
-  'Only owners can give or take away billing and finance report permissions.';
+  'Only owners can give or take away billing, finance report and Approve attendance permissions.';
 
 /** Changing what every admin or staff member may do is an owner's decision. */
 function canEditBuiltinRoles(actor: OrgAccessVM) {

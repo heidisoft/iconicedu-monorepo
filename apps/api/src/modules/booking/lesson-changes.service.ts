@@ -1105,9 +1105,19 @@ export class LessonChangesService {
     orgId: string,
     enrollmentId: string,
     input: CorrectAttendancePayload,
+  ): Promise<LessonChangeResultVM> {
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
+    return this.decideAttendance(staffId, orgId, enrollmentId, input);
+  }
+
+  /** `correctAttendance` for a caller that already checked this person may decide it. */
+  async decideAttendance(
+    staffId: string,
+    orgId: string,
+    enrollmentId: string,
+    input: CorrectAttendancePayload,
     scheduleId?: string,
   ): Promise<LessonChangeResultVM> {
-    await requireBillingStaff(authUserId, orgId, 'billing.operate');
     const occurrenceKey = parseInstant(input.occurrenceKey, 'occurrenceKey');
     const context = await readClassroomContext(this.prisma, orgId, enrollmentId);
     const decision = resolutionOfCorrection(input.correction);
@@ -1127,7 +1137,7 @@ export class LessonChangesService {
       );
     }
     // Recorded as a staff resolution, which outranks participant answers (plan §1.2).
-    const resolved = await this.charges.resolve(authUserId, orgId, {
+    const resolved = await this.charges.recordResolution(staffId, orgId, {
       enrollmentId,
       occurrenceKey,
       decision,

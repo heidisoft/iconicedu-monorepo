@@ -5,6 +5,10 @@
 export type StaffHomeAttentionKind =
   /** Sessions a tutor or parent says did not go as planned, with nobody confirming them. */
   | 'disputed_sessions'
+  /** Absences and short lessons attendance staff recorded, for billing staff to decide. */
+  | 'attendance_to_decide'
+  /** Sessions nobody confirmed in time, so nobody is charged or paid for them. */
+  | 'unconfirmed_sessions'
   /** The billing exception queue. */
   | 'billing_exceptions'
   /** Tutor rates waiting for a decision. */

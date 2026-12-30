@@ -13,6 +13,7 @@ import {
   type LessonScope,
   type OccurrenceLookup,
 } from './lesson-charge.reader';
+import { ANSWERS_THIS_LESSON } from './lesson-answers';
 import { requireBillingStaff } from './require-billing-staff';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
@@ -34,6 +35,16 @@ export type LessonResolutionDecision = (typeof LESSON_RESOLUTION_DECISIONS)[numb
  * last evaluation, or whose undo window has just closed. Every write is
  * keyed by lesson and outcome version, so a lesson evaluated twice posts once.
  */
+type LessonResolutionInput = {
+  enrollmentId: string;
+  occurrenceKey: Date;
+  decision: LessonResolutionDecision;
+  verifiedMinutes?: number;
+  reason: string;
+  /** The lesson's schedule, when the caller knows which of the class's it is. */
+  scheduleId?: string;
+};
+
 @Injectable()
 export class LessonChargesService {
   private readonly logger = new Logger(LessonChargesService.name);
@@ -82,12 +93,7 @@ export class LessonChargesService {
            and schedule.deleted_at is null
            and schedule.source_kind = 'class_session'
            and enrollment.provisioning_status = 'provisioned'
-           and (completion.profile_id in (enrollment.learner_profile_id, enrollment.tutor_profile_id)
-                -- TASK-016: a tutor who took the classroom over from a date.
-                or exists (
-                  select 1 from public.tutoring_enrollment_changes change
-                   where change.org_id = enrollment.org_id and change.enrollment_id = enrollment.id
-                     and change.kind = 'tutor' and change.tutor_profile_id = completion.profile_id))
+           and ${ANSWERS_THIS_LESSON}
            -- Never charge lessons from before billing started (plan §1.2); the exact
            -- billing-date check happens per lesson in the billing timezone.
            and completion.occurrence_key >= enrollment.billing_start_date - interval '1 day'
@@ -100,6 +106,20 @@ export class LessonChargesService {
             on state.org_id = resolution.org_id
            and state.enrollment_id = resolution.enrollment_id
            and state.occurrence_key = resolution.occurrence_key
+         group by 1, 2, 3, 4
+        union all
+        -- ADR-044: attendance staff's answer holds the lesson until billing staff decide.
+        select proposal.org_id, enrollment.id, proposal.schedule_id,
+               proposal.occurrence_key, max(proposal.created_at), true
+          from public.session_attendance_proposals proposal
+          join public.class_schedules schedule
+            on schedule.org_id = proposal.org_id and schedule.id = proposal.schedule_id
+          join public.tutoring_enrollments enrollment
+            on enrollment.org_id = schedule.org_id
+           and enrollment.classroom_id = schedule.source_learning_space_id
+         where schedule.deleted_at is null and schedule.source_kind = 'class_session'
+           and enrollment.provisioning_status = 'provisioned'
+           and proposal.occurrence_key >= enrollment.billing_start_date - interval '1 day'
          group by 1, 2, 3, 4
         union all
         -- TASK-014: staff cancellations and make-ups change a lesson's outcome.
@@ -151,20 +171,13 @@ export class LessonChargesService {
    * A staff decision for a lesson on hold (plan §1.2). It is recorded and
    * audited now and posted once its 60-second undo window closes.
    */
-  async resolve(
-    authUserId: string,
-    orgId: string,
-    input: {
-      enrollmentId: string;
-      occurrenceKey: Date;
-      decision: LessonResolutionDecision;
-      verifiedMinutes?: number;
-      reason: string;
-      /** The lesson's schedule, when the caller knows which of the class's it is. */
-      scheduleId?: string;
-    },
-  ) {
+  async resolve(authUserId: string, orgId: string, input: LessonResolutionInput) {
     const actorId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
+    return this.recordResolution(actorId, orgId, input);
+  }
+
+  /** `resolve` for a caller that already checked this person may decide it. */
+  async recordResolution(actorId: string, orgId: string, input: LessonResolutionInput) {
     const lesson = await this.prisma.$queryRaw<Array<{ scheduleId: string }>>`
       select schedule.id as "scheduleId"
         from public.tutoring_enrollments enrollment

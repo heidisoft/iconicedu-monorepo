@@ -41,6 +41,8 @@ Two gaps also showed up:
   | `classrooms.schedule`   | Recurring schedules, reschedule/cancel/split, closures    |
   | `classrooms.attendance` | Attendance and session quality                            |
 
+  ADR-044 adds `classrooms.approve_attendance`, which only owners give.
+
   Every action needs `view`, and `normalizeCustomRolePermissions` adds it. In the matrix,
   `setPermission` ticks `view` with any action and clears the area when `view` is unticked.
 

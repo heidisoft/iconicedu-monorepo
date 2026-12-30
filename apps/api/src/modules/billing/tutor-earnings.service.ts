@@ -8,6 +8,7 @@ import {
 import type { Prisma } from '@prisma/client';
 import { getLocalDate } from '@iconicedu/utils';
 import type {
+  ApproveTutorPayoutPayload,
   MarginReportGroup,
   MarginReportRowVM,
   MarginReportVM,
@@ -21,6 +22,7 @@ import type {
   TutorEarningsReportVM,
   TutorEarningsVM,
   TutorPayoutMethod,
+  TutorPayoutReviewsVM,
   TutorPayoutVM,
   TutorPayTimingOverrideVM,
   VoidTutorPayoutPayload,
@@ -45,6 +47,14 @@ import {
   readEarningFacts,
   readEarningsSettings,
 } from './tutor-earnings.reader';
+import {
+  approvalKey,
+  buildPayoutReview,
+  hasPay,
+  payoutFingerprint,
+  readLessonEvidence,
+  readPayoutApprovals,
+} from './tutor-payout-review';
 import { parsePricingDate, readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { payToBillingMinor, readTutorPay } from './tutor-pay-fx';
 import { familyPricingForBooked } from './family-currency';
@@ -71,6 +81,22 @@ function requireDate(date: string, label: string) {
 function requirePayoutDates(input: { paidOn: string; periodMonth?: string }) {
   requireDate(input.paidOn, 'payment date');
   if (input.periodMonth) requireMonth(input.periodMonth);
+}
+
+/** What a tutor was already paid in one currency, without voided payouts. */
+function paidOut(
+  payouts: readonly TutorPayoutVM[],
+  tutorProfileId: string,
+  currency: string,
+) {
+  return payouts
+    .filter(
+      (payout) =>
+        !payout.voided &&
+        payout.tutorProfileId === tutorProfileId &&
+        payout.currency === currency,
+    )
+    .reduce((total, payout) => total + payout.amountMinor, 0);
 }
 
 /** Every tutor with something in the facts. */
@@ -276,14 +302,7 @@ export class TutorEarningsService {
                 billingTotals: period.billingTotals,
               }
             : {}),
-          paidOutMinor: payouts
-            .filter(
-              (payout) =>
-                !payout.voided &&
-                payout.tutorProfileId === tutor.tutorProfileId &&
-                payout.currency === period.currency,
-            )
-            .reduce((total, payout) => total + payout.amountMinor, 0),
+          paidOutMinor: paidOut(payouts, tutor.tutorProfileId, period.currency),
           lessonCount:
             period.payable.length +
             period.waitingForFamilyPayment.length +
@@ -293,7 +312,10 @@ export class TutorEarningsService {
     };
   }
 
-  /** Staff: the payroll CSV, payable items only. */
+  /**
+   * Staff: the payroll CSV, payable items only. Payroll pays from it, so a tutor whose
+   * month isn't approved is left out and named (ADR-044).
+   */
   async exportPayroll(
     authUserId: string,
     orgId: string,
@@ -303,7 +325,28 @@ export class TutorEarningsService {
     await requireBillingStaff(authUserId, orgId, 'billing.view');
     requireMonth(month);
     const tutors = await this.staffPeriods(orgId, month, now);
-    return { filename: `tutor-payroll-${month}.csv`, csv: payrollCsv(tutors) };
+    const approvals = await readPayoutApprovals(this.prisma, orgId, month);
+    const approved = (tutorProfileId: string, period: TutorEarningsPeriodVM) =>
+      approvals.get(approvalKey(tutorProfileId, period.currency))?.fingerprint ===
+      payoutFingerprint(period);
+    return {
+      filename: `tutor-payroll-${month}.csv`,
+      csv: payrollCsv(
+        tutors.map((tutor) => ({
+          ...tutor,
+          periods: tutor.periods.filter((period) =>
+            approved(tutor.tutorProfileId, period),
+          ),
+        })),
+      ),
+      notApproved: tutors
+        .filter((tutor) =>
+          tutor.periods.some(
+            (period) => hasPay(period) && !approved(tutor.tutorProfileId, period),
+          ),
+        )
+        .map((tutor) => tutor.tutorName ?? 'Tutor'),
+    };
   }
 
   /**
@@ -526,11 +569,164 @@ export class TutorEarningsService {
     };
   }
 
+  /** Staff: what each tutor would be paid for a month, who confirmed it, and its approval. */
+  async payoutReviews(
+    authUserId: string,
+    orgId: string,
+    month: string,
+    now = new Date(),
+  ): Promise<TutorPayoutReviewsVM> {
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
+    requireMonth(month);
+    const [tutors, payouts, approvals] = await Promise.all([
+      this.staffPeriods(orgId, month, now),
+      this.readPayouts(orgId, { month }),
+      readPayoutApprovals(this.prisma, orgId, month),
+    ]);
+    const evidence = await readLessonEvidence(
+      this.prisma,
+      orgId,
+      tutors.flatMap((tutor) => tutor.periods),
+    );
+    return {
+      month,
+      reviews: tutors.flatMap(({ tutorProfileId, tutorName, periods }) =>
+        periods.map((period) =>
+          buildPayoutReview({
+            tutorProfileId,
+            tutorName,
+            period,
+            paidOutMinor: paidOut(payouts, tutorProfileId, period.currency),
+            evidence,
+            approval: approvals.get(approvalKey(tutorProfileId, period.currency)),
+          }),
+        ),
+      ),
+    };
+  }
+
+  /** One tutor's month in one currency as it stands now, empty when nothing is in it. */
+  private async currentPeriod(
+    orgId: string,
+    tutorProfileId: string,
+    month: string,
+    currency: string,
+    now: Date,
+  ) {
+    const { build } = await this.periodsFor(orgId, [month], tutorProfileId, now);
+    const period = build(tutorProfileId, false).find(
+      (item) => item.currency === currency,
+    );
+    return {
+      payableMinor: period?.totals.payableMinor ?? 0,
+      lessonCount: period?.payable.length ?? 0,
+      fingerprint: payoutFingerprint(
+        period ?? { month, currency, payable: [], adjustments: [] },
+      ),
+    };
+  }
+
+  /**
+   * ADR-044: staff approve a tutor's month for payment. The fingerprint says what they
+   * were looking at, so nothing that changed meanwhile is approved unseen.
+   */
+  async approvePayout(
+    authUserId: string,
+    orgId: string,
+    input: ApproveTutorPayoutPayload,
+    now = new Date(),
+  ) {
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.close');
+    const month = requireMonth(input.month);
+    const { tutorProfileId, currency } = input;
+    await this.requireEducatorProfile(orgId, tutorProfileId);
+    const current = await this.currentPeriod(orgId, tutorProfileId, month, currency, now);
+    if (current.fingerprint !== input.fingerprint)
+      throw new ConflictException({
+        code: 'payout_review_changed',
+        message: 'The lessons or amounts changed. Check them again before approving.',
+      });
+    const note = input.note?.trim() || null;
+    return this.prisma.$transaction(async (tx) => {
+      const { id } = await tx.tutorPayoutReview.create({
+        data: {
+          orgId,
+          tutorProfileId,
+          periodMonth: new Date(`${month}-01T00:00:00.000Z`),
+          currency,
+          approvedMinor: BigInt(current.payableMinor),
+          lessonCount: current.lessonCount,
+          fingerprint: current.fingerprint,
+          note,
+          reviewedByAccountId: actorId,
+        },
+        select: { id: true },
+      });
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId,
+        action: 'tutor_payout_approved',
+        targetId: id,
+        reason: note ?? 'Tutor pay approved for payment',
+        requestSource: SOURCE,
+        beforeValues: {},
+        afterValues: {
+          tutorProfileId,
+          month,
+          currency,
+          approvedMinor: current.payableMinor,
+          lessonCount: current.lessonCount,
+        },
+      });
+      return { id };
+    });
+  }
+
+  /**
+   * Refuses a payout for a month staff have not approved as it stands now. Paying more
+   * than was approved (a passed-on gift, an expense) needs a note saying why.
+   */
+  private async requireApprovedPayout(
+    orgId: string,
+    input: RecordTutorPayoutPayload,
+    now: Date,
+  ) {
+    const { tutorProfileId, currency, periodMonth } = input;
+    if (!periodMonth)
+      throw new BadRequestException('Choose the month this payout is for.');
+    const [current, approvals, payouts] = await Promise.all([
+      this.currentPeriod(orgId, tutorProfileId, periodMonth, currency, now),
+      readPayoutApprovals(this.prisma, orgId, periodMonth),
+      this.readPayouts(orgId, { tutorProfileId, month: periodMonth }),
+    ]);
+    const approval = approvals.get(approvalKey(tutorProfileId, currency));
+    if (approval?.fingerprint !== current.fingerprint)
+      throw new ConflictException({
+        code: 'payout_not_approved',
+        message: approval
+          ? 'This month changed after it was approved. Check it again before paying.'
+          : 'Check and approve this tutor’s month before paying.',
+      });
+    const left = current.payableMinor - paidOut(payouts, tutorProfileId, currency);
+    if (input.amountMinor > left && !input.note?.trim())
+      throw new BadRequestException({
+        code: 'payout_over_approved',
+        message: 'This is more than was approved. Add a note saying why.',
+      });
+  }
+
   /** Staff record a payout made outside the app (MVP: no transfers), audited. */
-  async recordPayout(authUserId: string, orgId: string, input: RecordTutorPayoutPayload) {
+  async recordPayout(
+    authUserId: string,
+    orgId: string,
+    input: RecordTutorPayoutPayload,
+    now = new Date(),
+  ) {
     const actorId = await requireBillingStaff(authUserId, orgId, 'billing.close');
     requirePayoutDates(input);
     await this.requireEducatorProfile(orgId, input.tutorProfileId);
+    await this.requireApprovedPayout(orgId, input, now);
     return this.prisma.$transaction((tx) =>
       this.writePayout(tx, orgId, actorId, input, null),
     );
@@ -540,18 +736,41 @@ export class TutorEarningsService {
    * TASK-031: void a payout recorded in error, optionally recording the
    * corrected payout in the same transaction. The original row is kept
    * (CON-008); reports stop counting it. A payout is voided once, and a voided
-   * payout cannot be corrected twice.
+   * payout cannot be corrected twice. A correction upwards is more money, so it needs
+   * an approved month like any payout.
    */
   async voidPayout(
     authUserId: string,
     orgId: string,
     payoutId: string,
     input: VoidTutorPayoutPayload,
+    now = new Date(),
   ) {
     const actorId = await requireBillingStaff(authUserId, orgId, 'billing.close');
     const reason = input.reason.trim();
     if (!reason) throw new BadRequestException('Give a reason for voiding the payout.');
-    if (input.replacement) requirePayoutDates(input.replacement);
+    if (input.replacement) {
+      requirePayoutDates(input.replacement);
+      const wrong = await this.prisma.tutorPayout.findFirst({
+        where: { orgId, id: payoutId },
+        select: { tutorProfileId: true, amountMinor: true, currency: true },
+      });
+      if (
+        wrong &&
+        (input.replacement.currency !== wrong.currency ||
+          BigInt(input.replacement.amountMinor) > wrong.amountMinor)
+      )
+        await this.requireApprovedPayout(
+          orgId,
+          {
+            ...input.replacement,
+            tutorProfileId: wrong.tutorProfileId,
+            // The voided payout still counts as paid here, and the reason explains the rest.
+            note: input.replacement.note ?? reason,
+          },
+          now,
+        );
+    }
     return this.prisma.$transaction(async (tx) => {
       const [payout] = await tx.$queryRaw<
         Array<{

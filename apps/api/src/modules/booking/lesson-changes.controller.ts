@@ -63,6 +63,8 @@ import { StaffSessionsService } from './staff-sessions.service';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT = /T.*(?:Z|[+-]\d{2}:\d{2})$/;
+/** An id as Postgres reads it: demo data has ids without a version. */
+const RECORD_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const OPERATION_KEY = /^[\w:.-]+$/;
 
 export class FamilySkipQuery {
@@ -489,16 +491,22 @@ class ApplyEnrollmentChangeDto
  * needs the organization's billing permission (checked in the services).
  */
 export class RecordSessionAttendanceDto implements RecordSessionAttendancePayload {
-  @IsUUID() scheduleId!: string;
+  @Matches(RECORD_ID) scheduleId!: string;
   @IsISO8601({ strict: true }) @Matches(INSTANT) occurrenceKey!: string;
   @IsIn(ATTENDANCE_CORRECTIONS) outcome!: AttendanceCorrection;
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(200)
-  @IsUUID(undefined, { each: true })
+  @Matches(RECORD_ID, { each: true })
   absentEnrollmentIds?: string[];
   @IsOptional() @IsInt() @Min(1) @Max(600) verifiedMinutes?: number;
   @IsOptional() @IsString() @Length(3, 500) reason?: string;
+}
+
+export class SessionAttendanceBillingQuery {
+  @IsOptional() @Matches(RECORD_ID) classroomId?: string;
+  /** With a class: how far back its lessons are shown. */
+  @IsOptional() @IsISO8601({ strict: true }) @Matches(INSTANT) since?: string;
 }
 
 /** Staff record what happened at a finished session, from Completed sessions. */
@@ -512,8 +520,9 @@ export class SessionAttendanceController {
   billing(
     @Req() req: AuthenticatedRequest,
     @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Query() query: SessionAttendanceBillingQuery,
   ) {
-    return this.attendance.billing(req.user.id, orgId);
+    return this.attendance.billing(req.user.id, orgId, query);
   }
 
   @Post()

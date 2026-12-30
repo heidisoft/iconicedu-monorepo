@@ -15,6 +15,7 @@ import { ensureBillingAccount } from './credit-ledger.repository';
 import { LessonChargesService } from './lesson-charges.service';
 import { TutorEarningsService } from './tutor-earnings.service';
 import { lockTutorPayAndNotify, resolvePayTiming } from './tutor-pay.repository';
+import { approveMonth } from '../../../test/approve-payout-month';
 import { billingAudit } from '../../../test/billing-audit';
 
 jest.mock('./require-billing-staff', () => ({
@@ -349,7 +350,40 @@ describeDb('tutor earnings (database)', () => {
           totals: expect.objectContaining({ earnedMinor: 8000, payableMinor: 8000 }),
         }),
       ]);
+      const unapproved = await earnings.exportPayroll('auth', ids.org, '2038-01', now);
+      expect(unapproved.csv.trim().split('\n')).toHaveLength(1);
+      expect(unapproved.notApproved).toHaveLength(1);
+      const payout = {
+        tutorProfileId: ids.tutor,
+        currency: 'USD',
+        amountMinor: 8000,
+        paidOn: '2038-02-01',
+        method: 'bank_transfer' as const,
+        reference: 'TRX-1',
+        periodMonth: '2038-01',
+      };
+      await expect(
+        earnings.recordPayout('auth', ids.org, payout, now),
+      ).rejects.toMatchObject({ response: { code: 'payout_not_approved' } });
+      await expect(
+        earnings.approvePayout(
+          'auth',
+          ids.org,
+          {
+            tutorProfileId: ids.tutor,
+            currency: 'USD',
+            month: '2038-01',
+            fingerprint: '0'.repeat(64),
+          },
+          now,
+        ),
+      ).rejects.toMatchObject({ response: { code: 'payout_review_changed' } });
+      const [review] = await approveMonth(earnings, ids.org, '2038-01', now);
+      expect(review).toMatchObject({ payableMinor: 8000, approval: null });
+      expect(review!.lessons.map((row) => row.evidence)).toEqual(['staff', 'staff']);
+
       const exported = await earnings.exportPayroll('auth', ids.org, '2038-01', now);
+      expect(exported.notApproved).toEqual([]);
       const rows = exported.csv.trim().split('\n').slice(1);
       expect(rows).toHaveLength(2);
       expect(rows.reduce((sum, line) => sum + Number(line.split(',').at(-5)), 0)).toBe(
@@ -368,15 +402,11 @@ describeDb('tutor earnings (database)', () => {
         }),
       ]);
 
-      await earnings.recordPayout('auth', ids.org, {
-        tutorProfileId: ids.tutor,
-        currency: 'USD',
-        amountMinor: 8000,
-        paidOn: '2038-02-01',
-        method: 'bank_transfer',
-        reference: 'TRX-1',
-        periodMonth: '2038-01',
-      });
+      await earnings.recordPayout('auth', ids.org, payout, now);
+      // Paying it again is more than was approved, so it has to be explained.
+      await expect(
+        earnings.recordPayout('auth', ids.org, payout, now),
+      ).rejects.toMatchObject({ response: { code: 'payout_over_approved' } });
       const withPayout = await earnings.report('auth', ids.org, '2038-01', now);
       expect(withPayout.rows[0]!.paidOutMinor).toBe(8000);
       expect(
@@ -389,15 +419,22 @@ describeDb('tutor earnings (database)', () => {
   it('voids a wrong payout and records its correction, keeping both (TASK-031)', () =>
     inRollback(async ({ earnings }, tx, ids) => {
       const now = new Date('2038-01-20T12:00:00Z');
-      const { id } = await earnings.recordPayout('auth', ids.org, {
-        tutorProfileId: ids.tutor,
-        currency: 'USD',
-        amountMinor: 80000,
-        paidOn: '2038-02-01',
-        method: 'bank_transfer',
-        reference: 'TRX-TYPO',
-        periodMonth: '2038-01',
-      });
+      await approveMonth(earnings, ids.org, '2038-01', now);
+      const { id } = await earnings.recordPayout(
+        'auth',
+        ids.org,
+        {
+          tutorProfileId: ids.tutor,
+          currency: 'USD',
+          amountMinor: 80000,
+          paidOn: '2038-02-01',
+          method: 'bank_transfer',
+          reference: 'TRX-TYPO',
+          periodMonth: '2038-01',
+          note: 'Advance',
+        },
+        now,
+      );
       const result = await earnings.voidPayout('auth', ids.org, id, {
         reason: 'Typed an extra zero',
         replacement: {
@@ -441,6 +478,7 @@ describeDb('tutor earnings (database)', () => {
         orderBy: { createdAt: 'asc' },
       });
       expect(actions.map((row) => row.action).sort()).toEqual([
+        'tutor_payout_approved',
         'tutor_payout_corrected',
         'tutor_payout_recorded',
         'tutor_payout_voided',

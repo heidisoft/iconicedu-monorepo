@@ -4,6 +4,7 @@ import {
   expandRecurringEvents,
 } from '@iconicedu/live-sessions-core';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import { guardianProfileIdsOf } from './lesson-answers';
 import { resolveLessonBillingOutcome } from './lesson-billing-outcome';
 
 type Scope = {
@@ -80,12 +81,17 @@ export async function readQuotedLessonBillingOutcome(
   );
   if (!stillScheduled) return null;
 
+  const guardianIds = await guardianProfileIdsOf(
+    prisma,
+    scope.orgId,
+    scope.learnerProfileId,
+  );
   const completions = await prisma.classSessionCompletion.findMany({
     where: {
       orgId: scope.orgId,
       scheduleId: scope.scheduleId,
       occurrenceKey: scope.occurrenceKey,
-      profileId: { in: [scope.learnerProfileId, lesson.tutorProfileId] },
+      profileId: { in: [scope.learnerProfileId, lesson.tutorProfileId, ...guardianIds] },
       deletedAt: null,
     },
     select: { status: true, resolvedAt: true, verifiedMinutes: true },

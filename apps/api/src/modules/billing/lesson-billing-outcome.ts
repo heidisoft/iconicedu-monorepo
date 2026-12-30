@@ -32,6 +32,8 @@ export function resolveLessonBillingOutcome(input: {
   noShowBillable: boolean;
   /** Explicit staff decision supplied after the dispute is closed. */
   staffResolution?: StaffResolution;
+  /** When attendance staff said something other than a full lesson, for billing staff to decide. */
+  attendanceAnsweredAt?: Date;
 }): LessonBillingOutcome {
   if (input.billingDate < input.billingStartDate) return { status: 'outside_billing' };
   // A family dispute outranks a tutor confirmation until staff resolve it. A
@@ -43,6 +45,9 @@ export function resolveLessonBillingOutcome(input: {
     return resolvedAt === undefined || raisedAt === undefined || raisedAt >= resolvedAt;
   });
   if (openDispute) return { status: 'on_hold' };
+  const answeredAt = input.attendanceAnsweredAt?.getTime();
+  if (answeredAt !== undefined && (resolvedAt === undefined || answeredAt > resolvedAt))
+    return { status: 'on_hold' };
   const fullCharge = {
     status: 'billable' as const,
     chargeMinutes: input.scheduledMinutes,

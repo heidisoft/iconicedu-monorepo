@@ -34,6 +34,8 @@ export interface RecordSessionAttendancePayload {
 export interface RecordSessionAttendanceResultVM {
   /** Only the session was confirmed, so staff can undo it for a minute. */
   undoable: boolean;
+  /** Saved for an approver to decide; the family isn't charged until they do. */
+  waitingForBilling: boolean;
 }
 
 /** A student whose family is billed for a class. */
@@ -61,10 +63,27 @@ export interface SessionAttendanceDecisionVM {
   recordedAt: string;
 }
 
+/** What attendance staff said happened, while it waits for approval (ADR-044). */
+export interface SessionAttendanceProposalVM {
+  scheduleId: string;
+  occurrenceKey: string;
+  outcome: AttendanceCorrection;
+  absentEnrollmentIds: string[];
+  /** Minutes taught when the lesson ran short; null for the whole lesson. */
+  verifiedMinutes: number | null;
+  reason: string;
+  recordedByName: string | null;
+  recordedAt: string;
+}
+
 /** Who is billed for the finished sessions, and what staff decided about them. */
 export interface SessionAttendanceBillingVM {
   studentsBySchedule: Record<string, SessionBilledStudentVM[]>;
   decisions: SessionAttendanceDecisionVM[];
+  /** Only those still waiting for a decision. */
+  proposals: SessionAttendanceProposalVM[];
+  /** Whether the caller decides charges, or hands absences and short lessons over. */
+  canDecide: boolean;
 }
 
 export interface CancelLessonPayload {

@@ -72,6 +72,8 @@ export type StaffHomeProps = {
 
 const ATTENTION_ICONS: Record<StaffHomeAttentionRow['kind'], LucideIcon> = {
   disputed_sessions: CircleAlert,
+  attendance_to_decide: CalendarCheck,
+  unconfirmed_sessions: Hourglass,
   billing_exceptions: Banknote,
   tutor_rates: BadgeCheck,
   families_need_lead: UserRoundPlus,

@@ -27,6 +27,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import type {
+  ApproveTutorPayoutPayload,
   CoverUpAction,
   MarginReportGroup,
   PublishPayTimingOverridePayload,
@@ -81,6 +82,14 @@ class RecordPayoutDto implements RecordTutorPayoutPayload {
   method!: TutorPayoutMethod;
   @IsOptional() @IsString() @Length(1, 200) reference?: string;
   @IsOptional() @Matches(MONTH) periodMonth?: string;
+  @IsOptional() @IsString() @MaxLength(1000) note?: string;
+}
+
+class ApprovePayoutDto implements ApproveTutorPayoutPayload {
+  @IsUUID() tutorProfileId!: string;
+  @Matches(/^[A-Z]{3}$/) currency!: string;
+  @Matches(MONTH) month!: string;
+  @Matches(/^[0-9a-f]{64}$/) fingerprint!: string;
   @IsOptional() @IsString() @MaxLength(1000) note?: string;
 }
 
@@ -202,6 +211,27 @@ export class StaffTutorEarningsController {
     @Body() body: RecordPayoutDto,
   ) {
     return this.earnings.recordPayout(req.user.id, orgId, body);
+  }
+
+  /** ADR-044: each tutor's month as staff check it before paying. */
+  @Get('payout-reviews')
+  @Header('Cache-Control', 'no-store')
+  payoutReviews(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Query() query: MonthQuery,
+  ) {
+    return this.earnings.payoutReviews(req.user.id, orgId, query.month);
+  }
+
+  @Post('payout-reviews')
+  @Header('Cache-Control', 'no-store')
+  approvePayout(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: ApprovePayoutDto,
+  ) {
+    return this.earnings.approvePayout(req.user.id, orgId, body);
   }
 
   /** TASK-031: void a payout recorded in error, optionally with its correction. */

@@ -1,4 +1,5 @@
 import type {
+  ApproveTutorPayoutPayload,
   MarginReportGroup,
   MarginReportVM,
   PublishPayTimingOverridePayload,
@@ -13,6 +14,8 @@ import type {
   StaffTutorEarningsVM,
   TutorEarningsVM,
   TutorPayoutMethod,
+  TutorPayoutEvidence,
+  TutorPayoutReviewsVM,
   TutorPayoutVM,
   TutorPayTiming,
   TutorPayTimingOverrideVM,
@@ -69,6 +72,11 @@ export function staffTutorEarningsApi(api: ApiClient, orgId: string) {
         month ? { month } : {},
         NO_STORE,
       ),
+    /** Each tutor's month as staff check it before paying (ADR-044). */
+    payoutReviews: (month: string) =>
+      api.get<TutorPayoutReviewsVM>(`${base}/payout-reviews`, { month }, NO_STORE),
+    approvePayout: (payload: ApproveTutorPayoutPayload) =>
+      api.post<{ id: string }>(`${base}/payout-reviews`, payload),
     recordPayout: (payload: RecordTutorPayoutPayload) =>
       api.post<{ id: string }>(`${base}/payouts`, payload),
     voidPayout: (payoutId: string, payload: VoidTutorPayoutPayload) =>
@@ -104,6 +112,14 @@ export const EARNING_KIND_LABELS: Record<TutorEarningKind, string> = {
   cover_up: 'Cover-up',
   cover_up_owed: 'Cover-up owed',
   late_cancel: 'Late cancellation',
+};
+
+export const PAYOUT_EVIDENCE_LABELS: Record<TutorPayoutEvidence, string> = {
+  family: 'Confirmed by the family',
+  staff: 'Confirmed by staff',
+  tutor_only: 'Only the tutor confirmed',
+  nobody: 'Nobody confirmed',
+  not_needed: 'No confirmation needed',
 };
 
 export const PAYOUT_METHOD_LABELS: Record<TutorPayoutMethod, string> = {

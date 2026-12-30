@@ -35,6 +35,7 @@ import {
   LessonChargesService,
   type LessonResolutionDecision,
 } from './lesson-charges.service';
+import { ANSWERS_THIS_LESSON } from './lesson-answers';
 import { requireBillingStaff } from './require-billing-staff';
 
 class LessonOutcomeQuery {
@@ -141,7 +142,7 @@ export class LessonBillingOutcomeController {
        where completion.org_id = ${orgId}::uuid
          and completion.schedule_id = ${scheduleId}::uuid
          and enrollment.learner_profile_id = ${learnerProfileId}::uuid
-         and completion.profile_id in (enrollment.learner_profile_id, enrollment.tutor_profile_id)
+         and ${ANSWERS_THIS_LESSON}
          and completion.deleted_at is null
          and completion.occurrence_key <= ${now}::timestamptz
          and (${after}::timestamptz is null or completion.occurrence_key > ${after}::timestamptz)

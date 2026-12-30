@@ -182,8 +182,12 @@ export function billingOperationsApi(api: ApiClient, orgId: string) {
         input,
       ),
     /** Who is billed for finished sessions, and what staff decided about each lesson. */
-    sessionAttendanceBilling: () =>
-      api.get<SessionAttendanceBillingVM>(`${admin}/attendance/billing`, {}, NO_STORE),
+    sessionAttendanceBilling: (filter: { classroomId?: string; since?: string } = {}) =>
+      api.get<SessionAttendanceBillingVM>(
+        `${admin}/attendance/billing`,
+        filter,
+        NO_STORE,
+      ),
     /** What happened at a finished session, which decides whether it is charged. */
     recordSessionAttendance: (input: RecordSessionAttendancePayload) =>
       api.post<RecordSessionAttendanceResultVM>(`${admin}/attendance`, input),

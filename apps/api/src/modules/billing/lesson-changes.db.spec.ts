@@ -2417,6 +2417,7 @@ describeDb('lesson changes through billing (database)', () => {
   it('records who attended a group session, billing each student and closing the report', () =>
     inRollback(async (service, tx, ids, scoped) => {
       jest.spyOn(billingStaff, 'requireBillingStaff').mockResolvedValue(ids.staff);
+      signIn(['classrooms.attendance', 'classrooms.approve_attendance'], ids.staff);
       const classmate = await addClassmate(tx, ids);
       const now = minutesAfter(FIRST, 24 * 60);
       const report = async (disputedAt: Date) => {
@@ -2470,7 +2471,7 @@ describeDb('lesson changes through billing (database)', () => {
       expect(await bill(ids.enrollment)).toBe('billable');
       expect(await bill(classmate.enrollment)).toBe('not_billable');
 
-      const view = await attendance.billing('auth', ids.org, now);
+      const view = await attendance.billing('auth', ids.org, {}, now);
       expect(view.studentsBySchedule[ids.schedule]).toHaveLength(2);
       expect(view.decisions.map((item) => [item.enrollmentId, item.decision])).toEqual(
         expect.arrayContaining([
@@ -2483,7 +2484,143 @@ describeDb('lesson changes through billing (database)', () => {
       await report(new Date(Date.now() + 60_000));
       expect(await reports()).toBe(1);
     }));
+
+  it('releases a lesson when a parent says it took place, for their own child only (ADR-044)', () =>
+    inRollback(async (service, tx, ids) => {
+      const classmate = await addClassmate(tx, ids);
+      const parent = await addParent(tx, ids);
+      const at = minutesAfter(FIRST, 70);
+      await completion(tx, ids, parent, 'guardian', FIRST, 'confirmed', at);
+      const now = minutesAfter(FIRST, 80);
+      const mine = (await service.dueLessons(now)).filter((row) => row.orgId === ids.org);
+      expect(mine.map((row) => row.enrollmentId)).toEqual([ids.enrollment]);
+      await service.evaluate(mine[0]!, now);
+      await service.evaluate({ ...mine[0]!, enrollmentId: classmate.enrollment }, now);
+      expect(await billingStatus(tx, ids.enrollment)).toBe('billable');
+      expect(await billingStatus(tx, classmate.enrollment)).toBe('waiting');
+
+      // Their report holds it, though the tutor says it went ahead.
+      await completion(tx, ids, ids.tutor, 'educator', FIRST, 'confirmed', at);
+      await tx.$executeRaw`update public.class_session_completions
+        set status = 'disputed', disputed_at = ${now}, updated_at = ${now}
+        where org_id = ${ids.org}::uuid and profile_id = ${parent}::uuid`;
+      const later = minutesAfter(FIRST, 90);
+      await service.evaluate(mine[0]!, later);
+      await service.evaluate({ ...mine[0]!, enrollmentId: classmate.enrollment }, later);
+      expect(await billingStatus(tx, ids.enrollment)).toBe('on_hold');
+      expect(await billingStatus(tx, classmate.enrollment)).toBe('billable');
+    }));
+
+  it('keeps an absence from attendance staff on hold until billing staff decide it (ADR-044)', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      jest.spyOn(billingStaff, 'requireBillingStaff').mockResolvedValue(ids.staff);
+      const now = minutesAfter(FIRST, 24 * 60);
+      await completion(
+        tx,
+        ids,
+        ids.tutor,
+        'educator',
+        FIRST,
+        'confirmed',
+        minutesAfter(FIRST, 70),
+      );
+      const attendance = new SessionAttendanceService(
+        scoped,
+        { adminDispute: jest.fn(), adminConfirm: jest.fn(async () => ({})) } as never,
+        new LessonChangesService(scoped, {} as never, service, {} as never),
+      );
+      const home = new StaffHomeService(
+        scoped,
+        {} as never,
+        {} as never,
+      ) as unknown as Record<
+        'countAttendanceToDecide' | 'countUnconfirmedSessions',
+        (org: string, now: Date, scope: object) => Promise<number>
+      >;
+      const answer = {
+        scheduleId: ids.schedule,
+        occurrenceKey: FIRST.toISOString(),
+        outcome: 'no_show' as const,
+        reason: 'The student never joined',
+      };
+      const evaluate = async () => {
+        // The lesson is in 2038 and staff answer today, so forget it was looked at then.
+        await tx.$executeRaw`update public.lesson_billing_states
+          set inputs_seen_at = '2026-01-01', next_check_at = null
+          where org_id = ${ids.org}::uuid`;
+        const due = (await service.dueLessons(now)).filter(
+          (row) => row.orgId === ids.org && row.enrollmentId === ids.enrollment,
+        );
+        for (const scope of due) await service.evaluate(scope, now);
+        return billingStatus(tx, ids.enrollment);
+      };
+      expect(await evaluate()).toBe('billable');
+
+      signIn(['classrooms.attendance'], ids.staff);
+      await expect(attendance.record('auth', ids.org, answer)).resolves.toEqual({
+        undoable: false,
+        waitingForBilling: true,
+      });
+      expect(await evaluate()).toBe('on_hold');
+      const view = await attendance.billing('auth', ids.org, {}, now);
+      expect(view).toMatchObject({
+        canDecide: false,
+        decisions: [],
+        proposals: [{ outcome: 'no_show', reason: answer.reason, verifiedMinutes: null }],
+      });
+      expect(await home.countAttendanceToDecide(ids.org, now, { all: true })).toBe(1);
+
+      signIn(['classrooms.attendance', 'classrooms.approve_attendance'], ids.staff);
+      await attendance.record('auth', ids.org, answer);
+      expect((await attendance.billing('auth', ids.org, {}, now)).proposals).toEqual([]);
+      expect(await home.countAttendanceToDecide(ids.org, now, { all: true })).toBe(0);
+      expect(await home.countUnconfirmedSessions(ids.org, now, { all: true })).toBe(0);
+      expect(await evaluate()).not.toBe('on_hold');
+    }));
+
+  it('counts a billed session nobody answered in time (ADR-044)', () =>
+    inRollback(async (_service, tx, ids, scoped) => {
+      await completion(tx, ids, ids.tutor, 'educator', FIRST, 'confirmed', FIRST);
+      await tx.$executeRaw`update public.class_session_completions
+        set status = 'pending', confirmed_at = null, resolved_at = null
+        where org_id = ${ids.org}::uuid`;
+      const home = new StaffHomeService(scoped, {} as never, {} as never) as unknown as {
+        countUnconfirmedSessions(org: string, now: Date, scope: object): Promise<number>;
+      };
+      const count = (days: number) =>
+        home.countUnconfirmedSessions(ids.org, minutesAfter(FIRST, days * 1440), {
+          all: true,
+        });
+      expect(await count(1)).toBe(0);
+      expect(await count(5)).toBe(1);
+    }));
 });
+
+/** Staff with these permissions from their role. */
+function signIn(permissions: string[], accountId: string) {
+  const access = { accountId, permissions } as never;
+  jest.spyOn(teamAccess, 'requireOrgPermissionOn').mockResolvedValue(access);
+  jest
+    .spyOn(teamAccess, 'requireOrgPermissionScope')
+    .mockResolvedValue({ access, scope: { all: true } });
+}
+
+async function billingStatus(tx: Prisma.TransactionClient, enrollmentId: string) {
+  const state = await tx.lessonBillingState.findFirst({ where: { enrollmentId } });
+  return state?.status;
+}
+
+/** A parent linked to the first student. */
+async function addParent(tx: Prisma.TransactionClient, ids: Fixture) {
+  const account = randomUUID();
+  const profile = randomUUID();
+  await tx.$executeRaw`insert into public.accounts (id, org_id) values (${account}::uuid, ${ids.org}::uuid)`;
+  await tx.$executeRaw`insert into public.profiles (id, org_id, account_id, kind)
+    values (${profile}::uuid, ${ids.org}::uuid, ${account}::uuid, 'guardian')`;
+  await tx.$executeRaw`insert into public.family_links (org_id, family_id, guardian_account_id, child_account_id, relation)
+    values (${ids.org}::uuid, ${ids.family}::uuid, ${account}::uuid, ${ids.learnerAccount}::uuid, 'guardian')`;
+  return profile;
+}
 
 type Fixture = Awaited<ReturnType<typeof seed>>;
 
@@ -2503,7 +2640,7 @@ async function completion(
   tx: Prisma.TransactionClient,
   ids: Fixture,
   profileId: string,
-  role: 'child' | 'educator',
+  role: 'child' | 'educator' | 'guardian',
   occurrenceKey: Date,
   status: 'confirmed' | 'auto_confirmed',
   resolvedAt: Date,

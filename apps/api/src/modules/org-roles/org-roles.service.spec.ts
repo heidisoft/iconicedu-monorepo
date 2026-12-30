@@ -265,11 +265,11 @@ describe('OrgRolesService billing in roles', () => {
 
   it('lets only owners put billing in a custom role', async () => {
     await expect(finance('auth-admin')).rejects.toThrow(
-      'Only owners can give or take away billing and finance report permissions.',
+      'Only owners can give or take away billing, finance report and Approve attendance permissions.',
     );
     // The finance report shows the same money, so it follows the same rule.
     await expect(finance('auth-admin', ['reports.finance'])).rejects.toThrow(
-      'Only owners can give or take away billing and finance report permissions.',
+      'Only owners can give or take away billing, finance report and Approve attendance permissions.',
     );
     await expect(finance('auth-admin', ['reports.tutors'])).resolves.toBeDefined();
     const role = await service.createCustomRole('auth-owner', ORG, {
@@ -298,10 +298,10 @@ describe('OrgRolesService billing in roles', () => {
         permissions: ['billing.view'],
       }),
     ).rejects.toThrow(
-      'Only owners can give or take away billing and finance report permissions.',
+      'Only owners can give or take away billing, finance report and Approve attendance permissions.',
     );
     await expect(service.deleteCustomRole('auth-admin', ORG, role.id)).rejects.toThrow(
-      'Only owners can give or take away billing and finance report permissions.',
+      'Only owners can give or take away billing, finance report and Approve attendance permissions.',
     );
     await expect(service.deleteCustomRole('auth-owner', ORG, role.id)).resolves.toEqual({
       status: 'deleted',
@@ -313,16 +313,16 @@ describe('OrgRolesService billing in roles', () => {
     await expect(
       service.setMemberCustomRole('auth-admin', ORG, 'staff', role.id),
     ).rejects.toThrow(
-      'Only owners can give or take away billing and finance report permissions.',
+      'Only owners can give or take away billing, finance report and Approve attendance permissions.',
     );
     await service.setMemberCustomRole('auth-owner', ORG, 'staff', role.id);
     await expect(
       service.setMemberCustomRole('auth-admin', ORG, 'staff', null),
     ).rejects.toThrow(
-      'Only owners can give or take away billing and finance report permissions.',
+      'Only owners can give or take away billing, finance report and Approve attendance permissions.',
     );
     await expect(service.removeRole('auth-admin', ORG, 'staff', 'staff')).rejects.toThrow(
-      'Only owners can give or take away billing and finance report permissions.',
+      'Only owners can give or take away billing, finance report and Approve attendance permissions.',
     );
     const overview = await service.overview('auth-owner', ORG);
     expect(overview.members.find((m) => m.accountId === 'staff')?.permissions).toEqual([
@@ -339,7 +339,7 @@ describe('OrgRolesService billing in roles', () => {
     await expect(
       service.assignRole('auth-admin', ORG, 'parent', 'staff'),
     ).rejects.toThrow(
-      'Only owners can give or take away billing and finance report permissions.',
+      'Only owners can give or take away billing, finance report and Approve attendance permissions.',
     );
     await service.assignRole('auth-owner', ORG, 'parent', 'staff');
     expect(activeRoles('parent')).toContain('staff');

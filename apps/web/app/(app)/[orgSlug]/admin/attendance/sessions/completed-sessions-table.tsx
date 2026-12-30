@@ -15,7 +15,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { toUtcFromLocal } from '@iconicedu/utils';
-import { getCompletionParticipants } from './session-attendance-analytics';
+import {
+  getCompletionParticipants,
+  isOlderSession,
+} from './session-attendance-analytics';
 import type {
   AdminSessionCompletionParticipantVM,
   AdminSessionCompletionVM,
@@ -641,7 +644,7 @@ export function CompletedSessionsTable({
   showDisputeDetails?: boolean;
   /** `enable-session-completion-reports`: participant "wrongly marked complete" reports. */
   showCompletionReports?: boolean;
-  /** Who is billed for the sessions; only for staff who may decide what is charged. */
+  /** Who is billed for the sessions, and whether this person decides what is charged. */
   billing?: SessionAttendanceBillingVM | null;
 }) {
   const router = useRouter();
@@ -703,7 +706,7 @@ export function CompletedSessionsTable({
     row: AdminSessionCompletionVM,
     input: RecordSessionAttendancePayload,
   ) => {
-    const { undoable } = await billingOperationsApi(
+    const { undoable, waitingForBilling } = await billingOperationsApi(
       createApiClient(createSupabaseBrowserClient()),
       orgId,
     ).recordSessionAttendance(input);
@@ -712,7 +715,11 @@ export function CompletedSessionsTable({
       return;
     }
     router.refresh();
-    toast.success('Attendance recorded. Billing follows it in about a minute.');
+    toast.success(
+      waitingForBilling
+        ? 'Sent for approval. The family isn’t charged until then.'
+        : 'Attendance recorded. Billing follows it in about a minute.',
+    );
   };
 
   // Legacy path for when allowVerifiedDurationOverride is off: confirms with no
@@ -824,6 +831,12 @@ export function CompletedSessionsTable({
             );
             const billed = sessionBillingOf(row, billing);
             const openReport = hasOpenReport(row, billed?.decisions ?? []);
+            const canDecide = billing?.canDecide ?? false;
+            // Older sessions are probably billed already, so only approvers change them.
+            const tooOld =
+              billing?.canDecide === false && isOlderSession(row.sessionEndAt);
+            // An approver's decision is final for everyone else, until a new report.
+            const decided = Boolean(billed?.decisions.length) && !openReport;
             return (
               <TableRow key={row.id}>
                 <TableCell className="font-medium">
@@ -927,16 +940,18 @@ export function CompletedSessionsTable({
                               </HoverCard>
                             )}
                           </div>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-6 w-6 shrink-0 p-0 text-muted-foreground hover:text-destructive"
-                            aria-label={`Delete ${person.displayName}'s submission`}
-                            title="Delete this submission"
-                            onClick={() => setPendingDelete({ row, person })}
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
+                          {tooOld ? null : (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 w-6 shrink-0 p-0 text-muted-foreground hover:text-destructive"
+                              aria-label={`Delete ${person.displayName}'s submission`}
+                              title="Delete this submission"
+                              onClick={() => setPendingDelete({ row, person })}
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          )}
                         </li>
                       );
                     })}
@@ -971,9 +986,10 @@ export function CompletedSessionsTable({
                   {billed ? (
                     <div className="mb-2 space-y-1">
                       <RecordedAttendance {...billed} />
-                      {openReport ? (
+                      {billed.proposal ? null : openReport ? (
                         <p className="max-w-[16rem] whitespace-normal text-xs text-warning">
-                          Problem reported. Not charged until you record what happened.
+                          Problem reported. Not charged until{' '}
+                          {canDecide ? 'you record what happened' : 'staff settle it'}.
                         </p>
                       ) : !billed.decisions.length && !needsConfirmation ? (
                         <p className="text-xs text-muted-foreground">Confirmed</p>
@@ -981,7 +997,12 @@ export function CompletedSessionsTable({
                     </div>
                   ) : null}
                   <div className="flex flex-wrap items-center gap-2">
-                    {billed ? (
+                    {tooOld ? (
+                      <span className="max-w-[16rem] whitespace-normal text-xs text-muted-foreground">
+                        Only staff who approve attendance can change a session older than
+                        three months.
+                      </span>
+                    ) : billed && decided && !canDecide ? null : billed ? (
                       <>
                         <RecordAttendanceDialog
                           row={row}
@@ -989,16 +1010,20 @@ export function CompletedSessionsTable({
                           scheduledMinutes={getScheduledMinutes(row)}
                           settled={
                             !openReport &&
+                            !billed.proposal &&
                             (billed.decisions.length > 0 || !needsConfirmation)
                           }
                           onRecord={(input) => handleRecordAttendance(row, input)}
                         />
-                        {needsConfirmation && !hasDispute && !billed.decisions.length && (
-                          <DisputeSessionDialog
-                            row={row}
-                            onSubmitted={() => router.refresh()}
-                          />
-                        )}
+                        {needsConfirmation &&
+                          !hasDispute &&
+                          !billed.proposal &&
+                          !billed.decisions.length && (
+                            <DisputeSessionDialog
+                              row={row}
+                              onSubmitted={() => router.refresh()}
+                            />
+                          )}
                       </>
                     ) : needsConfirmation ? (
                       allowVerifiedDurationOverride ? (
@@ -1067,16 +1092,18 @@ export function CompletedSessionsTable({
                     ) : (
                       <span className="text-xs text-muted-foreground">Confirmed</span>
                     )}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-                      aria-label="Delete this session entry"
-                      title="Delete this session entry (wrong submission)"
-                      onClick={() => setPendingDelete({ row, person: null })}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
+                    {tooOld ? null : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                        aria-label="Delete this session entry"
+                        title="Delete this session entry (wrong submission)"
+                        onClick={() => setPendingDelete({ row, person: null })}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    )}
                   </div>
                 </TableCell>
               </TableRow>

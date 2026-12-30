@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminSessionCompletionVM } from '@iconicedu/shared-types';
 import {
+  buildClassMonthKeys,
+  buildClassroomFilterHref,
+  isOlderSession,
   buildConfirmerBreakdown,
   buildMonthFilterHref,
   buildRecentCompletionMonthKeys,
@@ -310,5 +313,24 @@ describe('getCompletionDurationHours', () => {
       ),
     ).toBe(0.5);
     expect(getCompletionDurationHours(completion({ verifiedMinutes: 0 }))).toBe(0);
+  });
+});
+
+describe('older months of one class', () => {
+  const now = new Date('2026-05-31T12:00:00Z');
+  it('go back to its first lesson, at least a year', () => {
+    expect(buildClassMonthKeys('2024-11-20T10:00:00Z', now).at(-1)).toBe('2024-11');
+    expect(buildClassMonthKeys(null, now)).toHaveLength(12);
+    expect(buildClassMonthKeys('2026-04-01T10:00:00Z', now)).toHaveLength(12);
+  });
+  it('are left when another class is chosen', () => {
+    expect(buildClassroomFilterHref('/s', 'month=2020-01&classroom=a', 'b')).toBe(
+      '/s?classroom=b',
+    );
+    expect(buildClassroomFilterHref('/s', 'classroom=a', 'all')).toBe('/s');
+  });
+  it('start before the same day three months ago, or that month’s last day', () => {
+    expect(isOlderSession('2026-02-28T11:00:00Z', now)).toBe(true);
+    expect(isOlderSession('2026-02-28T13:00:00Z', now)).toBe(false);
   });
 });

@@ -35,6 +35,31 @@ describe('resolveLessonBillingOutcome', () => {
     ).toEqual({ status: 'on_hold' });
   });
 
+  it('holds what attendance staff recorded until billing staff decide after it (ADR-044)', () => {
+    const answered = {
+      ...base,
+      now: new Date('2026-12-16T18:00:00Z'),
+      attendanceAnsweredAt: new Date('2026-12-15T19:00:00Z'),
+    };
+    const decidedAt = (at: string) => ({
+      resolvedAt: new Date(at),
+      decision: { kind: 'did_not_happen' as const },
+    });
+    expect(resolveLessonBillingOutcome(answered)).toEqual({ status: 'on_hold' });
+    expect(
+      resolveLessonBillingOutcome({
+        ...answered,
+        staffResolution: decidedAt('2026-12-15T18:30:00Z'),
+      }),
+    ).toEqual({ status: 'on_hold' });
+    expect(
+      resolveLessonBillingOutcome({
+        ...answered,
+        staffResolution: decidedAt('2026-12-15T19:30:00Z'),
+      }),
+    ).toEqual({ status: 'not_billable' });
+  });
+
   it('uses verified minutes for both short-lesson policies', () => {
     const input = {
       ...base,

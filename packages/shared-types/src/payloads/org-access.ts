@@ -28,6 +28,7 @@ export const ORG_PERMISSION_KEYS = [
   'classrooms.archive',
   'classrooms.schedule',
   'classrooms.attendance',
+  'classrooms.approve_attendance',
   'channels.view',
   'channels.create',
   'channels.update',
@@ -131,6 +132,11 @@ export const ORG_PERMISSION_DETAILS: Record<
   'classrooms.attendance': {
     label: 'Attendance',
     description: 'See and correct attendance and session quality reports.',
+  },
+  'classrooms.approve_attendance': {
+    label: 'Approve attendance',
+    description:
+      'Decide absences and short lessons, which sets what the family is charged, and change sessions older than three months. Opens no bills or payments. Only owners can give this.',
   },
   'channels.view': {
     label: 'View channels',
@@ -343,6 +349,7 @@ export const ORG_PERMISSION_AREAS = [
       'classrooms.archive',
       'classrooms.schedule',
       'classrooms.attendance',
+      'classrooms.approve_attendance',
     ],
   },
   {
@@ -503,13 +510,21 @@ export function requiredViewPermission(
   return null;
 }
 
+/** An action that builds on another one, beyond its area's `view`. */
+const BUILDS_ON: Partial<Record<OrgPermissionKey, OrgPermissionKey>> = {
+  'classrooms.approve_attendance': 'classrooms.attendance',
+};
+
 /**
  * Keys stored before an area was split, and what they now mean. Stored permission
  * lists are rewritten by migration; this keeps any written meanwhile working.
  */
 export const LEGACY_PERMISSION_ALIASES: Record<string, readonly OrgPermissionKey[]> = {
   'users.manage': areaPermissions('users'),
-  'classrooms.manage': areaPermissions('classrooms'),
+  // Approving attendance came later and is an owner's to give.
+  'classrooms.manage': areaPermissions('classrooms').filter(
+    (key) => key !== 'classrooms.approve_attendance',
+  ),
   'channels.manage': areaPermissions('channels'),
   'assessments.manage': areaPermissions('assessments'),
   'settings.manage': areaPermissions('settings'),
@@ -544,9 +559,11 @@ export const BILLING_PERMISSION_KEYS = areaPermissions('billing');
 
 /**
  * Permissions that show or move money: only owners may add them to a role or take
- * them away. The finance report is one, so it can't be used to see around billing.
+ * them away. The finance report is one, so it can't be used to see around billing, and
+ * so is approving attendance, which decides whether a family is charged.
  */
 export const OWNER_GRANTED_PERMISSION_KEYS: readonly OrgPermissionKey[] = [
+  'classrooms.approve_attendance',
   'reports.finance',
   ...BILLING_PERMISSION_KEYS,
 ];
@@ -557,8 +574,8 @@ export function isOwnerGrantedPermissionKey(value: unknown): boolean {
 
 /**
  * What a custom role, or an organization's Admin or Staff role, may switch on.
- * Roles & permissions stays fixed so owners keep control; billing keys and
- * the finance report are switchable, but only by owners (`isOwnerGrantedPermissionKey`).
+ * Roles & permissions stays fixed so owners keep control; billing keys, the finance
+ * report and approving attendance are switchable, but only by owners (`isOwnerGrantedPermissionKey`).
  */
 export const CUSTOM_ROLE_PERMISSION_KEYS = ORG_PERMISSION_KEYS.filter(
   (key): key is Exclude<OrgPermissionKey, 'roles.manage'> => key !== 'roles.manage',
@@ -648,7 +665,7 @@ export const BUILTIN_ROLE_PERMISSIONS: Record<RoleKey, readonly OrgPermissionKey
   ),
   staff: [
     ...areaPermissions('users'),
-    ...areaPermissions('classrooms'),
+    ...areaPermissions('classrooms').filter((key) => !isOwnerGrantedPermissionKey(key)),
     ...areaPermissions('channels'),
     // Staff could already read every conversation, post in classroom channels and
     // delete anyone's message before these were permissions.
@@ -698,7 +715,8 @@ export function isCustomRolePermissionKey(
 
 /**
  * Keeps only known switchable keys, in catalogue order, without duplicates. Legacy
- * keys expand to what they now mean, and any action brings its area's `view` with it.
+ * keys expand to what they now mean, and any action brings its area's `view`, and the
+ * action it builds on, with it.
  */
 export function normalizeCustomRolePermissions(
   values: unknown,
@@ -709,6 +727,8 @@ export function normalizeCustomRolePermissions(
     (LEGACY_PERMISSION_ALIASES[value] ?? [value]).forEach((key) => list.add(key));
   });
   list.forEach((key) => {
+    const base = BUILDS_ON[key as OrgPermissionKey];
+    if (base) list.add(base);
     const view = isCustomRolePermissionKey(key) ? requiredViewPermission(key) : null;
     if (view) list.add(view);
   });
@@ -729,6 +749,9 @@ export function setPermission(
     next.add(permission);
   } else {
     next.delete(permission);
+    next.forEach((key) => {
+      if (BUILDS_ON[key] === permission) next.delete(key);
+    });
     const area = ORG_PERMISSION_AREAS.find(
       (candidate) => 'view' in candidate && candidate.view === permission,
     );

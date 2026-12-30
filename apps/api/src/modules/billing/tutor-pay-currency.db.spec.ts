@@ -21,6 +21,7 @@ import { lockTutorPayAndNotify } from './tutor-pay.repository';
 import { readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { readTutorPay } from './tutor-pay-fx';
 import { billingAudit } from '../../../test/billing-audit';
+import { approveMonth } from '../../../test/approve-payout-month';
 
 jest.mock('./require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
@@ -424,6 +425,7 @@ describeDb('tutors paid in their own currency (database)', () => {
           billingTotals: expect.objectContaining({ earnedMinor: 625 }),
         }),
       ]);
+      await approveMonth(earnings, ids.org, '2038-01', now);
       const exported = await earnings.exportPayroll('auth', ids.org, '2038-01', now);
       expect(exported.csv).toContain(',200000,2000.00,USD,625,6.25');
 
@@ -435,6 +437,8 @@ describeDb('tutors paid in their own currency (database)', () => {
         paidOn: '2038-02-01',
         method: 'bank_transfer',
         periodMonth: '2038-01',
+        // An advance on lessons not payable yet.
+        note: 'Advance',
       });
       const paid = await earnings.report('auth', ids.org, '2038-01', now);
       expect(paid.rows[0]!.paidOutMinor).toBe(200_000);

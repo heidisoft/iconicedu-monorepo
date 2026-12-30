@@ -27,6 +27,40 @@ const totals = {
   notPaidCount: 0,
 };
 
+const approval = {
+  approvedAt: '2027-01-02T10:00:00.000Z',
+  approvedByName: 'Ada',
+  approvedMinor: 4000,
+  note: null,
+  current: true,
+};
+const review = (over: object = {}) => ({
+  tutorProfileId: 'tutor-1',
+  tutorName: 'Sam',
+  currency: 'USD',
+  payableMinor: 4000,
+  paidOutMinor: 0,
+  lessons: [
+    {
+      key: 'e|2026-12-01T17:00:00.000Z|lesson',
+      kind: 'lesson' as const,
+      startAt: '2026-12-01T17:00:00.000Z',
+      learnerName: 'Maya',
+      classroomTitle: 'Algebra',
+      minutes: 60,
+      payMinor: 4000,
+      evidence: 'tutor_only' as const,
+      reported: false,
+    },
+  ],
+  adjustments: [],
+  unconfirmedCount: 2,
+  onHoldCount: 0,
+  fingerprint: 'f'.repeat(64),
+  approval: null,
+  ...over,
+});
+
 function api(): StaffTutorEarningsApi & Record<string, ReturnType<typeof vi.fn>> {
   return {
     report: vi.fn().mockResolvedValue({
@@ -85,7 +119,11 @@ function api(): StaffTutorEarningsApi & Record<string, ReturnType<typeof vi.fn>>
         },
       ],
     }),
-    exportPayroll: vi.fn().mockResolvedValue({ filename: 'p.csv', csv: 'a\n' }),
+    exportPayroll: vi
+      .fn()
+      .mockResolvedValue({ filename: 'p.csv', csv: 'a\n', notApproved: [] }),
+    payoutReviews: vi.fn().mockResolvedValue({ month: '2026-12', reviews: [review()] }),
+    approvePayout: vi.fn().mockResolvedValue({ id: 'r1' }),
     recordPayout: vi.fn().mockResolvedValue({ id: 'p1' }),
     voidPayout: vi
       .fn()
@@ -169,12 +207,57 @@ describe('Tutor earnings sections (ADR-040 §7)', () => {
     expect(screen.getAllByText('$6.25')).toHaveLength(2);
   });
 
-  it('records a payout for the chosen tutor in minor units', async () => {
+  it('has a month checked and approved before it can be paid (ADR-044)', async () => {
     const earningsApi = api();
+    vi.mocked(earningsApi.payoutReviews)
+      .mockResolvedValueOnce({ month: '2026-12', reviews: [review()] })
+      .mockResolvedValue({ month: '2026-12', reviews: [review({ approval })] });
     render(<TutorPayoutsPanel earningsApi={earningsApi} />);
-    expect(await screen.findByRole('option', { name: 'Sam (USD)' })).toBeTruthy();
-    await userEvent.type(screen.getByLabelText('Amount'), '40.50');
+    expect(await screen.findByText('Only the tutor confirmed')).toBeTruthy();
+    expect(screen.getByText(/1 lesson needs a look/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: '2 nobody confirmed' })).toHaveAttribute(
+      'href',
+      '/academy/admin/attendance/sessions?status=pending',
+    );
+    expect(screen.queryByRole('button', { name: 'Record payout' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^Approve/ }));
+    await waitFor(() =>
+      expect(earningsApi.approvePayout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tutorProfileId: 'tutor-1',
+          currency: 'USD',
+          fingerprint: 'f'.repeat(64),
+        }),
+      ),
+    );
+    expect(await screen.findByRole('button', { name: 'Record payout' })).toBeTruthy();
+    expect(screen.getByLabelText(/^Amount/)).toHaveValue(40);
+  });
+
+  it('asks for approval again once the month changed', async () => {
+    const earningsApi = api();
+    vi.mocked(earningsApi.payoutReviews).mockResolvedValue({
+      month: '2026-12',
+      reviews: [review({ approval: { ...approval, current: false } })],
+    });
+    render(<TutorPayoutsPanel earningsApi={earningsApi} />);
+    expect(await screen.findByText('Changed since approval')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Record payout' })).toBeNull();
+  });
+
+  it('records an approved payout in minor units, and asks why when it is more', async () => {
+    const earningsApi = api();
+    vi.mocked(earningsApi.payoutReviews).mockResolvedValue({
+      month: '2026-12',
+      reviews: [review({ approval })],
+    });
+    render(<TutorPayoutsPanel earningsApi={earningsApi} />);
+    const amount = await screen.findByLabelText(/^Amount/);
+    expect(screen.queryByLabelText(/Why more/)).toBeNull();
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '40.50');
     await userEvent.type(screen.getByLabelText('Reference'), 'TRX-9');
+    await userEvent.type(screen.getByLabelText(/Why more/), 'Gift passed on');
     await userEvent.click(screen.getByRole('button', { name: 'Record payout' }));
     await waitFor(() =>
       expect(earningsApi.recordPayout).toHaveBeenCalledWith(
@@ -184,6 +267,8 @@ describe('Tutor earnings sections (ADR-040 §7)', () => {
           amountMinor: 4050,
           method: 'bank_transfer',
           reference: 'TRX-9',
+          note: 'Gift passed on',
+          periodMonth: '2026-12',
         }),
       ),
     );

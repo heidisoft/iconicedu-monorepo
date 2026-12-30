@@ -10,6 +10,8 @@ const ORG = '11111111-1111-4111-8111-111111111111';
 function build(
   counts: {
     disputed?: number;
+    toDecide?: number;
+    unconfirmed?: number;
     invited?: number;
     needLead?: number;
     classrooms?: number;
@@ -22,6 +24,9 @@ function build(
 ) {
   const queryRaw = jest.fn(async (strings: TemplateStringsArray) => {
     const sql = strings.join('?');
+    if (sql.includes(') unanswered')) return [{ count: counts.unconfirmed ?? 0 }];
+    if (sql.includes('session_attendance_proposals'))
+      return [{ count: counts.toDecide ?? 0 }];
     if (sql.includes('class_session_completions'))
       return [{ count: counts.disputed ?? 0 }];
     if (sql.includes('staff_assignments')) return [{ count: counts.needLead ?? 0 }];
@@ -70,6 +75,8 @@ describe('StaffHomeService', () => {
     signIn(ORG_PERMISSION_KEYS, ['owner']);
     const { service } = build({
       disputed: 2,
+      toDecide: 4,
+      unconfirmed: 5,
       invited: 3,
       classrooms: 7,
       students: 5,
@@ -82,6 +89,8 @@ describe('StaffHomeService', () => {
       people: { students: 5, tutors: 2 },
       attention: [
         { kind: 'disputed_sessions', count: 2 },
+        { kind: 'attendance_to_decide', count: 4 },
+        { kind: 'unconfirmed_sessions', count: 5 },
         { kind: 'billing_exceptions', count: 1 },
         { kind: 'invited_people', count: 3 },
         { kind: 'subjects_not_bookable', count: 2 },

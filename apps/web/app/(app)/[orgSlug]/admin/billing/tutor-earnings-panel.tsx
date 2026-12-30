@@ -9,14 +9,15 @@ import type {
   StaffCoverUpVM,
   TutorEarningsReportVM,
   TutorEarningsTotalsVM,
-  TutorPayoutMethod,
+  RecordTutorPayoutPayload,
+  TutorPayoutReviewsVM,
+  TutorPayoutReviewVM,
   TutorPayoutVM,
 } from '@iconicedu/shared-types';
 import { Badge, Button, Input } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import {
   AdminField,
-  AdminNativeSelect,
   AdminSubmitButton,
   adminFieldRowClass,
 } from '@iconicedu/web/components/admin/admin-form';
@@ -36,6 +37,7 @@ import {
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { ActionStatus, useStaffAction } from './use-staff-action';
 import { useBillingActions } from './billing-actions';
+import { TutorPayoutReviewCard } from './tutor-payout-review-card';
 
 const currentMonth = () => new Date().toISOString().slice(0, 7);
 
@@ -116,6 +118,10 @@ export function TutorEarningsPanel(props: TutorPanelProps) {
   async function exportCsv() {
     const file = await run(() => api.exportPayroll(month), {
       fallback: 'Could not export the payroll CSV.',
+      done: ({ notApproved }) =>
+        notApproved.length
+          ? `Exported without ${notApproved.join(', ')}: approve their month under Tutor payouts first.`
+          : 'Exported.',
     });
     if (file) downloadCsv(file);
   }
@@ -283,24 +289,31 @@ export function TutorCoverUpsPanel(props: TutorPanelProps) {
   );
 }
 
-/** Payouts to tutors, recorded outside the app, voided or corrected (TASK-031). */
+/**
+ * Payouts to tutors (TASK-031): staff check and approve each tutor's month (ADR-044), then
+ * record what was sent outside the app, and void or correct it.
+ */
 export function TutorPayoutsPanel(props: TutorPanelProps) {
   const fid = useId();
   const api = useEarningsApi(props);
   const [month, setMonth] = useState(currentMonth);
-  const [report, setReport] = useState<TutorEarningsReportVM>();
+  const orgSlug = useParams<{ orgSlug?: string }>()?.orgSlug;
+  const [reviews, setReviews] = useState<TutorPayoutReviewsVM>();
   const [payouts, setPayouts] = useState<TutorPayoutVM[]>([]);
   const [voiding, setVoiding] = useState<string | null>(null);
   const { busy, error, notice, run } = useStaffAction();
   const { close: canClose } = useBillingActions();
 
   const load = useCallback(async () => {
-    const result = await run(() => Promise.all([api.report(month), api.payouts(month)]), {
-      fallback: 'Could not load payouts.',
-      keepMessages: true,
-    });
+    const result = await run(
+      () => Promise.all([api.payoutReviews(month), api.payouts(month)]),
+      {
+        fallback: 'Could not load payouts.',
+        keepMessages: true,
+      },
+    );
     if (!result) return;
-    setReport(result[0]);
+    setReviews(result[0]);
     setPayouts(result[1].payouts);
   }, [api, month, run]);
 
@@ -308,30 +321,31 @@ export function TutorPayoutsPanel(props: TutorPanelProps) {
     void load();
   }, [load]);
 
-  async function recordPayout(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const [tutorProfileId, currency] = String(form.get('tutor') ?? '').split('|');
-    const amount = Math.round(Number(form.get('amount')) * 100);
-    if (!tutorProfileId || !currency || !(amount > 0)) return;
-    const target = event.currentTarget;
-    const done = await run(
+  async function recordPayout(payout: RecordTutorPayoutPayload) {
+    const saved = await run(() => api.recordPayout(payout), {
+      fallback: 'Could not record the payout.',
+      done: 'Payout recorded.',
+    });
+    // Also after a refusal: the month may have changed since it was approved.
+    await load();
+    return Boolean(saved);
+  }
+
+  async function approve(review: TutorPayoutReviewVM) {
+    await run(
       () =>
-        api.recordPayout({
-          tutorProfileId,
-          currency,
-          amountMinor: amount,
-          paidOn: String(form.get('paidOn')),
-          method: String(form.get('method')) as TutorPayoutMethod,
-          reference: String(form.get('reference') ?? '').trim() || undefined,
-          periodMonth: month,
+        api.approvePayout({
+          tutorProfileId: review.tutorProfileId,
+          currency: review.currency,
+          month,
+          fingerprint: review.fingerprint,
         }),
-      { fallback: 'Could not record the payout.', done: 'Payout recorded.' },
+      {
+        fallback: 'Could not approve the pay.',
+        done: `${review.tutorName ?? 'Tutor'} is approved. Record the payout once it is sent.`,
+      },
     );
-    if (done) {
-      target.reset();
-      await load();
-    }
+    await load();
   }
 
   async function voidPayout(event: FormEvent<HTMLFormElement>, payout: TutorPayoutVM) {
@@ -375,67 +389,37 @@ export function TutorPayoutsPanel(props: TutorPanelProps) {
         <MonthField value={month} onChange={setMonth} />
       </PanelHeading>
       <ActionStatus error={error} notice={notice} />
+      <p className="text-sm text-muted-foreground">
+        Check who confirmed each lesson and approve the month before you pay. If a lesson
+        or amount changes afterwards, it needs approving again.
+      </p>
+      {!reviews && busy ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading tutor pay…
+        </p>
+      ) : null}
+      {reviews && reviews.reviews.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No tutor pay this month.</p>
+      ) : null}
+      <ul className="space-y-4">
+        {reviews?.reviews.map((review) => (
+          <TutorPayoutReviewCard
+            // A new amount left to pay starts the form again.
+            key={`${review.tutorProfileId}-${review.fingerprint}-${review.paidOutMinor}`}
+            review={review}
+            month={reviews.month}
+            busy={busy}
+            canClose={canClose}
+            sessionsHref={orgSlug ? `/${orgSlug}/admin/attendance/sessions` : null}
+            onApprove={(item) => void approve(item)}
+            onPay={recordPayout}
+          />
+        ))}
+      </ul>
       <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
+        <h3 className="text-sm font-medium">Payouts recorded</h3>
         {payouts.length === 0 && (
           <p className="text-sm text-muted-foreground">No payouts this month.</p>
-        )}
-        {canClose && (
-          <form
-            aria-label="Record a payout"
-            className={adminFieldRowClass}
-            onSubmit={(event) => void recordPayout(event)}
-          >
-            <AdminField id={`${fid}-recordPayout-tutor`} label="Tutor" required>
-              <AdminNativeSelect id={`${fid}-recordPayout-tutor`} name="tutor" required>
-                {report?.rows.map((row) => (
-                  <option
-                    key={`${row.tutorProfileId}-${row.currency}`}
-                    value={`${row.tutorProfileId}|${row.currency}`}
-                  >
-                    {row.tutorName ?? 'Tutor'} ({row.currency})
-                  </option>
-                ))}
-              </AdminNativeSelect>
-            </AdminField>
-            <AdminField id={`${fid}-recordPayout-amount`} label="Amount" required>
-              <Input
-                id={`${fid}-recordPayout-amount`}
-                name="amount"
-                type="number"
-                min="0.01"
-                step="0.01"
-                required
-              />
-            </AdminField>
-            <AdminField id={`${fid}-recordPayout-paidOn`} label="Paid on" required>
-              <Input
-                id={`${fid}-recordPayout-paidOn`}
-                name="paidOn"
-                type="date"
-                defaultValue={new Date().toISOString().slice(0, 10)}
-                required
-              />
-            </AdminField>
-            <AdminField id={`${fid}-recordPayout-method`} label="Method">
-              <AdminNativeSelect id={`${fid}-recordPayout-method`} name="method">
-                {Object.entries(PAYOUT_METHOD_LABELS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </AdminNativeSelect>
-            </AdminField>
-            <AdminField id={`${fid}-recordPayout-reference`} label="Reference">
-              <Input
-                id={`${fid}-recordPayout-reference`}
-                name="reference"
-                maxLength={200}
-              />
-            </AdminField>
-            <AdminSubmitButton pending={busy} disabled={!report?.rows.length}>
-              Record payout
-            </AdminSubmitButton>
-          </form>
         )}
         <ul className="space-y-1 text-sm">
           {payouts.map((payout) => (

@@ -7,6 +7,7 @@ import type {
   RecordSessionAttendancePayload,
   SessionAttendanceBillingVM,
   SessionAttendanceDecisionVM,
+  SessionAttendanceProposalVM,
   SessionBilledStudentVM,
 } from '@iconicedu/shared-types';
 import {
@@ -31,7 +32,10 @@ import {
   AdminNativeCheckbox,
   AdminSubmitButton,
 } from '@iconicedu/web/components/admin/admin-form';
-import { getCompletionParticipants } from './session-attendance-analytics';
+import {
+  getCompletionParticipants,
+  isOlderSession,
+} from './session-attendance-analytics';
 
 const DAY_MS = 86_400_000;
 
@@ -46,6 +50,17 @@ const DECISION_LABEL: Record<SessionAttendanceDecisionVM['decision'], string> = 
 export type SessionBilling = {
   students: SessionBilledStudentVM[];
   decisions: SessionAttendanceDecisionVM[];
+  /** What attendance staff said, still waiting for approval. */
+  proposal: SessionAttendanceProposalVM | null;
+  /** Whether this person decides charges, or hands absences and short lessons over. */
+  canDecide: boolean;
+};
+
+const OUTCOME_LABEL: Record<AttendanceCorrection, string> = {
+  completed: 'Lesson took place',
+  no_show: 'Student did not attend',
+  tutor_absent: 'Tutor did not attend',
+  did_not_happen: 'Lesson did not happen',
 };
 
 /** The session's billed students and what staff decided; null when nobody is billed for it. */
@@ -68,6 +83,12 @@ export function sessionBillingOf(
         Date.parse(item.occurrenceKey) === start &&
         ids.has(item.enrollmentId),
     ),
+    proposal:
+      billing!.proposals.find(
+        (item) =>
+          item.scheduleId === row.scheduleId && Date.parse(item.occurrenceKey) === start,
+      ) ?? null,
+    canDecide: billing!.canDecide,
   };
 }
 
@@ -87,7 +108,8 @@ export function hasOpenReport(
 }
 
 /** What staff recorded about a session, in a line per different outcome. */
-export function RecordedAttendance({ students, decisions }: SessionBilling) {
+export function RecordedAttendance({ students, decisions, proposal }: SessionBilling) {
+  if (proposal) return <WaitingAttendance proposal={proposal} students={students} />;
   if (!decisions.length) return null;
   const names = new Map(students.map((item) => [item.enrollmentId, item.learnerName]));
   const byDecision = new Map<string, SessionAttendanceDecisionVM[]>();
@@ -110,6 +132,41 @@ export function RecordedAttendance({ students, decisions }: SessionBilling) {
   );
 }
 
+/** What attendance staff recorded, in words. */
+function proposalSummary(
+  { outcome, verifiedMinutes, absentEnrollmentIds }: SessionAttendanceProposalVM,
+  students: SessionBilledStudentVM[],
+) {
+  const missed = students
+    .filter((student) => absentEnrollmentIds.includes(student.enrollmentId))
+    .map((student) => student.learnerName);
+  return [
+    verifiedMinutes === null
+      ? OUTCOME_LABEL[outcome]
+      : `Lesson took place for ${verifiedMinutes} minutes`,
+    ...(missed.length ? [`${missed.join(', ')} missed it`] : []),
+  ].join(' · ');
+}
+
+function WaitingAttendance({
+  proposal,
+  students,
+}: {
+  proposal: SessionAttendanceProposalVM;
+  students: SessionBilledStudentVM[];
+}) {
+  return (
+    <div className="max-w-[16rem] space-y-0.5 whitespace-normal text-xs">
+      <p className="font-medium text-warning">Waiting for approval</p>
+      <p className="font-medium">{proposalSummary(proposal, students)}</p>
+      <p className="text-muted-foreground">
+        {proposal.recordedByName ? `${proposal.recordedByName}: ` : ''}
+        {proposal.reason}
+      </p>
+    </div>
+  );
+}
+
 function noShowEffect(students: SessionBilledStudentVM[]) {
   const charged = students.filter((student) => student.noShowBillable).length;
   if (charged === students.length) return 'The family is charged for the full lesson.';
@@ -120,6 +177,8 @@ function noShowEffect(students: SessionBilledStudentVM[]) {
 /**
  * Staff say what happened at a session whose families are billed: it settles the
  * session and decides the charge in one step. In a group class they tick who attended.
+ * Staff who don't decide charges use the same form; an absence or a short lesson then
+ * waits for an approver, who finds it filled in (ADR-044).
  */
 export function RecordAttendanceDialog({
   row,
@@ -137,7 +196,7 @@ export function RecordAttendanceDialog({
   onRecord: (input: RecordSessionAttendancePayload) => Promise<void>;
 }) {
   const fid = React.useId();
-  const { students } = billing;
+  const { students, proposal, canDecide } = billing;
   const group = students.length > 1;
   const [open, setOpen] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -169,6 +228,12 @@ export function RecordAttendanceDialog({
         String(delivered?.verifiedMinutes ?? row.verifiedMinutes ?? scheduledMinutes),
       );
       setReason('');
+      if (proposal) {
+        setOutcome(proposal.outcome);
+        setAbsent(proposal.absentEnrollmentIds);
+        setMinutes(String(proposal.verifiedMinutes ?? scheduledMinutes));
+        setReason(proposal.reason);
+      }
       setError('');
     }
     setOpen(next);
@@ -176,29 +241,34 @@ export function RecordAttendanceDialog({
 
   const completed = outcome === 'completed';
   const parsedMinutes = Number(minutes);
-  const reasonRequired =
-    settled || !completed || absent.length > 0 || parsedMinutes !== scheduledMinutes;
+  const fullLesson = completed && !absent.length && parsedMinutes === scheduledMinutes;
+  const reasonRequired = settled || !fullLesson;
+  const handsOver = !canDecide && !fullLesson;
+  const effectOf = (decided: string) =>
+    canDecide ? decided : 'Whoever approves it decides whether the family is charged.';
 
   const options: Array<{ value: AttendanceCorrection; label: string; effect: string }> = [
     {
       value: 'completed',
       label: 'The lesson took place',
-      effect: 'The family is charged for it.',
+      effect: canDecide
+        ? 'The family is charged for it.'
+        : 'The family is charged for a full lesson.',
     },
     {
       value: 'no_show',
       label: group ? 'No students attended' : 'The student did not attend',
-      effect: noShowEffect(students),
+      effect: effectOf(noShowEffect(students)),
     },
     {
       value: 'tutor_absent',
       label: 'The tutor did not attend',
-      effect: 'The family isn’t charged.',
+      effect: effectOf('The family isn’t charged.'),
     },
     {
       value: 'did_not_happen',
       label: 'The lesson did not happen',
-      effect: 'The family isn’t charged.',
+      effect: effectOf('The family isn’t charged.'),
     },
   ];
 
@@ -231,7 +301,11 @@ export function RecordAttendanceDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" type="button">
-          {settled ? 'Change' : 'Record attendance'}
+          {proposal && canDecide
+            ? 'Review'
+            : settled || proposal
+              ? 'Change'
+              : 'Record attendance'}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] space-y-4 overflow-y-auto sm:max-w-md">
@@ -245,6 +319,12 @@ export function RecordAttendanceDialog({
             })}
           </DialogDescription>
         </DialogHeader>
+        {proposal && canDecide ? (
+          <p className="rounded-xl border border-warning/40 bg-warning/5 p-3 text-sm">
+            {proposal.recordedByName ?? 'A staff member'} recorded this. Nobody is charged
+            until you save it, as it is or changed.
+          </p>
+        ) : null}
         <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
           <RadioGroup
             value={outcome}
@@ -301,9 +381,11 @@ export function RecordAttendanceDialog({
                     {student.learnerName}
                     {absent.includes(student.enrollmentId) ? (
                       <span className="text-muted-foreground">
-                        {student.noShowBillable
-                          ? ' · missed it, still charged'
-                          : ' · missed it, not charged'}
+                        {!canDecide
+                          ? ' · missed it'
+                          : student.noShowBillable
+                            ? ' · missed it, still charged'
+                            : ' · missed it, not charged'}
                       </span>
                     ) : null}
                   </span>
@@ -343,6 +425,17 @@ export function RecordAttendanceDialog({
               placeholder="What you were told or saw"
             />
           </AdminField>
+          {handsOver ? (
+            <p className="text-sm text-muted-foreground">
+              This needs approval. The family isn’t charged until then.
+            </p>
+          ) : null}
+          {isOlderSession(row.sessionEndAt) ? (
+            <p className="text-sm text-warning">
+              This lesson may already be billed or paid to the tutor. A change to a billed
+              lesson goes on the family’s next bill, and the tutor’s pay is corrected too.
+            </p>
+          ) : null}
           <AdminFormStatus error={error} />
           <DialogFooter>
             <DialogClose asChild>
@@ -351,7 +444,7 @@ export function RecordAttendanceDialog({
               </Button>
             </DialogClose>
             <AdminSubmitButton pending={saving} pendingLabel="Recording…">
-              Record attendance
+              {handsOver ? 'Send for approval' : 'Record attendance'}
             </AdminSubmitButton>
           </DialogFooter>
         </form>

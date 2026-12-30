@@ -1271,6 +1271,25 @@ model LessonBillingResolution {
   @@map("lesson_billing_resolutions")
 }
 
+/// ADR-044: what attendance staff say happened, waiting for billing staff; append-only.
+model SessionAttendanceProposal {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId               String   @map("org_id") @db.Uuid
+  scheduleId          String   @map("schedule_id") @db.Uuid
+  occurrenceKey       DateTime @map("occurrence_key") @db.Timestamptz(6)
+  outcome             String
+  absentEnrollmentIds String[] @default([]) @map("absent_enrollment_ids") @db.Uuid
+  /// Null for the whole lesson.
+  verifiedMinutes     Int?     @map("verified_minutes")
+  reason              String
+  withdrawn           Boolean  @default(false)
+  proposedByAccountId String   @map("proposed_by_account_id") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([orgId, scheduleId, occurrenceKey, createdAt(sort: Desc)], map: "session_attendance_proposals_session_idx")
+  @@map("session_attendance_proposals")
+}
+
 model LessonCharge {
   id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId              String   @map("org_id") @db.Uuid
@@ -1769,6 +1788,23 @@ model TutorPayoutVoid {
 
   @@id([orgId, payoutId])
   @@map("tutor_payout_voids")
+}
+
+/// ADR-044: staff approval of a tutor's month before a payout; append-only.
+model TutorPayoutReview {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId               String   @map("org_id") @db.Uuid
+  tutorProfileId      String   @map("tutor_profile_id") @db.Uuid
+  periodMonth         DateTime @map("period_month") @db.Date
+  currency            String
+  approvedMinor       BigInt   @map("approved_minor")
+  lessonCount         Int      @map("lesson_count")
+  fingerprint         String
+  note                String?
+  reviewedByAccountId String   @map("reviewed_by_account_id") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("tutor_payout_reviews")
 }
 
 /// Indicative daily exchange rates for display estimates only.

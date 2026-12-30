@@ -17,7 +17,7 @@ import {
 
 const CLASSROOMS = ORG_PERMISSION_AREAS.find(
   ({ id }) => id === 'classrooms',
-)!.permissions;
+)!.permissions.filter((key) => key !== 'classrooms.approve_attendance');
 
 describe('permission catalogue', () => {
   it('lists every permission in exactly one area', () => {
@@ -47,6 +47,19 @@ describe('permission catalogue', () => {
     );
     expect(BUILTIN_ROLE_PERMISSIONS.admin).not.toContain('reports.finance');
     expect(BUILTIN_ROLE_PERMISSIONS.staff).not.toContain('reports.export');
+  });
+
+  it('keeps approving attendance an owner’s to give, apart from billing', () => {
+    expect(isOwnerGrantedPermissionKey('classrooms.approve_attendance')).toBe(true);
+    for (const role of ['admin', 'staff'] as const)
+      expect(BUILTIN_ROLE_PERMISSIONS[role]).not.toContain(
+        'classrooms.approve_attendance',
+      );
+    expect(normalizeCustomRolePermissions(['classrooms.approve_attendance'])).toEqual([
+      'classrooms.view',
+      'classrooms.attendance',
+      'classrooms.approve_attendance',
+    ]);
   });
 
   it('makes each report need the view permission', () => {
@@ -216,6 +229,19 @@ describe('setPermission', () => {
     expect(setPermission(scheduling, 'classrooms.view', false)).toEqual([]);
     expect(setPermission(scheduling, 'classrooms.schedule', false)).toEqual([
       'classrooms.view',
+    ]);
+  });
+});
+
+describe('setPermission for approving attendance', () => {
+  it('goes when attendance goes, and leaves attendance when it goes', () => {
+    const approver = setPermission([], 'classrooms.approve_attendance', true);
+    expect(setPermission(approver, 'classrooms.attendance', false)).toEqual([
+      'classrooms.view',
+    ]);
+    expect(setPermission(approver, 'classrooms.approve_attendance', false)).toEqual([
+      'classrooms.view',
+      'classrooms.attendance',
     ]);
   });
 });

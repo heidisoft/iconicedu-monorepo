@@ -19,6 +19,8 @@ export type ScheduleOptionRow = {
   title: string;
   status: string;
   timezone: string | null;
+  start_at?: string | null;
+  source_learning_space_id?: string | null;
   participants?: ScheduleParticipantOption[];
 };
 

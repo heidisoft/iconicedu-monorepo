@@ -41,7 +41,8 @@ Current class-session timing behavior:
 - `session.completion_check` jobs: 10 minutes after session end. Dispatch creates
   one `class_session_completions` row per recipient before publishing the activity.
 - Pending completion rows expire three days after the effective session end and
-  are then auto-confirmed by `run_class_session_completion_expiry_sweep()`.
+  stay pending: nothing confirms a session by itself. Billed sessions nobody
+  answered by then are counted on the staff home page ([ADR-044](../decisions/044-one-answer-completes-a-lesson-and-pay-is-reviewed.md)).
 
 The near reminder is fifteen minutes before session start (it began as a
 30-minute reminder, then five minutes). Deploy the API before applying
@@ -74,8 +75,10 @@ interruption levels.
 The admin completed-sessions report (`/i/admin/attendance/sessions`) includes
 occurrences with at least one confirmed or auto-confirmed recipient, limited by
 session end time to the rolling past three calendar months in UTC. Month filters
-can narrow that interval; they cannot load older data or future sessions.
-The API enforces the interval even with analytics disabled.
+can narrow that interval. With one classroom chosen they also offer its older
+months, one at a time (`learningSpaceId` with a range of at most 32 days). Future
+sessions are never loaded. The API enforces both. Only staff with
+`classrooms.approve_attendance` can change a session older than three months.
 
 The teacher and parent breakdowns show manual confirmations / that person's total
 completed occurrences in the filtered results, as a percentage. People with zero

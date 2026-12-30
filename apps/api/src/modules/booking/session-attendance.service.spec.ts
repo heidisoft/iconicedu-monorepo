@@ -1,14 +1,34 @@
 import { SessionAttendanceService } from './session-attendance.service';
-import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
+import {
+  requireOrgPermissionOn,
+  requireOrgPermissionScope,
+} from '@iconicedu/api/lib/auth/team-access';
 
-jest.mock('@iconicedu/api/modules/billing/require-billing-staff', () => ({
-  requireBillingStaff: jest.fn(),
+jest.mock('@iconicedu/api/lib/auth/team-access', () => ({
+  requireOrgPermissionOn: jest.fn(),
+  requireOrgPermissionScope: jest.fn(),
 }));
+
+const APPROVER = ['classrooms.attendance', 'classrooms.approve_attendance'];
+const ATTENDANCE = ['classrooms.attendance'];
+const signIn = (permissions: string[]) =>
+  jest
+    .mocked(requireOrgPermissionOn)
+    .mockResolvedValue({ accountId: 'staff', permissions } as never);
 
 const START = '2026-12-01T10:00:00.000Z';
 const session = { scheduleId: 'schedule', occurrenceKey: START };
 
-function setup({ students = ['a'], confirmedCount = 2, decided = 0, found = true } = {}) {
+function setup({
+  students = ['a'],
+  confirmedCount = 2,
+  decided = 0,
+  found = true,
+  waiting = false,
+  decidedAt = null as Date | null,
+  reportedAt = null as Date | null,
+  shortened = 0,
+} = {}) {
   const order: string[] = [];
   const completions = {
     adminConfirm: jest.fn(async () => {
@@ -20,50 +40,81 @@ function setup({ students = ['a'], confirmedCount = 2, decided = 0, found = true
     }),
   };
   const lessons = {
-    correctAttendance: jest.fn(async () => {
+    decideAttendance: jest.fn(async () => {
       order.push('decide');
     }),
   };
+  const propose = jest.fn(async (_: { data: object }) => {
+    order.push('propose');
+  });
   const service = new SessionAttendanceService(
     {
       classSessionCompletion: {
-        findFirst: jest.fn(async () =>
-          found ? { sessionEndAt: new Date('2026-12-01T11:00:00Z') } : null,
+        findFirst: jest.fn(async ({ where }: { where: { status?: string } }) =>
+          where.status === 'disputed'
+            ? reportedAt && { disputedAt: reportedAt }
+            : found
+              ? { sessionEndAt: new Date('2026-12-01T11:00:00Z') }
+              : null,
         ),
+        count: jest.fn(async () => shortened),
       },
-      lessonBillingResolution: { count: jest.fn(async () => decided) },
-      $queryRaw: jest.fn(async () => students.map((enrollmentId) => ({ enrollmentId }))),
+      lessonBillingResolution: {
+        count: jest.fn(async () => decided),
+        findFirst: jest.fn(async () => decidedAt && { createdAt: decidedAt }),
+      },
+      sessionAttendanceProposal: { create: propose },
+      $queryRaw: jest.fn(async (strings: TemplateStringsArray) =>
+        strings.join('').includes('session_attendance_proposals')
+          ? waiting
+            ? [{ occurrenceKey: new Date(START), recordedAt: new Date(START) }]
+            : []
+          : students.map((enrollmentId) => ({ enrollmentId })),
+      ),
     } as never,
     completions as never,
     lessons as never,
   );
   const record = (input: object) =>
     service.record('user', 'org', { ...session, outcome: 'completed', ...input });
-  return { record, order, completions, lessons };
+  return { service, record, order, completions, lessons, propose };
 }
 
 const decided = (id: string, correction: string, minutes?: number, reason?: string) => [
-  'user',
+  'staff',
   'org',
   id,
   { occurrenceKey: START, correction, verifiedMinutes: minutes, reason },
   'schedule',
 ];
 
-beforeEach(() => jest.mocked(requireBillingStaff).mockReset());
+beforeEach(() => {
+  jest.useFakeTimers({ now: new Date('2026-12-05T00:00:00Z') });
+  jest.mocked(requireOrgPermissionOn).mockReset();
+  signIn(APPROVER);
+});
+afterEach(() => jest.useRealTimers());
 
 describe('recording what happened at a session', () => {
-  it('needs billing.operate before it reads or writes anything', async () => {
-    jest.mocked(requireBillingStaff).mockRejectedValue(new Error('no'));
+  it('needs classrooms.attendance on the class before it reads or writes anything', async () => {
+    jest.mocked(requireOrgPermissionOn).mockRejectedValue(new Error('no'));
     const { record, order } = setup();
     await expect(record({})).rejects.toThrow('no');
-    expect(requireBillingStaff).toHaveBeenCalledWith('user', 'org', 'billing.operate');
+    expect(requireOrgPermissionOn).toHaveBeenCalledWith(
+      'user',
+      'org',
+      'classrooms.attendance',
+      { scheduleId: 'schedule' },
+    );
     expect(order).toEqual([]);
   });
 
   it('only confirms a full lesson, which billing charges and staff can undo', async () => {
     const { record, order, completions } = setup();
-    await expect(record({})).resolves.toEqual({ undoable: true });
+    await expect(record({})).resolves.toEqual({
+      undoable: true,
+      waitingForBilling: false,
+    });
     expect(order).toEqual(['confirm']);
     expect(completions.adminConfirm).toHaveBeenCalledWith(
       'user',
@@ -74,12 +125,14 @@ describe('recording what happened at a session', () => {
   it.each([
     ['an earlier decision would outrank the confirmation', { decided: 1 }],
     ['everybody had already confirmed', { confirmedCount: 0 }],
+    ['attendance staff had said something else', { waiting: true }],
   ])('also decides the charge when %s', async (_, state) => {
     const { record, lessons } = setup(state);
     await expect(record({ verifiedMinutes: 40, reason: 'Left early' })).resolves.toEqual({
       undoable: false,
+      waitingForBilling: false,
     });
-    expect(lessons.correctAttendance).toHaveBeenCalledWith(
+    expect(lessons.decideAttendance).toHaveBeenCalledWith(
       ...decided('a', 'completed', 40, 'Left early'),
     );
   });
@@ -87,7 +140,7 @@ describe('recording what happened at a session', () => {
   it('decides each student of a group lesson one of them missed', async () => {
     const { record, lessons } = setup({ students: ['a', 'b'] });
     await record({ absentEnrollmentIds: ['b'], reason: 'Ill' });
-    expect(lessons.correctAttendance.mock.calls).toEqual([
+    expect(lessons.decideAttendance.mock.calls).toEqual([
       decided('a', 'completed', 60, 'Ill'),
       decided('b', 'no_show', undefined, 'Ill'),
     ]);
@@ -129,5 +182,100 @@ describe('recording what happened at a session', () => {
     const { record, order } = setup(state);
     await expect(record(input)).rejects.toThrow(message);
     expect(order).toEqual([]);
+  });
+});
+
+describe('attendance staff who do not decide charges (ADR-044)', () => {
+  beforeEach(() => signIn(ATTENDANCE));
+  const saved = { undoable: false, waitingForBilling: true };
+
+  it('confirm a full lesson as always', async () => {
+    const { record, order } = setup();
+    await expect(record({})).resolves.toEqual({
+      undoable: true,
+      waitingForBilling: false,
+    });
+    expect(order).toEqual(['confirm']);
+  });
+
+  it.each([
+    ['an absence', { outcome: 'no_show', reason: 'Nobody came' }, null, []],
+    ['a short lesson', { verifiedMinutes: 40, reason: 'Left early' }, 40, []],
+    ['one of a group away', { absentEnrollmentIds: ['b'], reason: 'Ill' }, null, ['b']],
+  ])('hand over %s and charge nobody', async (_, input, verifiedMinutes, absent) => {
+    const { record, order, propose } = setup({ students: ['a', 'b'] });
+    await expect(record(input)).resolves.toEqual(saved);
+    expect(order).toEqual(['propose']);
+    expect(propose.mock.calls[0]![0].data).toMatchObject({
+      verifiedMinutes,
+      absentEnrollmentIds: absent,
+      withdrawn: false,
+      proposedByAccountId: 'staff',
+    });
+  });
+
+  it('take an absence back when the lesson took place after all', async () => {
+    const { record, order, propose } = setup({ waiting: true });
+    await expect(record({})).resolves.toEqual({
+      undoable: false,
+      waitingForBilling: false,
+    });
+    expect(order).toEqual(['propose', 'confirm']);
+    expect(propose.mock.calls[0]![0].data).toMatchObject({ withdrawn: true });
+  });
+
+  it('cannot change what was decided', async () => {
+    const { record, order } = setup({ decidedAt: new Date('2026-12-02T00:00:00Z') });
+    await expect(record({})).rejects.toThrow('already decided');
+    expect(order).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a problem reported since the decision',
+      {
+        decidedAt: new Date('2026-12-02T00:00:00Z'),
+        reportedAt: new Date('2026-12-03T00:00:00Z'),
+      },
+    ],
+    ['a shorter length confirmed before', { shortened: 1 }],
+  ])('hand over even a full lesson after %s', async (_, state) => {
+    const { record, order } = setup(state);
+    await expect(record({})).resolves.toEqual(saved);
+    expect(order).toEqual(['propose']);
+  });
+
+  it('leave a session older than three months to approvers', async () => {
+    jest.setSystemTime(new Date('2027-04-01T00:00:00Z'));
+    const { record, order } = setup();
+    await expect(record({})).rejects.toThrow('needs Approve attendance');
+    expect(order).toEqual([]);
+    signIn(APPROVER);
+    await expect(record({})).resolves.toMatchObject({ undoable: true });
+  });
+
+  it('cannot decide with billing permissions alone', async () => {
+    signIn(['classrooms.attendance', 'billing.view', 'billing.operate']);
+    const { record, order } = setup();
+    await expect(record({ outcome: 'no_show', reason: 'Never joined' })).resolves.toEqual(
+      saved,
+    );
+    expect(order).toEqual(['propose']);
+  });
+
+  it('see only the classes their teams look after', async () => {
+    jest.mocked(requireOrgPermissionScope).mockResolvedValue({
+      access: { permissions: [] },
+      scope: { all: false, ids: ['class-1'] },
+    } as never);
+    const { service } = setup();
+    await expect(
+      service.billing('user', 'org', { classroomId: 'class-2' }),
+    ).resolves.toEqual({
+      studentsBySchedule: {},
+      decisions: [],
+      proposals: [],
+      canDecide: false,
+    });
   });
 });

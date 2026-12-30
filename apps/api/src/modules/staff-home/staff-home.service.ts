@@ -60,6 +60,18 @@ export class StaffHomeService {
         count: () => this.countDisputedSessions(orgId, now, attendance),
       },
       {
+        kind: 'attendance_to_decide',
+        permissions: ['classrooms.approve_attendance'],
+        available: some(attendance),
+        count: () => this.countAttendanceToDecide(orgId, now, attendance),
+      },
+      {
+        kind: 'unconfirmed_sessions',
+        permissions: [],
+        available: some(attendance),
+        count: () => this.countUnconfirmedSessions(orgId, now, attendance),
+      },
+      {
         kind: 'billing_exceptions',
         permissions: ['billing.view'],
         count: async () =>
@@ -177,6 +189,85 @@ export class StaffHomeService {
                 and resolution.occurrence_key = completion.occurrence_key
                 and resolution.created_at > max(completion.disputed_at))
       ) disputed`;
+    return row?.count ?? 0;
+  }
+
+  /** Absences and short lessons attendance staff recorded that no decision followed yet. */
+  private async countAttendanceToDecide(
+    orgId: string,
+    now: Date,
+    scope: PermissionScope,
+  ): Promise<number> {
+    const all = scope.all;
+    const ids = scope.all ? [] : scope.ids;
+    const since = new Date(now);
+    since.setUTCMonth(since.getUTCMonth() - DISPUTE_WINDOW_MONTHS);
+    const [row] = await this.prisma.$queryRaw<Array<{ count: number }>>`
+      select count(*)::int as count from (
+        select distinct on (schedule_id, occurrence_key) *
+          from public.session_attendance_proposals
+         where org_id = ${orgId}::uuid and occurrence_key >= ${since}
+         order by schedule_id, occurrence_key, created_at desc
+      ) latest
+      join public.class_schedules schedule
+        on schedule.org_id = latest.org_id and schedule.id = latest.schedule_id
+       and schedule.deleted_at is null
+      where not latest.withdrawn
+        and (${all} or schedule.source_learning_space_id = any(${ids}::uuid[]))
+        and not exists (
+          select 1 from public.lesson_billing_resolutions resolution
+            join public.tutoring_enrollments enrollment
+              on enrollment.org_id = resolution.org_id and enrollment.id = resolution.enrollment_id
+           where resolution.org_id = latest.org_id
+             and enrollment.classroom_id = schedule.source_learning_space_id
+             and resolution.occurrence_key = latest.occurrence_key
+             and resolution.created_at >= latest.created_at)`;
+    return row?.count ?? 0;
+  }
+
+  /**
+   * Sessions of billed classes nobody answered before the prompt ran out: the family
+   * isn't charged and the tutor isn't paid until somebody says it took place.
+   */
+  private async countUnconfirmedSessions(
+    orgId: string,
+    now: Date,
+    scope: PermissionScope,
+  ): Promise<number> {
+    const all = scope.all;
+    const ids = scope.all ? [] : scope.ids;
+    const since = new Date(now);
+    since.setUTCMonth(since.getUTCMonth() - DISPUTE_WINDOW_MONTHS);
+    const [row] = await this.prisma.$queryRaw<Array<{ count: number }>>`
+      select count(*)::int as count from (
+        select 1
+          from public.class_session_completions completion
+          join public.class_schedules schedule
+            on schedule.org_id = completion.org_id and schedule.id = completion.schedule_id
+         where completion.org_id = ${orgId}::uuid and completion.deleted_at is null
+           and completion.session_end_at >= ${since} and completion.session_end_at < ${now}
+           and (${all} or completion.learning_space_id = any(${ids}::uuid[]))
+           and exists (
+             select 1 from public.tutoring_enrollments enrollment
+              where enrollment.org_id = schedule.org_id
+                and enrollment.classroom_id = schedule.source_learning_space_id
+                and enrollment.provisioning_status = 'provisioned'
+                and enrollment.billing_start_date <= completion.occurrence_key)
+           and not exists (
+             select 1 from public.lesson_billing_resolutions resolution
+               join public.tutoring_enrollments enrollment
+                 on enrollment.org_id = resolution.org_id and enrollment.id = resolution.enrollment_id
+              where resolution.org_id = completion.org_id
+                and enrollment.classroom_id = schedule.source_learning_space_id
+                and resolution.occurrence_key = completion.occurrence_key)
+           and not exists (
+             select 1 from public.session_attendance_proposals proposal
+              where proposal.org_id = completion.org_id
+                and proposal.schedule_id = completion.schedule_id
+                and proposal.occurrence_key = completion.occurrence_key)
+         group by completion.schedule_id, completion.occurrence_key
+        having bool_and(completion.status = 'pending') and max(completion.expires_at) < ${now}
+      ) unanswered`;
     return row?.count ?? 0;
   }
 

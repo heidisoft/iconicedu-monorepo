@@ -100,7 +100,7 @@ const ROLE_ONLY: Record<string, Entry> = {
   },
   'modules/billing/tutor-earnings.service.ts': {
     reason: `${ACADEMY_MONEY} One tutor's earnings check with { tutorProfileId }; the family price shown there is role-only, as it reveals the margin.`,
-    checks: { 'billing.view': 7 },
+    checks: { 'billing.view': 8 },
   },
   'modules/billing/tutor-pay-requests.service.ts': {
     reason: ACADEMY_MONEY,
@@ -145,10 +145,6 @@ const ROLE_ONLY: Record<string, Entry> = {
   'modules/booking/lesson-proposals.service.ts': {
     reason: BOOKING_MONEY,
     checks: { 'billing.view': 1, 'billing.operate': 3 },
-  },
-  'modules/booking/session-attendance.service.ts': {
-    reason: `${BOOKING_MONEY} The session itself checks classrooms.attendance on its classroom.`,
-    checks: { 'billing.operate': 2 },
   },
   'modules/booking/staff-sessions.service.ts': {
     reason: `${BOOKING_MONEY} "Can cancel" matches the role-only cancel in lesson-changes.`,

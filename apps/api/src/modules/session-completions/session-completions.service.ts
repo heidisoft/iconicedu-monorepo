@@ -44,6 +44,10 @@ import {
   familyIdsOfProfiles,
   resolveDedicatedRecipients,
 } from '@iconicedu/api/lib/staff-assignments/dedicated-recipients';
+import { assertMayChangeSession, attendanceWindowStart } from './attendance-window';
+
+/** The longest range one class may ask for outside the usual window: a month and a bit. */
+const MAX_CLASS_RANGE_MS = 32 * 24 * 60 * 60 * 1000;
 
 type AccountRow = { id: string; org_id: string };
 type ProfileRow = {
@@ -67,8 +71,8 @@ const DISPUTE_CATEGORIES = [
   'other',
 ] as const;
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// As Postgres reads them: demo data has ids without a version.
+const UUID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function isUuid(value: string) {
   return UUID_PATTERN.test(value);
@@ -1255,9 +1259,14 @@ export class SessionCompletionsService {
     const supabase = createSupabaseServiceClient();
     const account = await this.resolveAccount(supabase, authUserId, body.orgId);
     // ADR-037: the role, or a team that looks after the session's classroom.
-    await requireOrgPermissionOn(authUserId, body.orgId, 'classrooms.attendance', {
-      scheduleId: body.scheduleId,
-    });
+    const access = await requireOrgPermissionOn(
+      authUserId,
+      body.orgId,
+      'classrooms.attendance',
+      {
+        scheduleId: body.scheduleId,
+      },
+    );
 
     const { data: rows, error } = await supabase
       .from('class_session_completions')
@@ -1270,6 +1279,7 @@ export class SessionCompletionsService {
 
     if (error) throw new InternalServerErrorException(error.message);
     if (!rows?.length) throw new NotFoundException('Session completion not found');
+    assertMayChangeSession(access, rows[0].session_end_at);
 
     const resolvableRows = rows.filter(
       (row) =>
@@ -1378,9 +1388,14 @@ export class SessionCompletionsService {
     const supabase = createSupabaseServiceClient();
     const account = await this.resolveAccount(supabase, authUserId, body.orgId);
     // ADR-037: the role, or a team that looks after the session's classroom.
-    await requireOrgPermissionOn(authUserId, body.orgId, 'classrooms.attendance', {
-      scheduleId: body.scheduleId,
-    });
+    const access = await requireOrgPermissionOn(
+      authUserId,
+      body.orgId,
+      'classrooms.attendance',
+      {
+        scheduleId: body.scheduleId,
+      },
+    );
 
     const { data: rows, error } = await supabase
       .from('class_session_completions')
@@ -1393,6 +1408,7 @@ export class SessionCompletionsService {
 
     if (error) throw new InternalServerErrorException(error.message);
     if (!rows?.length) throw new NotFoundException('Session completion not found');
+    assertMayChangeSession(access, rows[0].session_end_at);
 
     if (!settled && rows.some((row) => row.status === 'confirmed')) {
       throw new ConflictException(
@@ -1634,9 +1650,14 @@ export class SessionCompletionsService {
     const supabase = createSupabaseServiceClient();
     const account = await this.resolveAccount(supabase, authUserId, body.orgId);
     // ADR-037: the role, or a team that looks after the session's classroom.
-    await requireOrgPermissionOn(authUserId, body.orgId, 'classrooms.attendance', {
-      scheduleId: body.scheduleId,
-    });
+    const access = await requireOrgPermissionOn(
+      authUserId,
+      body.orgId,
+      'classrooms.attendance',
+      { scheduleId: body.scheduleId },
+    );
+    // A session is named by its start, a little before the end the window counts from.
+    assertMayChangeSession(access, body.occurrenceKey);
 
     const { data: staffProfile, error: staffProfileError } = await supabase
       .from('profiles')
@@ -1884,6 +1905,8 @@ export class SessionCompletionsService {
       orgId: string;
       completedSince?: string | null;
       completedUntil?: string | null;
+      /** One class, which may then ask for a month before the usual window. */
+      learningSpaceId?: string | null;
     },
   ): Promise<AdminSessionCompletionVM[]> {
     if (!params?.orgId || !isUuid(params.orgId)) {
@@ -1900,16 +1923,17 @@ export class SessionCompletionsService {
     // Through a team: only the classrooms it looks after.
     if (!scope.all && !scope.ids.length) return [];
 
-    // Clamp every admin read to the rolling three-month reporting window,
-    // including callers that omit bounds or request an older month.
+    const classroomId = params.learningSpaceId ?? null;
+    if (classroomId) {
+      if (!isUuid(classroomId)) throw new BadRequestException('Invalid learningSpaceId');
+      if (!scope.all && !scope.ids.includes(classroomId)) return [];
+    }
+
+    // Clamp every admin read to the rolling three-month reporting window, including
+    // callers that omit bounds or request an older month. One class can go back
+    // further, a month at a time: that stays a small read.
     const now = new Date();
-    const earliest = new Date(now);
-    earliest.setUTCDate(1);
-    earliest.setUTCMonth(earliest.getUTCMonth() - 3);
-    const lastDay = new Date(
-      Date.UTC(earliest.getUTCFullYear(), earliest.getUTCMonth() + 1, 0),
-    ).getUTCDate();
-    earliest.setUTCDate(Math.min(now.getUTCDate(), lastDay));
+    const earliest = attendanceWindowStart(now);
     const requestedSince = params.completedSince
       ? Date.parse(params.completedSince)
       : earliest.getTime();
@@ -1923,7 +1947,13 @@ export class SessionCompletionsService {
     ) {
       throw new BadRequestException('Invalid completion date range');
     }
-    const since = Math.max(earliest.getTime(), requestedSince);
+    const olderMonth =
+      classroomId !== null &&
+      Boolean(params.completedSince && params.completedUntil) &&
+      requestedUntil - requestedSince <= MAX_CLASS_RANGE_MS;
+    const since = olderMonth
+      ? requestedSince
+      : Math.max(earliest.getTime(), requestedSince);
     const until = Math.min(now.getTime(), requestedUntil);
     if (since >= until) return [];
 
@@ -1939,7 +1969,8 @@ export class SessionCompletionsService {
         .is('deleted_at', null)
         .gte('session_end_at', new Date(since).toISOString())
         .lt('session_end_at', new Date(until).toISOString());
-      if (!scope.all) page = page.in('learning_space_id', scope.ids);
+      if (classroomId) page = page.eq('learning_space_id', classroomId);
+      else if (!scope.all) page = page.in('learning_space_id', scope.ids);
       const { data, error } = await page
         .order('session_end_at', { ascending: false })
         .order('id', { ascending: true })

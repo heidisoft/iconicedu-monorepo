@@ -17,6 +17,7 @@ import {
   type LessonChargePrice,
   type LessonPriceSnapshot,
 } from './lesson-charge-plan';
+import { guardianProfileIdsOf, holdsLesson } from './lesson-answers';
 import { paymentOptionOn, readPaymentOptionChanges } from './payment-option-schedule';
 import { readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { isAwayOn, studentPricingOn } from './class-pay-share';
@@ -339,6 +340,7 @@ export async function readLessonEvaluation(
     PrismaClient,
     | '$queryRaw'
     | 'classSessionCompletion'
+    | 'sessionAttendanceProposal'
     | 'lessonBillingResolution'
     | 'tutoringPricingSetting'
     | 'tutoringAutomaticOffer'
@@ -457,13 +459,20 @@ export async function readLessonEvaluation(
       60_000,
   );
 
-  const [completions, resolution] = await Promise.all([
+  const guardianIds = await guardianProfileIdsOf(
+    prisma,
+    scope.orgId,
+    enrollment.learnerProfileId,
+  );
+  const [completions, resolution, attendanceAnswer] = await Promise.all([
     prisma.classSessionCompletion.findMany({
       where: {
         orgId: scope.orgId,
         scheduleId: scope.scheduleId,
         occurrenceKey: scope.occurrenceKey,
-        profileId: { in: [enrollment.learnerProfileId, terms.tutorProfileId] },
+        profileId: {
+          in: [enrollment.learnerProfileId, terms.tutorProfileId, ...guardianIds],
+        },
         deletedAt: null,
       },
       select: {
@@ -478,6 +487,14 @@ export async function readLessonEvaluation(
       where: {
         orgId: scope.orgId,
         enrollmentId: scope.enrollmentId,
+        occurrenceKey: scope.occurrenceKey,
+      },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.sessionAttendanceProposal.findFirst({
+      where: {
+        orgId: scope.orgId,
+        scheduleId: scope.scheduleId,
         occurrenceKey: scope.occurrenceKey,
       },
       orderBy: { createdAt: 'desc' },
@@ -509,6 +526,10 @@ export async function readLessonEvaluation(
         scheduledMinutes,
         now,
         completions,
+        attendanceAnsweredAt:
+          attendanceAnswer && holdsLesson(attendanceAnswer, scope.enrollmentId)
+            ? attendanceAnswer.createdAt
+            : undefined,
         shortLessonPolicy: policy.shortLessonPolicy ?? 'cover_up',
         lateCancellationBillable:
           (policy.lateCancellationBillable ?? false) && !cancelled?.covered,
@@ -520,6 +541,7 @@ export async function readLessonEvaluation(
   const seen = [
     ...completions.map((row) => row.updatedAt.getTime()),
     ...(resolution ? [resolution.createdAt.getTime()] : []),
+    ...(attendanceAnswer ? [attendanceAnswer.createdAt.getTime()] : []),
     ...lessonChanges.map((change) => change.createdAt.getTime()),
   ];
   // An undo window still open: come back just after it closes.

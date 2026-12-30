@@ -19,6 +19,18 @@ const ATTENTION: Record<
     description: 'A tutor or family says it did not go as planned',
     path: 'attendance/sessions',
   },
+  attendance_to_decide: {
+    one: 'absence or short lesson to decide',
+    many: 'absences or short lessons to decide',
+    description: 'Staff recorded it; you decide what the family pays',
+    path: 'attendance/sessions?status=waiting',
+  },
+  unconfirmed_sessions: {
+    one: 'lesson nobody confirmed',
+    many: 'lessons nobody confirmed',
+    description: 'Not charged or paid until someone says it took place',
+    path: 'attendance/sessions?status=pending',
+  },
   billing_exceptions: {
     one: 'billing item to resolve',
     many: 'billing items to resolve',

@@ -291,9 +291,11 @@ export class SessionCompletionsController {
     @Query('orgId') orgId: string,
     @Query('completedSince') completedSince?: string,
     @Query('completedUntil') completedUntil?: string,
+    @Query('learningSpaceId') learningSpaceId?: string,
   ) {
     return this.sessionCompletionsService.listForAdmin(req.user.id, {
       orgId,
+      learningSpaceId,
       ...parseCompletedRange(completedSince, completedUntil),
     });
   }
