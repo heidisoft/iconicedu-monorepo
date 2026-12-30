@@ -44,42 +44,10 @@ const preview = {
 
 beforeEach(() => vi.clearAllMocks());
 
-it('records a no-show, and how long a lesson that happened ran', async () => {
-  const ops = fakeOps({ correctAttendance: vi.fn().mockResolvedValue({}) });
-  const user = userEvent.setup();
-  render(<LessonChangesPanel ops={ops} />);
-  const form = screen.getByRole('form', { name: 'Record who attended a lesson' });
-  await user.type(within(form).getByLabelText('Enrollment'), 'enrollment-a');
-  await user.type(
-    within(form).getByLabelText('Lesson start (as booked, your time)'),
-    '2027-01-05T17:00',
-  );
-  await user.type(within(form).getByLabelText('Reason'), 'Waited 20 minutes');
-  await user.click(within(form).getByRole('button', { name: 'Record attendance' }));
-  expect(await screen.findByRole('status')).toHaveTextContent('Attendance recorded.');
-  const lesson = {
-    occurrenceKey: new Date('2027-01-05T17:00').toISOString(),
-    reason: 'Waited 20 minutes',
-  };
-  expect(ops.correctAttendance).toHaveBeenLastCalledWith('enrollment-a', {
-    ...lesson,
-    correction: 'no_show',
-    verifiedMinutes: undefined,
-  });
-
-  await user.selectOptions(within(form).getByLabelText('What happened'), 'completed');
-  await user.type(within(form).getByLabelText('Minutes taught (if short)'), '40');
-  await user.click(within(form).getByRole('button', { name: 'Record attendance' }));
-  expect(ops.correctAttendance).toHaveBeenLastCalledWith('enrollment-a', {
-    ...lesson,
-    correction: 'completed',
-    verifiedMinutes: 40,
-  });
-});
-
 it('leaves out what sessions, the schedule and the payment settings already do', () => {
   render(<LessonChangesPanel ops={fakeOps()} />);
   expect(screen.queryByText('Book an extra lesson')).toBeNull();
+  expect(screen.queryByText('Record who attended a lesson')).toBeNull();
   expect(screen.queryByRole('option', { name: /Cancelled by|make-up/ })).toBeNull();
 });
 

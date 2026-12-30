@@ -4,7 +4,15 @@ import Page from './page';
 import { listAdminSessionCompletions } from '@iconicedu/web/lib/api/session-completions';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { enableSessionCompletionReports } from '@iconicedu/web/flags';
+import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
 
+const apiGet = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock('@iconicedu/web/lib/api/http-client', () => ({
+  createApiClient: () => ({ get: apiGet }),
+}));
+vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
+  getOrgAccess: vi.fn(async () => ({ permissions: ['classrooms.attendance'] })),
+}));
 vi.mock('@iconicedu/web/flags', () => ({
   enableSessionCompletionReports: { run: vi.fn(async () => false) },
 }));
@@ -162,6 +170,24 @@ describe('completed sessions date selection', () => {
     expect(listAdminSessionCompletions).toHaveBeenCalledWith(
       {},
       { orgId: 'org', completedSince: undefined, completedUntil: undefined },
+    );
+  });
+  it('reads who is billed only for staff who run billing', async () => {
+    const open = () =>
+      Page({
+        params: Promise.resolve({ orgSlug: 'i' }),
+        searchParams: Promise.resolve({}),
+      });
+    render(await open());
+    expect(apiGet).not.toHaveBeenCalled();
+    vi.mocked(getOrgAccess).mockResolvedValueOnce({
+      permissions: ['classrooms.attendance', 'billing.operate'],
+    } as never);
+    render(await open());
+    expect(apiGet).toHaveBeenCalledWith(
+      '/booking/org/admin/attendance/billing',
+      {},
+      { cache: 'no-store' },
     );
   });
 });

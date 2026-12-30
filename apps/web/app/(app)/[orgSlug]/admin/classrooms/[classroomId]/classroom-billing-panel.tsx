@@ -195,6 +195,7 @@ export function ClassroomBillingPanel({
   classroomId,
   canEdit,
   canSwitch = false,
+  attendanceHref,
   api,
   ops,
 }: {
@@ -204,6 +205,8 @@ export function ClassroomBillingPanel({
   canEdit: boolean;
   /** How families pay, and changes to lessons or the class, need `billing.operate`. */
   canSwitch?: boolean;
+  /** The class's finished sessions, where staff record who attended. */
+  attendanceHref?: string;
   api?: TutorRatesAdminApi;
   ops?: BillingOperationsApi;
 }) {
@@ -454,6 +457,7 @@ export function ClassroomBillingPanel({
         <LessonChangesPanel
           ops={operations}
           students={inBilling}
+          attendanceHref={attendanceHref}
           onChanged={() => {
             void load();
             // The editor's other tabs show the class's tutor and schedule.

@@ -601,12 +601,30 @@ describe('ClassroomBillingPanel', () => {
           },
         ],
       });
-      const form = screen.getByRole('form', { name: 'Record who attended a lesson' });
+      const form = screen.getByRole('form', { name: 'Change the classroom from a date' });
       expect(
         within(within(form).getByLabelText(/Student/))
           .getAllByRole('option')
           .map((option) => option.textContent),
       ).toEqual(['Choose…', 'Mia', 'Theo (withdrawn)']);
+    });
+
+    it('sends staff to the class’s finished sessions to record who attended', async () => {
+      render(
+        <ClassroomBillingPanel
+          orgId="org-1"
+          classroomId="room-a"
+          canEdit
+          canSwitch
+          attendanceHref="/i/admin/attendance/sessions?classroom=room-a"
+          api={fakeApi()}
+          ops={fakeOps()}
+        />,
+      );
+      expect(
+        await screen.findByRole('link', { name: 'Completed sessions' }),
+      ).toHaveAttribute('href', '/i/admin/attendance/sessions?classroom=room-a');
+      expect(screen.queryByText(/Record who attended a lesson/)).toBeNull();
     });
 
     it('hides class changes without billing.operate', async () => {

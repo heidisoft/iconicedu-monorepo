@@ -18,6 +18,9 @@ import {
   listAdminSessionCompletions,
   listOrgRosterForAdmin,
 } from '@iconicedu/web/lib/api/session-completions';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
+import { billingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
 import { listSchedules } from '@iconicedu/web/lib/api/schedules';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
@@ -84,6 +87,9 @@ export default async function AdminCompletedSessionsPage({
     identify: { profileId: adminContext.actorProfileId },
   });
 
+  // Who is charged for a session is decided only by staff who run billing.
+  const access = await getOrgAccess(org.id);
+
   const range = completionMonthKeyToUtcRange(selectedMonth);
   // Each promise is kicked off here (not awaited) and handed straight to the
   // client dashboard, which unwraps it per-section with `use()` inside its own
@@ -102,19 +108,23 @@ export default async function AdminCompletedSessionsPage({
     listOrgRosterForAdmin(supabase, { orgId: org.id, kind: 'educator' }),
     listOrgRosterForAdmin(supabase, { orgId: org.id, kind: 'guardian' }),
   ]);
+  const billingPromise = access?.permissions.includes('billing.operate')
+    ? billingOperationsApi(createApiClient(supabase), org.id).sessionAttendanceBilling()
+    : Promise.resolve(null);
   const schedulesPromise = listSchedules(supabase, { orgId: org.id });
 
   return (
     <AdminPageShell title="Completed sessions" menu={<AdminAreaMenu area="classrooms" />}>
       <AdminPageHeading
         title="Completed sessions"
-        description="Review session confirmations from the past three months."
+        description="Record who attended and review confirmations from the past three months."
       />
       <SessionAttendanceDashboard
         rowsPromise={rowsPromise}
         trendRowsPromise={trendRowsPromise}
         rosterPromise={rosterPromise}
         schedulesPromise={schedulesPromise}
+        billingPromise={billingPromise}
         selectedMonth={selectedMonth}
         monthOptions={monthOptions}
         orgId={org.id}

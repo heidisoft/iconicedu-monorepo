@@ -5,6 +5,7 @@ import { ADMIN_SURFACE_CLASS } from '@iconicedu/web/components/admin/admin-table
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import { ADMIN_TABLE_CLASS } from '@iconicedu/web/components/admin/admin-table';
 import { useState, useId, type FormEvent } from 'react';
+import Link from 'next/link';
 import { CalendarCog } from 'lucide-react';
 import type {
   EnrollmentChangeInput,
@@ -34,13 +35,6 @@ import {
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import { EnrollmentField, type ClassStudent } from './enrollment-field';
 import { ActionStatus, useStaffAction } from './use-staff-action';
-
-const ATTENDANCE = {
-  no_show: 'Learner did not attend (no-show)',
-  tutor_absent: 'Tutor did not attend',
-  completed: 'Lesson happened',
-} as const;
-type Attendance = keyof typeof ATTENDANCE;
 
 const CHANGE_KINDS: Record<EnrollmentChangeKind, string> = {
   tutor: 'Change tutor',
@@ -85,25 +79,27 @@ function when(iso: string | null) {
 /**
  * The staff changes no other screen makes: a booked class's tutor, time, subject, pause,
  * withdrawal or billing family from a date, after a preview of the lessons, amounts and
- * credit it moves (TASK-016); and who attended a lesson, which settles whether it is
- * charged (TASK-014). Single lessons are cancelled and moved from their session, and
- * added in the class's schedule. Pending adjustments are listed (TASK-015).
+ * credit it moves (TASK-016). Single lessons are cancelled and moved from their session,
+ * added in the class's schedule, and their attendance is recorded under Completed
+ * sessions. Pending adjustments are listed (TASK-015).
  */
 export function LessonChangesPanel({
   ops,
   students,
+  attendanceHref,
   onChanged,
 }: {
   ops: BillingOperationsApi;
   /** The class these forms were opened from; without it staff pick any enrollment. */
   students?: ClassStudent[];
+  /** The class's finished sessions, for staff who may record attendance. */
+  attendanceHref?: string;
   /** A change was saved, so what the page shows of the class may be out of date. */
   onChanged?: () => void;
 }) {
   const fid = useId();
   const { busy, error, notice, run } = useStaffAction();
   const lookups = useBillingLookups(ops);
-  const [attendance, setAttendance] = useState<Attendance>('no_show');
   const [changeKind, setChangeKind] = useState<EnrollmentChangeKind>('tutor');
   const [preview, setPreview] = useState<{
     enrollmentId: string;
@@ -111,25 +107,6 @@ export function LessonChangesPanel({
     result: EnrollmentChangePreviewVM;
   }>();
   const [adjustments, setAdjustments] = useState<LessonAdjustmentsVM>();
-
-  async function recordAttendance(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const minutes = field(form, 'verifiedMinutes');
-    await run(
-      () =>
-        ops.correctAttendance(field(form, 'enrollmentId'), {
-          occurrenceKey: isoOf(field(form, 'lessonStart')),
-          correction: attendance,
-          verifiedMinutes: minutes ? Number(minutes) : undefined,
-          reason: field(form, 'reason'),
-        }),
-      {
-        fallback: 'Could not record the attendance.',
-        done: 'Attendance recorded. Billing applies it after the one-minute undo window.',
-      },
-    );
-  }
 
   function changeInput(form: HTMLFormElement): EnrollmentChangeInput {
     const optional = (name: string) => field(form, name) || undefined;
@@ -208,6 +185,19 @@ export function LessonChangesPanel({
           <p className="text-sm text-muted-foreground">
             Changes that also move the family’s credit, bills and the tutor’s pay. To
             cancel or move one lesson, use Home or the Calendar. To add one, use Schedule.
+            {attendanceHref ? (
+              <>
+                {' '}
+                To record who attended, use{' '}
+                <Link
+                  href={attendanceHref}
+                  className="font-medium text-foreground underline underline-offset-4"
+                >
+                  Completed sessions
+                </Link>
+                .
+              </>
+            ) : null}
           </p>
         </div>
       ) : (
@@ -491,79 +481,6 @@ export function LessonChangesPanel({
             )}
           </div>
         )}
-      </div>
-
-      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
-        <div className="space-y-1">
-          <h3 className="text-sm font-semibold">Record who attended a lesson</h3>
-          <p className="text-sm text-muted-foreground">
-            For a no-show, or a lesson with a reported problem. A reported lesson isn’t
-            billed until you say what happened.
-          </p>
-        </div>
-        <form
-          aria-label="Record who attended a lesson"
-          className={adminFieldRowClass}
-          onSubmit={(e) => void recordAttendance(e)}
-        >
-          <EnrollmentField
-            id={`${fid}-attendance-enrollmentId`}
-            students={students}
-            lookups={lookups}
-          />
-          <AdminField
-            id={`${fid}-attendance-lessonStart`}
-            label="Lesson start (as booked, your time)"
-            required
-          >
-            <Input
-              id={`${fid}-attendance-lessonStart`}
-              type="datetime-local"
-              name="lessonStart"
-              required
-            />
-          </AdminField>
-          <AdminField id={`${fid}-attendance-outcome`} label="What happened">
-            <AdminNativeSelect
-              id={`${fid}-attendance-outcome`}
-              name="attendance"
-              value={attendance}
-              onChange={(e) => setAttendance(e.target.value as Attendance)}
-            >
-              {Object.entries(ATTENDANCE).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </AdminNativeSelect>
-          </AdminField>
-          {attendance === 'completed' && (
-            <AdminField
-              id={`${fid}-attendance-verifiedMinutes`}
-              label="Minutes taught (if short)"
-            >
-              <Input
-                id={`${fid}-attendance-verifiedMinutes`}
-                type="number"
-                name="verifiedMinutes"
-                min={1}
-                max={600}
-              />
-            </AdminField>
-          )}
-          <AdminField id={`${fid}-attendance-reason`} label="Reason" required>
-            <Input
-              id={`${fid}-attendance-reason`}
-              name="reason"
-              required
-              minLength={3}
-              maxLength={1000}
-            />
-          </AdminField>
-          <AdminSubmitButton pending={busy} variant="outline">
-            Record attendance
-          </AdminSubmitButton>
-        </form>
       </div>
 
       {/* Adjustments are the whole academy's, so a class page leaves them out. */}

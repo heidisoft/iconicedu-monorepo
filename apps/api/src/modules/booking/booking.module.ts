@@ -16,11 +16,14 @@ import {
   IntroductoryGuaranteeController,
   LessonChangesController,
   MyLessonsController,
+  SessionAttendanceController,
   StaffSessionsController,
   TutorLessonChangesController,
 } from './lesson-changes.controller';
 import { LessonChangesService } from './lesson-changes.service';
 import { ExtraLessonsService } from './extra-lessons.service';
+import { SessionAttendanceService } from './session-attendance.service';
+import { SessionCompletionsModule } from '@iconicedu/api/modules/session-completions/session-completions.module';
 import { StaffSessionsService } from './staff-sessions.service';
 import { LessonTallyController } from './lesson-tally.controller';
 import { LessonTallyService } from './lesson-tally.service';
@@ -64,6 +67,7 @@ import { TutorBookingService } from './tutor-booking.service';
     PaymentProvidersModule,
     BillingPricingModule,
     RemindersModule,
+    SessionCompletionsModule,
   ],
   controllers: [
     StaffFamilyCurrencyController,
@@ -78,6 +82,7 @@ import { TutorBookingService } from './tutor-booking.service';
     StaffExtraLessonsController,
     IntroductoryGuaranteeController,
     MyLessonsController,
+    SessionAttendanceController,
     StaffSessionsController,
     TutorLessonChangesController,
     LessonTallyController,
@@ -106,6 +111,7 @@ import { TutorBookingService } from './tutor-booking.service';
     EnrollmentChangesService,
     GradeChangesService,
     PastDueEnforcementService,
+    SessionAttendanceService,
     StaffSessionsService,
     LessonTallyService,
     TutorInvitesService,

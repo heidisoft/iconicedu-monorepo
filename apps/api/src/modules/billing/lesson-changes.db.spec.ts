@@ -23,6 +23,8 @@ import { LessonChargesService } from './lesson-charges.service';
 import { BookingFunnel } from '../booking/booking-funnel';
 import { LessonChangesService } from '../booking/lesson-changes.service';
 import { findBookedEnrollment } from '../booking/booked-session';
+import { SessionAttendanceService } from '../booking/session-attendance.service';
+import { StaffHomeService } from '../staff-home/staff-home.service';
 import { StaffSessionsService } from '../booking/staff-sessions.service';
 import { EnrollmentChangesService } from '../booking/enrollment-changes.service';
 import { CreditRefundsService } from './credit-refunds.service';
@@ -2410,6 +2412,76 @@ describeDb('lesson changes through billing (database)', () => {
         occurrenceKey: SECOND,
         version: 2,
       });
+    }));
+
+  it('records who attended a group session, billing each student and closing the report', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      jest.spyOn(billingStaff, 'requireBillingStaff').mockResolvedValue(ids.staff);
+      const classmate = await addClassmate(tx, ids);
+      const now = minutesAfter(FIRST, 24 * 60);
+      const report = async (disputedAt: Date) => {
+        await tx.$executeRaw`delete from public.class_session_completions where org_id = ${ids.org}::uuid`;
+        await completion(tx, ids, ids.tutor, 'educator', FIRST, 'confirmed', disputedAt);
+        await tx.$executeRaw`update public.class_session_completions
+          set status = 'disputed', disputed_at = ${disputedAt} where org_id = ${ids.org}::uuid`;
+      };
+      const reports = () =>
+        (
+          new StaffHomeService(scoped, {} as never, {} as never) as unknown as {
+            countDisputedSessions(org: string, now: Date, scope: object): Promise<number>;
+          }
+        ).countDisputedSessions(ids.org, now, { all: true });
+      const attendance = new SessionAttendanceService(
+        scoped,
+        { adminDispute: jest.fn(), adminConfirm: jest.fn(async () => ({})) } as never,
+        new LessonChangesService(scoped, {} as never, service, {} as never),
+      );
+      const bill = async (enrollmentId: string) => {
+        await service.evaluate(
+          {
+            orgId: ids.org,
+            enrollmentId,
+            scheduleId: ids.schedule,
+            occurrenceKey: FIRST,
+          },
+          now,
+        );
+        const [state] = await tx.$queryRaw<Array<{ status: string }>>`
+          select status from public.lesson_billing_states
+           where org_id = ${ids.org}::uuid and enrollment_id = ${enrollmentId}::uuid`;
+        return state?.status;
+      };
+
+      await report(new Date(Date.now() - 60_000));
+      expect(await reports()).toBe(1);
+      expect(await bill(ids.enrollment)).toBe('on_hold');
+
+      await tx.$executeRaw`update public.tutoring_enrollments
+        set policy_snapshot = policy_snapshot || '{"noShowBillable": false}'
+        where id = ${classmate.enrollment}::uuid`;
+      const session = { scheduleId: ids.schedule, occurrenceKey: FIRST.toISOString() };
+      await attendance.record('auth', ids.org, {
+        ...session,
+        outcome: 'completed',
+        absentEnrollmentIds: [classmate.enrollment],
+        reason: 'One student was ill',
+      });
+      expect(await reports()).toBe(0);
+      expect(await bill(ids.enrollment)).toBe('billable');
+      expect(await bill(classmate.enrollment)).toBe('not_billable');
+
+      const view = await attendance.billing('auth', ids.org, now);
+      expect(view.studentsBySchedule[ids.schedule]).toHaveLength(2);
+      expect(view.decisions.map((item) => [item.enrollmentId, item.decision])).toEqual(
+        expect.arrayContaining([
+          [ids.enrollment, 'delivered'],
+          [classmate.enrollment, 'student_absent'],
+        ]),
+      );
+
+      // Reported again after the decision: it needs staff once more.
+      await report(new Date(Date.now() + 60_000));
+      expect(await reports()).toBe(1);
     }));
 });
 

@@ -500,7 +500,15 @@ A learner joining a lesson-credit lesson whose credit is not reserved is let in 
 
 ## Staff Lesson And Classroom Changes (TASK-014, TASK-015, TASK-016)
 
-**Admin → Classrooms → [classroom] → Billing → Class changes** holds the changes no other screen makes, already set to the class's students: **Change the classroom from a date** and **Record who attended a lesson**. **Admin → Billing → Classroom tools → Lesson and classroom changes** offers the same two for any enrollment, and lists the academy's pending adjustments. Staff cancel or move one lesson from its session's ⋯ menu, and add one in the classroom's **Schedule**; a lesson added there is priced and charged like the others, but isn't counted as an extra lesson for the monthly-lessons saving. The staff make-up and extra-lesson routes have no screen.
+**Admin → Classrooms → [classroom] → Billing → Class changes** holds the change no other screen makes, already set to the class's students: **Change the classroom from a date**. **Admin → Billing → Classroom tools → Lesson and classroom changes** offers it for any enrollment, and lists the academy's pending adjustments. Staff cancel or move one lesson from its session's ⋯ menu, and add one in the classroom's **Schedule**; a lesson added there is priced and charged like the others, but isn't counted as an extra lesson for the monthly-lessons saving. The staff make-up and extra-lesson routes have no screen.
+
+**Who attended** is recorded in **Admin → Classrooms → Completed sessions**; the class's Billing tab links there with the class chosen. For a session whose families are billed, staff with `classrooms.attendance` and `billing.operate` get **Record attendance** (then **Change**) instead of Confirm: the lesson took place, the student or the tutor did not attend, or it did not happen. In a group class they untick the students who missed it. `POST /booking/:orgId/admin/attendance` (`session-attendance.service.ts`) settles the session's confirmations and then records the billing decision for each billed student:
+
+- A full lesson everybody attended is only confirmed. Billing charges it from the confirmation, and staff can undo it for a minute. If staff had decided otherwise before, or everybody had already confirmed, a decision is recorded too.
+- Anything else needs a reason and records a decision per student, which can be changed but not undone. Unanswered confirmations are closed with the matching category, answers already given stay, and staff aren't alerted about a new problem.
+- **Report a problem** still puts the lesson on hold. It isn't charged, and stays in the staff home's count, until staff record what happened. A report made after a decision opens it again.
+
+Staff without `billing.operate`, and sessions nobody is billed for, keep Confirm and Report a problem. The page covers three months; for an older lesson use the **Correct attendance** route below, which has no screen.
 
 The dated change stays because the classroom editor can't do it: it refuses to change or remove a booked class's schedule, and a tutor swapped under **Participants** isn't the tutor billing pays.
 

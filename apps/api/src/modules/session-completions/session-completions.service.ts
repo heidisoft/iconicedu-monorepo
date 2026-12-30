@@ -1351,8 +1351,16 @@ export class SessionCompletionsService {
    * auto_confirmed) row for the occurrence at once. Blocked once any row is
    * already 'confirmed' — undo the confirmation first — the same way `confirm()`
    * itself is blocked by an open dispute.
+   *
+   * With `settled`, staff have already decided what happened (an absence recorded
+   * with its billing decision): answers people gave stay as they are, and nobody is
+   * told about a problem to look into.
    */
-  async adminDispute(authUserId: string, body: AdminDisputeSessionCompletionInput) {
+  async adminDispute(
+    authUserId: string,
+    body: AdminDisputeSessionCompletionInput,
+    { settled = false }: { settled?: boolean } = {},
+  ) {
     if (!body?.orgId || !isUuid(body.orgId)) {
       throw new BadRequestException('Invalid orgId');
     }
@@ -1386,7 +1394,7 @@ export class SessionCompletionsService {
     if (error) throw new InternalServerErrorException(error.message);
     if (!rows?.length) throw new NotFoundException('Session completion not found');
 
-    if (rows.some((row) => row.status === 'confirmed')) {
+    if (!settled && rows.some((row) => row.status === 'confirmed')) {
       throw new ConflictException(
         "This session has already been confirmed, so a problem can't be " +
           'reported here. Undo the confirmation first.',
@@ -1441,18 +1449,19 @@ export class SessionCompletionsService {
         `occurrenceKey=${body.occurrenceKey} count=${updated?.length ?? 0}`,
     );
 
-    await this.publishDisputeNotifications({
-      supabase,
-      authUserId,
-      row: {
-        ...openRows[0],
-        profile_id: staffProfile?.id ?? account.id,
-        role: 'staff',
-      },
-      disputeCategory: body.disputeCategory,
-      disputeReason,
-      rescheduleRequested: body.rescheduleRequested ?? false,
-    });
+    if (!settled)
+      await this.publishDisputeNotifications({
+        supabase,
+        authUserId,
+        row: {
+          ...openRows[0],
+          profile_id: staffProfile?.id ?? account.id,
+          role: 'staff',
+        },
+        disputeCategory: body.disputeCategory,
+        disputeReason,
+        rescheduleRequested: body.rescheduleRequested ?? false,
+      });
 
     await Promise.all(
       openRows.map((row) =>

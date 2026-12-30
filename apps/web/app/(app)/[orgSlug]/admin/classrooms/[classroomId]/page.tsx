@@ -81,6 +81,11 @@ export default async function EditClassroomPage({
       classroomId={classroomId}
       canEdit={permissions.includes('billing.settings')}
       canSwitch={permissions.includes('billing.operate')}
+      attendanceHref={
+        permissions.includes('classrooms.attendance')
+          ? `/${orgSlug}/admin/attendance/sessions?classroom=${classroomId}`
+          : undefined
+      }
     />
   ) : undefined;
 

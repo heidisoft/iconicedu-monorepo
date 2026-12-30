@@ -12,6 +12,8 @@ import {
 } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 import {
+  IsArray,
+  ArrayMaxSize,
   IsBoolean,
   IsIn,
   IsInt,
@@ -42,6 +44,7 @@ import {
   type EnrollmentChangeInput,
   type EnrollmentChangeKind,
   type LessonCancelledBy,
+  type RecordSessionAttendancePayload,
   type ScheduleMakeUpPayload,
   type TutorCancelLessonPayload,
   type TutorRescheduleLessonPayload,
@@ -55,6 +58,7 @@ import { EnrollmentChangesService } from './enrollment-changes.service';
 import { ExtraLessonsService } from './extra-lessons.service';
 import { LessonChangesService } from './lesson-changes.service';
 import { PastDueEnforcementService } from './past-due-enforcement.service';
+import { SessionAttendanceService } from './session-attendance.service';
 import { StaffSessionsService } from './staff-sessions.service';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -484,6 +488,44 @@ class ApplyEnrollmentChangeDto
  * TASK-014 and TASK-016: staff lesson and classroom changes. Every route
  * needs the organization's billing permission (checked in the services).
  */
+export class RecordSessionAttendanceDto implements RecordSessionAttendancePayload {
+  @IsUUID() scheduleId!: string;
+  @IsISO8601({ strict: true }) @Matches(INSTANT) occurrenceKey!: string;
+  @IsIn(ATTENDANCE_CORRECTIONS) outcome!: AttendanceCorrection;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsUUID(undefined, { each: true })
+  absentEnrollmentIds?: string[];
+  @IsOptional() @IsInt() @Min(1) @Max(600) verifiedMinutes?: number;
+  @IsOptional() @IsString() @Length(3, 500) reason?: string;
+}
+
+/** Staff record what happened at a finished session, from Completed sessions. */
+@Controller('booking/:orgId/admin/attendance')
+@UseGuards(AuthGuard)
+export class SessionAttendanceController {
+  constructor(private readonly attendance: SessionAttendanceService) {}
+
+  @Get('billing')
+  @Header('Cache-Control', 'no-store')
+  billing(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ) {
+    return this.attendance.billing(req.user.id, orgId);
+  }
+
+  @Post()
+  record(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: RecordSessionAttendanceDto,
+  ) {
+    return this.attendance.record(req.user.id, orgId, body);
+  }
+}
+
 @Controller('booking/:orgId/admin/enrollments/:enrollmentId')
 @UseGuards(AuthGuard)
 export class LessonChangesController {

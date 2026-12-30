@@ -4,12 +4,13 @@ import type {
   BillingLookupsVM,
   StudentGradeChangeVM,
   ApplyEnrollmentChangePayload,
-  CorrectAttendancePayload,
   EnrollmentChangeInput,
   EnrollmentChangePreviewVM,
   EnrollmentChangeResultVM,
   LessonAdjustmentsVM,
-  LessonChangeResultVM,
+  RecordSessionAttendancePayload,
+  RecordSessionAttendanceResultVM,
+  SessionAttendanceBillingVM,
   ActivateClassroomPayload,
   BillingDocumentDetailVM,
   BillingDocumentStatus,
@@ -180,12 +181,12 @@ export function billingOperationsApi(api: ApiClient, orgId: string) {
         `${billing}/enrollments/${id(enrollmentId)}/payment-option`,
         input,
       ),
-    /** TASK-014: who attended a lesson, which decides whether it is charged. */
-    correctAttendance: (enrollmentId: string, input: CorrectAttendancePayload) =>
-      api.post<LessonChangeResultVM>(
-        `${admin}/enrollments/${id(enrollmentId)}/lessons/attendance`,
-        input,
-      ),
+    /** Who is billed for finished sessions, and what staff decided about each lesson. */
+    sessionAttendanceBilling: () =>
+      api.get<SessionAttendanceBillingVM>(`${admin}/attendance/billing`, {}, NO_STORE),
+    /** What happened at a finished session, which decides whether it is charged. */
+    recordSessionAttendance: (input: RecordSessionAttendancePayload) =>
+      api.post<RecordSessionAttendanceResultVM>(`${admin}/attendance`, input),
     /** TASK-016: dated classroom changes, previewed before staff confirm. */
     previewEnrollmentChange: (enrollmentId: string, input: EnrollmentChangeInput) =>
       api.get<EnrollmentChangePreviewVM>(

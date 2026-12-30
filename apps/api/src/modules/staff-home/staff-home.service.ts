@@ -142,7 +142,10 @@ export class StaffHomeService {
     }
   }
 
-  /** Sessions reported as a problem that nobody has confirmed, as the sessions page marks them. */
+  /**
+   * Sessions reported as a problem that nobody has settled, as the sessions page marks
+   * them: neither confirmed, nor decided by staff since the report.
+   */
   private async countDisputedSessions(
     orgId: string,
     now: Date,
@@ -155,13 +158,24 @@ export class StaffHomeService {
     const [row] = await this.prisma.$queryRaw<Array<{ count: number }>>`
       select count(*)::int as count from (
         select 1
-          from public.class_session_completions
+          from public.class_session_completions completion
          where org_id = ${orgId}::uuid and deleted_at is null
            and session_end_at >= ${since} and session_end_at < ${now}
            and (${all} or learning_space_id = any(${ids}::uuid[]))
          group by schedule_id, occurrence_key
         having bool_or(status = 'disputed')
            and not bool_or(status in ('confirmed', 'auto_confirmed'))
+           and not exists (
+             select 1 from public.lesson_billing_resolutions resolution
+               join public.tutoring_enrollments enrollment
+                 on enrollment.org_id = resolution.org_id and enrollment.id = resolution.enrollment_id
+               join public.class_schedules schedule
+                 on schedule.org_id = enrollment.org_id
+                and schedule.source_learning_space_id = enrollment.classroom_id
+              where resolution.org_id = ${orgId}::uuid
+                and schedule.id = completion.schedule_id
+                and resolution.occurrence_key = completion.occurrence_key
+                and resolution.created_at > max(completion.disputed_at))
       ) disputed`;
     return row?.count ?? 0;
   }

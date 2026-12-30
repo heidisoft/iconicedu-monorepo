@@ -20,6 +20,8 @@ import type {
   AdminSessionCompletionParticipantVM,
   AdminSessionCompletionVM,
   ClassSessionCompletionDisputeCategory,
+  RecordSessionAttendancePayload,
+  SessionAttendanceBillingVM,
 } from '@iconicedu/shared-types';
 import {
   AlertDialog,
@@ -67,6 +69,15 @@ import {
   formatAttendanceDuration,
   formatAttendanceTimeOfDay,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/attendance/sessions/live-session-attendance.utils';
+import {
+  RecordAttendanceDialog,
+  RecordedAttendance,
+  hasOpenReport,
+  sessionBillingOf,
+} from './record-attendance-dialog';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { billingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
+import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import type { ScheduleOptionRow } from '@iconicedu/web/lib/api/schedules';
 
 const PAGE_SIZE = 10;
@@ -621,6 +632,7 @@ export function CompletedSessionsTable({
   allowVerifiedDurationOverride = false,
   showDisputeDetails = false,
   showCompletionReports = false,
+  billing,
 }: {
   rows: AdminSessionCompletionVM[];
   schedules: ScheduleOptionRow[];
@@ -629,6 +641,8 @@ export function CompletedSessionsTable({
   showDisputeDetails?: boolean;
   /** `enable-session-completion-reports`: participant "wrongly marked complete" reports. */
   showCompletionReports?: boolean;
+  /** Who is billed for the sessions; only for staff who may decide what is charged. */
+  billing?: SessionAttendanceBillingVM | null;
 }) {
   const router = useRouter();
   const [page, setPage] = React.useState(1);
@@ -683,6 +697,22 @@ export function CompletedSessionsTable({
           }),
       },
     });
+  };
+
+  const handleRecordAttendance = async (
+    row: AdminSessionCompletionVM,
+    input: RecordSessionAttendancePayload,
+  ) => {
+    const { undoable } = await billingOperationsApi(
+      createApiClient(createSupabaseBrowserClient()),
+      orgId,
+    ).recordSessionAttendance(input);
+    if (undoable) {
+      handleConfirmed(row);
+      return;
+    }
+    router.refresh();
+    toast.success('Attendance recorded. Billing follows it in about a minute.');
   };
 
   // Legacy path for when allowVerifiedDurationOverride is off: confirms with no
@@ -792,6 +822,8 @@ export function CompletedSessionsTable({
             const needsConfirmation = participants.some(
               (person) => person.status !== 'confirmed',
             );
+            const billed = sessionBillingOf(row, billing);
+            const openReport = hasOpenReport(row, billed?.decisions ?? []);
             return (
               <TableRow key={row.id}>
                 <TableCell className="font-medium">
@@ -936,8 +968,39 @@ export function CompletedSessionsTable({
                   )}
                 </TableCell>
                 <TableCell>
+                  {billed ? (
+                    <div className="mb-2 space-y-1">
+                      <RecordedAttendance {...billed} />
+                      {openReport ? (
+                        <p className="max-w-[16rem] whitespace-normal text-xs text-warning">
+                          Problem reported. Not charged until you record what happened.
+                        </p>
+                      ) : !billed.decisions.length && !needsConfirmation ? (
+                        <p className="text-xs text-muted-foreground">Confirmed</p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <div className="flex flex-wrap items-center gap-2">
-                    {needsConfirmation ? (
+                    {billed ? (
+                      <>
+                        <RecordAttendanceDialog
+                          row={row}
+                          billing={billed}
+                          scheduledMinutes={getScheduledMinutes(row)}
+                          settled={
+                            !openReport &&
+                            (billed.decisions.length > 0 || !needsConfirmation)
+                          }
+                          onRecord={(input) => handleRecordAttendance(row, input)}
+                        />
+                        {needsConfirmation && !hasDispute && !billed.decisions.length && (
+                          <DisputeSessionDialog
+                            row={row}
+                            onSubmitted={() => router.refresh()}
+                          />
+                        )}
+                      </>
+                    ) : needsConfirmation ? (
                       allowVerifiedDurationOverride ? (
                         <>
                           {hasDispute && (

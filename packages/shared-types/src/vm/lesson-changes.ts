@@ -17,6 +17,56 @@ export const ATTENDANCE_CORRECTIONS = [
 ] as const;
 export type AttendanceCorrection = (typeof ATTENDANCE_CORRECTIONS)[number];
 
+/** What staff say happened at one finished session (`POST /booking/:orgId/admin/attendance`). */
+export interface RecordSessionAttendancePayload {
+  scheduleId: string;
+  /** The session's original start. */
+  occurrenceKey: string;
+  outcome: AttendanceCorrection;
+  /** In a group class whose lesson took place: the students who missed it. */
+  absentEnrollmentIds?: string[];
+  /** Minutes taught, when the lesson took place; the whole lesson when left out. */
+  verifiedMinutes?: number;
+  /** Needed for anything but a full lesson everybody attended. */
+  reason?: string;
+}
+
+export interface RecordSessionAttendanceResultVM {
+  /** Only the session was confirmed, so staff can undo it for a minute. */
+  undoable: boolean;
+}
+
+/** A student whose family is billed for a class. */
+export interface SessionBilledStudentVM {
+  enrollmentId: string;
+  learnerName: string;
+  billingStartDate: string;
+  /** Whether the family is charged when the student doesn't attend. */
+  noShowBillable: boolean;
+}
+
+/** Staff's latest billing decision on one student's lesson. */
+export interface SessionAttendanceDecisionVM {
+  enrollmentId: string;
+  scheduleId: string;
+  occurrenceKey: string;
+  decision:
+    | 'delivered'
+    | 'student_absent'
+    | 'teacher_absent'
+    | 'did_not_happen'
+    | 'not_billable';
+  verifiedMinutes: number | null;
+  reason: string;
+  recordedAt: string;
+}
+
+/** Who is billed for the finished sessions, and what staff decided about them. */
+export interface SessionAttendanceBillingVM {
+  studentsBySchedule: Record<string, SessionBilledStudentVM[]>;
+  decisions: SessionAttendanceDecisionVM[];
+}
+
 export interface CancelLessonPayload {
   occurrenceKey: string;
   cancelledBy: LessonCancelledBy;

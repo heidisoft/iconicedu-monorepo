@@ -160,6 +160,8 @@ export class LessonChargesService {
       decision: LessonResolutionDecision;
       verifiedMinutes?: number;
       reason: string;
+      /** The lesson's schedule, when the caller knows which of the class's it is. */
+      scheduleId?: string;
     },
   ) {
     const actorId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
@@ -172,6 +174,7 @@ export class LessonChargesService {
          and schedule.deleted_at is null
          and schedule.source_kind = 'class_session'
        where enrollment.org_id = ${orgId}::uuid and enrollment.id = ${input.enrollmentId}::uuid
+         and (${input.scheduleId ?? null}::uuid is null or schedule.id = ${input.scheduleId ?? null}::uuid)
        limit 1
     `;
     if (!lesson[0]) throw new NotFoundException('Lesson not found');

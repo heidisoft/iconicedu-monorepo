@@ -1105,6 +1105,7 @@ export class LessonChangesService {
     orgId: string,
     enrollmentId: string,
     input: CorrectAttendancePayload,
+    scheduleId?: string,
   ): Promise<LessonChangeResultVM> {
     await requireBillingStaff(authUserId, orgId, 'billing.operate');
     const occurrenceKey = parseInstant(input.occurrenceKey, 'occurrenceKey');
@@ -1132,6 +1133,7 @@ export class LessonChangesService {
       decision,
       verifiedMinutes,
       reason: input.reason,
+      scheduleId,
     });
     return {
       changeId: resolved.resolutionId,

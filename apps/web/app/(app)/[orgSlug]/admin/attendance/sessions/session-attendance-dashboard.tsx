@@ -7,6 +7,7 @@ import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import type {
   AdminOrgProfileOptionVM,
   AdminSessionCompletionVM,
+  SessionAttendanceBillingVM,
 } from '@iconicedu/shared-types';
 import {
   type ChartConfig,
@@ -281,6 +282,9 @@ function OverviewSection({
         : [],
     ),
   );
+  // Linked from a class with no sessions yet: the filter still says what it shows.
+  if (filters.classroomId !== 'all' && !classrooms.has(filters.classroomId))
+    classrooms.set(filters.classroomId, 'This classroom');
   const students = [...new Set(rows.flatMap((row) => row.studentNames))].sort((a, b) =>
     a.localeCompare(b),
   );
@@ -435,6 +439,7 @@ function OverviewSection({
 function TableSection({
   rowsPromise,
   schedulesPromise,
+  billingPromise,
   filters,
   selectedMonth,
   orgId,
@@ -444,6 +449,7 @@ function TableSection({
 }: {
   rowsPromise: Promise<AdminSessionCompletionVM[]>;
   schedulesPromise: Promise<ScheduleOptionRow[]>;
+  billingPromise: Promise<SessionAttendanceBillingVM | null>;
   filters: Filters;
   selectedMonth: string;
   orgId: string;
@@ -453,6 +459,7 @@ function TableSection({
 }) {
   const rows = React.use(rowsPromise);
   const schedules = React.use(schedulesPromise);
+  const billing = React.use(billingPromise);
   const filtered = React.useMemo(
     () => filterCompletions(rows, { ...filters, month: selectedMonth }),
     [filters, rows, selectedMonth],
@@ -466,6 +473,7 @@ function TableSection({
       allowVerifiedDurationOverride={allowVerifiedDurationOverride}
       showDisputeDetails={showDisputeDetails}
       showCompletionReports={showCompletionReports}
+      billing={billing}
     />
   );
 }
@@ -475,6 +483,7 @@ export function SessionAttendanceDashboard({
   trendRowsPromise,
   rosterPromise,
   schedulesPromise,
+  billingPromise,
   selectedMonth,
   monthOptions,
   orgId,
@@ -486,6 +495,7 @@ export function SessionAttendanceDashboard({
   trendRowsPromise: Promise<AdminSessionCompletionVM[]>;
   rosterPromise: Promise<[AdminOrgProfileOptionVM[], AdminOrgProfileOptionVM[]]>;
   schedulesPromise: Promise<ScheduleOptionRow[]>;
+  billingPromise: Promise<SessionAttendanceBillingVM | null>;
   selectedMonth: string;
   monthOptions: string[];
   orgId: string;
@@ -497,7 +507,11 @@ export function SessionAttendanceDashboard({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [isMonthPending, startMonthTransition] = React.useTransition();
-  const [filters, setFilters] = React.useState<Filters>(DEFAULT_FILTERS);
+  // A class's Billing tab links here with its own sessions already chosen.
+  const [filters, setFilters] = React.useState<Filters>(() => ({
+    ...DEFAULT_FILTERS,
+    classroomId: searchParams.get('classroom') || DEFAULT_FILTERS.classroomId,
+  }));
   const update = (key: keyof Filters) => (value: string) =>
     setFilters((current) => ({ ...current, [key]: value }));
 
@@ -561,6 +575,7 @@ export function SessionAttendanceDashboard({
         <TableSection
           rowsPromise={rowsPromise}
           schedulesPromise={schedulesPromise}
+          billingPromise={billingPromise}
           filters={filters}
           selectedMonth={selectedMonth}
           orgId={orgId}

@@ -146,6 +146,10 @@ const ROLE_ONLY: Record<string, Entry> = {
     reason: BOOKING_MONEY,
     checks: { 'billing.view': 1, 'billing.operate': 3 },
   },
+  'modules/booking/session-attendance.service.ts': {
+    reason: `${BOOKING_MONEY} The session itself checks classrooms.attendance on its classroom.`,
+    checks: { 'billing.operate': 2 },
+  },
   'modules/booking/staff-sessions.service.ts': {
     reason: `${BOOKING_MONEY} "Can cancel" matches the role-only cancel in lesson-changes.`,
     checks: { 'billing.operate': 1 },
