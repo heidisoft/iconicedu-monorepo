@@ -40,14 +40,21 @@ export function useReportMessage() {
   return React.useContext(MessageReportContext);
 }
 
-function ReportDialog({
-  message,
+/** Asks what is wrong with a message and sends it to the people who handle reports. */
+export function MessageReportDialog({
+  orgId,
+  messageId,
   reportMessage,
   onClose,
+  title = 'Report message',
+  sentTitle = 'Thank you for telling us',
 }: {
-  message: MessageVM;
+  orgId: string;
+  messageId: string;
   reportMessage: ReportMessageHandler;
   onClose: () => void;
+  title?: string;
+  sentTitle?: string;
 }) {
   const [reason, setReason] = React.useState<MessageReportReason | null>(null);
   const [note, setNote] = React.useState('');
@@ -59,8 +66,8 @@ function ReportDialog({
     setState('sending');
     setError(null);
     const result = await reportMessage({
-      orgId: message.ids.orgId,
-      messageId: message.ids.id,
+      orgId,
+      messageId,
       reason,
       note: note.trim(),
     }).catch(() => ({ error: 'The report could not be sent. Try again.' }));
@@ -74,7 +81,7 @@ function ReportDialog({
         {state === 'sent' ? (
           <>
             <DialogHeader>
-              <DialogTitle>Thank you for telling us</DialogTitle>
+              <DialogTitle>{sentTitle}</DialogTitle>
               <DialogDescription>
                 {reason === 'child_safety'
                   ? 'The people responsible for safety at the academy have been told. If a child is in danger right now, call your local emergency number.'
@@ -90,7 +97,7 @@ function ReportDialog({
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>Report message</DialogTitle>
+              <DialogTitle>{title}</DialogTitle>
               <DialogDescription>
                 The academy gets a copy of this message and a few around it. The person
                 who wrote it isn’t told who reported it.
@@ -169,9 +176,10 @@ export function MessageReportProvider({
     <MessageReportContext.Provider value={reportMessage ? setMessage : null}>
       {children}
       {message && reportMessage ? (
-        <ReportDialog
+        <MessageReportDialog
           key={message.ids.id}
-          message={message}
+          orgId={message.ids.orgId}
+          messageId={message.ids.id}
           reportMessage={reportMessage}
           onClose={() => setMessage(null)}
         />

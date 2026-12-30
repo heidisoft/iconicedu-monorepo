@@ -9,6 +9,7 @@ import {
   type FakeTables,
 } from '@iconicedu/api/modules/org-roles/org-roles.fake-supabase';
 import {
+  auditDetails,
   auditText,
   ConversationAuditService,
   parseAuditReason,
@@ -42,7 +43,7 @@ describe('ConversationAuditService', () => {
   it.each([null, 'admin'])('refuses %s, who may not audit', async (role) => {
     const tables = setup(role);
     await expect(read()).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(service.find('auth-1', ORG, 'Mia')).rejects.toBeInstanceOf(
+    await expect(service.conversation('auth-1', ORG, 'dm-1')).rejects.toBeInstanceOf(
       ForbiddenException,
     );
     expect(tables.audit_events).toEqual([]);
@@ -54,11 +55,12 @@ describe('ConversationAuditService', () => {
     await expect(read()).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('needs a reason, and only opens direct and group messages of this organization', async () => {
-    let tables = setup('staff');
+  it('needs a reason, and only opens conversations of this organization', async () => {
+    const tables = setup('staff');
     await expect(read('because')).rejects.toBeInstanceOf(BadRequestException);
-    tables = setup('staff', { kind: 'channel' });
-    await expect(read()).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.read('auth-1', ORG, 'dm-1', { reason: REASON, threadParentId: 'x),or(' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(tables.audit_events).toEqual([]);
     setup('staff', { org_id: 'org-2' });
     await expect(read()).rejects.toBeInstanceOf(NotFoundException);
@@ -71,4 +73,14 @@ it('reads a reason and a message’s words from what was sent', () => {
   expect(() => parseAuditReason(null)).toThrow(BadRequestException);
   expect(auditText({ text: '', title: 'Homework 3' })).toBe('Homework 3');
   expect(auditText(null)).toBeNull();
+  // Everything else someone wrote on a card, once each.
+  expect(
+    auditDetails('lesson-assignment', {
+      text: 'For Monday',
+      title: 'Homework 3',
+      description: 'Pages 4 to 6',
+      subject: 'Homework 3',
+    }),
+  ).toEqual(['Homework 3', 'Pages 4 to 6']);
+  expect(auditDetails('text', { text: 'Hi', title: 'Not shown' })).toEqual([]);
 });

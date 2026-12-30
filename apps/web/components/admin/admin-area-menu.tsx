@@ -9,7 +9,6 @@ import {
   CircleCheck,
   ClipboardList,
   CreditCard,
-  Eye,
   History,
   ScrollText,
   LayoutDashboard,
@@ -113,7 +112,6 @@ const SAFETY_PAGE_ICONS: Record<ChannelsAreaPageId, AdminSideMenuItem['icon']> =
   support: LifeBuoy,
   moderation: ShieldCheck,
   community: MessagesSquare,
-  'conversation-audit': Eye,
 };
 
 /** Whether an add-on's pages belong in the menus: unknown add-ons show them. */
@@ -537,7 +535,7 @@ export function buildAdminAreaGroups(
       });
       const can = adminPermissionCheck(options.permissions);
       const lists = can('channels.view');
-      // Support, reports, community and auditing sit beside the channel lists, each behind its
+      // Support, reports and community sit beside the channel lists, each behind its
       // own permission, so a moderator without channels.view still has a menu here.
       const safety: AdminSideMenuItem[] = channelsAreaSafetyPages(can, {
         community: menuHasAddOn(options, 'community_channels'),

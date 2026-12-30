@@ -201,12 +201,12 @@ export const ORG_PERMISSION_DETAILS: Record<
   'messages.view': {
     label: 'View all channels',
     description:
-      'Read any channel without joining it. Read only. Direct messages need Audit direct messages.',
+      'Read any channel without joining it. Read only. Direct messages need Audit messages.',
   },
   'messages.audit': {
-    label: 'Audit direct messages',
+    label: 'Audit messages',
     description:
-      'Read direct and group messages they are not in, for safeguarding. Read only, and recorded in the audit log.',
+      'Read any conversation and its threads for safeguarding: direct messages, group messages, classrooms and every other channel. They can flag messages for review. Read only, and each audit is recorded with a reason. Opened from the channels list, so it also needs View channels.',
   },
   'messages.post': {
     label: 'Post without joining',

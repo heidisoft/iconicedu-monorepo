@@ -44,7 +44,6 @@ export const ADMIN_PATH_PERMISSIONS: ReadonlyArray<{
   { path: 'settings/messaging', permission: 'settings.messaging' },
   { path: 'settings/signup', permission: 'settings.signup' },
   { path: 'settings/audit', permission: 'audit.view' },
-  { path: 'settings/conversation-audit', permission: 'messages.audit' },
   { path: 'settings/activity', permission: 'settings.activity' },
   { path: 'settings/roles', permission: 'roles.manage' },
   { path: 'settings/payments', permission: 'billing.settings' },
@@ -89,7 +88,6 @@ export const SETTINGS_LANDING_ORDER = [
 
 /**
  * System pages in menu order. Two keep their `settings/` address from before the move.
- * Auditing direct messages is in the Channels area (`channelsAreaSafetyPages`).
  */
 export const SYSTEM_LANDING_ORDER = [
   'activity',
@@ -149,6 +147,8 @@ export type ChannelActionPermissions = {
   create: boolean;
   update: boolean;
   archive: boolean;
+  /** Reading direct and group messages they are not in. */
+  audit: boolean;
 };
 export type AssessmentActionPermissions = {
   author: boolean;
@@ -196,6 +196,7 @@ export function adminActionPermissions(
       create: can('channels.create'),
       update: can('channels.update'),
       archive: can('channels.archive'),
+      audit: can('messages.audit'),
     },
     assessments: {
       author: can('assessments.author'),

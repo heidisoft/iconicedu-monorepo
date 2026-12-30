@@ -4,6 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { MessagesService } from '@iconicedu/api/modules/messages/messages.service';
+import { ConversationAuditService } from '@iconicedu/api/modules/conversation-audit/conversation-audit.service';
+import { MessageReportsService } from '@iconicedu/api/modules/message-reports/message-reports.service';
 import { SupportService } from '@iconicedu/api/modules/support/support.service';
 import {
   notifyOverdueSupportRequests,
@@ -189,6 +191,86 @@ describeLive('support queue (live)', () => {
         category: 'class_request',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('leaves confidential and team-only questions out of an audit', async () => {
+    const audit = new ConversationAuditService();
+    const reports = new MessageReportsService();
+    const ask = async (content: string, category?: string) => {
+      // Someone new each time: a second question soon after joins the first one.
+      const asker = await world.person('guardian');
+      const question = await send(asker, content);
+      const [request] = await mine(asker);
+      if (category)
+        await createSupabaseServiceClient()
+          .from('support_requests')
+          .update({ category })
+          .eq('id', request!.id)
+          .throwOnError();
+      return { id: question.id, asker };
+    };
+    const { id: plain } = await ask('When does the term start?');
+    const { id: secret, asker } = await ask(
+      'Something a tutor said to me',
+      'confidential',
+    );
+    await send(asker, 'It was on Monday', secret);
+    const read = async (who: Person, threadParentId?: string) =>
+      (
+        await audit.read(who.authUserId, world.orgId, supportId, {
+          reason: 'Checking how questions are answered',
+          threadParentId,
+        })
+      ).messages;
+    const ids = (found: Array<{ id: string }>) => found.map((message) => message.id);
+
+    expect((await read(staff)).find((message) => message.id === plain)).toMatchObject({
+      visibleTo: null,
+    });
+    expect(ids(await read(staff))).not.toContain(secret);
+    expect(await read(staff, secret)).toEqual([]);
+    const forOwner = await read(owner);
+    expect(forOwner.find((message) => message.id === secret)).toMatchObject({
+      replyCount: 1,
+    });
+    expect(await read(owner, secret)).toHaveLength(1);
+
+    const flag = (who: Person, messageId: string) =>
+      reports.flagAudited(who.authUserId, {
+        orgId: world.orgId,
+        channelId: supportId,
+        messageId,
+        body: { reason: 'bullying' },
+      });
+    await expect(flag(staff, secret)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(flag(owner, secret)).resolves.toEqual({ reported: true });
+    await expect(flag(staff, plain)).resolves.toEqual({ reported: true });
+
+    // A topic kept to its team is closed to the rest of the staff, audits included.
+    const service = createSupabaseServiceClient();
+    const { data: team } = await service
+      .from('staff_teams')
+      .insert({ org_id: world.orgId, name: 'Billing' })
+      .select('id')
+      .single<{ id: string }>()
+      .throwOnError();
+    await service
+      .from('support_category_teams')
+      .upsert({
+        org_id: world.orgId,
+        category: 'billing',
+        team_id: team!.id,
+        kept_to_team: true,
+      })
+      .throwOnError();
+    const { id: billing } = await ask('My card was declined', 'billing');
+    expect(ids(await read(staff))).not.toContain(billing);
+    expect(ids(await read(owner))).toContain(billing);
+    await service
+      .from('support_category_teams')
+      .delete()
+      .eq('org_id', world.orgId)
+      .throwOnError();
   });
 
   it('tells the owner and followers, and everyone only when nobody owns it', async () => {

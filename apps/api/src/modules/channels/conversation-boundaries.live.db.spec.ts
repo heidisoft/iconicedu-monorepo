@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ChannelsService } from '@iconicedu/api/modules/channels/channels.service';
 import { GroupMessagesService } from '@iconicedu/api/modules/channels/group-messages.service';
@@ -253,13 +254,99 @@ describeLive('conversation boundaries (live)', () => {
       }),
     ).resolves.toMatchObject({ mode: 'none', canRead: false });
 
-    const [person] = await world.rows('profiles', { id: parent.profileId });
-    const found = await audit.find(
+    const conversation = await audit.conversation(
       staff.authUserId,
       world.orgId,
-      String(person!.display_name),
+      channelId,
     );
-    expect(found.conversations.map((item) => item.channelId)).toContain(channelId);
+    expect(conversation.participants.map((person) => person.id).sort()).toEqual(
+      [parent.profileId, tutor.profileId].sort(),
+    );
+  });
+
+  it('audits a classroom with its threads and private messages, unseen', async () => {
+    const audit = new ConversationAuditService();
+    const { channelId } = await world.classroom([tutor, student, parent]);
+    const root = await send(tutor, channelId, 'Homework is up');
+    const reply = (await messages.sendTextMessage(student.authUserId, student.token, {
+      orgId: world.orgId,
+      channelId,
+      senderProfileId: student.profileId,
+      content: 'Which page?',
+      threadParentId: root.id,
+    } as never)) as { id: string };
+    // Written directly: sending to some people only is behind a rollout flag.
+    const aside = { id: randomUUID() };
+    await world.service
+      .from('messages')
+      .insert({
+        id: aside.id,
+        org_id: world.orgId,
+        channel_id: channelId,
+        sender_profile_id: tutor.profileId,
+        type: 'text',
+        visibility_type: 'specific-users',
+        visibility_user_ids: [tutor.profileId, student.profileId],
+      })
+      .throwOnError();
+    await world.service
+      .from('message_text')
+      .insert({
+        org_id: world.orgId,
+        message_id: aside.id,
+        payload: { text: 'Only for you' },
+      })
+      .throwOnError();
+    const members = byRowId(
+      await world.rows('channel_members', { channel_id: channelId }),
+    );
+
+    const reason = 'Checking a report from a parent';
+    const read = (threadParentId?: string) =>
+      audit.read(staff.authUserId, world.orgId, channelId, { reason, threadParentId });
+    const page = await read();
+    expect(page.conversation).toMatchObject({
+      kind: 'channel',
+      title: expect.any(String),
+      participants: [],
+      memberCount: members.length,
+      isSupport: false,
+    });
+    const byId = new Map(page.messages.map((message) => [message.id, message]));
+    expect(byId.get(root.id)).toMatchObject({ replyCount: 1, visibleTo: null });
+    expect(byId.get(aside.id)).toMatchObject({
+      text: 'Only for you',
+      visibleTo: [expect.stringMatching(/^child/)],
+    });
+    expect(byId.has(reply.id)).toBe(false);
+    expect((await read(root.id)).messages).toEqual([
+      expect.objectContaining({
+        id: reply.id,
+        text: 'Which page?',
+        threadParentId: root.id,
+        replyCount: 0,
+      }),
+    ]);
+    // Neither page nor thread leaves the auditor in the class or marks anything read.
+    expect(
+      byRowId(await world.rows('channel_members', { channel_id: channelId })),
+    ).toEqual(members);
+    expect(
+      await world.rows('channel_read_state', {
+        channel_id: channelId,
+        account_id: staff.accountId,
+      }),
+    ).toEqual([]);
+    const events = await world.rows('audit_events', {
+      target_id: channelId,
+      action: 'conversation.audited',
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0]!.details).toEqual({
+      reason,
+      kind: 'channel',
+      title: page.conversation.title,
+    });
   });
 
   it('starts a group from a chat, opens it for its people only, and lets them leave', async () => {

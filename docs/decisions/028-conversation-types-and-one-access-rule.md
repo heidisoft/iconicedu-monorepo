@@ -105,7 +105,7 @@ ownership can only be changed by the API.
 
 ### 5. Auditing direct and group messages
 
-- A new permission, `messages.audit` (**Audit direct messages**), covers direct and group messages.
+- A new permission, `messages.audit` (**Audit messages**), covers direct and group messages.
   `messages.view` keeps covering channels. Owner and Staff hold the new one by default, because they
   can read direct messages today. Admin does not. It is an ordinary permission: any role that
   holds it can audit, and an organization can give it or take it away.
@@ -126,6 +126,16 @@ ownership can only be changed by the API.
   for safety". The audit itself does not alert the people in it.
 - Holders of `messages.moderate` can remove a message from a direct or group message only when
   someone has reported it.
+
+**As built (2026-12-30).** Audits open from a conversation's row under **Admin → Channels** instead of
+their own menu page, so they also need `channels.view`. An auditor can flag a message, which reports
+it like anyone else's report ([message-reports.md](../operations/message-reports.md)).
+
+`messages.audit` now opens every conversation, not only private ones: classrooms and all other
+channels, with their threads and messages limited to some people. The rules above apply to each. A
+support channel leaves out confidential questions and topics kept to a team, unless the auditor may
+answer them. `messages.view` still reads channels directly, without a record. The "Academy staff can
+review" notice stays on direct and group messages only.
 
 ### 6. A direct message is never turned into a group; a new group is started from it
 

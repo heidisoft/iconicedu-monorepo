@@ -40,6 +40,25 @@ describe('describeAuditEvent', () => {
     );
   });
 
+  it('names an audited channel, and the people in an audited private conversation', () => {
+    const describeOne = (details: Record<string, unknown>) =>
+      describeAuditEvent(
+        {
+          action: 'conversation.audited',
+          target_type: 'channel',
+          target_id: 'c',
+          details: { reason: 'A parent asked', ...details },
+        },
+        new Map(),
+      );
+    expect(describeOne({ title: 'Grade 4 maths' })).toBe(
+      'Audited the messages in Grade 4 maths. Reason: A parent asked',
+    );
+    expect(describeOne({ participants: ['Mia', 'Tam'] })).toBe(
+      'Read the private messages of Mia, Tam. Reason: A parent asked',
+    );
+  });
+
   it('names a change to the classroom defaults', () => {
     expect(
       describeAuditEvent(

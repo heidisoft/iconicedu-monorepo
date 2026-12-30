@@ -31,30 +31,22 @@ describe('buildAdminMenuSections', () => {
       '/iconic-academy/admin/settings/activity',
       '/iconic-academy/admin/settings/audit',
     ]);
-    // Channels stays lit on support, reports, community and auditing. The audit page's path
-    // is longer than Settings', so the closest match picks Channels there.
+    // Channels stays lit on support, reports and community.
     expect(byTitle('Channels')?.activePaths).toEqual([
       '/iconic-academy/admin/channels',
       '/iconic-academy/admin/support',
       '/iconic-academy/admin/moderation',
       '/iconic-academy/admin/community',
-      '/iconic-academy/admin/settings/conversation-audit',
     ]);
   });
 
-  it('keeps support, reports, community and auditing inside Channels, never as areas', () => {
+  it('keeps support, reports and community inside Channels, never as areas', () => {
     const titles = buildAdminMenuSections('/acme', {
       includeSupportQueue: true,
       includeModeration: true,
       includeCommunity: true,
-      includeConversationAudit: true,
     }).map(({ title }) => title);
-    for (const title of [
-      'Support queue',
-      'Reported messages',
-      'Community',
-      'Audit direct messages',
-    ]) {
+    for (const title of ['Support queue', 'Reported messages', 'Community']) {
       expect(titles).not.toContain(title);
     }
     expect(titles).toContain('Channels');
@@ -72,9 +64,8 @@ describe('buildAdminMenuSections', () => {
     expect(channels(['community.moderate'])).toEqual([
       ['Channels', '/acme/admin/community'],
     ]);
-    expect(channels(['messages.audit'])).toEqual([
-      ['Channels', '/acme/admin/settings/conversation-audit'],
-    ]);
+    // Audits open from a conversation's row, so they need the channel lists.
+    expect(channels(['messages.audit'])).toEqual([]);
     // With channel lists, Channels always opens on them.
     expect(channels(['channels.view', 'support.answer'])).toEqual([
       ['Channels', '/acme/admin/channels'],

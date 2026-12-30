@@ -2,16 +2,12 @@ import { MODERATION_PERMISSIONS } from '@iconicedu/shared-types';
 
 import type { AdminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions';
 
-export type ChannelsAreaPageId =
-  | 'support'
-  | 'moderation'
-  | 'community'
-  | 'conversation-audit';
+export type ChannelsAreaPageId = 'support' | 'moderation' | 'community';
 
 /**
  * The work that happens around conversations, kept in the Channels area beside the channel
- * lists: answering support, handling reports, moderating community channels and auditing
- * direct messages. Each page keeps its own address and permission. The logo menu and
+ * lists: answering support, handling reports and moderating community channels. Direct and
+ * group messages are audited from their own rows in the lists. Each page keeps its own address and permission. The logo menu and
  * the area's side menu both read this list, so they always agree.
  */
 export function channelsAreaSafetyPages(
@@ -29,22 +25,8 @@ export function channelsAreaSafetyPages(
     ...(community && can('community.moderate')
       ? [{ id: 'community' as const, label: 'Community', path: 'community' }]
       : []),
-    ...(can('messages.audit')
-      ? [
-          {
-            id: 'conversation-audit' as const,
-            label: 'Audit direct messages',
-            path: 'settings/conversation-audit',
-          },
-        ]
-      : []),
   ];
 }
 
 /** Every page of the Channels area besides the channel lists, for keeping its menu entry lit. */
-export const CHANNELS_AREA_OTHER_PATHS = [
-  'support',
-  'moderation',
-  'community',
-  'settings/conversation-audit',
-] as const;
+export const CHANNELS_AREA_OTHER_PATHS = ['support', 'moderation', 'community'] as const;

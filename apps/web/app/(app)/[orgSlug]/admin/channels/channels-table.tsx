@@ -32,7 +32,7 @@ import {
 } from '@iconicedu/ui-web';
 import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
 import { Avatar, AvatarFallback, AvatarImage } from '@iconicedu/ui-web/ui/avatar';
-import { UsersRound } from 'lucide-react';
+import { Eye, UsersRound } from 'lucide-react';
 import { summarizeNames } from '@iconicedu/web/components/admin/admin-row-identity';
 import { getLearningSpaceIcon } from '@iconicedu/ui-web/lib/icons';
 import { cn } from '@iconicedu/ui-web/lib/utils';
@@ -45,6 +45,7 @@ import {
 
 import type { AdminChannelListRow } from '@iconicedu/shared-types';
 import {
+  channelAuditHref,
   channelEditHref,
   type ChannelViewId,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-views';
@@ -198,8 +199,11 @@ export function ChannelsTable({
     () => resolveDashboardBasePath(pathname),
     [pathname],
   );
-  const [confirmDeleteRow, setConfirmDeleteRow] =
-    React.useState<AdminChannelListRow | null>(null);
+  /** What was picked in a row's menu and waits for a yes. */
+  const [confirming, setConfirming] = React.useState<{
+    action: 'archive' | 'delete';
+    row: AdminChannelListRow;
+  } | null>(null);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [archivingId, setArchivingId] = React.useState<string | null>(null);
   const [unarchivingId, setUnarchivingId] = React.useState<string | null>(null);
@@ -224,7 +228,6 @@ export function ChannelsTable({
       toast.error(error instanceof Error ? error.message : 'Unable to delete channel.');
     } finally {
       setDeletingId(null);
-      setConfirmDeleteRow(null);
     }
   };
 
@@ -308,9 +311,11 @@ export function ChannelsTable({
                     <div className="flex min-w-0 items-center gap-2">
                       <Link
                         href={
-                          // Staff read direct and group messages only through the audit screen.
+                          // Staff read direct and group messages only through an audit.
                           isConversation(row)
-                            ? channelEditHref(orgSlug, row.id, view)
+                            ? actions.audit
+                              ? channelAuditHref(orgSlug, row.id, view)
+                              : channelEditHref(orgSlug, row.id, view)
                             : getChannelHref(row, dashboardBasePath)
                         }
                         className="truncate font-medium hover:underline"
@@ -334,44 +339,63 @@ export function ChannelsTable({
                 {channelTypeLabel(row)}
               </TableCell>
               <TableCell className="py-3 pr-6">
-                <AdminRowActions
-                  name={channelTitle(row)}
-                  editTitle="Edit channel"
-                  onEdit={
-                    actions.update
-                      ? () => router.push(channelEditHref(orgSlug, row.id, view))
-                      : undefined
-                  }
-                  pending={
-                    archivingId === row.id ||
-                    unarchivingId === row.id ||
-                    deletingId === row.id
-                  }
-                >
-                  {actions.archive ? (
-                    <>
-                      {row.status === 'archived' ? (
-                        <DropdownMenuItem onSelect={() => handleUnarchive(row)}>
-                          <ArchiveRestore className="size-4" />
-                          Unarchive
-                        </DropdownMenuItem>
-                      ) : (
-                        <DropdownMenuItem onSelect={() => handleArchive(row)}>
-                          <Archive className="size-4" />
-                          Archive
-                        </DropdownMenuItem>
-                      )}
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onSelect={() => setConfirmDeleteRow(row)}
-                      >
-                        <Trash2 className="size-4" />
-                        Delete
-                      </DropdownMenuItem>
-                    </>
-                  ) : null}
-                </AdminRowActions>
+                <div className="flex items-center justify-end gap-1">
+                  <AdminRowActions
+                    name={channelTitle(row)}
+                    editTitle="Edit channel"
+                    onEdit={
+                      actions.update
+                        ? () => router.push(channelEditHref(orgSlug, row.id, view))
+                        : undefined
+                    }
+                    pending={
+                      archivingId === row.id ||
+                      unarchivingId === row.id ||
+                      deletingId === row.id
+                    }
+                  >
+                    {actions.audit || actions.archive ? (
+                      <>
+                        {actions.audit ? (
+                          <DropdownMenuItem asChild>
+                            <Link href={channelAuditHref(orgSlug, row.id, view)}>
+                              <Eye className="size-4" />
+                              Audit messages
+                            </Link>
+                          </DropdownMenuItem>
+                        ) : null}
+                        {actions.audit && actions.archive ? (
+                          <DropdownMenuSeparator />
+                        ) : null}
+                        {actions.archive ? (
+                          <>
+                            {row.status === 'archived' ? (
+                              <DropdownMenuItem onSelect={() => handleUnarchive(row)}>
+                                <ArchiveRestore className="size-4" />
+                                Unarchive
+                              </DropdownMenuItem>
+                            ) : (
+                              <DropdownMenuItem
+                                onSelect={() => setConfirming({ action: 'archive', row })}
+                              >
+                                <Archive className="size-4" />
+                                Archive
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onSelect={() => setConfirming({ action: 'delete', row })}
+                            >
+                              <Trash2 className="size-4" />
+                              Delete
+                            </DropdownMenuItem>
+                          </>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </AdminRowActions>
+                </div>
               </TableCell>
             </TableRow>
           ))}
@@ -379,30 +403,39 @@ export function ChannelsTable({
       </Table>
 
       <AlertDialog
-        open={Boolean(confirmDeleteRow)}
+        open={Boolean(confirming)}
         onOpenChange={(open) => {
-          if (!open) setConfirmDeleteRow(null);
+          if (!open) setConfirming(null);
         }}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete channel?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will permanently remove the channel and its messages.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={Boolean(deletingId)}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (confirmDeleteRow) void handleDelete(confirmDeleteRow);
-              }}
-              disabled={Boolean(deletingId)}
-            >
-              {deletingId ? 'Deleting…' : 'Delete'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
+        {confirming ? (
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {confirming.action === 'archive' ? 'Archive' : 'Delete'}{' '}
+                {channelTitle(confirming.row)}?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {confirming.action === 'archive'
+                  ? 'Nobody can post in it until you unarchive it. Its messages are kept.'
+                  : 'This will permanently remove the channel and its messages.'}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                variant={confirming.action === 'delete' ? 'destructive' : 'default'}
+                onClick={() =>
+                  void (confirming.action === 'archive' ? handleArchive : handleDelete)(
+                    confirming.row,
+                  )
+                }
+              >
+                {confirming.action === 'archive' ? 'Archive' : 'Delete'}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        ) : null}
       </AlertDialog>
     </>
   );

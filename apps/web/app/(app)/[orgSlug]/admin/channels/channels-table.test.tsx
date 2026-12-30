@@ -1,5 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
 import { ChannelsTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channels-table';
@@ -84,18 +85,75 @@ describe('ChannelsTable', () => {
     expect(learningSpaceLink).toHaveAttribute('href', '/iconic-academy/s/channel-2');
   });
 
-  it('links direct and group messages to their details, not into the conversation', () => {
+  it('opens a read-only audit of any conversation from its More menu', async () => {
+    const user = userEvent.setup();
+    render(
+      <ChannelsTable
+        rows={[baseRow, { ...baseRow, id: 'dm-1', kind: 'dm', topic: 'Mia and Tam' }]}
+        orgSlug="iconic-academy"
+        view="dms"
+      />,
+    );
+    const href = '/iconic-academy/admin/channels/dm-1/audit?from=dms';
+    expect(screen.getByRole('link', { name: 'Mia and Tam' })).toHaveAttribute(
+      'href',
+      href,
+    );
+    // Channels open as themselves from their name, and as an audit from the menu.
+    await user.click(screen.getByRole('button', { name: 'More actions for General' }));
+    expect(
+      await screen.findByRole('menuitem', { name: 'Audit messages' }),
+    ).toHaveAttribute('href', '/iconic-academy/admin/channels/channel-1/audit?from=dms');
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('link', { name: 'General' })).toHaveAttribute(
+      'href',
+      '/iconic-academy/c/channel-1',
+    );
+  });
+
+  it.each(['Archive', 'Delete'])('asks before it runs %s', async (action) => {
+    const user = userEvent.setup();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<ChannelsTable rows={[baseRow]} orgSlug="iconic-academy" />);
+    const choose = async () => {
+      await user.click(screen.getByRole('button', { name: 'More actions for General' }));
+      await user.click(await screen.findByRole('menuitem', { name: action }));
+      return screen.findByRole('alertdialog', { name: `${action} General?` });
+    };
+
+    await user.click(within(await choose()).getByRole('button', { name: 'Cancel' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await user.click(within(await choose()).getByRole('button', { name: action }));
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      `/api/admin/channels/${action.toLowerCase()}`,
+      expect.objectContaining({ body: JSON.stringify({ channelId: 'channel-1' }) }),
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it('links direct and group messages to their details for people who may not audit', async () => {
+    const user = userEvent.setup();
     render(
       <ChannelsTable
         rows={[{ ...baseRow, kind: 'group_dm', topic: 'Group message' }]}
         orgSlug="iconic-academy"
         view="group-dms"
+        actions={{ create: true, update: true, archive: true, audit: false }}
       />,
     );
     expect(screen.getByRole('link', { name: 'Group message' })).toHaveAttribute(
       'href',
       '/iconic-academy/admin/channels/channel-1?from=group-dms',
     );
+    await user.click(
+      screen.getByRole('button', { name: 'More actions for Group message' }),
+    );
+    await screen.findByRole('menuitem', { name: 'Archive' });
+    expect(screen.queryByRole('menuitem', { name: 'Audit messages' })).toBeNull();
   });
 
   it('opens the editor remembering the list view it came from', () => {
@@ -181,7 +239,7 @@ describe('ChannelsTable', () => {
       <ChannelsTable
         rows={[baseRow]}
         orgSlug="iconic-academy"
-        actions={{ create: false, update: false, archive: false }}
+        actions={{ create: false, update: false, archive: false, audit: false }}
       />,
     );
     expect(screen.queryByRole('button', { name: 'Edit General' })).toBeNull();

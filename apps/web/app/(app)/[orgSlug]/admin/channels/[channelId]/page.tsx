@@ -5,8 +5,9 @@ import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
 import { getActiveParticipantProfiles } from '@iconicedu/web/lib/admin/participants';
 import { getRequestOrgBySlug } from '@iconicedu/web/lib/org/request-org.server';
 
-import { Pencil } from 'lucide-react';
-import { Badge } from '@iconicedu/ui-web';
+import Link from 'next/link';
+import { Eye, Pencil } from 'lucide-react';
+import { Badge, Button } from '@iconicedu/ui-web';
 
 import { getChannelDetail } from '@iconicedu/web/lib/admin/channel-detail';
 import { ChannelForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-form';
@@ -17,6 +18,7 @@ import {
 import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 import {
   CHANNEL_VIEWS,
+  channelAuditHref,
   channelEditorListView,
   channelListHref,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-views';
@@ -65,6 +67,16 @@ export default async function AdminChannelEditPage({
           <Badge variant="secondary" className="gap-1 shrink-0">
             <Pencil className="h-3 w-3" /> Editing
           </Badge>
+        }
+        actions={
+          actions.channels.audit ? (
+            <Button asChild variant="outline" size="sm">
+              <Link href={channelAuditHref(orgSlug, channelId, listView)}>
+                <Eye className="size-4" aria-hidden />
+                Audit messages
+              </Link>
+            </Button>
+          ) : undefined
         }
       />
 

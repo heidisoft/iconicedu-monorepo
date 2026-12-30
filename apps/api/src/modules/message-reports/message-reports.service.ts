@@ -29,7 +29,12 @@ import {
 } from '@iconicedu/shared-types';
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
 import { resolveActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
-import { loadAccountRoles, loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
+import {
+  loadAccountRoles,
+  loadOrgAccess,
+  requireOrgPermission,
+} from '@iconicedu/api/lib/auth/org-access';
+import { readableByAuditor } from '@iconicedu/api/lib/messages/auditable-messages';
 import {
   copyMessages,
   type EvidenceSource,
@@ -89,6 +94,11 @@ type VisibleMessage = EvidenceSource & {
 };
 const VISIBLE_COLUMNS =
   'id, channel_id, sender_profile_id, type, created_at, thread_parent_id';
+
+/** Whose view of the conversation is copied: the reporter's own, or an auditor's. */
+type MessageReader =
+  | SupabaseServiceClient
+  | ReturnType<typeof createSupabaseSessionClient>;
 
 type Moderator = { access: OrgAccessVM; profileId: string };
 
@@ -206,15 +216,117 @@ export class MessageReportsService {
     }
     await enforceRateLimit(supabase, actor.accountId, 'message.report');
 
+    return this.submit(supabase, session, {
+      orgId,
+      profileId,
+      message,
+      subjectAccountId: subject?.account_id ?? null,
+      reason,
+      note,
+    });
+  }
+
+  /**
+   * An auditor's report (ADR-028 §5). They aren't in the conversation, so row-level
+   * security can't decide what they may report: it must be one they have audited, which is
+   * on record. A deleted message can be flagged too, since auditors still see it. Not rate
+   * limited: only trusted staff get here.
+   */
+  async flagAudited(
+    authUserId: string,
+    input: {
+      orgId: string;
+      channelId: string;
+      messageId: string;
+      body: Record<string, unknown> | undefined;
+    },
+  ): Promise<MessageReportReceipt> {
+    const { orgId, channelId, messageId, body } = input;
+    const { accountId } = await requireOrgPermission(authUserId, orgId, 'messages.audit');
+    const reason = body?.reason;
+    if (!isMessageReportReason(reason)) {
+      throw new BadRequestException('Choose why you are flagging this message');
+    }
+    const note = parseReportNote(body?.note);
+    const supabase = createSupabaseServiceClient();
+    const audited = rowsOf(
+      await supabase
+        .from('audit_events')
+        .select('id')
+        .eq('org_id', orgId)
+        .eq('actor_account_id', accountId)
+        .eq('action', 'conversation.audited')
+        .eq('target_id', channelId)
+        .limit(1)
+        .returns<Array<{ id: string }>>(),
+    );
+    if (!audited.length) {
+      throw new ForbiddenException('Open the audit of this conversation first');
+    }
+    const { data: message, error } = await supabase
+      .from('messages')
+      .select(VISIBLE_COLUMNS)
+      .eq('org_id', orgId)
+      .eq('channel_id', channelId)
+      .eq('id', messageId)
+      .is('content_purged_at', null)
+      .maybeSingle<VisibleMessage>();
+    if (error) throw new InternalServerErrorException(error.message);
+    const readable = async (rows: EvidenceSource[]) => {
+      if (!(await this.isSupport(supabase, channelId))) return rows;
+      const ids = await readableByAuditor(
+        supabase,
+        orgId,
+        authUserId,
+        rows.map((row) => row.id),
+      );
+      return rows.filter((row) => ids.has(row.id));
+    };
+    // What the audit leaves out can't be flagged, and never goes into a report's copy.
+    if (!message || !(await readable([message])).length)
+      throw new NotFoundException('Message not found');
+    const [subject] = await this.people(supabase, orgId, [message.sender_profile_id]);
+    if (subject?.account_id === accountId) {
+      throw new BadRequestException('You can’t flag your own message');
+    }
+    return this.submit(supabase, supabase, {
+      orgId,
+      profileId: await this.profileOf(supabase, orgId, accountId),
+      message,
+      subjectAccountId: subject?.account_id ?? null,
+      reason,
+      note,
+      readable,
+    });
+  }
+
+  /** Copies the message and those around it that `reader` can see, and tells the handlers. */
+  private async submit(
+    supabase: SupabaseServiceClient,
+    reader: MessageReader,
+    input: {
+      orgId: string;
+      profileId: string;
+      message: VisibleMessage;
+      subjectAccountId: string | null;
+      reason: MessageReportReason;
+      note: string | null;
+      /** Leaves out what `reader` returns but the reporter may not see. */
+      readable?: (rows: EvidenceSource[]) => Promise<EvidenceSource[]>;
+    },
+  ): Promise<MessageReportReceipt> {
+    const { orgId, profileId, message, subjectAccountId, reason, note } = input;
+    const around = await this.withContext(supabase, reader, message);
+    const messageId = message.id;
     const evidence = await copyMessages(
       supabase,
-      await this.withContext(supabase, session, message),
+      input.readable ? await input.readable(around) : around,
     );
     const { isConfidential, handlers } = await this.route(supabase, {
       orgId,
       messageId,
       reason,
-      subjectAccountId: subject?.account_id ?? null,
+      subjectAccountId,
     });
     const { data, error: reportError } = await supabase
       .rpc('report_message', {
@@ -242,22 +354,27 @@ export class MessageReportsService {
     return { reported: true };
   }
 
-  /** The messages either side of it that the reporter can see, in time order. */
-  private async withContext(
-    supabase: SupabaseServiceClient,
-    session: ReturnType<typeof createSupabaseSessionClient>,
-    message: VisibleMessage,
-  ): Promise<EvidenceSource[]> {
-    const { data: channel, error } = await supabase
+  private async isSupport(supabase: SupabaseServiceClient, channelId: string) {
+    const { data, error } = await supabase
       .from('channels')
       .select('purpose')
-      .eq('id', message.channel_id)
+      .eq('id', channelId)
       .maybeSingle<{ purpose: string }>();
     if (error) throw new InternalServerErrorException(error.message);
+    return data?.purpose === 'support';
+  }
+
+  /** The messages either side of it that the reader can see, in time order. */
+  private async withContext(
+    supabase: SupabaseServiceClient,
+    reader: MessageReader,
+    message: VisibleMessage,
+  ): Promise<EvidenceSource[]> {
     const threadId =
-      message.thread_parent_id ?? (channel?.purpose === 'support' ? message.id : null);
+      message.thread_parent_id ??
+      ((await this.isSupport(supabase, message.channel_id)) ? message.id : null);
     const near = (side: 'before' | 'after') => {
-      let query = session
+      let query = reader
         .from('messages')
         .select(VISIBLE_COLUMNS)
         .eq('channel_id', message.channel_id)
@@ -352,19 +469,35 @@ export class MessageReportsService {
       ![false, true].some((level) => access.permissions.includes(reportPermission(level)))
     )
       throw new ForbiddenException('Moderate messages permission required');
+    return {
+      access,
+      profileId: await this.profileOf(
+        createSupabaseServiceClient(),
+        orgId,
+        access.accountId,
+      ),
+    };
+  }
+
+  /** The profile someone acts as: their first in the organization. */
+  private async profileOf(
+    supabase: SupabaseServiceClient,
+    orgId: string,
+    accountId: string,
+  ): Promise<string> {
     const [profile] = rowsOf(
-      await createSupabaseServiceClient()
+      await supabase
         .from('profiles')
         .select('id')
         .eq('org_id', orgId)
-        .eq('account_id', access.accountId)
+        .eq('account_id', accountId)
         .is('deleted_at', null)
         .order('created_at', { ascending: true })
         .limit(1)
         .returns<Array<{ id: string }>>(),
     );
     if (!profile) throw new ForbiddenException('Profile not found');
-    return { access, profileId: profile.id };
+    return profile.id;
   }
 
   async queue(

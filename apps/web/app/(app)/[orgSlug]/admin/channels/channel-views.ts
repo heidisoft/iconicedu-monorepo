@@ -175,6 +175,18 @@ export function channelEditHref(
   return editorHref(`/${orgSlug}/admin/channels/${encodeURIComponent(channelId)}`, from);
 }
 
+/** Reading any conversation, read only, without being in it; needs `messages.audit`. */
+export function channelAuditHref(
+  orgSlug: string,
+  channelId: string,
+  from: ChannelViewId,
+): string {
+  return editorHref(
+    `/${orgSlug}/admin/channels/${encodeURIComponent(channelId)}/audit`,
+    from,
+  );
+}
+
 /** The Channels list's filters: a view's defaults, or what the admin chose. */
 export type ChannelListFilters = {
   search: string;

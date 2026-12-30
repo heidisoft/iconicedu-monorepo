@@ -15,7 +15,7 @@ import {
 /**
  * The admin areas in the Administration menu under the logo: people and teaching first
  * (Users, Classrooms, Assessments), then Channels, money, reports, and configuration last.
- * Support, reported messages, community and auditing direct messages live inside Channels.
+ * Support, reported messages and community live inside Channels.
  * Each area's pages come from `buildAdminAreaGroups`, which also builds its side menu.
  */
 export function buildAdminMenuSections(
@@ -49,7 +49,7 @@ export function buildAdminMenuSections(
   const settingsUrl = firstUrl(SETTINGS_LANDING_ORDER);
   const systemUrl = firstUrl(SYSTEM_LANDING_ORDER);
   // Channels opens on the channel lists, or on the first safety page for someone who may
-  // only answer support, handle reports, moderate community channels or audit.
+  // only answer support, handle reports or moderate community channels.
   const channelsUrl = can('channels.view')
     ? `${admin}/channels`
     : (() => {

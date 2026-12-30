@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { ChannelsService } from '@iconicedu/api/modules/channels/channels.service';
 import { MessagesService } from '@iconicedu/api/modules/messages/messages.service';
+import { ConversationAuditService } from '@iconicedu/api/modules/conversation-audit/conversation-audit.service';
 import { MessageReportsService } from './message-reports.service';
 import {
   LiveConversations,
@@ -141,6 +142,46 @@ describeLive('message reports (live)', () => {
     expect(closed).toMatchObject({ status: 'closed', outcome: 'actioned' });
     expect((await queue(staff)).openCount).toBe(0);
     expect((await queue(staff, 'closed')).reports.map((r) => r.id)).toEqual([id]);
+  }, 30_000);
+
+  it('lets an auditor flag a message, once they have audited its conversation', async () => {
+    const audit = new ConversationAuditService();
+    const bad = await send(tutor, dmId, 'Meet me after class');
+    await messages.deleteMessage(tutor.authUserId, tutor.token, bad.id, {
+      orgId: world.orgId,
+      profileId: tutor.profileId,
+    });
+    const flag = (who: Person, body: Record<string, unknown> = { reason: 'bullying' }) =>
+      reports.flagAudited(who.authUserId, {
+        orgId: world.orgId,
+        channelId: dmId,
+        messageId: bad.id,
+        body,
+      });
+    // Admins can't audit, and staff only what they have opened with a reason.
+    await expect(flag(admin)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(flag(staff)).rejects.toThrow('Open the audit');
+    const read = () =>
+      audit.read(staff.authUserId, world.orgId, dmId, { reason: 'A parent is worried' });
+    const flagged = async () =>
+      (await read()).messages.find((message) => message.id === bad.id)!.isFlaggedByMe;
+    expect(await flagged()).toBe(false);
+    await expect(flag(staff, { reason: 'boring' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await flag(staff, { reason: 'bullying', note: 'Found in an audit' });
+    await flag(staff);
+    expect(await flagged()).toBe(true);
+
+    const { reports: open, openCount } = await queue(admin);
+    expect(openCount).toBe(1);
+    expect(open[0]).toMatchObject({
+      snippet: 'Meet me after class',
+      subject: { displayName: 'Tam' },
+      reporter: { displayName: 'Sid' },
+    });
+    await act(admin, open[0]!.id, { action: 'close' });
+    expect(await flagged()).toBe(false);
   }, 30_000);
 
   it('pauses posting everywhere but support, and lets staff end it', async () => {

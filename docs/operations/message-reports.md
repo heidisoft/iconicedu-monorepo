@@ -1,6 +1,6 @@
 # Message Reports And Moderation
 
-**Last Updated:** 2026-12-21
+**Last Updated:** 2026-12-30
 
 How anyone reports a message, who handles the report, and what they can do about it (ADR-028 §5
 and §10). Migration: `20261226210000_message_reports.sql`. API:
@@ -18,6 +18,26 @@ other families. Editing or deleting the message later does not change the copy.
 
 The person who wrote the message is not told. Reporting the same message again while the first
 report is open changes nothing.
+
+### Flagging From An Audit
+
+Staff with **Audit messages** (`messages.audit`) and `channels.view` can read any conversation without
+joining it: direct and group messages, classrooms, and every other channel, with their threads. They
+open it from **Admin → Channels**: **Audit messages** in its row's **More actions** menu, or on its page
+(`/[orgSlug]/admin/channels/[channelId]/audit`). They give a reason first, which is kept in the audit
+log. The conversation looks as it does to the people in it, but nothing can be written, and it also
+shows deleted messages, earlier versions, and who a private message was for.
+
+In a support channel, confidential questions and those in a topic kept to one team are left out
+unless the auditor may answer them. The page says so in general, never that one was left out.
+
+Owner and Staff have the permission by default. Change it in **Settings → Roles & permissions**.
+
+**Flag** on a message there makes an ordinary report, with the auditor as the reporter
+(`POST /conversation-audit/:orgId/:channelId/messages/:messageId/flag`). It needs a recorded audit of
+that conversation. Deleted messages can be flagged until their content is erased. The daily limit on
+reports doesn't apply. The auditor sees **Flagged for review** on their own open reports only, so an
+audit never reveals somebody else's confidential report.
 
 ## Who Handles A Report
 
@@ -76,7 +96,7 @@ are in `apps/api/src/lib/org/rate-limit.ts`.
 | Sending or scheduling messages         | 30 a minute |
 | Starting conversations                 | 20 a day    |
 | Starting conversations, staff profiles | 200 a day   |
-| Reporting messages                     | 20 a day    |
+| Reporting messages, except from audits | 20 a day    |
 
 ## Rollout
 

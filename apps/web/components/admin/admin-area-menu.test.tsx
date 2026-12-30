@@ -260,7 +260,7 @@ it('gathers jobs, tools, activity controls and the admin audit log under System'
   ]);
   expect(ids(['audit.view'])).toEqual([['Records', ['org-audit']]]);
   expect(ids(['audit.view'], false)).toEqual([]);
-  // Auditing direct messages moved to Channels.
+  // Direct messages are audited from the channel lists.
   expect(ids(['messages.audit'])).toEqual([]);
 });
 
@@ -361,7 +361,6 @@ it('lists channel type views and returns the editor to its list', () => {
     '/i/admin/support',
     '/i/admin/moderation',
     '/i/admin/community',
-    '/i/admin/settings/conversation-audit',
     '/i/admin/channels/channels',
     '/i/admin/channels/group-dms',
     '/i/admin/channels/dms',
@@ -377,7 +376,7 @@ it('lists channel type views and returns the editor to its list', () => {
   expect(channelEditorListView('toString', 'channel')).toBe('channels');
 });
 
-it('puts support, reports, community and auditing beside the channel lists', () => {
+it('puts support, reports and community beside the channel lists', () => {
   const groups = buildAdminAreaGroups('channels', OPTIONS);
   expect(groups.map((g) => g.label)).toEqual([
     'Conversations',
@@ -390,7 +389,6 @@ it('puts support, reports, community and auditing beside the channel lists', () 
     ['Support queue', '/i/admin/support'],
     ['Reported messages', '/i/admin/moderation'],
     ['Community', '/i/admin/community'],
-    ['Audit direct messages', '/i/admin/settings/conversation-audit'],
   ]);
 });
 

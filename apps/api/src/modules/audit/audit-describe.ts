@@ -204,6 +204,9 @@ export function describeAuditEvent(
         : '';
       const reason =
         typeof details.reason === 'string' ? `. Reason: ${details.reason}` : '';
+      // Channels are recorded by name, private conversations by the people in them.
+      if (typeof details.title === 'string')
+        return `Audited the messages in ${details.title}${reason}`;
       return `Read the private messages of ${people || 'a conversation'}${reason}`;
     }
     case 'classroom_defaults.updated':
