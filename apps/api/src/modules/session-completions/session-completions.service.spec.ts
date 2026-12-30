@@ -1271,6 +1271,62 @@ describe('SessionCompletionsService', () => {
     });
   });
 
+  describe('adminDeleteSubmission', () => {
+    const occurrenceKey = new Date(Date.now() - 86_400_000).toISOString();
+    function setup({ decided = true, billed = true, permissions = [] as string[] }) {
+      jest.mocked(requireOrgPermissionOn).mockResolvedValueOnce({ permissions } as never);
+      const completions = {
+        ...makeChain({ data: [{ id: COMPLETION_ID }] }),
+      } as Record<string, jest.Mock>;
+      completions.update = jest.fn(() => completions);
+      for (const key of ['eq', 'is', 'select'])
+        completions[key] = jest.fn(() => completions);
+      const tables: Record<string, unknown> = {
+        accounts: makeChain({ data: { id: ACCOUNT_ID, org_id: ORG_ID } }),
+        profiles: makeChain({ data: { id: PROFILE_ID } }),
+        class_schedules: makeChain({ data: { source_learning_space_id: CHANNEL_ID } }),
+        tutoring_enrollments: makeChain({ data: billed ? [{ id: 'enrollment' }] : [] }),
+        lesson_billing_resolutions: makeChain({ data: decided ? { id: 'd' } : null }),
+        class_session_completions: completions,
+      };
+      createSupabaseServiceClientMock.mockReturnValue({
+        from: jest.fn((table: string) => tables[table]),
+      } as never);
+      const remove = (profileId?: string) =>
+        new SessionCompletionsService().adminDeleteSubmission(AUTH_USER_ID, {
+          orgId: ORG_ID,
+          scheduleId: SCHEDULE_ID,
+          occurrenceKey,
+          profileId,
+        });
+      return { remove, completions, tables };
+    }
+
+    it.each([
+      ['the whole session', undefined],
+      ['one answer', PROFILE_ID],
+    ])('keeps %s once decided, without Approve attendance', async (_, profileId) => {
+      const { remove, completions, tables } = setup({
+        permissions: ['classrooms.attendance'],
+      });
+      await expect(remove(profileId)).rejects.toThrow(ForbiddenException);
+      expect(completions.update).not.toHaveBeenCalled();
+      expect(
+        (tables.lesson_billing_resolutions as Record<string, jest.Mock>).eq,
+      ).toHaveBeenCalledWith('occurrence_key', occurrenceKey);
+    });
+
+    it.each([
+      ['by an approver', { permissions: ['classrooms.approve_attendance'] }],
+      ['before anyone decided', { decided: false }],
+      ['when nobody is billed', { billed: false }],
+    ])('deletes %s', async (_, state) => {
+      const { remove, completions } = setup(state);
+      await expect(remove()).resolves.toEqual({ success: true, deletedCount: 1 });
+      expect(completions.update).toHaveBeenCalled();
+    });
+  });
+
   describe('listForProfile', () => {
     it('returns a bounded cursor page from the consolidated source', async () => {
       const first = { ...baseCompletionRow(), order_key: '2030-03-06T11:00:00.000Z' };

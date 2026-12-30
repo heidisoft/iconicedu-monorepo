@@ -250,6 +250,13 @@ describe('attendance staff who do not decide charges (ADR-044)', () => {
     expect(screen.getByText('Tutor did not attend')).toBeTruthy();
     for (const name of ['Record attendance', 'Change', 'Confirm', 'Report a problem'])
       expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
+    cleanup();
+    show({ decisions: [decision('a', 'teacher_absent')] });
+    expect(screen.getAllByRole('button', { name: /^Delete/ })).toHaveLength(2);
+    cleanup();
+    show({ canDecide: false });
+    expect(screen.getAllByRole('button', { name: /^Delete/ })).toHaveLength(2);
   });
 
   it('leave sessions older than three months to approvers', async () => {

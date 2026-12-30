@@ -31,7 +31,7 @@ same form as staff who approve it.
    lesson is confirmed at once. An absence or a short lesson is saved in
    `session_attendance_proposals` and holds the lesson until someone with
    `classrooms.approve_attendance` (**Approve attendance**) decides. They cannot change a decision
-   already made. That one permission covers this step and opens nothing in billing. It decides what
+   already made, or delete the answers or session behind it. That one permission covers this step and opens nothing in billing. It decides what
    a family is charged, so only owners give it, it is off for Admin and Staff, and a team cannot
    hold it. Roles that had both `billing.operate` and `classrooms.attendance` were given it.
 4. **Tutor pay is approved before a payout.** Someone with `billing.close` looks at each tutor's

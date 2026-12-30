@@ -837,6 +837,8 @@ export function CompletedSessionsTable({
               billing?.canDecide === false && isOlderSession(row.sessionEndAt);
             // An approver's decision is final for everyone else, until a new report.
             const decided = Boolean(billed?.decisions.length) && !openReport;
+            // Even after a new report, what a decision rests on is an approver's to delete.
+            const canDelete = !tooOld && (canDecide || !billed?.decisions.length);
             return (
               <TableRow key={row.id}>
                 <TableCell className="font-medium">
@@ -940,7 +942,7 @@ export function CompletedSessionsTable({
                               </HoverCard>
                             )}
                           </div>
-                          {tooOld ? null : (
+                          {canDelete && (
                             <Button
                               variant="ghost"
                               size="sm"
@@ -1092,7 +1094,7 @@ export function CompletedSessionsTable({
                     ) : (
                       <span className="text-xs text-muted-foreground">Confirmed</span>
                     )}
-                    {tooOld ? null : (
+                    {canDelete && (
                       <Button
                         variant="outline"
                         size="sm"

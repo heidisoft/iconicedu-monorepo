@@ -1658,6 +1658,14 @@ export class SessionCompletionsService {
     );
     // A session is named by its start, a little before the end the window counts from.
     assertMayChangeSession(access, body.occurrenceKey);
+    // Deleting the answers behind a decision would hide it, so it needs whoever may decide.
+    if (
+      !access.permissions.includes('classrooms.approve_attendance') &&
+      (await this.isSessionDecided(supabase, body))
+    )
+      throw new ForbiddenException(
+        'This session was already decided, so deleting it needs Approve attendance.',
+      );
 
     const { data: staffProfile, error: staffProfileError } = await supabase
       .from('profiles')
@@ -1700,6 +1708,43 @@ export class SessionCompletionsService {
     );
 
     return { success: true, deletedCount: deleted.length };
+  }
+
+  /** Whether staff decided the charge of any student billed for this session (ADR-044). */
+  private async isSessionDecided(
+    supabase: SupabaseServiceClient,
+    session: { orgId: string; scheduleId: string; occurrenceKey: string },
+  ): Promise<boolean> {
+    const schedule = await supabase
+      .from('class_schedules')
+      .select('source_learning_space_id')
+      .eq('org_id', session.orgId)
+      .eq('id', session.scheduleId)
+      .maybeSingle<{ source_learning_space_id: string | null }>();
+    if (schedule.error) throw new InternalServerErrorException(schedule.error.message);
+    if (!schedule.data?.source_learning_space_id) return false;
+    const enrollments = await supabase
+      .from('tutoring_enrollments')
+      .select('id')
+      .eq('org_id', session.orgId)
+      .eq('classroom_id', schedule.data.source_learning_space_id)
+      .returns<Array<{ id: string }>>();
+    if (enrollments.error)
+      throw new InternalServerErrorException(enrollments.error.message);
+    if (!enrollments.data?.length) return false;
+    const decision = await supabase
+      .from('lesson_billing_resolutions')
+      .select('id')
+      .eq('org_id', session.orgId)
+      .eq('occurrence_key', session.occurrenceKey)
+      .in(
+        'enrollment_id',
+        enrollments.data.map((row) => row.id),
+      )
+      .limit(1)
+      .maybeSingle<{ id: string }>();
+    if (decision.error) throw new InternalServerErrorException(decision.error.message);
+    return Boolean(decision.data);
   }
 
   /**
