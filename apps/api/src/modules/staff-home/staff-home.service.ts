@@ -187,6 +187,7 @@ export class StaffHomeService {
               where resolution.org_id = ${orgId}::uuid
                 and schedule.id = completion.schedule_id
                 and resolution.occurrence_key = completion.occurrence_key
+                and resolution.undone_at is null
                 and resolution.created_at > max(completion.disputed_at))
       ) disputed`;
     return row?.count ?? 0;
@@ -221,6 +222,7 @@ export class StaffHomeService {
            where resolution.org_id = latest.org_id
              and enrollment.classroom_id = schedule.source_learning_space_id
              and resolution.occurrence_key = latest.occurrence_key
+             and resolution.undone_at is null
              and resolution.created_at >= latest.created_at)`;
     return row?.count ?? 0;
   }
@@ -259,7 +261,8 @@ export class StaffHomeService {
                  on enrollment.org_id = resolution.org_id and enrollment.id = resolution.enrollment_id
               where resolution.org_id = completion.org_id
                 and enrollment.classroom_id = schedule.source_learning_space_id
-                and resolution.occurrence_key = completion.occurrence_key)
+                and resolution.occurrence_key = completion.occurrence_key
+                and resolution.undone_at is null)
            and not exists (
              select 1 from public.session_attendance_proposals proposal
               where proposal.org_id = completion.org_id

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { SessionAttendanceService } from './session-attendance.service';
 import {
   requireOrgPermissionOn,
@@ -40,13 +41,16 @@ function setup({
     }),
   };
   const lessons = {
-    decideAttendance: jest.fn(async () => {
+    decideAttendance: jest.fn(async (_actor: string, _org: string, id: string) => {
       order.push('decide');
+      return { changeId: `resolution-${id}` };
     }),
   };
   const propose = jest.fn(async (_: { data: object }) => {
     order.push('propose');
   });
+  let reads = 0;
+  const decide = jest.fn(async (_: { data: object }) => ({ id: 'decision' }));
   const service = new SessionAttendanceService(
     {
       classSessionCompletion: {
@@ -58,7 +62,15 @@ function setup({
               : null,
         ),
         count: jest.fn(async () => shortened),
+        findMany: jest.fn(async () => {
+          reads += 1;
+          return [
+            { id: 'tutor', updatedAt: new Date(reads), status: 'pending' },
+            { id: 'parent', updatedAt: new Date(0), status: 'confirmed' },
+          ];
+        }),
       },
+      sessionAttendanceDecision: { create: decide },
       lessonBillingResolution: {
         count: jest.fn(async () => decided),
         findFirst: jest.fn(async () => decidedAt && { createdAt: decidedAt }),
@@ -77,7 +89,7 @@ function setup({
   );
   const record = (input: object) =>
     service.record('user', 'org', { ...session, outcome: 'completed', ...input });
-  return { service, record, order, completions, lessons, propose };
+  return { service, record, order, completions, lessons, propose, decide };
 }
 
 const decided = (id: string, correction: string, minutes?: number, reason?: string) => [
@@ -109,11 +121,33 @@ describe('recording what happened at a session', () => {
     expect(order).toEqual([]);
   });
 
+  it('keeps what a decision changed, so it can be undone', async () => {
+    const { record, decide } = setup({ students: ['a', 'b'] });
+    await expect(
+      record({ outcome: 'tutor_absent', reason: 'Never joined' }),
+    ).resolves.toEqual({ undoable: false, waitingForBilling: false, undoId: 'decision' });
+    expect(decide.mock.calls[0]![0].data).toMatchObject({
+      resolutionIds: ['resolution-a', 'resolution-b'],
+      completions: [{ id: 'tutor', before: { status: 'pending' } }],
+      decidedByAccountId: 'staff',
+    });
+  });
+
+  it('still reports a saved decision when it cannot be kept for undoing', async () => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const { record, decide } = setup();
+    decide.mockRejectedValue(new Error('down'));
+    await expect(
+      record({ outcome: 'tutor_absent', reason: 'Never joined' }),
+    ).resolves.toEqual({ undoable: false, waitingForBilling: false, undoId: null });
+  });
+
   it('only confirms a full lesson, which billing charges and staff can undo', async () => {
     const { record, order, completions } = setup();
     await expect(record({})).resolves.toEqual({
       undoable: true,
       waitingForBilling: false,
+      undoId: null,
     });
     expect(order).toEqual(['confirm']);
     expect(completions.adminConfirm).toHaveBeenCalledWith(
@@ -131,6 +165,7 @@ describe('recording what happened at a session', () => {
     await expect(record({ verifiedMinutes: 40, reason: 'Left early' })).resolves.toEqual({
       undoable: false,
       waitingForBilling: false,
+      undoId: 'decision',
     });
     expect(lessons.decideAttendance).toHaveBeenCalledWith(
       ...decided('a', 'completed', 40, 'Left early'),
@@ -187,13 +222,14 @@ describe('recording what happened at a session', () => {
 
 describe('attendance staff who do not decide charges (ADR-044)', () => {
   beforeEach(() => signIn(ATTENDANCE));
-  const saved = { undoable: false, waitingForBilling: true };
+  const saved = { undoable: false, waitingForBilling: true, undoId: null };
 
   it('confirm a full lesson as always', async () => {
     const { record, order } = setup();
     await expect(record({})).resolves.toEqual({
       undoable: true,
       waitingForBilling: false,
+      undoId: null,
     });
     expect(order).toEqual(['confirm']);
   });
@@ -219,6 +255,7 @@ describe('attendance staff who do not decide charges (ADR-044)', () => {
     await expect(record({})).resolves.toEqual({
       undoable: false,
       waitingForBilling: false,
+      undoId: null,
     });
     expect(order).toEqual(['propose', 'confirm']);
     expect(propose.mock.calls[0]![0].data).toMatchObject({ withdrawn: true });

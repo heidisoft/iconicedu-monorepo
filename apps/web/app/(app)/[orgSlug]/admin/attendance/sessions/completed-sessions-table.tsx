@@ -706,10 +706,12 @@ export function CompletedSessionsTable({
     row: AdminSessionCompletionVM,
     input: RecordSessionAttendancePayload,
   ) => {
-    const { undoable, waitingForBilling } = await billingOperationsApi(
+    const api = billingOperationsApi(
       createApiClient(createSupabaseBrowserClient()),
       orgId,
-    ).recordSessionAttendance(input);
+    );
+    const { undoable, waitingForBilling, undoId } =
+      await api.recordSessionAttendance(input);
     if (undoable) {
       handleConfirmed(row);
       return;
@@ -719,6 +721,24 @@ export function CompletedSessionsTable({
       waitingForBilling
         ? 'Sent for approval. The family isn’t charged until then.'
         : 'Attendance recorded. Billing follows it in about a minute.',
+      undoId
+        ? {
+            duration: UNDO_WINDOW_MS,
+            action: {
+              label: 'Undo',
+              onClick: () =>
+                toast.promise(
+                  api.undoSessionAttendance(undoId).then(() => router.refresh()),
+                  {
+                    loading: 'Undoing…',
+                    success: 'Undone. Nothing was charged or returned.',
+                    error: (error) =>
+                      error instanceof Error ? error.message : 'Unable to undo this.',
+                  },
+                ),
+            },
+          }
+        : undefined,
     );
   };
 

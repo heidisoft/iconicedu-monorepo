@@ -191,6 +191,9 @@ export function billingOperationsApi(api: ApiClient, orgId: string) {
     /** What happened at a finished session, which decides whether it is charged. */
     recordSessionAttendance: (input: RecordSessionAttendancePayload) =>
       api.post<RecordSessionAttendanceResultVM>(`${admin}/attendance`, input),
+    /** Takes a decision back within a minute, before billing applies it. */
+    undoSessionAttendance: (decisionId: string) =>
+      api.post<{ success: true }>(`${admin}/attendance/undo`, { decisionId }),
     /** TASK-016: dated classroom changes, previewed before staff confirm. */
     previewEnrollmentChange: (enrollmentId: string, input: EnrollmentChangeInput) =>
       api.get<EnrollmentChangePreviewVM>(

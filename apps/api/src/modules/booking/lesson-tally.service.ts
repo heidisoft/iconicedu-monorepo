@@ -240,6 +240,7 @@ export class LessonTallyService {
             from public.lesson_billing_resolutions
            where org_id = ${orgId}::uuid and enrollment_id = any(${enrollmentIds}::uuid[])
              and occurrence_key >= ${windowFrom} and occurrence_key < ${windowTo}
+             and undone_at is null
            order by enrollment_id, occurrence_key, created_at desc
         `,
         this.prisma.$queryRaw<Array<{ enrollmentId: string; occurrenceKey: Date }>>`

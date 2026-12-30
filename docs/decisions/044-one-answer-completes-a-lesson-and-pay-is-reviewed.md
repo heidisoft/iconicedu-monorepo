@@ -34,6 +34,9 @@ same form as staff who approve it.
    already made, or delete the answers or session behind it. That one permission covers this step and opens nothing in billing. It decides what
    a family is charged, so only owners give it, it is off for Admin and Staff, and a team cannot
    hold it. Roles that had both `billing.operate` and `classrooms.attendance` were given it.
+   A decision can be undone for one minute by whoever made it, before billing applies it, so no
+   credit or charge has moved. After that it is corrected with a new decision and a reason, never
+   removed.
 4. **Tutor pay is approved before a payout.** Someone with `billing.close` looks at each tutor's
    month, with who confirmed each lesson, and approves it. The API refuses a payout, and leaves the
    tutor out of the payroll CSV, without an approval of exactly the current lessons and amounts
@@ -77,3 +80,4 @@ same form as staff who approve it.
 - [Tutoring booking and billing](../operations/tutoring-booking-billing.md)
 - `supabase/migrations/20261231150000_attendance_handoff_and_payout_reviews.sql`
 - `supabase/migrations/20261231160000_approve_attendance_permission.sql`
+- `supabase/migrations/20261231170000_undo_attendance_decision.sql`

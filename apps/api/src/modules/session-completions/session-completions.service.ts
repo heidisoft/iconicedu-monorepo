@@ -1737,6 +1737,7 @@ export class SessionCompletionsService {
       .select('id')
       .eq('org_id', session.orgId)
       .eq('occurrence_key', session.occurrenceKey)
+      .is('undone_at', null)
       .in(
         'enrollment_id',
         enrollments.data.map((row) => row.id),

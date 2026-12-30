@@ -36,6 +36,13 @@ export interface RecordSessionAttendanceResultVM {
   undoable: boolean;
   /** Saved for an approver to decide; the family isn't charged until they do. */
   waitingForBilling: boolean;
+  /** Set when a decision was recorded: whoever made it can undo it for a minute. */
+  undoId: string | null;
+}
+
+export interface UndoSessionAttendancePayload {
+  /** `undoId` of the decision. */
+  decisionId: string;
 }
 
 /** A student whose family is billed for a class. */

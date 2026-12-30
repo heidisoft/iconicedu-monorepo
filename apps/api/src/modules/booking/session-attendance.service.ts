@@ -1,9 +1,12 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
+import type { ClassSessionCompletionStatus, Prisma } from '@prisma/client';
 import type {
   AttendanceCorrection,
   RecordSessionAttendancePayload,
@@ -21,6 +24,7 @@ import {
   ANYONE_CHANGES_MONTHS,
   assertMayChangeSession,
 } from '@iconicedu/api/modules/session-completions/attendance-window';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 import { SessionCompletionsService } from '@iconicedu/api/modules/session-completions/session-completions.service';
 import { LessonChangesService } from './lesson-changes.service';
 import { cancellationPolicyOf } from './lesson-change-policy';
@@ -33,6 +37,38 @@ const NOT_HELD = {
   tutor_absent: 'teacher_absent',
   did_not_happen: 'did_not_happen',
 } as const satisfies Record<Exclude<AttendanceCorrection, 'completed'>, string>;
+
+/** What a decision changes on somebody's answer, and undoing it puts back. */
+const ANSWER = {
+  status: true,
+  disputeCategory: true,
+  disputeReason: true,
+  rescheduleRequested: true,
+  verifiedMinutes: true,
+  verificationNote: true,
+  confirmedBy: true,
+  confirmedAt: true,
+  disputedAt: true,
+  resolvedAt: true,
+} as const;
+
+/** As stored: dates are ISO strings. */
+type ChangedAnswer = {
+  id: string;
+  changedAt: string;
+  before: {
+    status: ClassSessionCompletionStatus;
+    disputeCategory: string | null;
+    disputeReason: string | null;
+    rescheduleRequested: boolean;
+    verifiedMinutes: number | null;
+    verificationNote: string | null;
+    confirmedBy: string | null;
+    confirmedAt: string | null;
+    disputedAt: string | null;
+    resolvedAt: string | null;
+  };
+};
 
 type BilledStudent = {
   scheduleId: string;
@@ -54,6 +90,8 @@ type BilledStudent = {
  */
 @Injectable()
 export class SessionAttendanceService {
+  private readonly logger = new Logger(SessionAttendanceService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly completions: SessionCompletionsService,
@@ -108,6 +146,7 @@ export class SessionAttendanceService {
                    created_at as "recordedAt"
               from public.lesson_billing_resolutions
              where org_id = ${orgId}::uuid and occurrence_key >= ${since}
+               and undone_at is null
              order by enrollment_id, occurrence_key, created_at desc
           ) latest
           join public.tutoring_enrollments enrollment
@@ -202,6 +241,7 @@ export class SessionAttendanceService {
       });
 
     const occurrence = { orgId, scheduleId, occurrenceKey: input.occurrenceKey };
+    const before = await this.answers(orgId, scheduleId, occurrenceKey);
     // The confirmations go first: a decision closes only a report made before it.
     if (outcome === 'completed') {
       const { confirmedCount } = await this.completions.adminConfirm(authUserId, {
@@ -213,11 +253,17 @@ export class SessionAttendanceService {
       if (confirmedCount && !absent.size) {
         const [decided, [waiting]] = await Promise.all([
           this.prisma.lessonBillingResolution.count({
-            where: { orgId, occurrenceKey, enrollmentId: { in: students } },
+            where: {
+              orgId,
+              occurrenceKey,
+              enrollmentId: { in: students },
+              undoneAt: null,
+            },
           }),
           this.openProposals(orgId, { scheduleId, occurrenceKey }),
         ]);
-        if (!decided && !waiting) return { undoable: true, waitingForBilling: false };
+        if (!decided && !waiting)
+          return { undoable: true, waitingForBilling: false, undoId: null };
       }
     } else {
       await this.completions.adminDispute(
@@ -226,9 +272,10 @@ export class SessionAttendanceService {
         { settled: true },
       );
     }
+    const resolutionIds: string[] = [];
     for (const enrollmentId of students) {
       const correction = absent.has(enrollmentId) ? 'no_show' : outcome;
-      await this.lessons.decideAttendance(
+      const { changeId } = await this.lessons.decideAttendance(
         access.accountId,
         orgId,
         enrollmentId,
@@ -240,8 +287,158 @@ export class SessionAttendanceService {
         },
         scheduleId,
       );
+      resolutionIds.push(changeId);
     }
-    return { undoable: false, waitingForBilling: false };
+    const undoId = await this.keepForUndo(access.accountId, {
+      orgId,
+      scheduleId,
+      occurrenceKey,
+      resolutionIds,
+      before,
+    });
+    return { undoable: false, waitingForBilling: false, undoId };
+  }
+
+  /**
+   * What undoing needs. The decision is already saved, so if this fails it still stands
+   * and only can't be undone.
+   */
+  private async keepForUndo(
+    accountId: string,
+    decision: {
+      orgId: string;
+      scheduleId: string;
+      occurrenceKey: Date;
+      resolutionIds: string[];
+      before: Awaited<ReturnType<SessionAttendanceService['answers']>>;
+    },
+  ): Promise<string | null> {
+    const { orgId, scheduleId, occurrenceKey, resolutionIds, before } = decision;
+    try {
+      const changedAt = new Map(
+        (await this.answers(orgId, scheduleId, occurrenceKey)).map((row) => [
+          row.id,
+          row.updatedAt.getTime(),
+        ]),
+      );
+      const { id } = await this.prisma.sessionAttendanceDecision.create({
+        data: {
+          orgId,
+          scheduleId,
+          occurrenceKey,
+          resolutionIds,
+          completions: before.flatMap(({ id: answerId, updatedAt, ...answer }) => {
+            const changed = changedAt.get(answerId);
+            return changed === undefined || changed === updatedAt.getTime()
+              ? []
+              : [
+                  {
+                    id: answerId,
+                    changedAt: new Date(changed).toISOString(),
+                    before: answer,
+                  },
+                ];
+          }) as unknown as Prisma.InputJsonValue,
+          decidedByAccountId: accountId,
+        },
+        select: { id: true },
+      });
+      return id;
+    } catch (error) {
+      this.logger.error(
+        `Attendance decision for ${scheduleId}@${occurrenceKey.toISOString()} can't be undone: ` +
+          (error instanceof Error ? error.message : String(error)),
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Takes a decision back within a minute, by whoever made it. Billing hasn't applied it
+   * yet, so no credit or charge moved: the answers people gave return, and with them the
+   * decision before it, or the answer that was waiting for approval.
+   */
+  async undo(authUserId: string, orgId: string, decisionId: string): Promise<void> {
+    const decision = await this.prisma.sessionAttendanceDecision.findFirst({
+      where: { orgId, id: decisionId },
+    });
+    if (!decision) throw new NotFoundException('Decision not found');
+    const access = await requireOrgPermissionOn(
+      authUserId,
+      orgId,
+      'classrooms.attendance',
+      { scheduleId: decision.scheduleId },
+    );
+    if (
+      !access.permissions.includes('classrooms.approve_attendance') ||
+      decision.decidedByAccountId !== access.accountId
+    )
+      throw new ForbiddenException('Only the person who decided this can undo it.');
+
+    const { occurrenceKey, resolutionIds } = decision;
+    await this.prisma.$transaction(async (tx) => {
+      const undone = await tx.$queryRaw<Array<{ id: string; enrollmentId: string }>>`
+        update public.lesson_billing_resolutions
+           set undone_at = now(), undone_by_account_id = ${access.accountId}::uuid
+         where org_id = ${orgId}::uuid and id = any(${resolutionIds}::uuid[])
+           and undone_at is null and created_at > now() - interval '1 minute'
+        returning id, enrollment_id as "enrollmentId"
+      `;
+      if (undone.length !== resolutionIds.length)
+        throw new BadRequestException(
+          'It is too late to undo this. Use Change to correct it.',
+        );
+      const enrollmentIds = undone.map((row) => row.enrollmentId);
+      const newer = await tx.lessonBillingResolution.count({
+        where: {
+          orgId,
+          occurrenceKey,
+          enrollmentId: { in: enrollmentIds },
+          undoneAt: null,
+          createdAt: { gte: decision.createdAt },
+        },
+      });
+      const restored = await Promise.all(
+        (decision.completions as unknown as ChangedAnswer[]).map((answer) =>
+          tx.classSessionCompletion.updateMany({
+            where: {
+              id: answer.id,
+              orgId,
+              updatedAt: new Date(answer.changedAt),
+              deletedAt: null,
+            },
+            data: { ...answer.before, updatedAt: new Date() },
+          }),
+        ),
+      );
+      if (newer || restored.some(({ count }) => !count))
+        throw new ConflictException(
+          'This session has changed since. Use Change to correct it.',
+        );
+      // Look at the lessons again now rather than when the decision would have applied.
+      await tx.lessonBillingState.updateMany({
+        where: { orgId, occurrenceKey, enrollmentId: { in: enrollmentIds } },
+        data: { nextCheckAt: new Date() },
+      });
+      for (const { id, enrollmentId } of undone)
+        await recordBillingAudit(tx, {
+          orgId,
+          actorKind: 'staff',
+          actorId: access.accountId,
+          action: 'lesson_outcome_undone',
+          targetId: id,
+          reason: 'Undone within a minute',
+          requestSource: 'billing-api',
+          afterValues: { enrollmentId, occurrenceKey: occurrenceKey.toISOString() },
+        });
+    });
+  }
+
+  private answers(orgId: string, scheduleId: string, occurrenceKey: Date) {
+    return this.prisma.classSessionCompletion.findMany({
+      where: { orgId, scheduleId, occurrenceKey, deletedAt: null },
+      select: { id: true, updatedAt: true, ...ANSWER },
+    });
   }
 
   /**
@@ -266,7 +463,12 @@ export class SessionAttendanceService {
     const { scheduleId, occurrenceKey, outcome, absent, shortMinutes } = input;
     const [decision, report, [waiting], short] = await Promise.all([
       this.prisma.lessonBillingResolution.findFirst({
-        where: { orgId, occurrenceKey, enrollmentId: { in: input.students } },
+        where: {
+          orgId,
+          occurrenceKey,
+          enrollmentId: { in: input.students },
+          undoneAt: null,
+        },
         orderBy: { createdAt: 'desc' },
         select: { createdAt: true },
       }),
@@ -312,14 +514,18 @@ export class SessionAttendanceService {
           proposedByAccountId: accountId,
         },
       });
-    if (!confirms) return { undoable: false, waitingForBilling: true };
+    if (!confirms) return { undoable: false, waitingForBilling: true, undoId: null };
     const { confirmedCount } = await this.completions.adminConfirm(authUserId, {
       orgId,
       scheduleId,
       occurrenceKey: occurrenceKey.toISOString(),
       verificationNote: input.reason,
     });
-    return { undoable: confirmedCount > 0 && !waiting, waitingForBilling: false };
+    return {
+      undoable: confirmedCount > 0 && !waiting,
+      waitingForBilling: false,
+      undoId: null,
+    };
   }
 
   /** The newest answer of each session, unless it was withdrawn or decided since. */
@@ -375,6 +581,7 @@ export class SessionAttendanceService {
             where resolution.org_id = latest.org_id
               and enrollment.classroom_id = schedule.source_learning_space_id
               and resolution.occurrence_key = latest.occurrence_key
+              and resolution.undone_at is null
               and resolution.created_at >= latest.created_at)
     `;
     return rows.map((row) => ({

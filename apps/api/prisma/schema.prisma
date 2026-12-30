@@ -1266,9 +1266,27 @@ model LessonBillingResolution {
   actorAccountId  String   @map("actor_account_id") @db.Uuid
   reason          String
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// Taken back within a minute (ADR-044): every reader skips these.
+  undoneAt          DateTime? @map("undone_at") @db.Timestamptz(6)
+  undoneByAccountId String?   @map("undone_by_account_id") @db.Uuid
 
   @@index([orgId, enrollmentId, occurrenceKey, createdAt(sort: Desc)])
   @@map("lesson_billing_resolutions")
+}
+
+/// ADR-044: one attendance decision and what the answers were before it; append-only.
+model SessionAttendanceDecision {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String   @map("org_id") @db.Uuid
+  scheduleId         String   @map("schedule_id") @db.Uuid
+  occurrenceKey      DateTime @map("occurrence_key") @db.Timestamptz(6)
+  resolutionIds      String[] @map("resolution_ids") @db.Uuid
+  completions        Json
+  decidedByAccountId String   @map("decided_by_account_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([orgId, scheduleId, occurrenceKey, createdAt(sort: Desc)], map: "session_attendance_decisions_session_idx")
+  @@map("session_attendance_decisions")
 }
 
 /// ADR-044: what attendance staff say happened, waiting for billing staff; append-only.

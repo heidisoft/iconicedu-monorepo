@@ -2560,6 +2560,7 @@ describeDb('lesson changes through billing (database)', () => {
       await expect(attendance.record('auth', ids.org, answer)).resolves.toEqual({
         undoable: false,
         waitingForBilling: true,
+        undoId: null,
       });
       expect(await evaluate()).toBe('on_hold');
       const view = await attendance.billing('auth', ids.org, {}, now);
@@ -2576,6 +2577,151 @@ describeDb('lesson changes through billing (database)', () => {
       expect(await home.countAttendanceToDecide(ids.org, now, { all: true })).toBe(0);
       expect(await home.countUnconfirmedSessions(ids.org, now, { all: true })).toBe(0);
       expect(await evaluate()).not.toBe('on_hold');
+    }));
+
+  it('undoes a decision for a minute, back to the answer that was waiting (ADR-044)', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      const at = minutesAfter(FIRST, 70);
+      await completion(tx, ids, ids.tutor, 'educator', FIRST, 'confirmed', at);
+      const answers = () =>
+        tx.classSessionCompletion.findMany({
+          where: { orgId: ids.org },
+          select: { status: true, resolvedAt: true, verifiedMinutes: true },
+        });
+      const before = await answers();
+      const attendance = new SessionAttendanceService(
+        scoped,
+        {
+          adminConfirm: jest.fn(),
+          adminDispute: jest.fn(() =>
+            tx.classSessionCompletion.updateMany({
+              where: { orgId: ids.org },
+              data: { status: 'disputed', resolvedAt: null, updatedAt: new Date() },
+            }),
+          ),
+        } as never,
+        new LessonChangesService(scoped, {} as never, service, {} as never),
+      );
+      const now = minutesAfter(FIRST, 24 * 60);
+      const view = () => attendance.billing('auth', ids.org, {}, now);
+      const answer = {
+        scheduleId: ids.schedule,
+        occurrenceKey: FIRST.toISOString(),
+        outcome: 'tutor_absent' as const,
+        reason: 'The tutor never joined',
+      };
+      const scope = {
+        orgId: ids.org,
+        enrollmentId: ids.enrollment,
+        scheduleId: ids.schedule,
+        occurrenceKey: FIRST,
+      };
+      await service.evaluate(scope, now);
+      expect(await billingStatus(tx, ids.enrollment)).toBe('billable');
+      const charges = () => tx.lessonCharge.count({ where: { orgId: ids.org } });
+      const charged = await charges();
+
+      signIn(['classrooms.attendance'], ids.staff);
+      await attendance.record('auth', ids.org, answer);
+      signIn(['classrooms.attendance', 'classrooms.approve_attendance'], ids.staff);
+      const { undoId } = await attendance.record('auth', ids.org, answer);
+      expect(await view()).toMatchObject({ decisions: [{}], proposals: [] });
+      expect((await answers())[0]!.status).toBe('disputed');
+
+      signIn(
+        ['classrooms.attendance', 'classrooms.approve_attendance'],
+        ids.learnerAccount,
+      );
+      await expect(attendance.undo('auth', ids.org, undoId!)).rejects.toThrow(
+        'Only the person',
+      );
+      signIn(['classrooms.attendance', 'classrooms.approve_attendance'], ids.staff);
+      await attendance.undo('auth', ids.org, undoId!);
+      expect(await view()).toMatchObject({
+        decisions: [],
+        proposals: [{ outcome: 'tutor_absent' }],
+      });
+      expect(await answers()).toEqual(before);
+      expect(await charges()).toBe(charged);
+      // Due once more, held by the waiting answer, and then settled.
+      const due = async () =>
+        (await service.dueLessons(now)).filter((row) => row.orgId === ids.org).length;
+      expect(await due()).toBe(1);
+      await service.evaluate(scope, now);
+      expect(await billingStatus(tx, ids.enrollment)).toBe('on_hold');
+      expect(await due()).toBe(0);
+      await expect(attendance.undo('auth', ids.org, undoId!)).rejects.toThrow('too late');
+    }));
+
+  it.each([
+    ['after a minute', 'too late', 61_000, false],
+    ['once somebody answered since', 'changed since', 0, true],
+  ])('refuses to undo a decision %s (ADR-044)', (_, message, age, answered) =>
+    inRollback(async (service, tx, ids, scoped) => {
+      signIn(['classrooms.attendance', 'classrooms.approve_attendance'], ids.staff);
+      const createdAt = new Date(Date.now() - age);
+      const { id: resolution } = await tx.lessonBillingResolution.create({
+        data: {
+          orgId: ids.org,
+          enrollmentId: ids.enrollment,
+          occurrenceKey: FIRST,
+          decision: 'teacher_absent',
+          actorAccountId: ids.staff,
+          reason: 'The tutor never joined',
+          createdAt,
+        },
+      });
+      await completion(tx, ids, ids.tutor, 'educator', FIRST, 'confirmed', FIRST);
+      const row = await tx.classSessionCompletion.findFirstOrThrow({
+        where: { orgId: ids.org },
+      });
+      const { id } = await tx.sessionAttendanceDecision.create({
+        data: {
+          orgId: ids.org,
+          scheduleId: ids.schedule,
+          occurrenceKey: FIRST,
+          resolutionIds: [resolution],
+          completions: answered
+            ? [{ id: row.id, changedAt: createdAt.toISOString(), before: {} }]
+            : [],
+          decidedByAccountId: ids.staff,
+          createdAt,
+        },
+      });
+      await expect(
+        new SessionAttendanceService(scoped, {} as never, {} as never).undo(
+          'auth',
+          ids.org,
+          id,
+        ),
+      ).rejects.toThrow(message);
+    }),
+  );
+
+  it('lets a decision be marked undone only once, and changes nothing else on it', () =>
+    inRollback(async (_service, tx, ids) => {
+      const { id } = await tx.lessonBillingResolution.create({
+        data: {
+          orgId: ids.org,
+          enrollmentId: ids.enrollment,
+          occurrenceKey: FIRST,
+          decision: 'teacher_absent',
+          actorAccountId: ids.staff,
+          reason: 'The tutor never joined',
+        },
+      });
+      const refused = async (data: Prisma.LessonBillingResolutionUpdateInput) => {
+        await tx.$executeRaw`savepoint attempt`;
+        await expect(
+          tx.lessonBillingResolution.update({ where: { id }, data }),
+        ).rejects.toThrow('append-only');
+        await tx.$executeRaw`rollback to savepoint attempt`;
+      };
+      const undone = { undoneAt: new Date(), undoneByAccountId: ids.staff };
+      await refused({ reason: 'Something else' });
+      await refused({ ...undone, reason: 'Something else' });
+      await tx.lessonBillingResolution.update({ where: { id }, data: undone });
+      await refused({ undoneAt: null, undoneByAccountId: null });
     }));
 
   it('counts a billed session nobody answered in time (ADR-044)', () =>

@@ -189,6 +189,7 @@ export async function readEarningFacts(
              where resolution.org_id = charge.org_id
                and resolution.enrollment_id = charge.enrollment_id
                and resolution.occurrence_key = charge.occurrence_key
+               and resolution.undone_at is null
              order by resolution.created_at desc limit 1) as decision,
            ${namesSql('charge', 'enrollment')}
       from current_charge charge

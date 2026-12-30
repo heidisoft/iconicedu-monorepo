@@ -48,6 +48,7 @@ import {
   type ScheduleMakeUpPayload,
   type TutorCancelLessonPayload,
   type TutorRescheduleLessonPayload,
+  type UndoSessionAttendancePayload,
 } from '@iconicedu/shared-types';
 import {
   extractBearerToken,
@@ -503,6 +504,10 @@ export class RecordSessionAttendanceDto implements RecordSessionAttendancePayloa
   @IsOptional() @IsString() @Length(3, 500) reason?: string;
 }
 
+export class UndoSessionAttendanceDto implements UndoSessionAttendancePayload {
+  @IsUUID() decisionId!: string;
+}
+
 export class SessionAttendanceBillingQuery {
   @IsOptional() @Matches(RECORD_ID) classroomId?: string;
   /** With a class: how far back its lessons are shown. */
@@ -532,6 +537,16 @@ export class SessionAttendanceController {
     @Body() body: RecordSessionAttendanceDto,
   ) {
     return this.attendance.record(req.user.id, orgId, body);
+  }
+
+  @Post('undo')
+  async undo(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: UndoSessionAttendanceDto,
+  ) {
+    await this.attendance.undo(req.user.id, orgId, body.decisionId);
+    return { success: true };
   }
 }
 

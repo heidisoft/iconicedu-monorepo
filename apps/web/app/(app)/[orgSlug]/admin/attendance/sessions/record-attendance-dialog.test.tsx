@@ -53,6 +53,17 @@ const decision = (
   recordedAt: '2026-09-02T10:00:00.000Z',
 });
 
+const proposal = {
+  scheduleId: 'schedule',
+  occurrenceKey: START,
+  outcome: 'completed' as const,
+  absentEnrollmentIds: [],
+  verifiedMinutes: 40,
+  reason: 'Left early',
+  recordedByName: 'Ada',
+  recordedAt: '2026-09-02T12:00:00.000Z',
+};
+
 function show(
   billing: Partial<SessionAttendanceBillingVM>,
   over: Partial<AdminSessionCompletionVM> = {},
@@ -129,6 +140,28 @@ describe('recording attendance for a billed session', () => {
     );
   });
 
+  it('offers to undo a decision for a minute', async () => {
+    const { toast } = await import('sonner');
+    const shown = vi.spyOn(toast, 'success');
+    post.mockResolvedValue({ undoable: false, waitingForBilling: false, undoId: 'd1' });
+    show({
+      proposals: [{ ...proposal, outcome: 'tutor_absent', verifiedMinutes: null }],
+    });
+    await save(await open('Review'));
+    await waitFor(() => expect(shown).toHaveBeenCalled());
+    const options = shown.mock.calls[0]![1] as {
+      duration: number;
+      action: { onClick: () => void };
+    };
+    expect(options.duration).toBe(60_000);
+    refresh.mockClear();
+    options.action.onClick();
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(post).toHaveBeenLastCalledWith('/booking/org/admin/attendance/undo', {
+      decisionId: 'd1',
+    });
+  });
+
   it('records who missed a group lesson', async () => {
     show({
       studentsBySchedule: { schedule: [student('a', 'Mia'), student('b', 'Leo')] },
@@ -195,17 +228,6 @@ describe('recording attendance for a billed session', () => {
 });
 
 describe('attendance staff who do not decide charges (ADR-044)', () => {
-  const proposal = {
-    scheduleId: 'schedule',
-    occurrenceKey: START,
-    outcome: 'completed' as const,
-    absentEnrollmentIds: [],
-    verifiedMinutes: 40,
-    reason: 'Left early',
-    recordedByName: 'Ada',
-    recordedAt: '2026-09-02T12:00:00.000Z',
-  };
-
   it('use the same form and send an absence for approval', async () => {
     post.mockResolvedValue({ undoable: false, waitingForBilling: true });
     show({ canDecide: false });

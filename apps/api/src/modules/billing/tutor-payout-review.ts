@@ -131,7 +131,8 @@ export async function readLessonEvidence(
              select 1 from public.lesson_billing_resolutions resolution
               where resolution.org_id = enrollment.org_id
                 and resolution.enrollment_id = enrollment.id
-                and resolution.occurrence_key = lesson.occurrence_key) as staff,
+                and resolution.occurrence_key = lesson.occurrence_key
+                and resolution.undone_at is null) as staff,
            coalesce(answers.family, false) as family,
            coalesce(answers.tutor, false) as tutor,
            coalesce(answers.reported, false) as reported,

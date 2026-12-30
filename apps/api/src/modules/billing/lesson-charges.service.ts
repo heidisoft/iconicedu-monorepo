@@ -100,7 +100,8 @@ export class LessonChargesService {
          group by 1, 2, 3, 4
         union all
         select resolution.org_id, resolution.enrollment_id, state.schedule_id,
-               resolution.occurrence_key, max(resolution.created_at), true
+               resolution.occurrence_key, 
+               max(greatest(resolution.created_at, resolution.undone_at)), true
           from public.lesson_billing_resolutions resolution
           join public.lesson_billing_states state
             on state.org_id = resolution.org_id

@@ -464,7 +464,7 @@ export async function readLessonEvaluation(
     scope.orgId,
     enrollment.learnerProfileId,
   );
-  const [completions, resolution, attendanceAnswer] = await Promise.all([
+  const [completions, resolution, undone, attendanceAnswer] = await Promise.all([
     prisma.classSessionCompletion.findMany({
       where: {
         orgId: scope.orgId,
@@ -488,8 +488,20 @@ export async function readLessonEvaluation(
         orgId: scope.orgId,
         enrollmentId: scope.enrollmentId,
         occurrenceKey: scope.occurrenceKey,
+        undoneAt: null,
       },
       orderBy: { createdAt: 'desc' },
+    }),
+    // Taking a decision back is a change too, or the sweep would look at it forever.
+    prisma.lessonBillingResolution.findFirst({
+      where: {
+        orgId: scope.orgId,
+        enrollmentId: scope.enrollmentId,
+        occurrenceKey: scope.occurrenceKey,
+        undoneAt: { not: null },
+      },
+      orderBy: { undoneAt: 'desc' },
+      select: { undoneAt: true },
     }),
     prisma.sessionAttendanceProposal.findFirst({
       where: {
@@ -541,6 +553,7 @@ export async function readLessonEvaluation(
   const seen = [
     ...completions.map((row) => row.updatedAt.getTime()),
     ...(resolution ? [resolution.createdAt.getTime()] : []),
+    ...(undone?.undoneAt ? [undone.undoneAt.getTime()] : []),
     ...(attendanceAnswer ? [attendanceAnswer.createdAt.getTime()] : []),
     ...lessonChanges.map((change) => change.createdAt.getTime()),
   ];
