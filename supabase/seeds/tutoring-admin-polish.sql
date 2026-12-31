@@ -58,6 +58,28 @@ values (
 )
 on conflict do nothing;
 
+-- Barbara's rates in GBP and what a pound is worth: without both, no lesson with them has a
+-- price, so families see no times. Dated like the USD rates, so booked lessons are priced too.
+insert into public.tutoring_pricing_settings
+  (id, org_id, subject_id, tutor_profile_id, kind, currency, effective_from, amount,
+   approved_at, created_at)
+values
+  -- £36 an hour for English, £32 for Study Skills.
+  ('d9000000-0000-0000-0000-000000000210', '6d121c93-6deb-4130-8fb0-fb449999d21b',
+   '3d320137-d9a4-4242-b007-250508d6253c', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b',
+   'tutor_rate', 'GBP', '2026-01-01', 3600, '2026-01-01', '2026-01-01'),
+  ('d9000000-0000-0000-0000-000000000211', '6d121c93-6deb-4130-8fb0-fb449999d21b',
+   '59423a61-6742-4783-b349-3eba6c5e976c', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b',
+   'tutor_rate', 'GBP', '2026-01-01', 3200, '2026-01-01', '2026-01-01')
+on conflict do nothing;
+
+insert into public.org_fx_rates
+  (org_id, base_currency, quote_currency, rate, updated_by_account_id)
+values
+  ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'USD', 'GBP', 0.80, 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c'),
+  ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'AUD', 'GBP', 0.52, 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+on conflict do nothing;
+
 -- A community channel Marc F runs, and a reviewed exchange waiting for its authors.
 insert into public.channels
   (id, org_id, kind, topic, icon_key, visibility, purpose, status, posting_policy_kind,
