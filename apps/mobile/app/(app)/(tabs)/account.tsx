@@ -29,7 +29,9 @@ import {
   MessageCircle,
   CreditCard,
   CalendarPlus,
+  Hash,
   History,
+  LifeBuoy,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { Card, SettingsRow } from '@iconicedu/ui-native';
@@ -39,6 +41,7 @@ import { useTheme } from '@/providers/theme-provider';
 import { useAccount } from '@/hooks/use-account';
 import { useBillingFamilies } from '@/hooks/use-billing-families';
 import { useTutorTeaching } from '@/hooks/use-tutor-teaching';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { useProfile } from '@/hooks/use-profile';
 import type { AppColors } from '@/lib/theme';
 import { createHeaderSurface } from '@/lib/header-surface';
@@ -251,6 +254,7 @@ export default function AccountScreen() {
     isError: profileError,
     refetch: refetchProfile,
   } = useProfile();
+  const { hasAddOn } = useOrgPermissions();
   const router = useRouter();
 
   // ── Account tour (enable-mobile-app-tour) ──
@@ -321,6 +325,7 @@ export default function AccountScreen() {
     profileKind === 'educator' && !isViewingAsChild,
   );
   const showTeaching = tutorTeaching.data === true;
+  const showBrowseChannels = hasAddOn('community_channels');
   const activeFamilySwitchOption =
     familySwitchOptions.find((option) => option.isActive) ?? null;
   const canSwitchFamilyView = familySwitchOptions.length > 1;
@@ -568,6 +573,32 @@ export default function AccountScreen() {
             </View>
           </>
         )}
+
+        {/* Channels and support — Browse channels needs its add-on (ADR-042 §8) */}
+        <Text style={s.sectionLabel}>
+          {showBrowseChannels ? 'Channels & support' : 'Support'}
+        </Text>
+        <View style={s.card}>
+          {showBrowseChannels ? (
+            <>
+              <SettingsRow
+                icon={<Hash size={20} color={colors.textMuted} />}
+                label="Browse channels"
+                labelColor={colors.text}
+                chevronColor={colors.textFaint}
+                onPress={() => router.push('/channels-browse')}
+              />
+              <View style={s.divider} />
+            </>
+          ) : null}
+          <SettingsRow
+            icon={<LifeBuoy size={20} color={colors.textMuted} />}
+            label="Support requests"
+            labelColor={colors.text}
+            chevronColor={colors.textFaint}
+            onPress={() => router.push('/support')}
+          />
+        </View>
 
         {/* Help — one row; the guides live in a sheet. Label and card stay direct
             children of the list so the section spacing matches the rest. */}

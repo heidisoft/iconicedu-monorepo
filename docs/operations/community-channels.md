@@ -10,7 +10,8 @@ Communities are the **Community channels** add-on: an organization without it sw
 community and cannot create one ([Organization Add-ons](org-add-ons.md)).
 
 A community is a topic channel for the adults of one organization, such as "Grade 5 maths". Nobody
-is added to one. People find it in **Browse channels** and join after agreeing to the rules.
+is added to one. People find it in **Browse channels** (on mobile, on the Account tab) and join after agreeing to
+the rules.
 
 ## Who Can Do What
 

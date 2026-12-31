@@ -123,7 +123,7 @@ dispatcher.
   requester choose a topic, and has **Still need help**.
 - **Conversation menu**: a support channel shows **Support queue** to staff and **My requests** to
   everyone else.
-- **Mobile**: the `support` screen, from **Support requests** in the Messages tab footer. People
+- **Mobile**: the `support` screen, from **Support requests** on the Account tab. People
   with `support.answer` see the staff queue (with Take it, Resolve and Reopen). Everyone else sees
   their own requests.
 

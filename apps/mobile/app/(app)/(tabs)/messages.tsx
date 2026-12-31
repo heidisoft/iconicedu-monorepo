@@ -43,8 +43,6 @@ import {
   User,
   BriefcaseBusiness,
   Sparkles,
-  Compass,
-  LifeBuoy,
 } from 'lucide-react-native';
 import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
@@ -553,14 +551,6 @@ function makeStyles(C: AppColors) {
       backgroundColor: C.teal,
     },
 
-    browseChannels: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
-      paddingHorizontal: 20,
-      paddingVertical: 16,
-    },
-    browseChannelsText: { fontSize: 15, fontWeight: '500' },
     emptyWrap: {
       flex: 1,
       alignItems: 'center',
@@ -1724,7 +1714,7 @@ export default function MessagesScreen() {
     visibleData.length === 0 ||
     visibleData.every((row) => '_type' in row && row._type === 'section-header');
   // Archiving is the channels.archive permission, which the API checks too.
-  const { can, hasAddOn } = useOrgPermissions();
+  const { can } = useOrgPermissions();
   const canArchive = can('channels.archive');
 
   // ── Tile actions (swipe, long-press, "More") ─────────────────────────────
@@ -2199,36 +2189,6 @@ export default function MessagesScreen() {
                 onRefresh={onRefresh}
                 tintColor={colors.teal}
               />
-            }
-            ListFooterComponent={
-              activeTab === 'all' ? (
-                <View>
-                  {hasAddOn('community_channels') ? (
-                    <TouchableOpacity
-                      style={s.browseChannels}
-                      onPress={() => router.push('/channels-browse')}
-                      accessibilityRole="button"
-                      accessibilityLabel="Browse channels"
-                    >
-                      <Compass size={18} color={colors.textMuted} />
-                      <Text style={[s.browseChannelsText, { color: colors.textMuted }]}>
-                        Browse channels
-                      </Text>
-                    </TouchableOpacity>
-                  ) : null}
-                  <TouchableOpacity
-                    style={s.browseChannels}
-                    onPress={() => router.push('/support')}
-                    accessibilityRole="button"
-                    accessibilityLabel="Support requests"
-                  >
-                    <LifeBuoy size={18} color={colors.textMuted} />
-                    <Text style={[s.browseChannelsText, { color: colors.textMuted }]}>
-                      Support requests
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              ) : null
             }
             ItemSeparatorComponent={() => (
               <View style={s.separator}>

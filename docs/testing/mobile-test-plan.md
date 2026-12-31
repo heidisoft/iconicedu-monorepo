@@ -60,6 +60,7 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Messages tab shows channel list
 - [ ] Notifications (Inbox) tab shows activity feed
 - [ ] Account tab shows profile and settings
+- [ ] Account tab opens Support requests, and Browse channels when Community channels is on; neither is in Messages
 - [ ] Unread badge appears on Messages tab when there are unread channels
 - [ ] Unread badge appears on Notifications tab when there are unread activities
 - [ ] Badges clear after viewing the relevant screen / marking as read
