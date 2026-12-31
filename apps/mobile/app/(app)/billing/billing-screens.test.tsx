@@ -181,6 +181,7 @@ it('shows credit protections in Billing', async () => {
   expect(mockOpenBrowser).toHaveBeenCalledWith(
     expect.stringContaining('/iconic-academy/billing?family=family-1'),
   );
+  expect(screen.getByText(/Billing is still experimental/)).toBeTruthy();
 });
 
 it('leaves lesson changes and lesson counts to the classroom (ADR-041)', async () => {

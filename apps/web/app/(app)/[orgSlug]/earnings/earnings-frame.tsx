@@ -6,6 +6,7 @@ import {
   AdminPageHeading,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
+import { ExperimentalBillingNotice } from '@iconicedu/web/components/payments/experimental-billing-notice';
 
 /** The page's header, heading and width, the same while loading and once loaded. */
 export function EarningsFrame({ children }: { children: ReactNode }) {
@@ -18,6 +19,7 @@ export function EarningsFrame({ children }: { children: ReactNode }) {
           <PageIcon icon={Wallet} accent="bg-accent-lime text-accent-lime-foreground" />
         }
       />
+      <ExperimentalBillingNotice audience="tutor" />
       {children}
     </AdminPageShell>
   );

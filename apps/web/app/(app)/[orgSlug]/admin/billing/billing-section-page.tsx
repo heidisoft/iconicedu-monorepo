@@ -14,6 +14,7 @@ import {
   AdminPageHeading,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
+import { ExperimentalBillingNotice } from '@iconicedu/web/components/payments/experimental-billing-notice';
 import {
   adminActionPermissions,
   adminPermissionCheck,
@@ -53,6 +54,7 @@ export async function renderBillingSectionPage(
       menu={<AdminAreaMenu area="billing" activeId={active} />}
     >
       <AdminPageHeading {...billingSectionHeading(active)} />
+      <ExperimentalBillingNotice audience="staff" />
       {/* flag-exempt: Navigation for existing billing operations retains their existing gates. */}
       <BillingOperations
         orgId={org.id}

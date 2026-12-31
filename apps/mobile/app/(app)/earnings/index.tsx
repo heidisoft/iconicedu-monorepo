@@ -5,6 +5,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Banknote, CalendarClock, ChevronLeft, Wallet } from 'lucide-react-native';
 import { SectionIcon } from '@/components/billing/billing-parts';
+import { ExperimentalBillingNotice } from '@/components/billing/experimental-billing-notice';
 import { EarningsPeriod } from '@/components/earnings/earnings-period';
 import { EarningsSkeleton } from '@/components/skeletons';
 import { formatDay } from '@/components/teaching/teaching-format';
@@ -75,6 +76,7 @@ export default function TutorEarningsScreen() {
             pay; lessons paid on collection wait for the family’s payment.
           </Text>
         </View>
+        <ExperimentalBillingNotice audience="tutor" />
         {earnings.isPending ? <EarningsSkeleton /> : null}
         {earnings.isError ? (
           <TeachingStatus error="Could not load your earnings. Pull down to try again." />

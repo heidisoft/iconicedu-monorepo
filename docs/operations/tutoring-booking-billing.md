@@ -29,6 +29,11 @@ How self-booked one-to-one tutoring is priced, held, confirmed and billed monthl
 
 Still not built: tutor away times and the tutor calendar overlay, and phone (MOTO) card payments, which wait for DEP-010. Staff booking tools take learner, subject, family and guardian IDs rather than pickers. Progress is tracked in `plan/feature-tutoring-enrollment-billing-1.md`.
 
+**Experimental notice.** Family Billing and tutor Earnings (web and mobile) and every **Admin →
+Billing** page, payouts included, say that billing is still experimental. The words are in
+`packages/shared-types/src/shared/billing-notice.ts`; remove that file and the two
+`ExperimentalBillingNotice` components when it no longer applies.
+
 ## Payment Providers
 
 Each organization chooses how it accepts money (ADR-008). Billing staff manage this under `billing/:orgId/payment-providers`:

@@ -113,6 +113,7 @@ describe('Tutor Earnings screen', () => {
     mockFetch.mockResolvedValue(earnings);
     renderScreen();
     expect(await screen.findByText('December 2026')).toBeTruthy();
+    expect(screen.getByText(/Billing is still experimental/)).toBeTruthy();
     expect(mockFetch).toHaveBeenCalledWith('org-1', undefined);
     expect(screen.getAllByText('Payable').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Waiting for family payment').length).toBe(2);

@@ -19,6 +19,7 @@ import { BillingSkeleton } from '@/components/skeletons';
 import { AutomaticPaymentsCard } from '@/components/billing/automatic-payments-card';
 import { BillingStatusCard, PaidUpCard } from '@/components/billing/billing-status-card';
 import { ChoicePill } from '@/components/billing/booking-steps';
+import { ExperimentalBillingNotice } from '@/components/billing/experimental-billing-notice';
 import { LessonCreditCard } from '@/components/billing/lesson-credit-card';
 import { BillingHistoryCard } from '@/components/billing/billing-history-card';
 import { FamilyCurrencyCard } from '@/components/billing/family-currency-card';
@@ -309,6 +310,7 @@ export default function BillingScreen() {
           />
         }
       >
+        <ExperimentalBillingNotice audience="family" />
         {(families.isPending || summary.isPending) &&
           Boolean(familyId || families.isPending) && <BillingSkeleton />}
         {!families.isPending && familyList.length === 0 && (
