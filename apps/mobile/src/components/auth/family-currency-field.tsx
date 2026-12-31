@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Text, type TextStyle } from 'react-native';
+import { Text, View, type TextStyle } from 'react-native';
 import {
   currencyChoiceGroups,
   FAMILY_CURRENCY_COPY,
@@ -27,7 +27,7 @@ export function FamilyCurrencyField({
   }, [choices]);
   const note = familyCurrencyChoiceNote(choices, currency);
   return (
-    <>
+    <View style={{ marginTop: 16 }}>
       <Text style={s.label}>{FAMILY_CURRENCY_COPY.question}</Text>
       <ChoiceSelect
         testID="onboarding-family-currency"
@@ -44,6 +44,6 @@ export function FamilyCurrencyField({
           {note}
         </Text>
       ) : null}
-    </>
+    </View>
   );
 }

@@ -4,16 +4,20 @@
  * all: JPY and KRW have 0, KWD and BHD have 3. Never assume 100.
  */
 
+import { CURRENCY_NAMES } from './currency-names';
+
 const ISO_CODE = /^[A-Z]{3}$/;
 
 /**
- * True for a three-letter code this runtime lists as a currency. `Intl` formats
- * any well-formed code (even "ZZZ"), so check the supported list when there is one.
+ * True for a three-letter code that is a currency. `Intl` formats any well-formed
+ * code (even "ZZZ"), so check the list.
  */
 export function isCurrencyCode(code: unknown): code is string {
-  if (typeof code !== 'string' || !ISO_CODE.test(code)) return false;
-  const known = supportedCurrencyCodes();
-  return known.length ? known.includes(code) : true;
+  return (
+    typeof code === 'string' &&
+    ISO_CODE.test(code) &&
+    supportedCurrencyCodes().includes(code)
+  );
 }
 
 /** Decimal places of a currency's minor unit (ISO 4217), e.g. USD 2, JPY 0, KWD 3. */
@@ -74,14 +78,15 @@ export function convertMinor(
   return Math.round(major * 10 ** currencyMinorDigits(to));
 }
 
-/** Every currency code this runtime can format, sorted; empty when unsupported. */
+/** Every currency code this runtime knows, sorted; the bundled ones when it can't say. */
 export function supportedCurrencyCodes(): string[] {
   const intl = Intl as typeof Intl & { supportedValuesOf?: (key: string) => string[] };
   try {
-    return intl.supportedValuesOf ? [...intl.supportedValuesOf('currency')].sort() : [];
+    if (intl.supportedValuesOf) return [...intl.supportedValuesOf('currency')].sort();
   } catch {
-    return [];
+    // Falls through to the bundled list.
   }
+  return Object.keys(CURRENCY_NAMES);
 }
 
 /** A currency's display name, e.g. "AUD" → "Australian Dollar". */
@@ -89,7 +94,7 @@ export function currencyDisplayName(code: string, locale = 'en'): string {
   try {
     return new Intl.DisplayNames([locale], { type: 'currency' }).of(code) ?? code;
   } catch {
-    return code;
+    return CURRENCY_NAMES[code] ?? code;
   }
 }
 

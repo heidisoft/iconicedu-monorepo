@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   convertMinor,
   currencyForCountry,
@@ -77,5 +77,25 @@ describe('majorToMinor', () => {
     expect(majorToMinor('1.5', 'JPY')).toBeNull();
     expect(majorToMinor('abc', 'USD')).toBeNull();
     expect(majorToMinor('', 'USD')).toBeNull();
+  });
+});
+
+describe('without Intl.supportedValuesOf and Intl.DisplayNames, as in the mobile app', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('still lists, names and defaults currencies', async () => {
+    vi.resetModules();
+    vi.stubGlobal('Intl', { NumberFormat: Intl.NumberFormat });
+    const currency = await import('./currency');
+    expect(currency.currencyOptions().length).toBeGreaterThan(150);
+    expect(currency.currencyOptions()).toContainEqual({
+      value: 'USD',
+      label: 'USD · US Dollar',
+    });
+    expect(currency.currencyForCountry('LK')).toBe('LKR');
+    expect(currency.isCurrencyCode('ZZZ')).toBe(false);
   });
 });
