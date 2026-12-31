@@ -20,7 +20,10 @@ function formatDayParts(iso: string) {
 }
 
 function statusTone(row: Row, C: AppColors) {
-  if (row.awaitingConfirmation) return { bg: C.warningSubtle, fg: C.warning };
+  const state = row.staff?.state;
+  if (row.awaitingConfirmation || state === 'waiting' || state === 'reported')
+    return { bg: C.warningSubtle, fg: C.warning };
+  if (state === 'recorded') return { bg: C.infoSubtle, fg: C.info };
   if (row.confirmedBy === 'staff') return { bg: C.infoSubtle, fg: C.info };
   if (row.confirmedBy === 'system') return { bg: C.inkSubtle, fg: C.textMuted };
   return { bg: C.successSubtle, fg: C.success };
@@ -36,6 +39,10 @@ type Props = {
   onReport?: (row: Row) => void;
   onRated?: () => void;
   onOpenClassroom?: (row: Row) => void;
+  /** Staff: record, review or confirm what happened. */
+  onStaffAction?: (row: Row) => void;
+  onStaffReport?: (row: Row) => void;
+  staffBusy?: boolean;
 };
 
 export function CompletedSessionRow({
@@ -46,6 +53,9 @@ export function CompletedSessionRow({
   onReport,
   onRated,
   onOpenClassroom,
+  onStaffAction,
+  onStaffReport,
+  staffBusy = false,
 }: Props) {
   const s = useMemo(() => makeStyles(colors), [colors]);
   const [ratingOpen, setRatingOpen] = useState(false);
@@ -138,6 +148,48 @@ export function CompletedSessionRow({
         ) : null}
       </TouchableOpacity>
 
+      {row.staff && (row.staff.lines.length || row.staff.note) ? (
+        <View style={s.record}>
+          {row.staff.lines.map((line) => (
+            <Text key={line} style={s.recordLine}>
+              {line}
+            </Text>
+          ))}
+          {row.staff.note ? <Text style={s.recordNote}>{row.staff.note}</Text> : null}
+        </View>
+      ) : null}
+
+      {row.staff && (row.staff.action || row.staff.canReportProblem) ? (
+        <View style={s.actions}>
+          {row.staff.action ? (
+            <TouchableOpacity
+              style={[s.staffButton, staffBusy && { opacity: 0.5 }]}
+              onPress={() => onStaffAction?.(row)}
+              disabled={staffBusy}
+              accessibilityRole="button"
+              accessibilityLabel={`${row.staff.action.label}: ${row.title}`}
+              accessibilityState={{ disabled: staffBusy }}
+            >
+              <Text style={s.staffButtonText}>{row.staff.action.label}</Text>
+            </TouchableOpacity>
+          ) : null}
+          {row.staff.canReportProblem ? (
+            <TouchableOpacity
+              style={s.action}
+              onPress={() => onStaffReport?.(row)}
+              disabled={staffBusy}
+              accessibilityRole="button"
+              accessibilityLabel={`Report a problem: ${row.title}`}
+            >
+              <Flag size={14} color={colors.textMuted} />
+              <Text style={[s.actionText, { color: colors.textMuted }]}>
+                Report a problem
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
+
       {canRate || canReport ? (
         <View style={s.actions}>
           {canRate && !ratingOpen ? (
@@ -223,6 +275,17 @@ function makeStyles(C: AppColors) {
       borderTopColor: C.border,
     },
     action: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 2 },
+    record: { gap: 3 },
+    recordLine: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: C.text },
+    recordNote: { fontSize: 13, lineHeight: 18, color: C.textMuted },
+    staffButton: {
+      minHeight: 36,
+      justifyContent: 'center',
+      paddingHorizontal: 14,
+      borderRadius: 10,
+      backgroundColor: C.actionSubtle,
+    },
+    staffButtonText: { fontSize: 13, fontWeight: '700', color: C.action },
     actionText: { fontSize: 13, fontWeight: '600' },
   });
 }

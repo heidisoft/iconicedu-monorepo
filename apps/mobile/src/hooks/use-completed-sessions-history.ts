@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { fetchSessionAttendanceBilling } from '@/lib/api/attendance';
 import {
-  getOrgSessionCompletionSummary,
   getSessionCompletionSummary,
   listAdminSessionCompletions,
   listSessionCompletionHistory,
@@ -11,7 +11,7 @@ import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
 import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import {
-  adminRowsForTab,
+  adminRowsByTab,
   fromProfileCompletion,
   type CompletedSessionRow,
   type CompletedSessionsTab,
@@ -27,6 +27,8 @@ export function useCompletedSessionsHistory(
   rows: CompletedSessionRow[];
   counts: { completed: number; pending: number } | null;
   isOrgAdminView: boolean;
+  /** Staff can see sessions but not act on them: who is billed didn't load. */
+  attendanceFailed: boolean;
   isPending: boolean;
   isError: boolean;
   hasNextPage: boolean;
@@ -79,43 +81,61 @@ export function useCompletedSessionsHistory(
     retry: 1,
   });
 
-  // Same month-scoped counts the home tile shows, for the tab labels.
-  const summaryQuery = useQuery({
-    queryKey: isOrgAdminView
-      ? queryKeys.orgSessionCompletionSummary(orgId, month.monthKey)
-      : queryKeys.sessionCompletionSummary(orgId, profileId, month.monthKey),
-    queryFn: () =>
-      isOrgAdminView
-        ? getOrgSessionCompletionSummary({
-            orgId,
-            completedSince: month.start,
-            completedUntil: month.end,
-          })
-        : getSessionCompletionSummary({
-            orgId,
-            profileId,
-            completedSince: month.start,
-            completedUntil: month.end,
-          }),
-    enabled: Boolean(ready && orgId && (isOrgAdminView || profileId)),
+  // Who is billed and what staff recorded, for the same three months.
+  const attendanceQuery = useQuery({
+    queryKey: queryKeys.sessionAttendanceBilling(orgId),
+    queryFn: () => fetchSessionAttendanceBilling(orgId),
+    enabled: Boolean(ready && orgId && isOrgAdminView),
     staleTime: 60_000,
     retry: 1,
   });
 
+  // Same month-scoped counts the home tile shows, for the tab labels. Staff's are counted
+  // from the list, whose second tab also has reported and waiting sessions.
+  const summaryQuery = useQuery({
+    queryKey: queryKeys.sessionCompletionSummary(orgId, profileId, month.monthKey),
+    queryFn: () =>
+      getSessionCompletionSummary({
+        orgId,
+        profileId,
+        completedSince: month.start,
+        completedUntil: month.end,
+      }),
+    enabled: Boolean(ready && orgId && profileId && !isOrgAdminView),
+    staleTime: 60_000,
+    retry: 1,
+  });
+
+  const adminRows = useMemo(
+    () =>
+      adminQuery.data ? adminRowsByTab(adminQuery.data, attendanceQuery.data) : null,
+    [adminQuery.data, attendanceQuery.data],
+  );
+  const adminCounts = useMemo(
+    () =>
+      adminRows && {
+        completed: adminRows.completed.length,
+        pending: adminRows.pending.length,
+      },
+    [adminRows],
+  );
+
   const rows = useMemo(() => {
-    if (isOrgAdminView) return adminRowsForTab(adminQuery.data ?? [], tab);
+    if (isOrgAdminView) return adminRows?.[tab] ?? [];
     return (historyQuery.data?.pages ?? []).flatMap((page) =>
       page.items.map(fromProfileCompletion),
     );
-  }, [adminQuery.data, historyQuery.data, isOrgAdminView, tab]);
+  }, [adminRows, historyQuery.data, isOrgAdminView, tab]);
 
   const listQuery = isOrgAdminView ? adminQuery : historyQuery;
 
   return {
     rows,
-    counts: summaryQuery.data ?? null,
+    counts: isOrgAdminView ? adminCounts : (summaryQuery.data ?? null),
     isOrgAdminView,
-    isPending: !ready || listQuery.isPending,
+    attendanceFailed: isOrgAdminView && attendanceQuery.isError && !attendanceQuery.data,
+    isPending:
+      !ready || listQuery.isPending || (isOrgAdminView && attendanceQuery.isPending),
     isError: listQuery.isError,
     hasNextPage: !isOrgAdminView && Boolean(historyQuery.hasNextPage),
     isFetchingNextPage: historyQuery.isFetchingNextPage,
@@ -128,6 +148,10 @@ export function useCompletedSessionsHistory(
         void historyQuery.fetchNextPage();
       }
     },
-    refetch: () => Promise.all([listQuery.refetch(), summaryQuery.refetch()]),
+    refetch: () =>
+      Promise.all([
+        listQuery.refetch(),
+        isOrgAdminView ? attendanceQuery.refetch() : summaryQuery.refetch(),
+      ]),
   };
 }

@@ -1,8 +1,17 @@
-import type {
-  AdminSessionCompletionVM,
-  SessionCompletionConfirmedBy,
-  SessionCompletionVM,
+import {
+  attendanceActionLabel,
+  attendanceDecisionLines,
+  attendanceProposalSummary,
+  getCompletionParticipants,
+  hasOpenReport,
+  sessionBillingOf,
+  type AdminSessionCompletionVM,
+  type SessionAttendanceBillingVM,
+  type SessionBilling,
+  type SessionCompletionConfirmedBy,
+  type SessionCompletionVM,
 } from '@iconicedu/shared-types';
+import { problemLabel } from '@/lib/sessions/problem-categories';
 
 export type CompletedSessionsTab = 'completed' | 'pending';
 
@@ -67,6 +76,25 @@ export type CompletedSessionRow = {
   reportable: boolean;
   /** Completed but never rated (including a skipped rating), so it can be rated. */
   ratable: boolean;
+  /** What staff see and can do about it; only on the admin org-wide list. */
+  staff?: StaffSession;
+};
+
+export type StaffSession = {
+  session: AdminSessionCompletionVM;
+  /** Its billed students; null when nobody is billed for it. */
+  billing: SessionBilling | null;
+  scheduledMinutes: number;
+  /** Already confirmed or recorded, so recording again is a correction. */
+  settled: boolean;
+  state: 'waiting' | 'reported' | 'recorded' | 'open';
+  /** What was recorded or reported, a line each. */
+  lines: string[];
+  /** The reason behind the lines, or what they mean for the charge. */
+  note: string | null;
+  /** `attendance` opens the form; `confirm` settles a session nobody is billed for. */
+  action: { kind: 'attendance' | 'confirm'; label: string } | null;
+  canReportProblem: boolean;
 };
 
 function sessionTitle(title: string | null | undefined) {
@@ -117,48 +145,139 @@ export function fromProfileCompletion(
   };
 }
 
-const ADMIN_TAB_METHODS: Record<
-  CompletedSessionsTab,
-  ReadonlyArray<AdminSessionCompletionVM['completionMethod']>
-> = {
-  // 'mixed' = some participants confirmed and others were auto-confirmed — still
-  // a completed occurrence, matching how getOrgCompletionSummary counts it.
-  completed: ['confirmed', 'auto_confirmed', 'mixed'],
-  pending: ['pending'],
-};
-
 /**
- * Splits the admin occurrence list into one tab's rows, newest session first.
- * Disputed occurrences belong to neither tab, as they count toward neither
- * number on the home tile.
+ * What staff see about a session and can do next: web's Completed sessions rules. While
+ * `billing` is missing, nothing can be done, since billed and unbilled sessions are settled
+ * differently.
  */
-export function adminRowsForTab(
-  items: AdminSessionCompletionVM[],
-  tab: CompletedSessionsTab,
-): CompletedSessionRow[] {
-  const methods = ADMIN_TAB_METHODS[tab];
-  return items
-    .filter((item) => methods.includes(item.completionMethod))
-    .sort((a, b) => Date.parse(b.sessionEndAt) - Date.parse(a.sessionEndAt))
-    .map((item) => ({
-      id: item.id,
-      classroomChannelId: item.channelId ?? null,
-      title: sessionTitle(item.sessionTitle ?? item.learningSpaceTitle),
-      startsAt: item.occurrenceKey,
-      sessionEndAt: item.sessionEndAt,
-      subtitle: item.studentNames.length ? item.studentNames.join(', ') : null,
-      statusLabel:
-        item.completionMethod === 'pending'
+function staffSession(
+  session: AdminSessionCompletionVM,
+  billing: SessionAttendanceBillingVM | undefined,
+): StaffSession {
+  const billed = sessionBillingOf(session, billing);
+  const decisions = billed?.decisions ?? [];
+  const participants = getCompletionParticipants(session);
+  const needsConfirmation = participants.some((person) => person.status !== 'confirmed');
+  // A decision closes the answers it overrules as disputed, so the method alone only
+  // means a problem while nothing was decided.
+  const reported =
+    hasOpenReport(session, decisions) ||
+    (!decisions.length && session.completionMethod === 'disputed');
+  const state = billed?.proposal
+    ? 'waiting'
+    : reported
+      ? 'reported'
+      : decisions.length
+        ? 'recorded'
+        : 'open';
+  const settled = state === 'recorded' || (state === 'open' && !needsConfirmation);
+
+  let lines: string[] = [];
+  let note: string | null = null;
+  if (billed?.proposal) {
+    const { recordedByName, reason } = billed.proposal;
+    lines = [attendanceProposalSummary(billed.proposal, billed.students)];
+    note = recordedByName ? `${recordedByName}: ${reason}` : reason;
+  } else if (state === 'reported') {
+    lines = participants
+      .filter((person) => person.status === 'disputed' && person.disputeDetails)
+      .map((person) => {
+        const { category, reason } = person.disputeDetails!;
+        const role = person.role === 'educator' ? 'Tutor' : 'Parent';
+        return `${person.displayName} (${role}): ${problemLabel(category)}${reason ? `. ${reason}` : ''}`;
+      });
+    if (billed)
+      note = `Not charged until ${billed.canDecide ? 'you record what happened' : 'staff settle it'}.`;
+  } else if (billed && decisions.length) {
+    lines = attendanceDecisionLines(billed);
+    note = decisions[0]!.reason;
+  }
+
+  let action: StaffSession['action'] = null;
+  if (billed) {
+    // An approver's decision is final for everyone else, until a new report.
+    if (state !== 'recorded' || billed.canDecide)
+      action = { kind: 'attendance', label: attendanceActionLabel(billed, settled) };
+  } else if (billing && (needsConfirmation || state === 'reported')) {
+    action = {
+      kind: 'confirm',
+      label: state === 'reported' ? 'Confirm anyway' : 'Confirm',
+    };
+  }
+
+  return {
+    session,
+    billing: billed,
+    scheduledMinutes: Math.round(
+      (Date.parse(session.sessionEndAt) - Date.parse(session.occurrenceKey)) / 60_000,
+    ),
+    settled,
+    state,
+    lines,
+    note,
+    action,
+    canReportProblem: Boolean(billing) && state === 'open' && needsConfirmation,
+  };
+}
+
+const STAFF_STATUS_LABEL = {
+  waiting: 'Waiting for approval',
+  reported: 'Problem reported',
+  recorded: 'Recorded',
+} as const;
+
+function adminRow(
+  item: AdminSessionCompletionVM,
+  billing: SessionAttendanceBillingVM | undefined,
+): CompletedSessionRow {
+  const staff = staffSession(item, billing);
+  return {
+    id: item.id,
+    classroomChannelId: item.channelId ?? null,
+    title: sessionTitle(item.sessionTitle ?? item.learningSpaceTitle),
+    startsAt: item.occurrenceKey,
+    sessionEndAt: item.sessionEndAt,
+    subtitle: item.studentNames.length ? item.studentNames.join(', ') : null,
+    statusLabel:
+      staff.state !== 'open'
+        ? STAFF_STATUS_LABEL[staff.state]
+        : item.completionMethod === 'pending'
           ? 'Awaiting confirmation'
           : item.completionMethod === 'auto_confirmed'
             ? 'Auto-confirmed'
             : 'Confirmed',
-      awaitingConfirmation: item.completionMethod === 'pending',
-      rating: item.averageRating ?? null,
-      completion: null,
-      confirmedBy: null,
-      reportCount: item.reports?.length ?? 0,
-      reportable: false,
-      ratable: false,
-    }));
+    awaitingConfirmation: staff.state === 'open' && item.completionMethod === 'pending',
+    rating: item.averageRating ?? null,
+    completion: null,
+    confirmedBy: null,
+    reportCount: item.reports?.length ?? 0,
+    reportable: false,
+    ratable: false,
+    staff,
+  };
+}
+
+/**
+ * Splits the admin occurrence list into the two tabs, newest session first. The second
+ * tab holds what still needs somebody: unanswered, reported, or waiting for approval.
+ */
+export function adminRowsByTab(
+  items: AdminSessionCompletionVM[],
+  billing?: SessionAttendanceBillingVM,
+): Record<CompletedSessionsTab, CompletedSessionRow[]> {
+  const rows: Record<CompletedSessionsTab, CompletedSessionRow[]> = {
+    completed: [],
+    pending: [],
+  };
+  [...items]
+    .sort((a, b) => Date.parse(b.sessionEndAt) - Date.parse(a.sessionEndAt))
+    .forEach((item) => {
+      const row = adminRow(item, billing);
+      const needsSomebody =
+        row.awaitingConfirmation ||
+        row.staff?.state === 'waiting' ||
+        row.staff?.state === 'reported';
+      rows[needsSomebody ? 'pending' : 'completed'].push(row);
+    });
+  return rows;
 }

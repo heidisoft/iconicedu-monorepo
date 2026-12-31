@@ -1,14 +1,18 @@
 'use client';
 
 import * as React from 'react';
-import type {
-  AdminSessionCompletionVM,
-  AttendanceCorrection,
-  RecordSessionAttendancePayload,
-  SessionAttendanceBillingVM,
-  SessionAttendanceDecisionVM,
-  SessionAttendanceProposalVM,
-  SessionBilledStudentVM,
+import {
+  attendanceActionLabel,
+  attendanceDecisionLines,
+  attendanceFormStart,
+  attendanceOptions,
+  attendanceProposalSummary,
+  type AdminSessionCompletionVM,
+  type AttendanceCorrection,
+  type RecordSessionAttendancePayload,
+  type SessionAttendanceProposalVM,
+  type SessionBilledStudentVM,
+  type SessionBilling,
 } from '@iconicedu/shared-types';
 import {
   Button,
@@ -32,97 +36,17 @@ import {
   AdminNativeCheckbox,
   AdminSubmitButton,
 } from '@iconicedu/web/components/admin/admin-form';
-import {
-  getCompletionParticipants,
-  isOlderSession,
-} from './session-attendance-analytics';
-
-const DAY_MS = 86_400_000;
-
-const DECISION_LABEL: Record<SessionAttendanceDecisionVM['decision'], string> = {
-  delivered: 'Lesson took place',
-  student_absent: 'Student did not attend',
-  teacher_absent: 'Tutor did not attend',
-  did_not_happen: 'Lesson did not happen',
-  not_billable: 'Not charged',
-};
-
-export type SessionBilling = {
-  students: SessionBilledStudentVM[];
-  decisions: SessionAttendanceDecisionVM[];
-  /** What attendance staff said, still waiting for approval. */
-  proposal: SessionAttendanceProposalVM | null;
-  /** Whether this person decides charges, or hands absences and short lessons over. */
-  canDecide: boolean;
-};
-
-const OUTCOME_LABEL: Record<AttendanceCorrection, string> = {
-  completed: 'Lesson took place',
-  no_show: 'Student did not attend',
-  tutor_absent: 'Tutor did not attend',
-  did_not_happen: 'Lesson did not happen',
-};
-
-/** The session's billed students and what staff decided; null when nobody is billed for it. */
-export function sessionBillingOf(
-  row: AdminSessionCompletionVM,
-  billing: SessionAttendanceBillingVM | null | undefined,
-): SessionBilling | null {
-  const start = Date.parse(row.occurrenceKey);
-  // A day's margin: billing starts on a date in the class's own time zone.
-  const students = (billing?.studentsBySchedule[row.scheduleId] ?? []).filter(
-    (student) => Date.parse(student.billingStartDate) - DAY_MS <= start,
-  );
-  if (!students.length) return null;
-  const ids = new Set(students.map((student) => student.enrollmentId));
-  return {
-    students,
-    decisions: billing!.decisions.filter(
-      (item) =>
-        item.scheduleId === row.scheduleId &&
-        Date.parse(item.occurrenceKey) === start &&
-        ids.has(item.enrollmentId),
-    ),
-    proposal:
-      billing!.proposals.find(
-        (item) =>
-          item.scheduleId === row.scheduleId && Date.parse(item.occurrenceKey) === start,
-      ) ?? null,
-    canDecide: billing!.canDecide,
-  };
-}
-
-/** Whether somebody reported a problem that staff have not settled since. */
-export function hasOpenReport(
-  row: AdminSessionCompletionVM,
-  decisions: SessionAttendanceDecisionVM[],
-) {
-  const decidedAt = Math.max(0, ...decisions.map((item) => Date.parse(item.recordedAt)));
-  return getCompletionParticipants(row).some(
-    (person) =>
-      person.status === 'disputed' &&
-      (!decidedAt ||
-        (person.disputeDetails != null &&
-          Date.parse(person.disputeDetails.disputedAt) >= decidedAt)),
-  );
-}
+import { isOlderSession } from './session-attendance-analytics';
 
 /** What staff recorded about a session, in a line per different outcome. */
 export function RecordedAttendance({ students, decisions, proposal }: SessionBilling) {
   if (proposal) return <WaitingAttendance proposal={proposal} students={students} />;
   if (!decisions.length) return null;
-  const names = new Map(students.map((item) => [item.enrollmentId, item.learnerName]));
-  const byDecision = new Map<string, SessionAttendanceDecisionVM[]>();
-  for (const item of decisions)
-    byDecision.set(item.decision, [...(byDecision.get(item.decision) ?? []), item]);
   return (
     <div className="space-y-0.5 text-xs">
-      {[...byDecision.values()].map((items) => (
-        <p key={items[0]!.decision} className="font-medium">
-          {DECISION_LABEL[items[0]!.decision]}
-          {students.length > 1
-            ? `: ${items.map((item) => names.get(item.enrollmentId)).join(', ')}`
-            : ''}
+      {attendanceDecisionLines({ students, decisions }).map((line) => (
+        <p key={line} className="font-medium">
+          {line}
         </p>
       ))}
       <p className="max-w-[16rem] whitespace-normal text-muted-foreground">
@@ -130,22 +54,6 @@ export function RecordedAttendance({ students, decisions, proposal }: SessionBil
       </p>
     </div>
   );
-}
-
-/** What attendance staff recorded, in words. */
-function proposalSummary(
-  { outcome, verifiedMinutes, absentEnrollmentIds }: SessionAttendanceProposalVM,
-  students: SessionBilledStudentVM[],
-) {
-  const missed = students
-    .filter((student) => absentEnrollmentIds.includes(student.enrollmentId))
-    .map((student) => student.learnerName);
-  return [
-    verifiedMinutes === null
-      ? OUTCOME_LABEL[outcome]
-      : `Lesson took place for ${verifiedMinutes} minutes`,
-    ...(missed.length ? [`${missed.join(', ')} missed it`] : []),
-  ].join(' · ');
 }
 
 function WaitingAttendance({
@@ -158,20 +66,13 @@ function WaitingAttendance({
   return (
     <div className="max-w-[16rem] space-y-0.5 whitespace-normal text-xs">
       <p className="font-medium text-warning">Waiting for approval</p>
-      <p className="font-medium">{proposalSummary(proposal, students)}</p>
+      <p className="font-medium">{attendanceProposalSummary(proposal, students)}</p>
       <p className="text-muted-foreground">
         {proposal.recordedByName ? `${proposal.recordedByName}: ` : ''}
         {proposal.reason}
       </p>
     </div>
   );
-}
-
-function noShowEffect(students: SessionBilledStudentVM[]) {
-  const charged = students.filter((student) => student.noShowBillable).length;
-  if (charged === students.length) return 'The family is charged for the full lesson.';
-  if (!charged) return 'The family isn’t charged.';
-  return 'Some families are charged, by the rules of their booking.';
 }
 
 /**
@@ -209,31 +110,11 @@ export function RecordAttendanceDialog({
   const handleOpenChange = (next: boolean) => {
     if (saving) return;
     if (next) {
-      // Starts from what is recorded now, so a correction changes only what is wrong.
-      const recorded = billing.decisions;
-      const missed = recorded.filter((item) => item.decision === 'student_absent');
-      const delivered = recorded.find((item) => item.decision === 'delivered');
-      const first = recorded[0]?.decision;
-      setOutcome(
-        delivered || !first
-          ? 'completed'
-          : first === 'teacher_absent'
-            ? 'tutor_absent'
-            : first === 'student_absent'
-              ? 'no_show'
-              : 'did_not_happen',
-      );
-      setAbsent(delivered ? missed.map((item) => item.enrollmentId) : []);
-      setMinutes(
-        String(delivered?.verifiedMinutes ?? row.verifiedMinutes ?? scheduledMinutes),
-      );
-      setReason('');
-      if (proposal) {
-        setOutcome(proposal.outcome);
-        setAbsent(proposal.absentEnrollmentIds);
-        setMinutes(String(proposal.verifiedMinutes ?? scheduledMinutes));
-        setReason(proposal.reason);
-      }
+      const start = attendanceFormStart(billing, scheduledMinutes, row.verifiedMinutes);
+      setOutcome(start.outcome);
+      setAbsent(start.absent);
+      setMinutes(start.minutes);
+      setReason(start.reason);
       setError('');
     }
     setOpen(next);
@@ -244,33 +125,7 @@ export function RecordAttendanceDialog({
   const fullLesson = completed && !absent.length && parsedMinutes === scheduledMinutes;
   const reasonRequired = settled || !fullLesson;
   const handsOver = !canDecide && !fullLesson;
-  const effectOf = (decided: string) =>
-    canDecide ? decided : 'Whoever approves it decides whether the family is charged.';
-
-  const options: Array<{ value: AttendanceCorrection; label: string; effect: string }> = [
-    {
-      value: 'completed',
-      label: 'The lesson took place',
-      effect: canDecide
-        ? 'The family is charged for it.'
-        : 'The family is charged for a full lesson.',
-    },
-    {
-      value: 'no_show',
-      label: group ? 'No students attended' : 'The student did not attend',
-      effect: effectOf(noShowEffect(students)),
-    },
-    {
-      value: 'tutor_absent',
-      label: 'The tutor did not attend',
-      effect: effectOf('The family isn’t charged.'),
-    },
-    {
-      value: 'did_not_happen',
-      label: 'The lesson did not happen',
-      effect: effectOf('The family isn’t charged.'),
-    },
-  ];
+  const options = attendanceOptions(billing);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -301,11 +156,7 @@ export function RecordAttendanceDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" type="button">
-          {proposal && canDecide
-            ? 'Review'
-            : settled || proposal
-              ? 'Change'
-              : 'Record attendance'}
+          {attendanceActionLabel(billing, settled)}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] space-y-4 overflow-y-auto sm:max-w-md">

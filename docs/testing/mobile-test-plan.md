@@ -73,6 +73,8 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Past sessions are shown separately (or collapsed)
 - [ ] Pull-to-refresh updates the session list
 - [ ] Overview row: with more than one completed session, **Sessions completed** comes before **Upcoming Sessions**; with zero or one, Upcoming comes first
+- [ ] Staff with **Attendance**: **Sessions completed → Needs action** lists unanswered, reported and waiting sessions; an absence shows **Send for approval**, and **Review** (with the answer filled in) for staff with **Approve attendance**
+- [ ] After recording or confirming attendance, **Undo** shows for a minute and puts the session back
 - [ ] Learning spaces quick-access row loads
 - [ ] Support channel link is visible in the footer
 - [ ] Family switcher (parent/guardian only) appears and works — see §10

@@ -56,6 +56,7 @@ export * from './vm/reports';
 export * from './vm/lesson-changes';
 export * from './vm/lesson-tally';
 export * from './shared/offer-copy';
+export * from './shared/session-attendance';
 export * from './vm/org-ai-settings';
 export * from './vm/org-add-ons';
 export * from './rows';

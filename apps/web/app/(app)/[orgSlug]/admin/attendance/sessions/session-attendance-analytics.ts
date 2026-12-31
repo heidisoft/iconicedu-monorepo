@@ -1,7 +1,7 @@
-import type {
-  AdminSessionCompletionParticipantVM,
-  AdminSessionCompletionVM,
-  SessionAttendanceBillingVM,
+import {
+  getCompletionParticipants,
+  type AdminSessionCompletionVM,
+  type SessionAttendanceBillingVM,
 } from '@iconicedu/shared-types';
 
 export type CompletionFilters = {
@@ -294,31 +294,6 @@ export function buildWeeklySessionTrend(
     }).format(new Date(key)),
     ...buckets.get(key)!,
   }));
-}
-
-/** Compatibility fallback for a web deployment preceding the API update. */
-export function getCompletionParticipants(
-  row: AdminSessionCompletionVM,
-): AdminSessionCompletionParticipantVM[] {
-  if (row.participants) return row.participants;
-  const people = new Map<string, AdminSessionCompletionParticipantVM>();
-  (row.guardians ?? []).forEach((person) => {
-    people.set(`guardian|${person.profileId}`, {
-      ...person,
-      role: 'guardian',
-      status: 'pending',
-      rating: null,
-    });
-  });
-  row.confirmedBy.forEach((actor) => {
-    if (actor.role !== 'educator' && actor.role !== 'guardian') return;
-    people.set(`${actor.role}|${actor.profileId}`, {
-      ...actor,
-      role: actor.role,
-      rating: null,
-    });
-  });
-  return [...people.values()];
 }
 
 export function buildConfirmerBreakdown(

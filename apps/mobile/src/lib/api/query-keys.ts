@@ -52,6 +52,8 @@ export const queryKeys = {
   ) => ['session-completions', 'history', orgId, profileId, status, monthKey] as const,
   adminSessionCompletions: (orgId: string, monthKey: string) =>
     ['session-completions', 'admin', orgId, monthKey] as const,
+  sessionAttendanceBilling: (orgId: string) =>
+    ['session-completions', 'attendance-billing', orgId] as const,
   supervisedDirectMessages: (orgId: string, accountId: string) =>
     ['supervisedDirectMessages', orgId, accountId] as const,
 } as const;

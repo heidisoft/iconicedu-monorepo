@@ -16,16 +16,17 @@ import {
 } from 'lucide-react';
 import { toUtcFromLocal } from '@iconicedu/utils';
 import {
+  ATTENDANCE_UNDO_MS,
   getCompletionParticipants,
-  isOlderSession,
-} from './session-attendance-analytics';
-import type {
-  AdminSessionCompletionParticipantVM,
-  AdminSessionCompletionVM,
-  ClassSessionCompletionDisputeCategory,
-  RecordSessionAttendancePayload,
-  SessionAttendanceBillingVM,
+  hasOpenReport,
+  sessionBillingOf,
+  type AdminSessionCompletionParticipantVM,
+  type AdminSessionCompletionVM,
+  type ClassSessionCompletionDisputeCategory,
+  type RecordSessionAttendancePayload,
+  type SessionAttendanceBillingVM,
 } from '@iconicedu/shared-types';
+import { isOlderSession } from './session-attendance-analytics';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -72,12 +73,7 @@ import {
   formatAttendanceDuration,
   formatAttendanceTimeOfDay,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/attendance/sessions/live-session-attendance.utils';
-import {
-  RecordAttendanceDialog,
-  RecordedAttendance,
-  hasOpenReport,
-  sessionBillingOf,
-} from './record-attendance-dialog';
+import { RecordAttendanceDialog, RecordedAttendance } from './record-attendance-dialog';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { billingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
@@ -658,11 +654,6 @@ export function CompletedSessionsTable({
     setPage(1);
   }, [rows]);
 
-  // Mirrors UNDO_WINDOW_MS in the API's SessionCompletionsService — the server
-  // is the real enforcement point, this just stops offering an action that
-  // would fail once the window has definitely closed.
-  const UNDO_WINDOW_MS = 60_000;
-
   const handleUndoStaffConfirm = async (row: AdminSessionCompletionVM) => {
     const response = await fetch('/api/admin/session-completions/undo', {
       method: 'POST',
@@ -688,7 +679,7 @@ export function CompletedSessionsTable({
   const handleConfirmed = (row: AdminSessionCompletionVM) => {
     router.refresh();
     toast.success('Session confirmed', {
-      duration: UNDO_WINDOW_MS,
+      duration: ATTENDANCE_UNDO_MS,
       action: {
         label: 'Undo',
         onClick: () =>
@@ -723,7 +714,7 @@ export function CompletedSessionsTable({
         : 'Attendance recorded. Billing follows it in about a minute.',
       undoId
         ? {
-            duration: UNDO_WINDOW_MS,
+            duration: ATTENDANCE_UNDO_MS,
             action: {
               label: 'Undo',
               onClick: () =>
