@@ -131,6 +131,60 @@ describe('billing notices', () => {
     ).toContain('Reason: Above the range');
   });
 
+  it('tells a tutor a payment was recorded, or corrected (TASK-031)', () => {
+    const payout = {
+      orgSlug: 'acme',
+      amountMinor: 8000,
+      currency: 'USD',
+      effectiveFrom: '2038-02-01',
+      earningsMonth: '2038-01',
+    };
+    const recorded = render('billing.tutor_payout.recorded', payout);
+    expect(recorded.headline.primary).toBe('Your payment of $80.00 was recorded');
+    expect(recorded.summary).toContain('Paid on 2038-02-01.');
+    expect(recorded.actionButton?.href).toBe('/acme/earnings?month=2038-01');
+    expect(recorded.metadata).toMatchObject({ billingQuery: '?earningsMonth=2038-01' });
+    expect(
+      render('billing.tutor_payout.recorded', { ...payout, changeKind: 'corrected' })
+        .headline.primary,
+    ).toBe('Your payment was corrected to $80.00');
+  });
+
+  it.each([
+    [
+      1,
+      1,
+      '1 bill is ready to review',
+      'It won’t go to families until someone approves it.',
+    ],
+    [
+      3,
+      3,
+      '3 bills are ready to review',
+      'They won’t go to families until someone approves them.',
+    ],
+    [
+      3,
+      1,
+      '3 bills are ready to review',
+      '1 won’t go to families until someone approves it.',
+    ],
+    [2, 0, '2 bills are ready to review', 'sent automatically'],
+  ])(
+    'tells staff %i bills wait, %i of them held',
+    (total, flagged, headline, summary) => {
+      const item = render('billing.bills_to_review', {
+        orgSlug: 'acme',
+        billsToReview: total,
+        billsFlagged: flagged,
+      });
+      expect(item.headline.primary).toBe(headline);
+      expect(item.summary).toContain(summary);
+      expect(item.actionButton?.href).toBe('/acme/admin/billing/review');
+      expect(item.metadata).toMatchObject({ billingQuery: '?billsToReview=1' });
+    },
+  );
+
   it('tells staff a parent wants to pay in a currency that isn’t offered (ADR-043 §3)', () => {
     const item = render('billing.family_currency.unavailable', {
       orgSlug: 'acme',

@@ -647,7 +647,30 @@ describeDb('family billing (database)', () => {
         currency: 'USD',
       });
       for (const start of JANUARY.slice(0, 2)) await charge(tx, ids, account.id, start);
-      await documents.runOrg(ids.org, new Date('2027-02-04T12:00:00Z'));
+      const reviewer = randomUUID();
+      await tx.$executeRaw`update public.accounts set status = 'active' where id = ${ids.staff}::uuid`;
+      await tx.$executeRaw`insert into public.profiles (id, org_id, account_id, kind)
+        values (${reviewer}::uuid, ${ids.org}::uuid, ${ids.staff}::uuid, 'staff')`;
+      await tx.$executeRaw`insert into public.user_roles (org_id, account_id, role_key)
+        values (${ids.org}::uuid, ${ids.staff}::uuid, 'owner')`;
+      const reviewers = () => tx.$queryRaw<Array<{ payload: Record<string, unknown> }>>`
+        select payload from public.event_outbox
+         where org_id = ${ids.org}::uuid and dedupe_key like 'bills_to_review:%'`;
+      // Before 09:00 the draft is made, but nobody is told yet.
+      await documents.runOrg(ids.org, new Date('2027-02-04T06:00:00Z'));
+      expect(await reviewers()).toEqual([]);
+      await documents.runOrg(ids.org, new Date('2027-02-04T18:00:00Z'));
+      const told = await reviewers();
+      expect(told).toHaveLength(1);
+      expect(told[0]!.payload).toMatchObject({
+        verb: 'billing.bills_to_review',
+        recipientProfileIds: [reviewer],
+        billsToReview: 1,
+        billsFlagged: 1,
+      });
+      // The same draft is not news the next day.
+      await documents.runOrg(ids.org, new Date('2027-02-05T18:00:00Z'));
+      expect(await reviewers()).toHaveLength(1);
       // The window counts from when the draft was made: pin it to the run's clock.
       await tx.$executeRaw`update public.billing_documents set created_at = '2027-02-04T12:00:00Z'
         where org_id = ${ids.org}::uuid and status = 'draft'`;

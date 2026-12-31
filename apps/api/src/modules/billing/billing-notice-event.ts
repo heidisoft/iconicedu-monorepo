@@ -33,7 +33,10 @@ export interface BillingNoticeEventV1 {
   toOption?: string | null;
   effectiveFrom?: string | null;
   classroomTitle?: string | null;
-  /** Classroom changes (TASK-016): tutor, time, subject, pause, resume, withdrawal, billing_family. */
+  /**
+   * Classroom changes (TASK-016): tutor, time, subject, pause, resume, withdrawal,
+   * billing_family. A tutor's payment (TASK-031): recorded or corrected.
+   */
   changeKind?: string | null;
   /** A staff-made booking the family finishes (TASK-033). */
   holdId?: string | null;
@@ -82,6 +85,9 @@ export interface BillingNoticeEventV1 {
   giftFor?: 'tutor' | 'family' | null;
   fromName?: string | null;
   notePreview?: string | null;
+  /** Month-end review, for staff: drafts waiting, and those that need a person. */
+  billsToReview?: number | null;
+  billsFlagged?: number | null;
 }
 
 export type BillingNoticeInput = Omit<
@@ -300,6 +306,8 @@ export async function publishBillingNoticeActivity(
         giftFor: event.giftFor ?? null,
         fromName: event.fromName ?? null,
         notePreview: event.notePreview ?? null,
+        billsToReview: event.billsToReview ?? null,
+        billsFlagged: event.billsFlagged ?? null,
       },
       dedupeKey: `${outboxDedupeKey}:${profileId}`,
       throwOnError: true,

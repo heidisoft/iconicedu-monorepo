@@ -78,6 +78,9 @@ export type BillingNoticeCopyInput = {
   /** ADR-033: who a gift's card is from, and the start of a thank-you note. */
   fromName: string | null;
   notePreview: string | null;
+  /** Month-end review: drafts waiting, and how many never send on their own. */
+  billsToReview: number;
+  billsFlagged: number;
 };
 
 const lessons = (n: BillingNoticeCopyInput) =>
@@ -485,6 +488,39 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
       'Family statements went out. See what is payable, what waits for family payment, and any late adjustments.',
     action: 'View earnings',
   },
+  'billing.tutor_payout.recorded': {
+    mandatory: false,
+    tone: 'success',
+    importance: 'normal',
+    headline: (n) =>
+      n.changeKind === 'corrected'
+        ? `Your payment was corrected to ${amountOr(n, 'a new amount')}`
+        : `Your payment of ${amountOr(n, 'your earnings')} was recorded`,
+    summary: (n) =>
+      `${n.effectiveFrom ? `Paid on ${n.effectiveFrom}. ` : ''}Tell your academy if it doesn’t match what you received.`,
+    action: 'View earnings',
+  },
+  'billing.bills_to_review': {
+    mandatory: false,
+    tone: 'warning',
+    importance: 'important',
+    headline: (n) =>
+      n.billsToReview === 1
+        ? '1 bill is ready to review'
+        : `${n.billsToReview} bills are ready to review`,
+    summary: (n) => {
+      if (!n.billsFlagged)
+        return 'Bills with nothing to check are sent automatically when the review period ends.';
+      const held =
+        n.billsFlagged === n.billsToReview
+          ? n.billsToReview === 1
+            ? 'It won’t'
+            : 'They won’t'
+          : `${n.billsFlagged} won’t`;
+      return `${held} go to families until someone approves ${n.billsFlagged === 1 ? 'it' : 'them'}.`;
+    },
+    action: 'Review bills',
+  },
   'billing.tutor_rate.submitted': {
     mandatory: false,
     tone: 'info',
@@ -665,6 +701,8 @@ export function billingNoticeCopy(
     fromName: asText(payload.fromName),
     notePreview: notePreviewOf(payload.notePreview),
     learnerName: asText(payload.learnerName),
+    billsToReview: typeof payload.billsToReview === 'number' ? payload.billsToReview : 0,
+    billsFlagged: typeof payload.billsFlagged === 'number' ? payload.billsFlagged : 0,
   };
 }
 
@@ -726,6 +764,8 @@ function billingHref(payload: Record<string, unknown>) {
   // ADR-043 §3: where staff offer a currency.
   if (payload.familyCurrency === 'unavailable')
     return `${orgSlug ? `/${orgSlug}` : '..'}/admin/settings/payments/currencies`;
+  if (typeof payload.billsToReview === 'number')
+    return `${orgSlug ? `/${orgSlug}` : '..'}/admin/billing/review`;
   // An extra lesson opens the tutor's calendar (ADR-025).
   if (asText(payload.lessonAt)) return `${orgSlug ? `/${orgSlug}` : '..'}/class-schedule`;
   // A staff-made booking opens in the booking flow, on its hold (TASK-033).
@@ -752,6 +792,8 @@ export function billingQuery(payload: Record<string, unknown>) {
   if (tutorRate) params.set('tutorRate', tutorRate);
   const cancellationTerms = asText(payload.cancellationTerms);
   if (cancellationTerms) params.set('cancellationTerms', cancellationTerms);
+  // Staff review bills on the web; mobile opens the notice itself.
+  if (typeof payload.billsToReview === 'number') params.set('billsToReview', '1');
   const familyId = asText(payload.familyId);
   if (familyId) params.set('family', familyId);
   const ids = Array.isArray(payload.documentIds)

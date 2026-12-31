@@ -31,6 +31,7 @@ import type {
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { postLedgerOperation } from './credit-ledger.repository';
 import { listScheduledOccurrences, type OccurrenceLister } from './lesson-charge.reader';
+import { enqueueTutorPayoutNotice } from './tutor-pay.repository';
 import { requireBillingStaff } from './require-billing-staff';
 import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import {
@@ -877,6 +878,16 @@ export class TutorEarningsService {
           periodMonth: input.periodMonth ?? null,
           replacesPayoutId,
         },
+      });
+      await enqueueTutorPayoutNotice(tx, {
+        orgId,
+        payoutId: payout.id,
+        tutorProfileId: input.tutorProfileId,
+        amountMinor: input.amountMinor,
+        currency: input.currency,
+        paidOn: input.paidOn,
+        periodMonth: input.periodMonth,
+        corrected: Boolean(replacesPayoutId),
       });
       return { id: payout.id };
     }

@@ -154,6 +154,12 @@ describe('NOTIFICATION_REGISTRY', () => {
     expect(route('submitted')).toBe('/(app)/(tabs)/inbox');
   });
 
+  it('opens the notice itself for bills staff review on the web', () => {
+    expect(
+      NOTIFICATION_REGISTRY.billing.getRoute({ billingQuery: '?billsToReview=1' }),
+    ).toBe('/(app)/(tabs)/inbox');
+  });
+
   it('falls back to DEFAULT_NOTIFICATION_ROUTE for unknown prefKeys', () => {
     expect(DEFAULT_NOTIFICATION_ROUTE).toBe('/(app)/(tabs)/inbox');
   });

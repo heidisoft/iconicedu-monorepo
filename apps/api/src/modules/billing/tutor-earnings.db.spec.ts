@@ -472,6 +472,26 @@ describeDb('tutor earnings (database)', () => {
       });
       const report = await earnings.report('auth', ids.org, '2038-01', now);
       expect(report.rows[0]?.paidOutMinor ?? 0).toBe(8000);
+      // The tutor alone hears about the payment, and then about its correction.
+      const told = await tx.$queryRaw<
+        Array<{ key: string; payload: Record<string, unknown> }>
+      >`
+        select dedupe_key as key, payload from public.event_outbox
+         where org_id = ${ids.org}::uuid and dedupe_key like 'tutor_payout:%'
+      `;
+      expect(told).toHaveLength(2);
+      expect(told.find((row) => row.key === `tutor_payout:${id}`)!.payload).toMatchObject(
+        {
+          verb: 'billing.tutor_payout.recorded',
+          recipientProfileIds: [ids.tutor],
+          amountMinor: 80000,
+          changeKind: 'recorded',
+          earningsMonth: '2038-01',
+        },
+      );
+      expect(
+        told.find((row) => row.key === `tutor_payout:${replacement.id}`)!.payload,
+      ).toMatchObject({ amountMinor: 8000, changeKind: 'corrected' });
       const actions = await billingAudit(tx).findMany({
         where: { orgId: ids.org, action: { startsWith: 'tutor_payout_' } },
         select: { action: true },

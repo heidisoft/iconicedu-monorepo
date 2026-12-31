@@ -86,6 +86,8 @@ const billingNotificationConfig: NotificationConfig = {
       return tutorRate === 'submitted'
         ? '/(app)/(tabs)/inbox'
         : '/(app)/teaching?tab=rates';
+    // Staff review bills on the web too.
+    if (query.has('billsToReview')) return '/(app)/(tabs)/inbox';
     const cancellationTerms = query.get('cancellationTerms');
     if (cancellationTerms)
       return cancellationTerms === 'submitted'

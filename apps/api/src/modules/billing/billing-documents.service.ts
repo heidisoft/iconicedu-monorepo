@@ -17,7 +17,10 @@ import {
 import { postLedgerOperation, readBalances } from './credit-ledger.repository';
 import { listScheduledOccurrences, type OccurrenceLister } from './lesson-charge.reader';
 import { requireBillingStaff } from './require-billing-staff';
-import { enqueueBillingNotice } from './billing-notice-event';
+import {
+  enqueueBillingNotice,
+  enqueueProfileBillingNotice,
+} from './billing-notice-event';
 import { REMINDER_EARLIEST_LOCAL_TIME } from './billing-reminders';
 import { enqueueComingUp, enqueueFamilyStatement } from './family-statement';
 import {
@@ -29,6 +32,7 @@ import {
 import { readUpcomingCreditLessons } from './upcoming-lessons.reader';
 import { settleMonthlyOffers } from './monthly-offers.reader';
 import { lockTutorPayAndNotify } from './tutor-pay.repository';
+import { readBillingStaffProfileIds } from './tutor-rate-notices';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type Tx = Prisma.TransactionClient;
@@ -360,8 +364,10 @@ export class BillingDocumentsService {
           );
       }
     }
-    if (settings.monthEndReview === 'staff_review')
+    if (settings.monthEndReview === 'staff_review') {
       await this.autoSendReviewed(orgId, settings, today);
+      if (noticeHour) await this.tellReviewers(orgId, settings, today);
+    }
     return created;
   }
 
@@ -386,6 +392,49 @@ export class BillingDocumentsService {
           SYSTEM,
         );
       });
+    }
+  }
+
+  /**
+   * Tells staff who can approve bills that drafts are waiting: at most once a day, and
+   * only when one was made since they were last told. A flagged draft never sends by
+   * itself, so without this it could wait unseen. A failure never stops billing.
+   */
+  private async tellReviewers(orgId: string, settings: Settings, today: string) {
+    try {
+      const drafts = await this.reviewDrafts(orgId, settings);
+      if (!drafts.length) return;
+      const documentIds = drafts.map((draft) => draft.id);
+      // Matched by bill, not by time: bills and notices are stamped by different clocks.
+      const told = await this.prisma.$queryRaw<Array<{ id: string }>>`
+        select distinct jsonb_array_elements_text(notice.payload -> 'documentIds') as id
+          from public.event_outbox notice
+         where notice.org_id = ${orgId}::uuid
+           and notice.dedupe_key like 'bills_to_review:%'
+      `;
+      const toldIds = new Set(told.map((row) => row.id));
+      const unseen = documentIds.find((id) => !toldIds.has(id));
+      if (!unseen) return;
+      await enqueueProfileBillingNotice(this.prisma, {
+        orgId,
+        dedupeKey: `bills_to_review:${today}`,
+        source: { table: 'billing_documents', id: unseen },
+        notice: {
+          verb: 'billing.bills_to_review',
+          recipientProfileIds: await readBillingStaffProfileIds(
+            this.prisma,
+            orgId,
+            'billing.close',
+          ),
+          amountMinor: null,
+          currency: null,
+          documentIds,
+          billsToReview: drafts.length,
+          billsFlagged: drafts.filter((draft) => draft.flags.length).length,
+        },
+      });
+    } catch (error) {
+      this.logger.error(`Review notice for ${orgId} failed: ${String(error)}`);
     }
   }
 

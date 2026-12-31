@@ -233,6 +233,41 @@ export async function enqueueTutorEarningsNotice(
   });
 }
 
+/**
+ * Tells the tutor a payout was recorded, or that a wrong one was corrected. Called in
+ * the transaction that writes it, so a payout that fails to save tells nobody.
+ */
+export async function enqueueTutorPayoutNotice(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  input: {
+    orgId: string;
+    payoutId: string;
+    tutorProfileId: string;
+    amountMinor: number;
+    currency: string;
+    /** YYYY-MM-DD */
+    paidOn: string;
+    periodMonth?: string | null;
+    corrected: boolean;
+  },
+) {
+  return enqueueProfileBillingNotice(db, {
+    orgId: input.orgId,
+    dedupeKey: `tutor_payout:${input.payoutId}`,
+    source: { table: 'tutor_payouts', id: input.payoutId },
+    notice: {
+      verb: 'billing.tutor_payout.recorded',
+      recipientProfileIds: [input.tutorProfileId],
+      amountMinor: input.amountMinor,
+      currency: input.currency,
+      effectiveFrom: input.paidOn,
+      changeKind: input.corrected ? 'corrected' : 'recorded',
+      // Earnings lists every payout, so this only chooses the month it opens on.
+      earningsMonth: input.periodMonth ?? input.paidOn.slice(0, 7),
+    },
+  });
+}
+
 /** Locks tutor pay for an approved statement and tells each tutor once a month. */
 export async function lockTutorPayAndNotify(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
