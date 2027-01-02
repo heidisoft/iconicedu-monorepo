@@ -184,7 +184,7 @@ Classrooms created before booking existed are moved onto monthly billing one at 
 2. **Shadow check:** `GET …/classroom-activation/:learningSpaceId/projection?month=YYYY-MM[&paymentOption]` prices every lesson the classroom's real schedule has in that month at the rates in effect. It returns the total, any unpriced lessons, and when the first top-up or bill would be issued and fall due. It writes nothing. Compare it with what the family pays today.
 3. **Activate:** `POST …/classroom-activation/:learningSpaceId/activate` with:
    - `billingFamilyId`;
-   - optionally `paymentOption` and `billingStartDate` (today or later; lessons before it are never charged);
+   - optionally `paymentOption` and `billingStartDate` (lessons before it are never charged; a date before today is covered below);
    - for pay-after, `payingGuardianAccountId` (a guardian with billing permission in that family) and `termsVersion`;
    - optionally `openingCreditMinor` with its `openingCreditReference`, for unused legacy credit;
    - `legacyCollectionClosed: true`;
@@ -194,9 +194,49 @@ Classrooms created before booking existed are moved onto monthly billing one at 
 
 Legacy balances and payment links live outside the app. Staff must close them first and confirm it with `legacyCollectionClosed`, or the family could be charged twice.
 
+### Starting from a past date (ADR-045)
+
+`billingStartDate` can be up to three months ago, to bill lessons already taught in the app. Then:
+
+- `regularBillingFrom` (today or later, the next 1st by default) is when the class begins its own
+  payment option. Lessons before it are **past lessons**, stored as `regular_billing_from` and
+  `past_lessons_payment` on the enrollment. Both are null for a class without past lessons.
+- `pastLessonsPayment` says how they are paid. `bill` puts them on a lessons bill, even in a
+  pay-before class. `credit` uses the family's unused credit, and is refused when that is less than
+  the lessons cost, counting those not confirmed yet. A lesson confirmed after the credit ran out
+  goes on the next bill, never into money owed at the door.
+- A group class starts every student together: the others go in `classmates`, each with their own
+  payer, plan and credit.
+
+**Check first.** `POST …/classroom-activation/:learningSpaceId/past-lessons` lists each lesson with
+its status, price and tutor pay, the totals, and the bill they go on. It does the real work in a
+transaction and rolls it back, so it saves nothing. Activation is refused while it reports a blocker:
+
+| Blocker        | Fix                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| `no_price`     | Publish a price and tutor rate that start on or before the lesson                                |
+| `other_tutor`  | Start from a later date: another tutor confirmed the lesson, and the class's tutor would be paid |
+| `credit_short` | Enter what the family paid, or choose `bill`                                                     |
+| `payment_link` | Choose `credit`, or send `pastPaymentsReviewed` once the recorded payment was for something else |
+
+Lessons nobody confirmed, and ones on hold, are not blockers and are not charged until settled.
+Settle them under **Admin → Attendance** first if you can.
+
+**What happens next.** The lesson sweep charges past lessons within minutes, 50 at a time. The monthly
+run skips the family until none is left, so no bill misses a lesson and no top-up takes their credit.
+A bill with past lessons carries the `past_lessons` flag and always waits for someone with
+`billing.close`, even when the academy sends bills automatically.
+
+**Already activated?** While nothing has been charged, `POST …/earlier-lessons` moves the first day
+back with the same check (**Bring in earlier lessons** in the list).
+
+**Before starting:** set the month's exchange rate if a family or tutor uses another currency. If
+tutors were already paid outside the app, approve their month and record that payment with its real
+date and reference; send no new money.
+
 ### Group classes (ADR-042 §4)
 
-A group class is activated one student at a time, each with their own family, payment option, start
+From today on, a group class is activated one student at a time, each with their own family, payment option, start
 date and credit, and is then billed per enrollment like any other. Pay set for the class is split
 evenly between the students in billing on the lesson's date. Families and tutors can't reschedule,
 cancel or add lessons in a class with more than one student in billing; staff changes apply to the

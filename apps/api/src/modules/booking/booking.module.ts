@@ -1,3 +1,4 @@
+import { FxModule } from '@iconicedu/api/modules/fx/fx.module';
 import { BillingPricingModule } from '@iconicedu/api/modules/billing/billing-pricing.module';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@iconicedu/api/modules/auth/auth.module';
@@ -66,6 +67,7 @@ import { TutorBookingService } from './tutor-booking.service';
     SchedulesModule,
     PaymentProvidersModule,
     BillingPricingModule,
+    FxModule,
     RemindersModule,
     SessionCompletionsModule,
   ],

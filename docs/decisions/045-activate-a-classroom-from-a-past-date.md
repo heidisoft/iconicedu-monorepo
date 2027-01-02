@@ -1,7 +1,7 @@
 # ADR-045 — Activate a classroom from a past date and bill the lessons already completed
 
 **Date:** 2026-12-30
-**Status:** Proposed
+**Status:** Accepted (2026-12-30)
 
 Builds on [ADR-042](042-class-prices-group-billing-and-self-service-lesson-changes.md) (group classes),
 [ADR-043](043-prices-by-tutor-subject-and-grade.md) (agreed prices) and
@@ -221,6 +221,21 @@ a hand-checked total for a few families before anyone is activated.
 3. **December's bill and January's top-up may arrive close together.** Nothing is spread out.
 4. **Billing and pay pages say they are still experimental**, on web and mobile, for families,
    tutors and staff, until the academy is happy with the first bills and payouts.
+
+## Notes from building it
+
+- **The preview is the real thing, undone.** It saves the enrollments, reads every lesson with the
+  code that charges it, then rolls the transaction back. It can't drift from the real charge.
+- **Lessons still to come before regular billing** (30 and 31 December in the example) count as past
+  lessons. With **Already paid** their credit is reserved before January's top-up is worked out, and
+  no one is asked to pay for them at the door.
+- **Recorded payment link payments** block **Bill them** only for the part recorded as history. The
+  part kept as credit comes off the bill by itself.
+- **A lesson another tutor confirmed** is refused unless the class's tutor confirmed it too, even if
+  a parent confirmed it, because the pay would still go to the wrong person.
+- **Cancelled sessions** are not listed in the preview. They are never charged.
+- **Credit already on the family's account** counts towards **Already paid**, unless another of their
+  classes still has past lessons to charge.
 
 ## References
 

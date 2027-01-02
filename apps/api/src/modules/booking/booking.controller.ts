@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Header,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -12,7 +13,11 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -24,11 +29,17 @@ import {
   IsUUID,
   Length,
   Matches,
+  ValidateNested,
 } from 'class-validator';
 import {
   CHECKOUT_UIS,
+  type ActivateStudentPayload,
+  type AddEarlierLessonsPayload,
   type CheckoutUi,
   type FirstCreditPurchaseOption,
+  type PastLessonsPayment,
+  type PastLessonsStudentPayload,
+  type PreviewPastLessonsPayload,
   type TutoringPaymentOption,
 } from '@iconicedu/shared-types';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
@@ -127,17 +138,60 @@ class ActivationProjectionQuery {
   paymentOption?: TutoringPaymentOption;
 }
 
-class ActivateClassroomDto implements ClassroomActivationInput {
+class ActivateStudentDto implements ActivateStudentPayload {
   @IsOptional() @IsUUID() learnerProfileId?: string;
   @IsUUID() billingFamilyId!: string;
   @IsOptional()
   @IsIn(['lesson_credit', 'pay_after'])
   paymentOption?: TutoringPaymentOption;
-  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) billingStartDate?: string;
   @IsOptional() @IsUUID() payingGuardianAccountId?: string;
   @IsOptional() @IsString() @Length(1, 64) termsVersion?: string;
   @IsOptional() @IsInt() @Min(0) @Max(100_000_000) openingCreditMinor?: number;
   @IsOptional() @IsString() @Length(2, 200) openingCreditReference?: string;
+  @IsOptional() @IsIn(['bill', 'credit']) pastLessonsPayment?: PastLessonsPayment;
+}
+
+class ActivateClassroomDto
+  extends ActivateStudentDto
+  implements ClassroomActivationInput
+{
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) billingStartDate?: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) regularBillingFrom?: string;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => ActivateStudentDto)
+  classmates?: ActivateStudentDto[];
+  @IsOptional() @IsBoolean() pastPaymentsReviewed?: boolean;
+  @IsBoolean() legacyCollectionClosed!: boolean;
+  @IsString() @Length(3, 1000) @Matches(/\S/) reason!: string;
+}
+
+class PastLessonsStudentDto implements PastLessonsStudentPayload {
+  @IsUUID() learnerProfileId!: string;
+  @IsUUID() billingFamilyId!: string;
+  @IsIn(['bill', 'credit']) pastLessonsPayment!: PastLessonsPayment;
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) openingCreditMinor?: number;
+  @IsOptional() @IsString() @Length(2, 200) openingCreditReference?: string;
+}
+
+class PreviewPastLessonsDto implements PreviewPastLessonsPayload {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) billingStartDate!: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) regularBillingFrom?: string;
+  @IsOptional() @IsBoolean() pastPaymentsReviewed?: boolean;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(51)
+  @ValidateNested({ each: true })
+  @Type(() => PastLessonsStudentDto)
+  students!: PastLessonsStudentDto[];
+}
+
+class AddEarlierLessonsDto
+  extends PreviewPastLessonsDto
+  implements AddEarlierLessonsPayload
+{
   @IsBoolean() legacyCollectionClosed!: boolean;
   @IsString() @Length(3, 1000) @Matches(/\S/) reason!: string;
 }
@@ -432,6 +486,31 @@ export class BookingAdminController {
     @Body() body: ActivateClassroomDto,
   ) {
     return this.activation.activate(req.user.id, orgId, learningSpaceId, body);
+  }
+
+  /** ADR-045: what billing from a past date would charge, lesson by lesson. Saves nothing. */
+  @Post('classroom-activation/:learningSpaceId/past-lessons')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  previewPastLessons(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('learningSpaceId', ParseUUIDPipe) learningSpaceId: string,
+    @Body() body: PreviewPastLessonsDto,
+  ) {
+    return this.activation.previewPastLessons(req.user.id, orgId, learningSpaceId, body);
+  }
+
+  /** ADR-045 §8: bills earlier lessons of a classroom activated already. */
+  @Post('classroom-activation/:learningSpaceId/earlier-lessons')
+  @Header('Cache-Control', 'no-store')
+  addEarlierLessons(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('learningSpaceId', ParseUUIDPipe) learningSpaceId: string,
+    @Body() body: AddEarlierLessonsDto,
+  ) {
+    return this.activation.addEarlierLessons(req.user.id, orgId, learningSpaceId, body);
   }
 
   /** Confirmed bookings whose classroom is not created yet, with the last error. */

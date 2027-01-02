@@ -533,6 +533,8 @@ export type MonthEndReviewFlag =
   | 'adjustments'
   | 'credit_note'
   | 'first_bill'
+  /** ADR-045: lessons from before the class's regular billing. */
+  | 'past_lessons'
   | 'large_change';
 
 export interface MonthEndReviewItemVM {

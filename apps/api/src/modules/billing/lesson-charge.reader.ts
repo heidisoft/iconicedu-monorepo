@@ -18,7 +18,11 @@ import {
   type LessonPriceSnapshot,
 } from './lesson-charge-plan';
 import { guardianProfileIdsOf, holdsLesson } from './lesson-answers';
-import { paymentOptionOn, readPaymentOptionChanges } from './payment-option-schedule';
+import {
+  isPastLesson,
+  paymentOptionOn,
+  readPaymentOptionChanges,
+} from './payment-option-schedule';
 import { readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { isAwayOn, studentPricingOn } from './class-pay-share';
 import type { ClassPayShare } from './lesson-price';
@@ -319,10 +323,14 @@ export interface LessonEvaluation {
     | 'agreedHourlyMinor'
   >;
   billingDate: string;
+  /** ADR-045: from before the class's regular billing, so it never becomes owed credit. */
+  pastLesson: boolean;
   scheduledMinutes: number;
   outcome: LessonBillingOutcome | { status: 'not_scheduled' };
   price: LessonChargePrice | null;
   pricing: Record<string, unknown>;
+  /** With `estimateOpen`: what a lesson with no final answer yet would cost in full. */
+  estimate?: LessonChargePrice;
   /** Newest completion or resolution change this evaluation saw. */
   inputsSeenAt: Date | null;
   /** When to look again because an undo window is still open. */
@@ -357,6 +365,8 @@ export async function readLessonEvaluation(
   lookupOccurrence: OccurrenceLookup = lookupScheduledOccurrence,
   /** Today's exchange rate, to lock a pay month that has none yet (ADR-026). */
   fxLookup?: FxLookup,
+  /** Also price a lesson nobody settled yet, for a preview (ADR-045). */
+  options: { estimateOpen?: boolean } = {},
 ): Promise<LessonEvaluation | null> {
   const [enrollment] = await prisma.$queryRaw<EnrollmentRow[]>`
     select enrollment.id, enrollment.org_id as "orgId", enrollment.classroom_id as "classroomId",
@@ -411,9 +421,10 @@ export async function readLessonEvaluation(
   if (!billingDate) throw new RangeError('Invalid billing timezone');
   // TASK-010: the lesson is charged under the option in force on its date.
   const switches = await readPaymentOptionChanges(prisma, scope.orgId, [enrollment.id]);
+  const optionChanges = switches.get(enrollment.id) ?? [];
   enrollmentVM.paymentOption = paymentOptionOn(
     enrollmentVM.paymentOption,
-    switches.get(enrollment.id) ?? [],
+    optionChanges,
     billingDate,
   );
   // TASK-016: the tutor, family and rate in force on the lesson's date.
@@ -442,6 +453,7 @@ export async function readLessonEvaluation(
     scope,
     enrollment: enrollmentVM,
     billingDate,
+    pastLesson: isPastLesson(optionChanges, billingDate),
     price: null,
     pricing: {},
   };
@@ -567,9 +579,7 @@ export async function readLessonEvaluation(
     ...(resolution ? [resolution.createdAt.getTime() + UNDO_WINDOW_MS + 1_000] : []),
   ].filter((time) => time > now.getTime());
 
-  let price: LessonChargePrice | null = null;
-  let pricing: Record<string, unknown> = {};
-  if (outcome.status === 'billable') {
+  const priceFor = async (chargeMinutes: number) => {
     // ADR-035: a family currency's charge also locks the month's academy rate.
     const familyPricing = await familyPricingForBooked(prisma, {
       orgId: scope.orgId,
@@ -618,9 +628,8 @@ export async function readLessonEvaluation(
         billingDate,
       }),
     });
-    const snapshot = priced.snapshot;
-    pricing = priced.pricing;
-    price = priceLessonCharge(snapshot, outcome.chargeMinutes);
+    let pricing = priced.pricing;
+    let price = priceLessonCharge(priced.snapshot, chargeMinutes);
     // #370: the tutor already earned part of this lesson when it was cancelled late.
     const shareMinor = lessonChanges
       .filter((change) => change.tutorShareProfileId === terms.tutorProfileId)
@@ -630,14 +639,21 @@ export async function readLessonEvaluation(
       pricing = { ...pricing, lateCancelShareMinor: shareMinor };
     }
     price = withAcademyMargin(price, enrollmentVM.currency, familyPricing, billingDate);
-  }
+    return { price, pricing };
+  };
+  const charged =
+    outcome.status === 'billable' ? await priceFor(outcome.chargeMinutes) : null;
+  const open =
+    options.estimateOpen &&
+    (outcome.status === 'waiting' || outcome.status === 'on_hold');
 
   return {
     ...base,
     scheduledMinutes,
     outcome,
-    price,
-    pricing,
+    price: charged?.price ?? null,
+    pricing: charged?.pricing ?? {},
+    ...(open ? { estimate: (await priceFor(scheduledMinutes)).price } : {}),
     inputsSeenAt: seen.length ? new Date(Math.max(...seen)) : null,
     nextCheckAt:
       outcome.status === 'waiting' && windowEnds.length

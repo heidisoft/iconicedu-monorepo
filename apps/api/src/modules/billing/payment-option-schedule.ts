@@ -1,11 +1,48 @@
 import type { PrismaClient } from '@prisma/client';
-import type { TutoringPaymentOption } from '@iconicedu/shared-types';
+import type { PastLessonsPayment, TutoringPaymentOption } from '@iconicedu/shared-types';
 import { monthStart } from './billing-documents-plan';
 
 export interface PaymentOptionChange {
   toOption: TutoringPaymentOption;
   /** A billing-timezone calendar date, YYYY-MM-DD. */
   effectiveFrom: string;
+  /** ADR-045: not a switch, but where the class's regular billing begins. */
+  regularStart?: true;
+}
+
+/** Before every billing date. */
+const ALWAYS = '0001-01-01';
+
+/**
+ * ADR-045: lessons taught before a class's regular billing are paid as staff chose, then
+ * the booked option begins. Written as two changes so every reader of a lesson's option
+ * follows them without a second rule.
+ */
+export function pastLessonsChanges(input: {
+  booked: TutoringPaymentOption;
+  regularBillingFrom: string;
+  pastLessonsPayment: PastLessonsPayment;
+}): PaymentOptionChange[] {
+  return [
+    {
+      toOption: input.pastLessonsPayment === 'credit' ? 'lesson_credit' : 'pay_after',
+      effectiveFrom: ALWAYS,
+    },
+    {
+      toOption: input.booked,
+      effectiveFrom: input.regularBillingFrom,
+      regularStart: true,
+    },
+  ];
+}
+
+/** Whether a lesson is from before its class's regular billing (ADR-045). */
+export function isPastLesson(
+  changes: readonly PaymentOptionChange[],
+  billingDate: string,
+) {
+  const start = changes.find((change) => change.regularStart);
+  return Boolean(start && billingDate < start.effectiveFrom);
 }
 
 /**
@@ -53,7 +90,13 @@ export function switchRefusal(input: {
 }): SwitchRefusal | null {
   if (input.status !== 'active') return 'classroom_not_active';
   if (input.effectiveFrom < input.today) return 'effective_date_past';
-  if (input.changes.some((change) => change.effectiveFrom >= input.effectiveFrom))
+  if (
+    input.changes.some((change) =>
+      change.regularStart
+        ? change.effectiveFrom > input.effectiveFrom
+        : change.effectiveFrom >= input.effectiveFrom,
+    )
+  )
     return 'later_switch_exists';
   if (
     paymentOptionOn(input.booked, input.changes, input.effectiveFrom) === input.toOption
@@ -62,7 +105,7 @@ export function switchRefusal(input: {
   return null;
 }
 
-/** Every recorded switch for these classrooms, by enrollment. */
+/** Every recorded switch for these classrooms, by enrollment, after any past lessons. */
 export async function readPaymentOptionChanges(
   prisma: Pick<PrismaClient, '$queryRaw'>,
   orgId: string,
@@ -70,6 +113,23 @@ export async function readPaymentOptionChanges(
 ): Promise<Map<string, PaymentOptionChange[]>> {
   const byEnrollment = new Map<string, PaymentOptionChange[]>();
   if (!enrollmentIds.length) return byEnrollment;
+  const starts = await prisma.$queryRaw<
+    Array<{
+      enrollmentId: string;
+      booked: TutoringPaymentOption;
+      regularBillingFrom: string;
+      pastLessonsPayment: PastLessonsPayment;
+    }>
+  >`
+    select id as "enrollmentId", payment_option as booked,
+           to_char(regular_billing_from, 'YYYY-MM-DD') as "regularBillingFrom",
+           past_lessons_payment as "pastLessonsPayment"
+      from public.tutoring_enrollments
+     where org_id = ${orgId}::uuid and id = any(${[...enrollmentIds]}::uuid[])
+       and regular_billing_from is not null
+  `;
+  for (const { enrollmentId, ...start } of starts)
+    byEnrollment.set(enrollmentId, pastLessonsChanges(start));
   const rows = await prisma.$queryRaw<
     Array<{
       enrollmentId: string;

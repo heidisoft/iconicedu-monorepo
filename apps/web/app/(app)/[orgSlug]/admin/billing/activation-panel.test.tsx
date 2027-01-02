@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { BillingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
@@ -167,4 +167,194 @@ it('names the issue when the API blocks activation', async () => {
   expect(
     await dialog.findByText('This classroom can’t be activated yet: No rate in effect.'),
   ).toBeTruthy();
+});
+
+const pastPreview = (overrides = {}) => ({
+  learningSpaceId: 'space-a',
+  billingStartDate: '2026-12-01',
+  regularBillingFrom: '2027-01-01',
+  lessons: [
+    {
+      learnerProfileId: 'learner-a',
+      learnerName: 'Sam',
+      startAt: '2026-12-02T17:00:00.000Z',
+      billingDate: '2026-12-02',
+      status: 'charged',
+      priceMinor: 4500,
+      tutorPayMinor: 3000,
+    },
+  ],
+  students: [
+    {
+      learnerProfileId: 'learner-a',
+      learnerName: 'Sam',
+      currency: 'USD',
+      payment: 'bill',
+      chargedCount: 1,
+      chargedMinor: 4500,
+      tutorPayMinor: 3000,
+      openCount: 1,
+      openMinor: 4500,
+      bills: [
+        { month: '2026-12', preparedFrom: '2027-01-04', lessons: 1, totalMinor: 4500 },
+      ],
+    },
+  ],
+  blockers: [],
+  ...overrides,
+});
+
+it('checks past lessons before starting a whole class from a past date (ADR-045)', async () => {
+  const maya = { ...classroom, group: true, learnerName: 'Maya' };
+  const sam = {
+    ...maya,
+    learnerProfileId: 'learner-b',
+    learnerName: 'Sam',
+    billingFamilyIds: ['family-b'],
+  };
+  const blocked = pastPreview({
+    blockers: [
+      {
+        code: 'payment_link',
+        learnerProfileId: 'learner-a',
+        message: 'A link payment covers it.',
+      },
+    ],
+  });
+  const ops = fakeOps({
+    activationDryRun: vi
+      .fn()
+      .mockResolvedValue({ ...dryRun([maya, sam]), today: '2026-12-30' }),
+    previewPastLessons: vi
+      .fn()
+      .mockResolvedValueOnce(blocked)
+      .mockResolvedValue(pastPreview()),
+    activateClassroom: vi.fn().mockResolvedValue({
+      enrollmentId: 'enrollment-a',
+      billingStartDate: '2026-12-01',
+      regularBillingFrom: '2027-01-01',
+      pastLessons: 2,
+    }),
+  });
+  const user = userEvent.setup();
+  render(<ActivationPanel ops={ops} />);
+  await user.click(
+    await screen.findByRole('button', { name: 'Activate Maths with Sam (Maya)' }),
+  );
+  const dialog = within(await screen.findByRole('dialog'));
+  // From today on, only this student starts.
+  expect(dialog.queryByRole('group', { name: 'Sam' })).toBeNull();
+  fireEvent.change(dialog.getByLabelText('Bill lessons from'), {
+    target: { value: '2026-12-01' },
+  });
+  const other = within(dialog.getByRole('group', { name: 'Sam' }));
+  await user.selectOptions(
+    other.getByLabelText('Lessons before regular billing'),
+    'credit',
+  );
+  await user.type(other.getByLabelText(/Unused legacy credit/), '90');
+  await user.type(other.getByLabelText('Legacy reference'), 'DEC');
+  expect(dialog.queryByRole('button', { name: 'Start monthly billing' })).toBeNull();
+
+  await user.click(dialog.getByRole('button', { name: 'Check past lessons' }));
+  expect(ops.previewPastLessons).toHaveBeenCalledWith('space-a', {
+    billingStartDate: '2026-12-01',
+    regularBillingFrom: '2027-01-01',
+    pastPaymentsReviewed: false,
+    students: [
+      expect.objectContaining({
+        learnerProfileId: 'learner-a',
+        pastLessonsPayment: 'bill',
+      }),
+      expect.objectContaining({
+        learnerProfileId: 'learner-b',
+        billingFamilyId: 'family-b',
+        pastLessonsPayment: 'credit',
+        openingCreditMinor: 9000,
+      }),
+    ],
+  });
+  expect(await dialog.findByText('A link payment covers it.')).toBeTruthy();
+  expect(dialog.queryByRole('button', { name: 'Start monthly billing' })).toBeNull();
+  await user.click(dialog.getByLabelText(/were for something else/));
+  await user.click(dialog.getByRole('button', { name: 'Check past lessons' }));
+  expect(await dialog.findByText(/on the 2026-12 bill/)).toBeTruthy();
+  expect(dialog.getByText('Will be charged')).toBeTruthy();
+
+  await user.type(dialog.getByLabelText('Reason'), 'December was billed outside');
+  await user.click(dialog.getByLabelText(/legacy payment link and balance are closed/));
+  expect(dialog.getByRole('button', { name: 'Start monthly billing' })).toBeTruthy();
+  // A change to what is charged needs a fresh check.
+  await user.type(other.getByLabelText(/Unused legacy credit/), '1');
+  expect(dialog.queryByRole('button', { name: 'Start monthly billing' })).toBeNull();
+  await user.click(dialog.getByRole('button', { name: 'Check past lessons' }));
+  await user.click(await dialog.findByRole('button', { name: 'Start monthly billing' }));
+  expect(ops.activateClassroom).toHaveBeenCalledWith(
+    'space-a',
+    expect.objectContaining({
+      learnerProfileId: 'learner-a',
+      billingStartDate: '2026-12-01',
+      regularBillingFrom: '2027-01-01',
+      pastPaymentsReviewed: true,
+      classmates: [expect.objectContaining({ learnerProfileId: 'learner-b' })],
+    }),
+  );
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    '2 lessons since 2026-12-01 will be charged within minutes. Regular billing starts 2027-01-01.',
+  );
+});
+
+it('brings earlier lessons into a classroom started already', async () => {
+  const ops = fakeOps({
+    activationDryRun: vi.fn().mockResolvedValue({
+      ...dryRun([]),
+      today: '2026-12-30',
+      activated: [
+        {
+          learningSpaceId: 'space-a',
+          title: 'Maths with Sam',
+          billingStartDate: '2027-01-01',
+          students: [
+            {
+              learnerProfileId: 'learner-a',
+              learnerName: 'Sam',
+              billingFamilyId: 'family-a',
+              currency: 'USD',
+              pastLessonsPayment: null,
+            },
+          ],
+        },
+      ],
+    }),
+    previewPastLessons: vi.fn().mockResolvedValue(pastPreview()),
+    addEarlierLessons: vi
+      .fn()
+      .mockResolvedValue({ billingStartDate: '2026-12-01', pastLessons: 1 }),
+  });
+  const user = userEvent.setup();
+  render(<ActivationPanel ops={ops} />);
+  await user.click(
+    await screen.findByRole('button', {
+      name: 'Bring in earlier lessons for Maths with Sam',
+    }),
+  );
+  const dialog = within(await screen.findByRole('dialog'));
+  fireEvent.change(dialog.getByLabelText('Bill lessons from'), {
+    target: { value: '2026-12-01' },
+  });
+  await user.type(dialog.getByLabelText('Reason'), 'December');
+  await user.click(dialog.getByLabelText(/legacy payment link and balance are closed/));
+  await user.click(dialog.getByRole('button', { name: 'Check past lessons' }));
+  await user.click(await dialog.findByRole('button', { name: 'Bring in these lessons' }));
+  expect(ops.addEarlierLessons).toHaveBeenCalledWith(
+    'space-a',
+    expect.objectContaining({
+      billingStartDate: '2026-12-01',
+      legacyCollectionClosed: true,
+      reason: 'December',
+    }),
+  );
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    '1 lesson since 2026-12-01',
+  );
 });

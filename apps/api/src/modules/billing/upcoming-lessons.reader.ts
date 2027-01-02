@@ -4,7 +4,11 @@ import { getLocalDate } from '@iconicedu/utils';
 import type { TutoringPaymentOption } from '@iconicedu/shared-types';
 import type { UpcomingLesson } from './billing-documents-plan';
 import { familyPricingForBooked } from './family-currency';
-import { paymentOptionOn, readPaymentOptionChanges } from './payment-option-schedule';
+import {
+  isPastLesson,
+  paymentOptionOn,
+  readPaymentOptionChanges,
+} from './payment-option-schedule';
 import type { LessonPriceSnapshot } from './lesson-charge-plan';
 import { familyPayableMinor } from './effective-lesson-quote';
 import {
@@ -60,6 +64,12 @@ export async function readUpcomingCreditLessons(
     now: Date;
     /** Price pay-after lessons too (a tutor's proposal shows every price, ADR-032). */
     anyPaymentOption?: boolean;
+    /**
+     * ADR-045: only lessons from before the class's regular billing that use the
+     * family's credit. They are otherwise left out: no top-up asks for them and no one
+     * is stopped at the door, since a shortfall goes on the lessons bill.
+     */
+    beforeRegularBilling?: boolean;
   },
   listOccurrences: OccurrenceLister = listScheduledOccurrences,
 ): Promise<UpcomingLesson[]> {
@@ -149,13 +159,12 @@ export async function readUpcomingCreditLessons(
       if (billingDate < enrollment.billingStartDate.toISOString().slice(0, 10)) continue;
       // One-to-one lessons are off the calendar while a student is away; a group's aren't.
       if (isAwayOn(enrollmentChanges.get(enrollment.id) ?? [], billingDate)) continue;
+      const changes = switches.get(enrollment.id) ?? [];
       if (
         !scope.anyPaymentOption &&
-        paymentOptionOn(
-          enrollment.paymentOption,
-          switches.get(enrollment.id) ?? [],
-          billingDate,
-        ) !== 'lesson_credit'
+        (paymentOptionOn(enrollment.paymentOption, changes, billingDate) !==
+          'lesson_credit' ||
+          isPastLesson(changes, billingDate) !== Boolean(scope.beforeRegularBilling))
       )
         continue;
       const terms = enrollmentTermsOn(

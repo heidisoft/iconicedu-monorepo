@@ -1,5 +1,7 @@
 import {
   defaultSwitchDate,
+  isPastLesson,
+  pastLessonsChanges,
   paymentOptionOn,
   switchRefusal,
   type PaymentOptionChange,
@@ -55,5 +57,25 @@ describe('payment option schedule', () => {
     [{ status: 'withdrawn' }, 'classroom_not_active'],
   ])('refuses %o as %s', (overrides, refusal) => {
     expect(switchRefusal({ ...base, ...overrides })).toBe(refusal);
+  });
+
+  it('pays lessons from before regular billing as staff chose (ADR-045)', () => {
+    const start = pastLessonsChanges({
+      booked: 'lesson_credit',
+      regularBillingFrom: '2027-01-15',
+      pastLessonsPayment: 'bill',
+    });
+    expect(paymentOptionOn('lesson_credit', start, '2027-01-14')).toBe('pay_after');
+    expect(paymentOptionOn('lesson_credit', start, '2027-01-15')).toBe('lesson_credit');
+    expect(isPastLesson(start, '2027-01-14')).toBe(true);
+    expect(isPastLesson(start, '2027-01-15')).toBe(false);
+    expect(isPastLesson([], '2027-01-14')).toBe(false);
+    // The class's own start is not a switch: one can begin on it, but not before it.
+    expect(
+      switchRefusal({ ...base, changes: start, effectiveFrom: '2027-01-15' }),
+    ).toBeNull();
+    expect(switchRefusal({ ...base, changes: start, effectiveFrom: '2027-01-14' })).toBe(
+      'later_switch_exists',
+    );
   });
 });

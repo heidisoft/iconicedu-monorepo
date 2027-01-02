@@ -102,7 +102,7 @@ export interface ClassroomActivationPreviewVM {
   title: string;
   learnerProfileId: string | null;
   learnerName: string | null;
-  /** More than one student is in the class, so each is started on their own. */
+  /** More than one student is in the class. From today on, each is started on their own. */
   group: boolean;
   tutorProfileId: string | null;
   subjectId: string | null;
@@ -116,32 +116,176 @@ export interface ClassroomActivationPreviewVM {
   ready: boolean;
 }
 
+/** How far back a classroom can start billing, as for changing older attendance (ADR-045). */
+export const PAST_BILLING_MONTHS = 3;
+
+/** The earliest day a classroom can start billing from, given today (both YYYY-MM-DD). */
+export function earliestBillingStart(today: string) {
+  const [year, month, day] = today.split('-').map(Number) as [number, number, number];
+  const lastDay = new Date(Date.UTC(year, month - PAST_BILLING_MONTHS, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month - 1 - PAST_BILLING_MONTHS, Math.min(day, lastDay)))
+    .toISOString()
+    .slice(0, 10);
+}
+
+/**
+ * How lessons taught before the class's regular billing are paid (ADR-045):
+ * on a lessons bill, or from credit for money the family already paid.
+ */
+export type PastLessonsPayment = 'bill' | 'credit';
+
+/** A classroom started from the list with nothing charged yet: earlier lessons can be brought in. */
+export interface ActivatedClassroomVM {
+  learningSpaceId: string;
+  title: string;
+  /** The first day billed now, YYYY-MM-DD. */
+  billingStartDate: string;
+  students: Array<{
+    learnerProfileId: string;
+    learnerName: string | null;
+    billingFamilyId: string;
+    currency: string;
+    pastLessonsPayment: PastLessonsPayment | null;
+  }>;
+}
+
 export interface ClassroomActivationDryRunVM {
   generatedAt: string;
+  /** Today in the billing timezone, YYYY-MM-DD; null before billing is set up. */
+  today: string | null;
   truncated: boolean;
   summary: { classrooms: number; ready: number };
   manualChecks: string[];
   classrooms: ClassroomActivationPreviewVM[];
+  activated: ActivatedClassroomVM[];
 }
 
-export interface ActivateClassroomPayload {
+/** One student's payer, plan and credit. */
+export interface ActivateStudentPayload {
   /** The student to start; needed when several of the class await billing. */
   learnerProfileId?: string;
   billingFamilyId: string;
   paymentOption?: TutoringPaymentOption;
-  billingStartDate?: string;
   payingGuardianAccountId?: string;
   termsVersion?: string;
   openingCreditMinor?: number;
   openingCreditReference?: string;
+  /** Only with a billing start in the past; `bill` unless given. */
+  pastLessonsPayment?: PastLessonsPayment;
+}
+
+export interface ActivateClassroomPayload extends ActivateStudentPayload {
+  /** The first day billed. Before today, a group class starts every student together. */
+  billingStartDate?: string;
+  /** With a start in the past: when the class begins its own plan. The next 1st unless given. */
+  regularBillingFrom?: string;
+  /** The other students of a group class, started in the same step. */
+  classmates?: ActivateStudentPayload[];
+  /** Staff checked that recorded payment link payments were for something else. */
+  pastPaymentsReviewed?: boolean;
   legacyCollectionClosed: boolean;
   reason: string;
 }
 
+/** Moves the first day billed of an activated classroom back. */
+export interface AddEarlierLessonsPayload {
+  billingStartDate: string;
+  students: PastLessonsStudentPayload[];
+  pastPaymentsReviewed?: boolean;
+  legacyCollectionClosed: boolean;
+  reason: string;
+}
+
+export interface PastLessonsStudentPayload {
+  learnerProfileId: string;
+  billingFamilyId: string;
+  pastLessonsPayment: PastLessonsPayment;
+  openingCreditMinor?: number;
+  openingCreditReference?: string;
+}
+
+export interface PreviewPastLessonsPayload {
+  billingStartDate: string;
+  regularBillingFrom?: string;
+  pastPaymentsReviewed?: boolean;
+  students: PastLessonsStudentPayload[];
+}
+
+export type PastLessonStatus =
+  /** Will be charged. */
+  | 'charged'
+  /** Someone answered, and the rules say no charge. */
+  | 'not_charged'
+  /** Reported as a problem, or attendance staff's answer waits for a decision. */
+  | 'on_hold'
+  | 'unanswered'
+  /** Before regular billing starts, but not taught yet. */
+  | 'upcoming';
+
+export interface PastLessonVM {
+  learnerProfileId: string;
+  learnerName: string | null;
+  startAt: string;
+  /** In the billing timezone, YYYY-MM-DD. */
+  billingDate: string;
+  status: PastLessonStatus;
+  /** What the lesson costs, also when it isn't charged yet; null when it can't be priced. */
+  priceMinor: number | null;
+  tutorPayMinor: number | null;
+}
+
+export type PastLessonsBlockerCode =
+  | 'no_price'
+  | 'other_tutor'
+  | 'credit_short'
+  | 'payment_link';
+
+export interface PastLessonsBlocker {
+  code: PastLessonsBlockerCode;
+  learnerProfileId: string;
+  message: string;
+}
+
+export interface PastLessonsStudentVM {
+  learnerProfileId: string;
+  learnerName: string | null;
+  currency: string;
+  payment: PastLessonsPayment;
+  chargedCount: number;
+  chargedMinor: number;
+  tutorPayMinor: number;
+  /** Lessons with no final answer yet: charged only once confirmed. */
+  openCount: number;
+  openMinor: number;
+  /** The bills these lessons go on, oldest first; empty when paid from credit. */
+  bills: Array<{
+    month: string;
+    preparedFrom: string;
+    lessons: number;
+    totalMinor: number;
+  }>;
+}
+
+/** What starting from a past date would charge. Nothing is saved (ADR-045 §4). */
+export interface PastLessonsPreviewVM {
+  learningSpaceId: string;
+  billingStartDate: string;
+  regularBillingFrom: string;
+  lessons: PastLessonVM[];
+  students: PastLessonsStudentVM[];
+  /** Each must be fixed before the classroom can start from this date. */
+  blockers: PastLessonsBlocker[];
+}
+
 export interface ClassroomActivationResultVM {
+  /** The first student's enrollment. */
   enrollmentId: string;
   learningSpaceId: string;
   paymentOption: TutoringPaymentOption;
   billingStartDate: string;
+  /** Null when no lesson before today is billed. */
+  regularBillingFrom: string | null;
   openingCreditMinor: number;
+  /** Lessons that will be charged from before today. */
+  pastLessons: number;
 }

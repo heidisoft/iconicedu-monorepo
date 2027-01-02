@@ -13,7 +13,7 @@ import {
   type LessonScope,
   type OccurrenceLookup,
 } from './lesson-charge.reader';
-import { ANSWERS_THIS_LESSON } from './lesson-answers';
+import { lessonInputs } from './lesson-inputs';
 import { requireBillingStaff } from './require-billing-staff';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
@@ -78,61 +78,7 @@ export class LessonChargesService {
   /** Lessons whose billing inputs changed since they were last evaluated. */
   async dueLessons(now = new Date(), limit = SWEEP_LIMIT) {
     return this.prisma.$queryRaw<LessonScope[]>`
-      with inputs as (
-        select enrollment.org_id as "orgId", enrollment.id as "enrollmentId",
-               schedule.id as "scheduleId", completion.occurrence_key as "occurrenceKey",
-               max(completion.updated_at) as changed_at,
-               bool_or(completion.status <> 'pending') as answered
-          from public.class_session_completions completion
-          join public.class_schedules schedule
-            on schedule.org_id = completion.org_id and schedule.id = completion.schedule_id
-          join public.tutoring_enrollments enrollment
-            on enrollment.org_id = schedule.org_id
-           and enrollment.classroom_id = schedule.source_learning_space_id
-         where completion.deleted_at is null
-           and schedule.deleted_at is null
-           and schedule.source_kind = 'class_session'
-           and enrollment.provisioning_status = 'provisioned'
-           and ${ANSWERS_THIS_LESSON}
-           -- Never charge lessons from before billing started (plan §1.2); the exact
-           -- billing-date check happens per lesson in the billing timezone.
-           and completion.occurrence_key >= enrollment.billing_start_date - interval '1 day'
-         group by 1, 2, 3, 4
-        union all
-        select resolution.org_id, resolution.enrollment_id, state.schedule_id,
-               resolution.occurrence_key, 
-               max(greatest(resolution.created_at, resolution.undone_at)), true
-          from public.lesson_billing_resolutions resolution
-          join public.lesson_billing_states state
-            on state.org_id = resolution.org_id
-           and state.enrollment_id = resolution.enrollment_id
-           and state.occurrence_key = resolution.occurrence_key
-         group by 1, 2, 3, 4
-        union all
-        -- ADR-044: attendance staff's answer holds the lesson until billing staff decide.
-        select proposal.org_id, enrollment.id, proposal.schedule_id,
-               proposal.occurrence_key, max(proposal.created_at), true
-          from public.session_attendance_proposals proposal
-          join public.class_schedules schedule
-            on schedule.org_id = proposal.org_id and schedule.id = proposal.schedule_id
-          join public.tutoring_enrollments enrollment
-            on enrollment.org_id = schedule.org_id
-           and enrollment.classroom_id = schedule.source_learning_space_id
-         where schedule.deleted_at is null and schedule.source_kind = 'class_session'
-           and enrollment.provisioning_status = 'provisioned'
-           and proposal.occurrence_key >= enrollment.billing_start_date - interval '1 day'
-         group by 1, 2, 3, 4
-        union all
-        -- TASK-014: staff cancellations and make-ups change a lesson's outcome.
-        select change.org_id, change.enrollment_id, change.schedule_id,
-               change.occurrence_key, max(change.created_at), true
-          from public.tutoring_lesson_changes change
-         group by 1, 2, 3, 4
-      ), latest as (
-        select "orgId", "enrollmentId", "scheduleId", "occurrenceKey",
-               max(changed_at) as changed_at, bool_or(answered) as answered
-          from inputs group by 1, 2, 3, 4
-      )
+      with ${lessonInputs()}
       select latest."orgId", latest."enrollmentId", latest."scheduleId", latest."occurrenceKey"
         from latest
         left join public.lesson_billing_states state

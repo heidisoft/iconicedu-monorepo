@@ -124,7 +124,7 @@ const ROLE_ONLY: Record<string, Entry> = {
   },
   'modules/booking/classroom-activation.service.ts': {
     reason: BOOKING_MONEY,
-    checks: { 'billing.view': 2, 'billing.operate': 1 },
+    checks: { 'billing.view': 2, 'billing.operate': 3 },
   },
   'modules/booking/enrollment-changes.service.ts': {
     reason: BOOKING_MONEY,

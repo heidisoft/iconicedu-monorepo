@@ -12,6 +12,7 @@ import type {
   RecordSessionAttendanceResultVM,
   SessionAttendanceBillingVM,
   ActivateClassroomPayload,
+  AddEarlierLessonsPayload,
   BillingDocumentDetailVM,
   BillingDocumentStatus,
   BillingDocumentsVM,
@@ -20,6 +21,8 @@ import type {
   WeeklySlotVM,
   ClassroomActivationDryRunVM,
   ClassroomActivationResultVM,
+  PastLessonsPreviewVM,
+  PreviewPastLessonsPayload,
   FamilyPaymentExceptionsVM,
   FamilyPaymentQuoteVM,
   MonthEndReviewVM,
@@ -165,6 +168,17 @@ export function billingOperationsApi(api: ApiClient, orgId: string) {
         `${admin}/classroom-activation/${id(learningSpaceId)}/activate`,
         input,
       ),
+    /** What billing from a past date would charge. Saves nothing. */
+    previewPastLessons: (learningSpaceId: string, input: PreviewPastLessonsPayload) =>
+      api.post<PastLessonsPreviewVM>(
+        `${admin}/classroom-activation/${id(learningSpaceId)}/past-lessons`,
+        input,
+      ),
+    addEarlierLessons: (learningSpaceId: string, input: AddEarlierLessonsPayload) =>
+      api.post<ClassroomActivationResultVM>(
+        `${admin}/classroom-activation/${id(learningSpaceId)}/earlier-lessons`,
+        input,
+      ),
 
     previewSwitch: (
       enrollmentId: string,
@@ -286,6 +300,7 @@ export const REVIEW_FLAG_LABELS = {
   adjustments: 'Has adjustments',
   credit_note: 'Credit note',
   first_bill: 'First bill',
+  past_lessons: 'Lessons from before billing started',
   large_change: 'Much larger than last month',
 } as const;
 

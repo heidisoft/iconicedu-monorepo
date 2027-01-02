@@ -126,6 +126,85 @@ async function settleWithCredit(
 }
 
 /**
+ * ADR-045 §2: a past lesson paid from the family's credit goes on their next lessons bill
+ * when that credit has run out, so it never becomes money owed at the door. Once a lesson
+ * is on the bill it stays there: credit added later comes off the bill itself.
+ */
+async function pastLessonOption(
+  tx: Tx,
+  { scope, enrollment }: LessonEvaluation,
+  target: ChargeTarget | null,
+  standing: {
+    paymentOption: string;
+    billingAccountId: string;
+    creditUsedMinor: bigint;
+  } | null,
+): Promise<LessonEvaluation['enrollment']['paymentOption']> {
+  if (enrollment.paymentOption !== 'lesson_credit' || target?.outcome !== 'billable')
+    return enrollment.paymentOption;
+  if (standing?.paymentOption === 'pay_after') return 'pay_after';
+  const account = await ensureBillingAccount(tx, {
+    orgId: scope.orgId,
+    familyId: enrollment.billingFamilyId,
+    currency: enrollment.currency,
+  });
+  // Locked first, so two lessons can't both count the last of the credit.
+  await tx.$queryRaw`
+    select id from public.family_billing_accounts
+     where org_id = ${scope.orgId}::uuid and id = ${account.id}::uuid for update
+  `;
+  const balances = await readBalances(tx, account.id);
+  const reserved = await readLessonReservation(tx, {
+    orgId: scope.orgId,
+    billingAccountId: account.id,
+    enrollmentId: scope.enrollmentId,
+    occurrenceKey: scope.occurrenceKey,
+  });
+  const alreadyUsed =
+    standing?.billingAccountId === account.id ? Number(standing.creditUsedMinor) : 0;
+  const usable =
+    balances.paid_available +
+    balances.promo_available +
+    reserved.paidMinor +
+    reserved.promoMinor +
+    alreadyUsed;
+  return usable >= chargeTotalMinor(target.price) ? 'lesson_credit' : 'pay_after';
+}
+
+/** Gives back credit held for a lesson that is billed instead. */
+async function releaseLessonCredit(
+  tx: Tx,
+  input: {
+    orgId: string;
+    billingAccountId: string;
+    version: number;
+    lesson: Parameters<typeof settleWithCredit>[1]['lesson'];
+  },
+) {
+  const { orgId, billingAccountId, version, lesson } = input;
+  const reserved = await readLessonReservation(tx, {
+    orgId,
+    billingAccountId,
+    ...lesson,
+  });
+  if (reserved.paidMinor + reserved.promoMinor === 0) return;
+  await postLedgerOperation(tx, {
+    orgId,
+    billingAccountId,
+    operationKey: lessonChargeKey(
+      lesson.enrollmentId,
+      lesson.occurrenceKey,
+      version,
+      'release',
+    ),
+    operation: { type: 'release' },
+    lesson,
+    actor: SYSTEM,
+    requestSource: REQUEST_SOURCE,
+  });
+}
+
+/**
  * Applies one evaluated lesson outcome in a single transaction. The lesson's
  * state row is locked, so the sweep and a staff-triggered evaluation never
  * interleave; an unchanged outcome writes nothing. A changed outcome writes a
@@ -136,7 +215,7 @@ export async function applyLessonEvaluation(
   evaluation: LessonEvaluation,
   now = new Date(),
 ): Promise<AppliedLessonOutcome> {
-  const { scope, enrollment } = evaluation;
+  const { scope } = evaluation;
   return prisma.$transaction(
     async (tx) => {
       await tx.$executeRaw`
@@ -168,6 +247,12 @@ export async function applyLessonEvaluation(
         evaluation.outcome.status === 'not_scheduled'
           ? null
           : chargeTargetOf(evaluation.outcome, evaluation.price);
+      const enrollment = evaluation.pastLesson
+        ? {
+            ...evaluation.enrollment,
+            paymentOption: await pastLessonOption(tx, evaluation, target, standing),
+          }
+        : evaluation.enrollment;
       const fingerprint = target
         ? chargeFingerprint(target, enrollment.paymentOption)
         : 'no-charge';
@@ -243,6 +328,13 @@ export async function applyLessonEvaluation(
               lesson,
             })
           : { creditUsedMinor: 0, owedMinor: 0, creditReturnedMinor: 0 };
+      if (evaluation.pastLesson && enrollment.paymentOption === 'pay_after')
+        await releaseLessonCredit(tx, {
+          orgId: scope.orgId,
+          billingAccountId: account.id,
+          version,
+          lesson,
+        });
       if (evaluation.cancelled && settlement.creditReturnedMinor > 0) {
         await enqueueBillingNotice(tx, {
           orgId: scope.orgId,

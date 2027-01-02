@@ -9,13 +9,24 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import type {
-  ClassroomActivationDryRunVM,
-  ClassroomActivationResultVM,
-  TutoringPaymentOption,
+import {
+  earliestBillingStart,
+  type ActivateClassroomPayload,
+  type ActivateStudentPayload,
+  type ActivatedClassroomVM,
+  type AddEarlierLessonsPayload,
+  type ClassroomActivationDryRunVM,
+  type ClassroomActivationResultVM,
+  type PastLessonsBlocker,
+  type PastLessonsPreviewVM,
+  type PastLessonsStudentVM,
+  type PreviewPastLessonsPayload,
+  type TutoringPaymentOption,
 } from '@iconicedu/shared-types';
+import { FxRatesService } from '@iconicedu/api/modules/fx/fx-rates.service';
 import { getLocalDate, getLocalTime, toUtcFromLocal } from '@iconicedu/utils';
 import {
   ensureBillingAccount,
@@ -24,6 +35,7 @@ import {
 import {
   listScheduledOccurrences,
   type OccurrenceLister,
+  type ScheduledOccurrence,
 } from '@iconicedu/api/modules/billing/lesson-charge.reader';
 import {
   agreedHourlyOf,
@@ -39,32 +51,21 @@ import {
   activationBlockers,
   classroomActivationIssues,
   projectedFirstDocument,
+  activationDates,
   proposedBillingStartDate,
   weekdayOfLocalDate,
   type ClassroomActivationIssue,
 } from './classroom-activation';
 import { utcDay } from './booking-slots.service';
 import { subjectKeySql } from '@iconicedu/api/lib/subjects/subject-key-sql';
-import { readTutorPay } from '@iconicedu/api/modules/billing/tutor-pay-fx';
+import {
+  readTutorPay,
+  serviceFxLookup,
+} from '@iconicedu/api/modules/billing/tutor-pay-fx';
+import { reviewPastLessons, type PastLessonsStudent } from './past-lessons';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
-export interface ClassroomActivationInput {
-  /** The student to start; needed when several of the class await billing (ADR-042 §4). */
-  learnerProfileId?: string;
-  billingFamilyId: string;
-  paymentOption?: TutoringPaymentOption;
-  /** YYYY-MM-DD in the billing timezone; lessons before it are never charged. */
-  billingStartDate?: string;
-  /** Pay-after only: the guardian who agreed to pay and the terms they accepted. */
-  payingGuardianAccountId?: string;
-  termsVersion?: string;
-  /** Unused legacy credit carried over as paid credit, with its legacy reference. */
-  openingCreditMinor?: number;
-  openingCreditReference?: string;
-  /** Staff confirm the legacy payment link and balance are closed (no double collection). */
-  legacyCollectionClosed: boolean;
-  reason: string;
-}
+export type ClassroomActivationInput = ActivateClassroomPayload;
 
 interface ClassroomRow {
   learningSpaceId: string;
@@ -100,6 +101,113 @@ export interface ClassroomActivationPreview {
   ready: boolean;
 }
 
+/** One student as they will be enrolled. */
+interface PlannedStudent extends Omit<PastLessonsStudent, 'enrollmentId'> {
+  gradeId: string | null;
+  agreedHourlyMinor: number | null;
+  paymentOption: TutoringPaymentOption;
+  payingGuardianAccountId?: string;
+  termsVersion?: string;
+  creditReference?: string;
+}
+
+interface PlanCommon {
+  orgId: string;
+  learningSpaceId: string;
+  today: string;
+  timezone: string;
+  billingStartDate: string;
+  /** Null when no lesson before today is billed (ADR-045). */
+  regularBillingFrom: string | null;
+  completionCutoffDays: number;
+  /** The class's lessons between the two dates. */
+  occurrences: ScheduledOccurrence[];
+}
+
+interface ActivationPlan extends PlanCommon {
+  tutorProfileId: string;
+  subjectId: string;
+  offeringId: string;
+  policy: ReturnType<typeof policySnapshotOf>;
+  weekday: string;
+  tutorLocalTime: string;
+  tutorTimezone: string;
+  students: PlannedStudent[];
+}
+
+interface EarlierPlan extends PlanCommon {
+  students: Array<
+    PastLessonsStudent & {
+      paymentOption: TutoringPaymentOption;
+      creditReference?: string;
+    }
+  >;
+  moves: Array<{ enrollmentId: string; from: string; regularBillingFrom: string }>;
+}
+
+/** Undoes a preview's writes, carrying what it found. */
+class PreviewDone extends Error {
+  constructor(readonly preview: PastLessonsPreviewVM) {
+    super('Preview only');
+  }
+}
+
+/** Three months of a large class takes a while to price, lesson by lesson. */
+const REVIEW_TRANSACTION = { timeout: 60_000, maxWait: 10_000 };
+
+const utcDate = (date: string) => new Date(`${date}T00:00:00.000Z`);
+
+function requirePastDate(date: string, today: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= today)
+    throw new BadRequestException('Choose a date before today.');
+  if (date < earliestBillingStart(today))
+    throw new BadRequestException(
+      `Lessons can be billed from ${earliestBillingStart(today)} at the earliest.`,
+    );
+}
+
+function creditOf(
+  student: Pick<ActivateStudentPayload, 'openingCreditMinor' | 'openingCreditReference'>,
+) {
+  const creditMinor = student.openingCreditMinor ?? 0;
+  if (creditMinor < 0 || !Number.isSafeInteger(creditMinor))
+    throw new BadRequestException('Opening credit must be a whole number of minor units');
+  return {
+    creditMinor,
+    creditReference: student.openingCreditReference?.trim() || undefined,
+  };
+}
+
+function requireNoBlockers(blockers: readonly PastLessonsBlocker[]) {
+  if (!blockers.length) return;
+  // The reasons are in the message: the exception filter sends clients nothing else.
+  throw new ConflictException({
+    code: 'past_lessons_blocked',
+    message: [...new Set(blockers.map((blocker) => blocker.message))].join(' '),
+  });
+}
+
+function chargedCount(review: { students: PastLessonsStudentVM[] } | null) {
+  return review?.students.reduce((sum, student) => sum + student.chargedCount, 0) ?? 0;
+}
+
+function pastAudit(
+  regularBillingFrom: string | null,
+  totals: PastLessonsStudentVM | undefined,
+  pastPaymentsReviewed: boolean | undefined,
+) {
+  return regularBillingFrom && totals
+    ? {
+        regularBillingFrom,
+        pastLessonsPayment: totals.payment,
+        pastLessons: totals.chargedCount,
+        pastLessonsMinor: totals.chargedMinor,
+        pastLessonsOpen: totals.openCount,
+        pastPaymentsReviewed: pastPaymentsReviewed ?? false,
+      }
+    : {};
+}
+
 const LIMIT = 500;
 const ALREADY_BILLED = 'This student is already billed monthly in this classroom.';
 
@@ -113,7 +221,11 @@ const ALREADY_BILLED = 'This student is already billed monthly in this classroom
 export class ClassroomActivationService {
   private listOccurrences: OccurrenceLister = listScheduledOccurrences;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    // Locks a past month's exchange rate as the lesson sweep does (ADR-026).
+    @Optional() private readonly fx?: FxRatesService,
+  ) {}
 
   /** Test seam for the schedule expansion, which otherwise calls Supabase. */
   useOccurrenceLister(lister: OccurrenceLister) {
@@ -124,8 +236,15 @@ export class ClassroomActivationService {
     await requireBillingStaff(authUserId, orgId, 'billing.view');
     const now = new Date();
     const { previews, truncated } = await this.previews(orgId, now);
+    const settings = await this.prisma.orgBillingSetting.findFirst({
+      where: { orgId, effectiveFrom: { lte: now } },
+      orderBy: { effectiveFrom: 'desc' },
+      select: { billingTimezone: true },
+    });
+    const waiting = new Set(previews.map((preview) => preview.learningSpaceId));
     return {
       generatedAt: now.toISOString(),
+      today: settings ? getLocalDate(now.toISOString(), settings.billingTimezone) : null,
       truncated,
       summary: {
         classrooms: previews.length,
@@ -136,6 +255,10 @@ export class ClassroomActivationService {
         'Confirm each family has no open legacy payment link or balance before activation.',
       ],
       classrooms: previews,
+      // A class with students still to start is finished above first.
+      activated: (await this.activatedClassrooms(orgId)).filter(
+        (classroom) => !waiting.has(classroom.learningSpaceId),
+      ),
     };
   }
 
@@ -177,21 +300,13 @@ export class ClassroomActivationService {
       throw new BadRequestException('Month must be YYYY-MM');
     const [year, monthIndex] = month.split('-').map(Number) as [number, number];
     const nextMonth = new Date(Date.UTC(year, monthIndex, 1)).toISOString().slice(0, 10);
-    const from = new Date(toUtcFromLocal(month, '00:00', timezone)!);
-    const to = new Date(toUtcFromLocal(nextMonth, '00:00', timezone)!);
-    const schedules = await this.prisma.$queryRaw<Array<{ id: string }>>`
-      select id from public.class_schedules
-       where org_id = ${orgId}::uuid and source_learning_space_id = ${learningSpaceId}::uuid
-         and source_kind = 'class_session' and deleted_at is null
-    `;
-    const occurrences = (
-      await this.listOccurrences(
-        orgId,
-        schedules.map((row) => row.id),
-        from,
-        to,
-      )
-    ).filter((occurrence) => occurrence.startAt >= from && occurrence.startAt < to);
+    const occurrences = await this.occurrencesBetween(
+      orgId,
+      learningSpaceId,
+      month,
+      nextMonth,
+      timezone,
+    );
     const billingDates = occurrences.map(
       (occurrence) => getLocalDate(occurrence.startAt.toISOString(), timezone)!,
     );
@@ -266,7 +381,10 @@ export class ClassroomActivationService {
    * staff-confirmed booking and an enrollment for the classroom as it is (no
    * new schedule), carries any unused legacy credit over as paid credit, and
    * audits the staff member, the choices and the legacy reconciliation.
-   * Lessons before the billing start date are never charged.
+   *
+   * ADR-045: with a start before today, the lessons since then are billed too. Every
+   * student of a group class starts together, so each lesson is split correctly the
+   * first time, and nothing is saved while a past lesson can't be charged rightly.
    */
   async activate(
     authUserId: string,
@@ -275,63 +393,255 @@ export class ClassroomActivationService {
     input: ClassroomActivationInput,
   ): Promise<ClassroomActivationResultVM> {
     const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
-    if (!input.legacyCollectionClosed)
-      throw new BadRequestException(
-        'Close the legacy payment link and balance before activating, so the family is not charged twice.',
-      );
-    const reason = input.reason.trim();
-    if (!reason) throw new BadRequestException('A reason is required');
+    const reason = this.requireLegacyClosed(input);
     const now = new Date();
-    const preview = await this.preview(
-      orgId,
-      learningSpaceId,
-      now,
-      input.learnerProfileId,
-    );
-    const blockers = activationBlockers(preview.issues, {
-      billingFamilyId: input.billingFamilyId,
-      billingFamilyIds: preview.billingFamilyIds,
+    const plan = await this.plan(orgId, learningSpaceId, input, now);
+    for (const student of plan.students) this.requireTerms(student);
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const enrolled = await this.enroll(tx, plan, staffId, now);
+        const review = await this.review(tx, plan, enrolled, input, now);
+        if (review) requireNoBlockers(review.blockers);
+        for (const student of enrolled) {
+          await this.postOpeningCredit(tx, {
+            orgId,
+            staffId,
+            reason,
+            operationKey: `activation:${student.enrollmentId}:opening-credit`,
+            ...student,
+          });
+          const totals = review?.students.find(
+            (row) => row.learnerProfileId === student.learnerProfileId,
+          );
+          await recordBillingAudit(tx, {
+            orgId,
+            actorKind: 'staff',
+            actorId: staffId,
+            action: 'classroom_billing_activated',
+            targetId: student.enrollmentId,
+            reason,
+            requestSource: 'billing-api',
+            beforeValues: { learningSpaceId, enrolled: false },
+            afterValues: {
+              learningSpaceId,
+              learnerProfileId: student.learnerProfileId,
+              billingFamilyId: student.familyId,
+              paymentOption: student.paymentOption,
+              billingStartDate: plan.billingStartDate,
+              currency: student.currency,
+              payingGuardianAccountId: student.payingGuardianAccountId ?? null,
+              termsVersion: student.termsVersion ?? null,
+              openingCreditMinor: student.creditMinor,
+              openingCreditReference: student.creditReference ?? null,
+              legacyCollectionClosed: true,
+              ...pastAudit(plan.regularBillingFrom, totals, input.pastPaymentsReviewed),
+            },
+          });
+        }
+        const first = enrolled[0]!;
+        return {
+          enrollmentId: first.enrollmentId,
+          learningSpaceId,
+          paymentOption: first.paymentOption,
+          billingStartDate: plan.billingStartDate,
+          regularBillingFrom: plan.regularBillingFrom,
+          openingCreditMinor: first.creditMinor,
+          pastLessons: chargedCount(review),
+        };
+      }, REVIEW_TRANSACTION);
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002')
+        throw new ConflictException({
+          code: 'already_activated',
+          message: ALREADY_BILLED,
+        });
+      throw error;
+    }
+  }
+
+  /**
+   * ADR-045 §4: every lesson a past start date would charge, and what to fix first. It
+   * does the real work and then undoes it, so the figures are the ones families and
+   * tutors will get. Works for a classroom awaiting activation and for one activated
+   * already, whose first day would move back.
+   */
+  async previewPastLessons(
+    authUserId: string,
+    orgId: string,
+    learningSpaceId: string,
+    input: PreviewPastLessonsPayload,
+  ): Promise<PastLessonsPreviewVM> {
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
+    const now = new Date();
+    const activated = await this.prisma.tutoringEnrollment.count({
+      where: {
+        orgId,
+        classroomId: learningSpaceId,
+        learnerProfileId: { in: input.students.map((row) => row.learnerProfileId) },
+      },
     });
-    if (blockers.length)
+    const [first, ...classmates] = input.students;
+    if (!first) throw new BadRequestException('Choose at least one student.');
+    const plan = activated
+      ? await this.planEarlier(orgId, learningSpaceId, input, now)
+      : // How the class pays later doesn't change its past lessons.
+        await this.plan(
+          orgId,
+          learningSpaceId,
+          {
+            ...first,
+            paymentOption: 'lesson_credit',
+            classmates: classmates.map((row) => ({
+              ...row,
+              paymentOption: 'lesson_credit' as const,
+            })),
+            billingStartDate: input.billingStartDate,
+            regularBillingFrom: input.regularBillingFrom,
+          },
+          now,
+        );
+    if (!plan.regularBillingFrom)
+      throw new BadRequestException('Choose a date before today to see past lessons.');
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const students =
+          'moves' in plan
+            ? await this.moveStart(tx, plan)
+            : await this.enroll(tx, plan, staffId, now);
+        const review = (await this.review(tx, plan, students, input, now))!;
+        throw new PreviewDone({
+          learningSpaceId,
+          billingStartDate: plan.billingStartDate,
+          regularBillingFrom: plan.regularBillingFrom!,
+          ...review,
+        });
+      }, REVIEW_TRANSACTION);
+    } catch (error) {
+      if (error instanceof PreviewDone) return error.preview;
+      throw error;
+    }
+    throw new Error('The preview was not undone');
+  }
+
+  /**
+   * ADR-045 §8: moves the first day billed back for a classroom activated from the list
+   * that has not charged anything yet.
+   */
+  async addEarlierLessons(
+    authUserId: string,
+    orgId: string,
+    learningSpaceId: string,
+    input: AddEarlierLessonsPayload,
+  ): Promise<ClassroomActivationResultVM> {
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
+    const reason = this.requireLegacyClosed(input);
+    const now = new Date();
+    const plan = await this.planEarlier(orgId, learningSpaceId, input, now);
+    for (const student of plan.students) this.requireCreditReference(student);
+    return this.prisma.$transaction(async (tx) => {
+      const students = await this.moveStart(tx, plan);
+      const review = (await this.review(tx, plan, students, input, now))!;
+      requireNoBlockers(review.blockers);
+      for (const student of students) {
+        await this.postOpeningCredit(tx, {
+          orgId,
+          staffId,
+          reason,
+          operationKey: `activation:${student.enrollmentId}:earlier-credit:${plan.billingStartDate}`,
+          ...student,
+        });
+        const move = plan.moves.find((row) => row.enrollmentId === student.enrollmentId)!;
+        await recordBillingAudit(tx, {
+          orgId,
+          actorKind: 'staff',
+          actorId: staffId,
+          action: 'classroom_past_lessons_added',
+          targetId: student.enrollmentId,
+          reason,
+          requestSource: 'billing-api',
+          beforeValues: { learningSpaceId, billingStartDate: move.from },
+          afterValues: {
+            learningSpaceId,
+            learnerProfileId: student.learnerProfileId,
+            billingStartDate: plan.billingStartDate,
+            openingCreditMinor: student.creditMinor,
+            openingCreditReference: student.creditReference ?? null,
+            legacyCollectionClosed: true,
+            ...pastAudit(
+              move.regularBillingFrom,
+              review.students.find(
+                (row) => row.learnerProfileId === student.learnerProfileId,
+              ),
+              input.pastPaymentsReviewed,
+            ),
+          },
+        });
+      }
+      const first = students[0]!;
+      return {
+        enrollmentId: first.enrollmentId,
+        learningSpaceId,
+        paymentOption: first.paymentOption,
+        billingStartDate: plan.billingStartDate,
+        regularBillingFrom: plan.regularBillingFrom,
+        openingCreditMinor: first.creditMinor,
+        pastLessons: chargedCount(review),
+      };
+    }, REVIEW_TRANSACTION);
+  }
+
+  /** Checks the choices for an activation and prices them, without writing anything. */
+  private async plan(
+    orgId: string,
+    learningSpaceId: string,
+    input: Omit<ClassroomActivationInput, 'legacyCollectionClosed' | 'reason'>,
+    now: Date,
+  ): Promise<ActivationPlan> {
+    const { previews } = await this.previews(orgId, now, learningSpaceId);
+    const chosen = [input, ...(input.classmates ?? [])].map((student) => ({
+      student,
+      preview: this.previewOf(previews, student.learnerProfileId),
+    }));
+    if (new Set(chosen.map((row) => row.preview.learnerProfileId)).size < chosen.length)
+      throw new BadRequestException('Each student can be started only once.');
+    const blockers = chosen.map(({ student, preview }) => ({
+      preview,
+      issues: activationBlockers(preview.issues, {
+        billingFamilyId: student.billingFamilyId,
+        billingFamilyIds: preview.billingFamilyIds,
+      }),
+    }));
+    const blocked = blockers.flatMap((row) => row.issues);
+    if (blocked.length)
       throw new ConflictException({
         code: 'activation_blocked',
-        message: activationBlockedMessage(blockers),
-        issues: blockers,
+        message: activationBlockedMessage(blocked),
+        issues: blocked,
       });
+    const { preview } = chosen[0]!;
     const config = (await readBookingConfiguration(this.prisma, {
       orgId,
       subjectId: preview.subjectId!,
       onDate: utcDay(now),
     }))!;
     const { settings, offering } = config;
-    await assertFamilyCurrencyAvailable(this.prisma, {
-      orgId,
-      familyId: input.billingFamilyId,
-      academyCurrency: settings.currency,
-      forStaff: true,
-    });
-    const paymentOption =
-      input.paymentOption ?? (offering.defaultPaymentOption as TutoringPaymentOption);
     const today = getLocalDate(now.toISOString(), settings.billingTimezone)!;
-    const billingStartDate = input.billingStartDate ?? preview.proposedBillingStartDate!;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(billingStartDate) || billingStartDate < today)
-      throw new BadRequestException('The billing start date must be today or later.');
-    const termsVersion = input.termsVersion?.trim();
+    const { billingStartDate, regularBillingFrom } = activationDates(
+      input,
+      today,
+      preview.proposedBillingStartDate!,
+    );
     if (
-      paymentOption === 'pay_after' &&
-      (!input.payingGuardianAccountId || !termsVersion)
+      regularBillingFrom &&
+      previews.some(
+        (row) =>
+          row.learnerProfileId &&
+          !chosen.some((one) => one.preview.learnerProfileId === row.learnerProfileId),
+      )
     )
       throw new BadRequestException(
-        'Pay after lessons needs the paying guardian and the terms they accepted.',
+        'Start every student of this class together to bill lessons from before today, so each lesson is split correctly.',
       );
-    const openingCredit = input.openingCreditMinor ?? 0;
-    const openingReference = input.openingCreditReference?.trim();
-    if (openingCredit < 0 || !Number.isSafeInteger(openingCredit))
-      throw new BadRequestException(
-        'Opening credit must be a whole number of minor units',
-      );
-    if (openingCredit > 0 && !openingReference)
-      throw new BadRequestException('Opening credit needs its legacy reference');
 
     const [schedule] = await this.prisma.$queryRaw<
       Array<{ startAt: Date; timezone: string | null }>
@@ -343,191 +653,505 @@ export class ClassroomActivationService {
     `;
     const tutorTimezone = schedule?.timezone?.trim() || settings.billingTimezone;
     const startIso = (schedule?.startAt ?? now).toISOString();
-    const weekday = weekdayOfLocalDate(getLocalDate(startIso, tutorTimezone)!);
-    const tutorLocalTime = getLocalTime(startIso, tutorTimezone)!;
-    const policy = policySnapshotOf(config);
-    const quote = {
-      lessons: [],
-      firstPurchaseOptions: [],
-      payAfterEstimate: null,
-      payAfterTerms: null,
-      skippedForClosure: [],
-      slotQuoteVersion: 'activation',
-      policy,
-      activation: {
-        learningSpaceId,
-        learnerProfileId: preview.learnerProfileId,
-        billingStartDate,
-      },
-    };
-    const quoteVersion = createHash('sha256').update(JSON.stringify(quote)).digest('hex');
 
-    // ADR-035 phase 3: the class is billed in the family's currency, and any
-    // opening credit is entered in it.
-    const currency = await familyBillingCurrency(this.prisma, {
-      orgId,
-      familyId: input.billingFamilyId,
-      academyCurrency: settings.currency,
-    });
-    // ADR-043 §5: from now the family pays this for an hour, whatever happens to the
-    // prices it came from. A price set for the class still comes before it.
-    const agreedHourlyMinor = agreedHourlyOf(
-      (
-        await readUsualPrice(this.prisma, {
-          orgId,
-          currency,
-          subjectId: preview.subjectId!,
-          tutorProfileId: preview.tutorProfileId!,
-          gradeId: preview.gradeId,
-          baseMinutes: offering.baseMinutes,
-          lessonMinutes: preview.lessonMinutes ?? offering.durationMinutes,
-          date: billingStartDate,
-          now,
-        })
-      )?.snapshot,
-      { group: preview.group },
-    );
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`
-          select id from public.learning_spaces
-           where org_id = ${orgId}::uuid and id = ${learningSpaceId}::uuid for update
-        `;
-        const existing = await tx.tutoringEnrollment.findFirst({
-          where: {
-            orgId,
-            classroomId: learningSpaceId,
-            learnerProfileId: preview.learnerProfileId!,
-          },
-          select: { id: true },
-        });
-        if (existing)
-          throw new ConflictException({
-            code: 'already_activated',
-            message: ALREADY_BILLED,
-          });
-        if (paymentOption === 'pay_after')
-          await this.requirePayer(
-            tx,
-            orgId,
-            input.billingFamilyId,
-            input.payingGuardianAccountId!,
-          );
-        const firstPurchase = paymentOption === 'lesson_credit' ? 'first_lesson' : null;
-        const hold = await tx.bookingHold.create({
-          data: {
-            orgId,
-            operationKey: `activation:${learningSpaceId}:${preview.learnerProfileId!}`,
-            billingFamilyId: input.billingFamilyId,
-            learnerProfileId: preview.learnerProfileId!,
-            tutorProfileId: preview.tutorProfileId!,
-            subjectId: preview.subjectId!,
-            offeringId: offering.id,
-            paymentOption,
-            firstPurchase,
-            weekday,
-            tutorLocalTime,
-            tutorTimezone,
-            currency: currency,
-            gradeId: preview.gradeId,
-            agreedHourlyMinor,
-            quoteVersion,
-            quote: quote as unknown as Prisma.InputJsonValue,
-            status: 'confirmed',
-            createdAt: now,
-            expiresAt: new Date(now.getTime() + 1000),
-            resolvedAt: now,
-            createdByKind: 'staff',
-            createdByAccountId: staffId,
-          },
-        });
-        const enrollment = await tx.tutoringEnrollment.create({
-          data: {
-            orgId,
-            holdId: hold.id,
-            billingCurrency: hold.currency,
-            billingFamilyId: input.billingFamilyId,
-            learnerProfileId: preview.learnerProfileId!,
-            tutorProfileId: preview.tutorProfileId!,
-            subjectId: preview.subjectId!,
-            offeringId: offering.id,
-            paymentOption,
-            firstPurchase,
-            billingStartDate: new Date(`${billingStartDate}T00:00:00.000Z`),
-            policySnapshot: policy as unknown as Prisma.InputJsonValue,
-            quote: {},
-            payingGuardianAccountId:
-              paymentOption === 'pay_after' ? input.payingGuardianAccountId! : null,
-            acceptedTermsVersion: paymentOption === 'pay_after' ? termsVersion! : null,
-            confirmedByKind: 'staff',
-            confirmedByAccountId: staffId,
-            confirmationMethod: 'staff_activation',
-            classroomId: learningSpaceId,
-            provisioningStatus: 'provisioned',
-            provisionedAt: now,
-          },
-          select: { id: true },
-        });
-        if (openingCredit > 0) {
-          const account = await ensureBillingAccount(tx, {
-            orgId,
-            familyId: input.billingFamilyId,
-            currency: currency,
-          });
-          await postLedgerOperation(tx, {
-            orgId,
-            billingAccountId: account.id,
-            operationKey: `activation:${enrollment.id}:opening-credit`,
-            operation: {
-              type: 'staff_adjustment',
-              credit: 'paid',
-              deltaMinor: openingCredit,
-            },
-            actor: { kind: 'staff', id: staffId },
-            reason: `Opening credit carried over from legacy billing: ${reason}`,
-            externalReference: openingReference,
-            requestSource: 'classroom-activation',
-          });
-        }
-        await recordBillingAudit(tx, {
-          orgId,
-          actorKind: 'staff',
-          actorId: staffId,
-          action: 'classroom_billing_activated',
-          targetId: enrollment.id,
-          reason,
-          requestSource: 'billing-api',
-          beforeValues: { learningSpaceId, enrolled: false },
-          afterValues: {
-            learningSpaceId,
-            learnerProfileId: preview.learnerProfileId,
-            billingFamilyId: input.billingFamilyId,
-            paymentOption,
-            billingStartDate,
-            currency: currency,
-            payingGuardianAccountId: input.payingGuardianAccountId ?? null,
-            termsVersion: termsVersion ?? null,
-            openingCreditMinor: openingCredit,
-            openingCreditReference: openingReference ?? null,
-            legacyCollectionClosed: true,
-          },
-        });
-        return {
-          enrollmentId: enrollment.id,
-          learningSpaceId,
-          paymentOption,
-          billingStartDate,
-          openingCreditMinor: openingCredit,
-        };
+    const students: PlannedStudent[] = [];
+    for (const { student, preview: row } of chosen) {
+      await assertFamilyCurrencyAvailable(this.prisma, {
+        orgId,
+        familyId: student.billingFamilyId,
+        academyCurrency: settings.currency,
+        forStaff: true,
       });
-    } catch (error) {
-      if ((error as { code?: string }).code === 'P2002')
+      // ADR-035 phase 3: the class is billed in the family's currency, and any
+      // opening credit is entered in it.
+      const currency = await familyBillingCurrency(this.prisma, {
+        orgId,
+        familyId: student.billingFamilyId,
+        academyCurrency: settings.currency,
+      });
+      // ADR-043 §5: from now the family pays this for an hour, whatever happens to the
+      // prices it came from. A price set for the class still comes before it.
+      const agreedHourlyMinor = agreedHourlyOf(
+        (
+          await readUsualPrice(this.prisma, {
+            orgId,
+            currency,
+            subjectId: row.subjectId!,
+            tutorProfileId: row.tutorProfileId!,
+            gradeId: row.gradeId,
+            baseMinutes: offering.baseMinutes,
+            lessonMinutes: row.lessonMinutes ?? offering.durationMinutes,
+            date: billingStartDate,
+            now,
+          })
+        )?.snapshot,
+        { group: row.group },
+      );
+      students.push({
+        ...creditOf(student),
+        learnerProfileId: row.learnerProfileId!,
+        learnerName: row.learnerName,
+        familyId: student.billingFamilyId,
+        currency,
+        gradeId: row.gradeId,
+        agreedHourlyMinor,
+        paymentOption:
+          student.paymentOption ??
+          (offering.defaultPaymentOption as TutoringPaymentOption),
+        payingGuardianAccountId: student.payingGuardianAccountId,
+        termsVersion: student.termsVersion?.trim() || undefined,
+        payment: student.pastLessonsPayment ?? 'bill',
+      });
+    }
+    return {
+      orgId,
+      learningSpaceId,
+      tutorProfileId: preview.tutorProfileId!,
+      subjectId: preview.subjectId!,
+      offeringId: offering.id,
+      policy: policySnapshotOf(config),
+      weekday: weekdayOfLocalDate(getLocalDate(startIso, tutorTimezone)!),
+      tutorLocalTime: getLocalTime(startIso, tutorTimezone)!,
+      tutorTimezone,
+      today,
+      timezone: settings.billingTimezone,
+      billingStartDate,
+      regularBillingFrom,
+      completionCutoffDays: settings.completionCutoffDays,
+      occurrences: regularBillingFrom
+        ? await this.occurrencesBetween(
+            orgId,
+            learningSpaceId,
+            billingStartDate,
+            regularBillingFrom,
+            settings.billingTimezone,
+          )
+        : [],
+      students,
+    };
+  }
+
+  /** Checks the choices for moving an activated classroom's first day back. */
+  private async planEarlier(
+    orgId: string,
+    learningSpaceId: string,
+    input: Pick<PreviewPastLessonsPayload, 'billingStartDate' | 'students'>,
+    now: Date,
+  ): Promise<EarlierPlan> {
+    const enrollments = await this.prisma.tutoringEnrollment.findMany({
+      where: { orgId, classroomId: learningSpaceId },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    if (
+      !enrollments.length ||
+      enrollments.some(
+        (row) =>
+          row.confirmationMethod !== 'staff_activation' || row.status === 'withdrawn',
+      )
+    )
+      throw new NotFoundException('No classroom started from this list was found.');
+    const { previews } = await this.previews(orgId, now, learningSpaceId);
+    if (previews.some((row) => row.learnerProfileId))
+      throw new ConflictException(
+        'Activate the other students of this class first, so each lesson is split correctly.',
+      );
+    const settings = await this.prisma.orgBillingSetting.findFirst({
+      where: { orgId, effectiveFrom: { lte: now } },
+      orderBy: { effectiveFrom: 'desc' },
+      select: { billingTimezone: true, completionCutoffDays: true },
+    });
+    if (!settings) throw new ConflictException('Billing is not set up yet.');
+    const today = getLocalDate(now.toISOString(), settings.billingTimezone)!;
+    const { billingStartDate } = input;
+    requirePastDate(billingStartDate, today);
+    const names = new Map(
+      (
+        await this.prisma.$queryRaw<Array<{ id: string; name: string | null }>>`
+          select id, display_name as name from public.profiles
+           where org_id = ${orgId}::uuid
+             and id = any(${enrollments.map((row) => row.learnerProfileId)}::uuid[])
+        `
+      ).map((row) => [row.id, row.name] as const),
+    );
+    if (input.students.length !== enrollments.length)
+      throw new BadRequestException('Answer for every student of this class.');
+    const moves: EarlierPlan['moves'] = [];
+    const students = enrollments.map((enrollment) => {
+      const from = enrollment.billingStartDate.toISOString().slice(0, 10);
+      if (billingStartDate >= from)
+        throw new BadRequestException(
+          `This class is already billed from ${from}. Choose an earlier date.`,
+        );
+      const student = input.students.find(
+        (row) => row.learnerProfileId === enrollment.learnerProfileId,
+      );
+      if (!student)
+        throw new BadRequestException('Answer for every student of this class.');
+      moves.push({
+        enrollmentId: enrollment.id,
+        from,
+        regularBillingFrom:
+          enrollment.regularBillingFrom?.toISOString().slice(0, 10) ?? from,
+      });
+      return {
+        ...creditOf(student),
+        learnerProfileId: enrollment.learnerProfileId,
+        learnerName: names.get(enrollment.learnerProfileId) ?? null,
+        familyId: enrollment.billingFamilyId,
+        currency: enrollment.billingCurrency,
+        paymentOption: enrollment.paymentOption as TutoringPaymentOption,
+        payment: student.pastLessonsPayment,
+        enrollmentId: enrollment.id,
+      };
+    });
+    const regularBillingFrom = moves
+      .map((move) => move.regularBillingFrom)
+      .reduce((latest, date) => (date > latest ? date : latest));
+    return {
+      orgId,
+      learningSpaceId,
+      today,
+      timezone: settings.billingTimezone,
+      billingStartDate,
+      regularBillingFrom,
+      completionCutoffDays: settings.completionCutoffDays,
+      occurrences: await this.occurrencesBetween(
+        orgId,
+        learningSpaceId,
+        billingStartDate,
+        regularBillingFrom,
+        settings.billingTimezone,
+      ),
+      students,
+      moves,
+    };
+  }
+
+  /** Saves a booking and an enrollment for each student of the plan. */
+  private async enroll(
+    tx: Prisma.TransactionClient,
+    plan: ActivationPlan,
+    staffId: string,
+    now: Date,
+  ) {
+    const { orgId, learningSpaceId, billingStartDate, regularBillingFrom } = plan;
+    await this.lockClassroom(tx, orgId, learningSpaceId);
+    if (regularBillingFrom) {
+      const [charged] = await tx.$queryRaw<Array<{ id: string }>>`
+        select id from public.lesson_charges
+         where org_id = ${orgId}::uuid and classroom_id = ${learningSpaceId}::uuid
+           and billing_date >= ${billingStartDate}::date
+         limit 1
+      `;
+      if (charged)
+        throw new ConflictException(
+          'A classmate was already charged for lessons since that date. Start this student from today or later.',
+        );
+    }
+    const enrolled: Array<PlannedStudent & { enrollmentId: string }> = [];
+    for (const student of plan.students) {
+      const { learnerProfileId, paymentOption } = student;
+      const existing = await tx.tutoringEnrollment.findFirst({
+        where: { orgId, classroomId: learningSpaceId, learnerProfileId },
+        select: { id: true },
+      });
+      if (existing)
         throw new ConflictException({
           code: 'already_activated',
           message: ALREADY_BILLED,
         });
-      throw error;
+      if (paymentOption === 'pay_after')
+        await this.requirePayer(
+          tx,
+          orgId,
+          student.familyId,
+          student.payingGuardianAccountId!,
+        );
+      const quote = {
+        lessons: [],
+        firstPurchaseOptions: [],
+        payAfterEstimate: null,
+        payAfterTerms: null,
+        skippedForClosure: [],
+        slotQuoteVersion: 'activation',
+        policy: plan.policy,
+        activation: { learningSpaceId, learnerProfileId, billingStartDate },
+      };
+      const firstPurchase = paymentOption === 'lesson_credit' ? 'first_lesson' : null;
+      const common = {
+        orgId,
+        billingFamilyId: student.familyId,
+        learnerProfileId,
+        tutorProfileId: plan.tutorProfileId,
+        subjectId: plan.subjectId,
+        offeringId: plan.offeringId,
+        paymentOption,
+        firstPurchase,
+      };
+      const hold = await tx.bookingHold.create({
+        data: {
+          ...common,
+          operationKey: `activation:${learningSpaceId}:${learnerProfileId}`,
+          weekday: plan.weekday,
+          tutorLocalTime: plan.tutorLocalTime,
+          tutorTimezone: plan.tutorTimezone,
+          currency: student.currency,
+          gradeId: student.gradeId,
+          agreedHourlyMinor: student.agreedHourlyMinor,
+          quoteVersion: createHash('sha256').update(JSON.stringify(quote)).digest('hex'),
+          quote: quote as unknown as Prisma.InputJsonValue,
+          status: 'confirmed',
+          createdAt: now,
+          expiresAt: new Date(now.getTime() + 1000),
+          resolvedAt: now,
+          createdByKind: 'staff',
+          createdByAccountId: staffId,
+        },
+      });
+      const enrollment = await tx.tutoringEnrollment.create({
+        data: {
+          ...common,
+          holdId: hold.id,
+          billingCurrency: hold.currency,
+          billingStartDate: utcDate(billingStartDate),
+          regularBillingFrom: regularBillingFrom ? utcDate(regularBillingFrom) : null,
+          pastLessonsPayment: regularBillingFrom ? student.payment : null,
+          policySnapshot: plan.policy as unknown as Prisma.InputJsonValue,
+          quote: {},
+          payingGuardianAccountId:
+            paymentOption === 'pay_after' ? student.payingGuardianAccountId! : null,
+          acceptedTermsVersion:
+            paymentOption === 'pay_after' ? student.termsVersion! : null,
+          confirmedByKind: 'staff',
+          confirmedByAccountId: staffId,
+          confirmationMethod: 'staff_activation',
+          classroomId: learningSpaceId,
+          provisioningStatus: 'provisioned',
+          provisionedAt: now,
+        },
+        select: { id: true },
+      });
+      enrolled.push({ ...student, enrollmentId: enrollment.id });
     }
+    return enrolled;
+  }
+
+  private async moveStart(tx: Prisma.TransactionClient, plan: EarlierPlan) {
+    const { orgId, learningSpaceId } = plan;
+    await this.lockClassroom(tx, orgId, learningSpaceId);
+    const charged = await tx.lessonCharge.findFirst({
+      where: { orgId, classroomId: learningSpaceId },
+      select: { id: true },
+    });
+    if (charged)
+      throw new ConflictException(
+        'Lessons of this class were already charged, so its first day can’t move.',
+      );
+    for (const move of plan.moves) {
+      const student = plan.students.find(
+        (row) => row.enrollmentId === move.enrollmentId,
+      )!;
+      const { count } = await tx.tutoringEnrollment.updateMany({
+        where: { id: move.enrollmentId, orgId, billingStartDate: utcDate(move.from) },
+        data: {
+          billingStartDate: utcDate(plan.billingStartDate),
+          regularBillingFrom: utcDate(move.regularBillingFrom),
+          pastLessonsPayment: student.payment,
+        },
+      });
+      if (!count)
+        throw new ConflictException('This class changed meanwhile. Check it again.');
+      // The day before the old start was read once as "not billed yet": read it again.
+      await tx.$executeRaw`
+        update public.lesson_billing_states set next_check_at = now()
+         where org_id = ${orgId}::uuid and enrollment_id = ${move.enrollmentId}::uuid
+           and status = 'outside_billing'
+      `;
+    }
+    return plan.students;
+  }
+
+  private async review(
+    tx: Prisma.TransactionClient,
+    plan: PlanCommon,
+    students: PastLessonsStudent[],
+    input: { pastPaymentsReviewed?: boolean },
+    now: Date,
+  ) {
+    if (!plan.regularBillingFrom) return null;
+    return reviewPastLessons(tx, {
+      orgId: plan.orgId,
+      learningSpaceId: plan.learningSpaceId,
+      billingStartDate: plan.billingStartDate,
+      regularBillingFrom: plan.regularBillingFrom,
+      today: plan.today,
+      timezone: plan.timezone,
+      completionCutoffDays: plan.completionCutoffDays,
+      occurrences: plan.occurrences,
+      students,
+      pastPaymentsReviewed: input.pastPaymentsReviewed ?? false,
+      now,
+      fxLookup: this.fx
+        ? serviceFxLookup((base, at, org) => this.fx!.ratesFor(base, at, org))
+        : undefined,
+    });
+  }
+
+  private async occurrencesBetween(
+    orgId: string,
+    learningSpaceId: string,
+    from: string,
+    to: string,
+    timezone: string,
+  ) {
+    const start = new Date(toUtcFromLocal(from, '00:00', timezone)!);
+    const end = new Date(toUtcFromLocal(to, '00:00', timezone)!);
+    const occurrences = await this.listOccurrences(
+      orgId,
+      await this.scheduleIds(orgId, learningSpaceId),
+      start,
+      end,
+    );
+    return occurrences
+      .filter((occurrence) => occurrence.startAt >= start && occurrence.startAt < end)
+      .sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+  }
+
+  private async scheduleIds(orgId: string, learningSpaceId: string) {
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      select id from public.class_schedules
+       where org_id = ${orgId}::uuid and source_learning_space_id = ${learningSpaceId}::uuid
+         and source_kind = 'class_session' and deleted_at is null
+    `;
+    return rows.map((row) => row.id);
+  }
+
+  private async lockClassroom(
+    tx: Prisma.TransactionClient,
+    orgId: string,
+    learningSpaceId: string,
+  ) {
+    await tx.$queryRaw`
+      select id from public.learning_spaces
+       where org_id = ${orgId}::uuid and id = ${learningSpaceId}::uuid for update
+    `;
+  }
+
+  private requireLegacyClosed(input: {
+    legacyCollectionClosed: boolean;
+    reason: string;
+  }) {
+    if (!input.legacyCollectionClosed)
+      throw new BadRequestException(
+        'Close the legacy payment link and balance before activating, so the family is not charged twice.',
+      );
+    const reason = input.reason.trim();
+    if (!reason) throw new BadRequestException('A reason is required');
+    return reason;
+  }
+
+  private requireTerms(student: PlannedStudent) {
+    if (
+      student.paymentOption === 'pay_after' &&
+      (!student.payingGuardianAccountId || !student.termsVersion)
+    )
+      throw new BadRequestException(
+        'Pay after lessons needs the paying guardian and the terms they accepted.',
+      );
+    this.requireCreditReference(student);
+  }
+
+  private requireCreditReference(student: {
+    creditMinor: number;
+    creditReference?: string;
+  }) {
+    if (student.creditMinor > 0 && !student.creditReference)
+      throw new BadRequestException('Opening credit needs its legacy reference');
+  }
+
+  private async postOpeningCredit(
+    tx: Prisma.TransactionClient,
+    input: {
+      orgId: string;
+      staffId: string;
+      reason: string;
+      operationKey: string;
+      familyId: string;
+      currency: string;
+      creditMinor: number;
+      creditReference?: string;
+    },
+  ) {
+    if (input.creditMinor <= 0) return;
+    const { orgId, familyId, currency } = input;
+    const account = await ensureBillingAccount(tx, { orgId, familyId, currency });
+    await postLedgerOperation(tx, {
+      orgId,
+      billingAccountId: account.id,
+      operationKey: input.operationKey,
+      operation: {
+        type: 'staff_adjustment',
+        credit: 'paid',
+        deltaMinor: input.creditMinor,
+      },
+      actor: { kind: 'staff', id: input.staffId },
+      reason: `Opening credit carried over from legacy billing: ${input.reason}`,
+      externalReference: input.creditReference,
+      requestSource: 'classroom-activation',
+    });
+  }
+
+  /** Activated classrooms with nothing charged, whose first day can still move back. */
+  private async activatedClassrooms(orgId: string): Promise<ActivatedClassroomVM[]> {
+    const rows = await this.prisma.$queryRaw<
+      Array<
+        ActivatedClassroomVM['students'][number] & {
+          learningSpaceId: string;
+          title: string;
+          billingStartDate: string;
+        }
+      >
+    >`
+      select space.id as "learningSpaceId", space.title,
+             to_char(enrollment.billing_start_date, 'YYYY-MM-DD') as "billingStartDate",
+             enrollment.learner_profile_id as "learnerProfileId",
+             learner.display_name as "learnerName",
+             enrollment.billing_family_id as "billingFamilyId",
+             enrollment.billing_currency as currency,
+             enrollment.past_lessons_payment as "pastLessonsPayment"
+        from public.tutoring_enrollments enrollment
+        join public.learning_spaces space
+          on space.org_id = enrollment.org_id and space.id = enrollment.classroom_id
+        left join public.profiles learner
+          on learner.org_id = enrollment.org_id and learner.id = enrollment.learner_profile_id
+       where enrollment.org_id = ${orgId}::uuid
+         and space.deleted_at is null and space.archived_at is null
+         and not exists (
+           select 1 from public.tutoring_enrollments other
+            where other.org_id = space.org_id and other.classroom_id = space.id
+              and (other.confirmation_method <> 'staff_activation'
+                   or other.status = 'withdrawn'))
+         and not exists (
+           select 1 from public.lesson_charges charge
+            where charge.org_id = space.org_id and charge.classroom_id = space.id)
+       order by space.title, space.id, learner.display_name
+       limit ${LIMIT}
+    `;
+    const classrooms = new Map<string, ActivatedClassroomVM>();
+    for (const { learningSpaceId, title, billingStartDate, ...student } of rows) {
+      const classroom = classrooms.get(learningSpaceId) ?? {
+        learningSpaceId,
+        title,
+        billingStartDate,
+        students: [],
+      };
+      // A new first day must come before every student's.
+      if (billingStartDate < classroom.billingStartDate)
+        classroom.billingStartDate = billingStartDate;
+      classroom.students.push(student);
+      classrooms.set(learningSpaceId, classroom);
+    }
+    return [...classrooms.values()];
   }
 
   /** The paying guardian must hold billing permission in the chosen family. */
@@ -559,6 +1183,10 @@ export class ClassroomActivationService {
     learnerProfileId?: string,
   ) {
     const { previews } = await this.previews(orgId, now, learningSpaceId);
+    return this.previewOf(previews, learnerProfileId);
+  }
+
+  private previewOf(previews: ClassroomActivationPreview[], learnerProfileId?: string) {
     if (!learnerProfileId && previews.length > 1)
       throw new BadRequestException('Choose which student of this class to start.');
     const preview = learnerProfileId

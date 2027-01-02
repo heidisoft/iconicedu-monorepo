@@ -743,6 +743,10 @@ model TutoringEnrollment {
   paymentOption              String    @map("payment_option")
   firstPurchase              String?   @map("first_purchase")
   billingStartDate           DateTime  @map("billing_start_date") @db.Date
+  /// ADR-045: when the class begins its own payment option; null without past lessons.
+  regularBillingFrom         DateTime? @map("regular_billing_from") @db.Date
+  /// ADR-045: how lessons before `regularBillingFrom` are paid: `bill` or `credit`.
+  pastLessonsPayment         String?   @map("past_lessons_payment")
   policySnapshot             Json      @map("policy_snapshot")
   quote                      Json
   payingGuardianAccountId    String?   @map("paying_guardian_account_id") @db.Uuid

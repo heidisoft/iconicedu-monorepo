@@ -1,6 +1,9 @@
+import { earliestBillingStart } from '@iconicedu/shared-types';
+import { billForPastLesson } from './past-lessons';
 import {
   activationBlockedMessage,
   activationBlockers,
+  activationDates,
   classroomActivationIssues,
   projectedFirstDocument,
   proposedBillingStartDate,
@@ -117,4 +120,47 @@ describe('activationBlockedMessage', () => {
       'This classroom can’t be activated yet: No family with a billing guardian; No rate in effect.',
     );
   });
+});
+
+describe('starting from a past date (ADR-045)', () => {
+  const today = '2026-12-30';
+  const dates = (billingStartDate?: string, regularBillingFrom?: string) =>
+    activationDates({ billingStartDate, regularBillingFrom }, today, '2027-01-01');
+
+  it('gives a second date only when lessons before today are billed', () => {
+    expect(dates()).toEqual({ billingStartDate: '2027-01-01', regularBillingFrom: null });
+    expect(dates(today, '2027-01-01').regularBillingFrom).toBeNull();
+    expect(dates('2026-12-01')).toEqual({
+      billingStartDate: '2026-12-01',
+      regularBillingFrom: '2027-01-01',
+    });
+  });
+
+  it('goes back three months, and starts regular billing from today', () => {
+    expect(earliestBillingStart(today)).toBe('2026-09-30');
+    expect(earliestBillingStart('2027-05-31')).toBe('2027-02-28');
+    expect(dates('2026-09-30').billingStartDate).toBe('2026-09-30');
+    expect(() => dates('2026-09-29')).toThrow('2026-09-30');
+    expect(() => dates('2026-12-01', '2026-12-29')).toThrow(/today or later/);
+    expect(() => dates('2026-12-01', '2027-03-02')).toThrow(/three months/);
+  });
+
+  it.each([
+    ['2026-12-05', '2026-12-30', false, '2026-12', '2027-01-04'],
+    ['2026-12-05', '2027-01-10', false, '2026-12', '2027-01-10'],
+    ['2026-12-05', '2027-01-10', true, '2027-01', '2027-02-04'],
+    ['2026-10-05', '2026-12-30', false, '2026-11', '2026-12-30'],
+  ])(
+    'bills a lesson of %s, on %s (last month billed: %s), for %s from %s',
+    (billingDate, on, lastMonthBilled, month, preparedFrom) => {
+      expect(
+        billForPastLesson({
+          billingDate,
+          today: on,
+          completionCutoffDays: 3,
+          lastMonthBilled,
+        }),
+      ).toEqual({ month, preparedFrom });
+    },
+  );
 });

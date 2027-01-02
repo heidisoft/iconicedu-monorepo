@@ -13,6 +13,8 @@ export interface ReviewFacts {
   kind: string;
   subtotalMinor: number;
   adjustmentLines: number;
+  /** ADR-045: lessons on the bill from before the class's regular billing. */
+  pastLessonLines: number;
   lessonsOnHold: number;
   lessonsWaiting: number;
   previousSubtotalMinor: number | null;
@@ -27,6 +29,8 @@ export interface ReviewFacts {
  * - `lessons_waiting`: a lesson's outcome is not final yet (undo window open).
  * - `adjustments` / `credit_note`: the bill corrects an earlier one.
  * - `first_bill`: the family's first lessons bill.
+ * - `past_lessons`: lessons from before the class's regular billing (ADR-045). A
+ *   person always approves these, even when the academy sends bills automatically.
  * - `large_change`: much larger than their last bill.
  */
 export function reviewFlags(facts: ReviewFacts): MonthEndReviewFlag[] {
@@ -35,6 +39,7 @@ export function reviewFlags(facts: ReviewFacts): MonthEndReviewFlag[] {
   if (facts.lessonsWaiting > 0) flags.push('lessons_waiting');
   if (facts.kind === 'credit_note') flags.push('credit_note');
   else if (facts.adjustmentLines > 0) flags.push('adjustments');
+  if (facts.pastLessonLines > 0) flags.push('past_lessons');
   if (facts.previousSubtotalMinor === null) flags.push('first_bill');
   else if (
     facts.previousSubtotalMinor > 0 &&
@@ -64,6 +69,7 @@ export async function readReviewFacts(
       kind: string;
       subtotalMinor: bigint;
       adjustmentLines: bigint;
+      pastLessonLines: bigint;
       lessonsOnHold: bigint;
       lessonsWaiting: bigint;
       previousSubtotalMinor: bigint | null;
@@ -93,6 +99,13 @@ export async function readReviewFacts(
            (select count(*) from public.billing_document_lines line
              where line.document_id = document.id and line.line_kind = 'adjustment')
              as "adjustmentLines",
+           (select count(*) from public.billing_document_lines line
+              join public.lesson_charges charge on charge.id = line.lesson_charge_id
+              join public.tutoring_enrollments enrollment
+                on enrollment.org_id = charge.org_id and enrollment.id = charge.enrollment_id
+             where line.document_id = document.id and line.line_kind = 'lesson'
+               and charge.billing_date < enrollment.regular_billing_from)
+             as "pastLessonLines",
            (select count(*) from month_states where status = 'on_hold') as "lessonsOnHold",
            (select count(*) from month_states where status = 'waiting') as "lessonsWaiting",
            (select previous.subtotal_minor from public.billing_documents previous
@@ -107,6 +120,7 @@ export async function readReviewFacts(
     kind: row.kind,
     subtotalMinor: Number(row.subtotalMinor),
     adjustmentLines: Number(row.adjustmentLines),
+    pastLessonLines: Number(row.pastLessonLines),
     lessonsOnHold: Number(row.lessonsOnHold),
     lessonsWaiting: Number(row.lessonsWaiting),
     previousSubtotalMinor:

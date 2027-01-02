@@ -1,4 +1,6 @@
-import { ACTIVATION_ISSUE_LABELS } from '@iconicedu/shared-types';
+import { BadRequestException } from '@nestjs/common';
+import { ACTIVATION_ISSUE_LABELS, earliestBillingStart } from '@iconicedu/shared-types';
+import { monthStart } from '@iconicedu/api/modules/billing/billing-documents-plan';
 import { getLocalDate } from '@iconicedu/utils';
 
 /**
@@ -67,6 +69,35 @@ export function proposedBillingStartDate(now: Date, billingTimezone: string) {
   const [year, month] = today.split('-').map(Number) as [number, number];
   const next = new Date(Date.UTC(year, month, 1));
   return next.toISOString().slice(0, 10);
+}
+
+/**
+ * The first day billed and, when that is before today, the day the class's own plan
+ * begins (ADR-045 §1). Null when nothing before today is billed.
+ */
+export function activationDates(
+  input: { billingStartDate?: string; regularBillingFrom?: string },
+  today: string,
+  proposed: string,
+) {
+  const valid = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date);
+  const billingStartDate = input.billingStartDate ?? proposed;
+  const earliest = earliestBillingStart(today);
+  if (!valid(billingStartDate) || billingStartDate < earliest)
+    throw new BadRequestException(
+      `The billing start date can be ${earliest} at the earliest.`,
+    );
+  if (billingStartDate >= today) return { billingStartDate, regularBillingFrom: null };
+  const regularBillingFrom = input.regularBillingFrom ?? proposed;
+  if (
+    !valid(regularBillingFrom) ||
+    regularBillingFrom < today ||
+    regularBillingFrom > monthStart(today, 3)
+  )
+    throw new BadRequestException(
+      'Regular billing must start today or later, within the next three months.',
+    );
+  return { billingStartDate, regularBillingFrom };
 }
 
 const WEEKDAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;

@@ -30,6 +30,7 @@ import {
   reviewWindowEnded,
 } from './month-end-review';
 import { readUpcomingCreditLessons } from './upcoming-lessons.reader';
+import { familiesAwaitingPastLessons } from './lesson-inputs';
 import { settleMonthlyOffers } from './monthly-offers.reader';
 import { lockTutorPayAndNotify } from './tutor-pay.repository';
 import { readBillingStaffProfileIds } from './tutor-rate-notices';
@@ -336,8 +337,11 @@ export class BillingDocumentsService {
     const localTime =
       getLocalTime(now.toISOString(), settings.billingTimezone) ?? '00:00';
     const noticeHour = localTime >= REMINDER_EARLIEST_LOCAL_TIME;
+    const awaiting = await familiesAwaitingPastLessons(this.prisma, orgId);
     let created = 0;
     for (const account of accounts) {
+      if (awaiting.has(account.familyId)) continue;
+      await this.reservePastLessons(account, settings, today, now);
       if (due.topUpMonth) {
         created += Number(await this.topUp(account, settings, due.topUpMonth, now));
         if (noticeHour)
@@ -366,8 +370,9 @@ export class BillingDocumentsService {
     }
     if (settings.monthEndReview === 'staff_review') {
       await this.autoSendReviewed(orgId, settings, today);
-      if (noticeHour) await this.tellReviewers(orgId, settings, today);
     }
+    // Also when bills are sent automatically: one with past lessons still waits (ADR-045).
+    if (noticeHour) await this.tellReviewers(orgId, settings, today);
     return created;
   }
 
@@ -545,7 +550,60 @@ export class BillingDocumentsService {
     });
   }
 
-  private async upcoming(account: Account, from: Date, to: Date, now: Date) {
+  /**
+   * ADR-045: lessons still to be taught before a class's regular billing hold their credit
+   * before any top-up counts it. No top-up asks for them: a shortfall goes on the bill.
+   */
+  private async reservePastLessons(
+    account: Account,
+    settings: Settings,
+    today: string,
+    now: Date,
+  ) {
+    const [last] = await this.prisma.$queryRaw<Array<{ until: string | null }>>`
+      select to_char(max(regular_billing_from), 'YYYY-MM-DD') as until
+        from public.tutoring_enrollments
+       where org_id = ${account.orgId}::uuid
+         and billing_family_id = ${account.familyId}::uuid
+         and past_lessons_payment = 'credit' and regular_billing_from > ${today}::date
+    `;
+    if (!last?.until) return;
+    const to = utcStartOf(last.until, settings.billingTimezone);
+    const lessons = (await this.upcoming(account, now, to, now, true)).filter(
+      (lesson) => lesson.reservedMinor < lesson.priceMinor,
+    );
+    if (!lessons.length) return;
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockAccount(tx, account);
+      for (const lesson of lessons) {
+        const balances = await readBalances(tx, account.id);
+        const amountMinor = lesson.priceMinor - lesson.reservedMinor;
+        if (balances.paid_available + balances.promo_available < amountMinor) return;
+        await postLedgerOperation(tx, {
+          orgId: account.orgId,
+          billingAccountId: account.id,
+          operationKey: `past-lessons:${lesson.enrollmentId}:${lesson.startAt}:${lesson.priceMinor}:reserve`,
+          operation: { type: 'reservation', amountMinor },
+          lesson: {
+            enrollmentId: lesson.enrollmentId,
+            occurrenceKey: new Date(lesson.startAt),
+            learnerProfileId: lesson.learnerProfileId,
+            classroomId: lesson.classroomId,
+          },
+          actor: SYSTEM,
+          requestSource: RUN_SOURCE,
+        });
+      }
+    });
+  }
+
+  private async upcoming(
+    account: Account,
+    from: Date,
+    to: Date,
+    now: Date,
+    beforeRegularBilling = false,
+  ) {
     return readUpcomingCreditLessons(
       this.prisma,
       {
@@ -556,6 +614,7 @@ export class BillingDocumentsService {
         from,
         to,
         now,
+        beforeRegularBilling,
       },
       this.listOccurrences,
     );
@@ -780,7 +839,9 @@ export class BillingDocumentsService {
             })),
           ],
         });
-        if (settings.monthEndReview !== 'staff_review')
+        // ADR-045 §6: a person approves a bill with past lessons, whatever the setting.
+        const { pastLessonLines } = await readReviewFacts(tx, document.id);
+        if (settings.monthEndReview !== 'staff_review' && pastLessonLines === 0)
           await this.issueInTx(
             tx,
             document.id,
