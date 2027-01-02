@@ -21,6 +21,13 @@ vi.mock('@iconicedu/web/app/(app)/[orgSlug]/s/[channelId]/learning-space-shell',
   LearningSpaceShell: (props: unknown) => learningSpaceShellMock(props),
 }));
 
+const accessMock = vi.fn(
+  async (): Promise<Record<string, unknown> | null> => ({ mode: 'member' }),
+);
+vi.mock('@iconicedu/web/lib/channels/conversation-access', () => ({
+  getConversationAccess: () => accessMock(),
+}));
+
 vi.mock('@iconicedu/web/app/actions/messages', () => ({
   editTextMessageAction: vi.fn(),
   sendFileMessageAction: vi.fn(),
@@ -30,6 +37,7 @@ vi.mock('@iconicedu/web/app/actions/messages', () => ({
   toggleSavedMessageAction: vi.fn(),
   deleteMessageAction: vi.fn(),
   toggleHiddenMessageAction: vi.fn(),
+  joinChannelAction: vi.fn(),
 }));
 
 vi.mock('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth', () => ({
@@ -108,31 +116,22 @@ describe('d/s/[channelId] page', () => {
     });
   });
 
-  it('keeps staff observers writable even when they are not class channel participants', async () => {
-    const { getDashboardProfileContext } =
-      await import('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth');
-    vi.mocked(getDashboardProfileContext).mockResolvedValueOnce({
-      profileResponse: { data: { id: 'profile-1' } },
-      currentUserProfile: {
-        kind: 'staff',
-        ids: { id: 'profile-1', orgId: 'org-1', accountId: 'account-1' },
-      } as unknown,
-    });
+  it.each([
+    ['the access apps/api returns', { mode: 'observer', canPost: false }, false],
+    ['read only when it cannot be asked', null, true],
+  ])('passes %s', async (_case, access, readOnly) => {
+    accessMock.mockResolvedValueOnce(access);
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
-      collections: { participants: [{ ids: { accountId: 'account-2' } }] },
+      basics: { kind: 'channel', purpose: 'learning-space' },
+      collections: { participants: [] },
     });
-
     const element = await Page({
       params: Promise.resolve({ orgSlug: 'iconic-academy', channelId: 'channel-1' }),
     });
     render(element as React.ReactElement);
-    await waitFor(() => {
-      expect(learningSpaceShellMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          readOnly: false,
-        }),
-      );
-    });
+    expect(learningSpaceShellMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ access, readOnly }),
+    );
   });
 });

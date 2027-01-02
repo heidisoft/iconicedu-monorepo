@@ -30,7 +30,13 @@ export function listSessionCompletions(
 
 export function listAdminSessionCompletions(
   supabase: SupabaseClient,
-  input: { orgId: string; completedSince?: string; completedUntil?: string },
+  input: {
+    orgId: string;
+    completedSince?: string;
+    completedUntil?: string;
+    /** One class, whose months before the usual three can be read too. */
+    learningSpaceId?: string;
+  },
 ) {
   return createApiClient(supabase).get<AdminSessionCompletionVM[]>(
     '/session-completions/admin',

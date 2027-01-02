@@ -264,6 +264,48 @@ describe('buildClassSchedulesByIds', () => {
     );
   });
 
+  it('throws in strict mode when the schedules read fails', async () => {
+    const { supabase } = createFakeSupabase({ class_schedules: { error: 'boom' } });
+
+    await expect(
+      buildClassSchedulesByIds(supabase, 'org-1', ['schedule-1'], { strict: true }),
+    ).rejects.toThrow('Class schedules could not be read: boom');
+  });
+
+  it.each([
+    'class_schedule_participants',
+    'class_schedule_recurrence',
+    'class_schedule_recurrence_exceptions',
+    'class_schedule_recurrence_overrides',
+    'learning_spaces',
+  ])(
+    'throws in strict mode when %s cannot be read, instead of dropping it',
+    async (failingTable) => {
+      const tables: Record<string, unknown[] | { error: string }> = {
+        class_schedules: [scheduleRow()],
+        class_schedule_recurrence: [
+          {
+            id: 'recurrence-1',
+            org_id: 'org-1',
+            schedule_id: 'schedule-1',
+            frequency: 'weekly',
+            interval: 1,
+            count: null,
+            until: null,
+            timezone: 'America/New_York',
+            byday: ['WE'],
+          },
+        ],
+      };
+      tables[failingTable] = { error: 'boom' };
+      const { supabase } = createFakeSupabase(tables);
+
+      await expect(
+        buildClassSchedulesByIds(supabase, 'org-1', ['schedule-1'], { strict: true }),
+      ).rejects.toThrow('could not be read: boom');
+    },
+  );
+
   it('does not query at all for an empty id list', async () => {
     const { supabase, log } = createFakeSupabase({});
 

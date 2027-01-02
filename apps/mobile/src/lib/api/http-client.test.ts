@@ -1,5 +1,11 @@
-import { apiPublicGet, ApiError } from './http-client';
-jest.mock('@/lib/supabase/client', () => ({ supabase: {} }));
+import { apiGet, apiPublicGet, ApiError } from './http-client';
+jest.mock('@/lib/supabase/client', () => ({
+  supabase: {
+    auth: {
+      getSession: async () => ({ data: { session: { access_token: 'token' } } }),
+    },
+  },
+}));
 const previousUrl = process.env.EXPO_PUBLIC_API_URL;
 beforeEach(() => {
   process.env.EXPO_PUBLIC_API_URL = 'https://api.example.invalid';
@@ -32,4 +38,17 @@ it('distinguishes a disabled or revoked referral from a transient network failur
   await expect(apiPublicGet('/referrals/links/opaque')).rejects.toEqual(
     new ApiError('Unavailable', 404),
   );
+});
+it('reads an empty API body as null, as a handler that returns nothing sends it', async () => {
+  jest.spyOn(global, 'fetch').mockResolvedValueOnce({
+    ok: true,
+    status: 200,
+    headers: new Headers({ 'content-length': '0' }),
+    json: async () => {
+      throw new SyntaxError('Unexpected end of JSON input');
+    },
+  } as unknown as Response);
+  await expect(
+    apiGet('/spaces/channel-meta', { channelId: 'hidden' }),
+  ).resolves.toBeNull();
 });

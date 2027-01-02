@@ -9,7 +9,12 @@ import * as jwt from 'jsonwebtoken';
 import type { JwtPayload } from 'jsonwebtoken';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 
-export type VerifiedAuthUser = { id: string; role: string };
+export type VerifiedAuthUser = {
+  id: string;
+  role: string;
+  /** The sign-in email; absent for phone-only accounts. */
+  email?: string;
+};
 
 type SupabaseJwtPayload = JwtPayload & {
   user_metadata?: { app_role?: string };
@@ -25,7 +30,11 @@ function toVerifiedUser(payload: string | JwtPayload): VerifiedAuthUser | null {
   if (!payload || typeof payload !== 'object') return null;
   const claims = payload as SupabaseJwtPayload;
   if (typeof claims.sub !== 'string' || !claims.sub) return null;
-  return { id: claims.sub, role: claims.user_metadata?.app_role ?? 'guardian' };
+  return {
+    id: claims.sub,
+    role: claims.user_metadata?.app_role ?? 'guardian',
+    ...(typeof claims.email === 'string' && claims.email ? { email: claims.email } : {}),
+  };
 }
 
 /**
@@ -157,6 +166,7 @@ export class AuthService {
           role:
             (data.user.user_metadata as { app_role?: string } | undefined)?.app_role ??
             'guardian',
+          ...(data.user.email ? { email: data.user.email } : {}),
         };
       }
     } catch (error) {

@@ -228,6 +228,7 @@ export function FamilyTab({
     Record<string, boolean>
   >({});
   const [isDialogOpen, setIsDialogOpen] = React.useState(false);
+  const returnToBookingRef = React.useRef(false);
   const [newChildFirstName, setNewChildFirstName] = React.useState('');
   const [newChildLastName, setNewChildLastName] = React.useState('');
   const [newChildGrade, setNewChildGrade] = React.useState('');
@@ -259,6 +260,16 @@ export function FamilyTab({
       setIsDialogOpen(true);
     }
   }, [familyMembers.length, isDialogOpen]);
+
+  React.useEffect(() => {
+    const openAddChildProfile = () => {
+      returnToBookingRef.current = true;
+      setIsDialogOpen(true);
+    };
+    window.addEventListener('iconicedu:open-add-child-profile', openAddChildProfile);
+    return () =>
+      window.removeEventListener('iconicedu:open-add-child-profile', openAddChildProfile);
+  }, []);
 
   React.useEffect(() => {
     if (!isDialogOpen) {
@@ -490,6 +501,14 @@ export function FamilyTab({
           buildCollapsedChildSectionState(prev, createdChild.ids.id),
         );
       }
+      if (returnToBookingRef.current) {
+        returnToBookingRef.current = false;
+        window.dispatchEvent(
+          new CustomEvent('iconicedu:add-child-profile-finished', {
+            detail: { learnerProfileId: createdChild?.ids?.id ?? null },
+          }),
+        );
+      }
       setIsDialogOpen(false);
     } catch (error) {
       reportObservedError({
@@ -635,6 +654,14 @@ export function FamilyTab({
                 setIsDialogOpen(nextOpen);
                 if (!nextOpen) {
                   handleDialogReset();
+                  if (returnToBookingRef.current) {
+                    returnToBookingRef.current = false;
+                    window.dispatchEvent(
+                      new CustomEvent('iconicedu:add-child-profile-finished', {
+                        detail: { learnerProfileId: null },
+                      }),
+                    );
+                  }
                 }
               }}
             >

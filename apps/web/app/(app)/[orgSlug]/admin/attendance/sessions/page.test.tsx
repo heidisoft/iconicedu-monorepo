@@ -4,7 +4,12 @@ import Page from './page';
 import { listAdminSessionCompletions } from '@iconicedu/web/lib/api/session-completions';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { enableSessionCompletionReports } from '@iconicedu/web/flags';
+import { listSchedules } from '@iconicedu/web/lib/api/schedules';
 
+const apiGet = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock('@iconicedu/web/lib/api/http-client', () => ({
+  createApiClient: () => ({ get: apiGet }),
+}));
 vi.mock('@iconicedu/web/flags', () => ({
   enableSessionCompletionReports: { run: vi.fn(async () => false) },
 }));
@@ -162,6 +167,44 @@ describe('completed sessions date selection', () => {
     expect(listAdminSessionCompletions).toHaveBeenCalledWith(
       {},
       { orgId: 'org', completedSince: undefined, completedUntil: undefined },
+    );
+  });
+  it('goes back to a class’s first lesson, reading only that class for an older month', async () => {
+    vi.mocked(listSchedules).mockResolvedValueOnce([
+      { source_learning_space_id: 'room', start_at: '2025-03-04T10:00:00Z' },
+      { source_learning_space_id: 'other', start_at: '2024-01-04T10:00:00Z' },
+    ] as never);
+    render(
+      await Page({
+        params: Promise.resolve({ orgSlug: 'i' }),
+        searchParams: Promise.resolve({ month: '2025-03', classroom: 'room' }),
+      }),
+    );
+    expect(screen.getByTestId('dashboard')).toHaveTextContent(/^2025-03\|.*,2025-03$/);
+    expect(listAdminSessionCompletions).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({
+        completedSince: '2025-03-01T00:00:00.000Z',
+        learningSpaceId: 'room',
+      }),
+    );
+    expect(apiGet).toHaveBeenCalledWith(
+      '/booking/org/admin/attendance/billing',
+      { classroomId: 'room', since: '2025-03-01T00:00:00.000Z' },
+      { cache: 'no-store' },
+    );
+  });
+  it('reads who is billed for everyone who records attendance', async () => {
+    render(
+      await Page({
+        params: Promise.resolve({ orgSlug: 'i' }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+    expect(apiGet).toHaveBeenCalledWith(
+      '/booking/org/admin/attendance/billing',
+      {},
+      { cache: 'no-store' },
     );
   });
 });

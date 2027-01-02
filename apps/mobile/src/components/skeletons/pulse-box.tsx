@@ -1,8 +1,8 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet } from 'react-native';
+import { Animated, StyleSheet, type DimensionValue } from 'react-native';
 import { useTheme } from '@/providers/theme-provider';
 
-type Props = { width: number; height: number; radius?: number };
+type Props = { width: DimensionValue; height: number; radius?: number };
 
 export function PulseBox({ width, height, radius = 6 }: Props) {
   const { colors } = useTheme();
@@ -23,7 +23,14 @@ export function PulseBox({ width, height, radius = 6 }: Props) {
     <Animated.View
       style={[
         styles.base,
-        { width, height, borderRadius: radius, backgroundColor: colors.border, opacity },
+        {
+          width,
+          maxWidth: '100%',
+          height,
+          borderRadius: radius,
+          backgroundColor: colors.border,
+          opacity,
+        },
       ]}
       accessibilityLabel="Loading"
     />

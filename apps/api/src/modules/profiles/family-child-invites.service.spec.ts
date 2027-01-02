@@ -14,6 +14,12 @@ jest.mock('@iconicedu/api/lib/supabase/session', () => ({
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
 }));
+jest.mock('@iconicedu/api/modules/billing/family-currency', () => ({
+  trySetFamilyCurrencyAtSignUp: jest.fn(),
+}));
+const { trySetFamilyCurrencyAtSignUp } = jest.requireMock(
+  '@iconicedu/api/modules/billing/family-currency',
+) as { trySetFamilyCurrencyAtSignUp: jest.Mock };
 const seedDefaults = jest.fn();
 const service = new FamilyChildInvitesService({
   seedDefaults,
@@ -60,6 +66,8 @@ beforeEach(() => {
     select: jest.fn().mockReturnThis(),
     eq: jest.fn().mockReturnThis(),
     is: jest.fn().mockReturnThis(),
+    order: jest.fn().mockReturnThis(),
+    limit: jest.fn().mockReturnThis(),
     single: jest
       .fn()
       .mockResolvedValue({ data: { id: 'verified-parent', org_id: 'org' }, error: null }),
@@ -104,6 +112,12 @@ it('sends a web-compatible child invitation using only the verified actor and no
       'https://academy.example.invalid/auth/callback?org=academy&intent=get-started',
   });
   expect(result).not.toHaveProperty('invite_code_hash');
+  // ADR-035: the family made for the invite takes the guardian's country currency.
+  expect(trySetFamilyCurrencyAtSignUp).toHaveBeenCalledWith(
+    undefined,
+    { orgId: 'org', familyId: 'family' },
+    expect.any(Function),
+  );
 });
 it('does not mutate or send email for invalid addresses', async () => {
   await expect(service.send('token', { invitedEmail: 'bad' })).rejects.toBeInstanceOf(

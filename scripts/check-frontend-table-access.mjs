@@ -1,49 +1,15 @@
-// Guards the "frontend table access goes through apps/api" boundary (issue #248).
+// Guards the "frontend table access goes through apps/api" boundary (ADR-004, ADR-038).
 //
-// apps/web and apps/mobile still contain legacy direct Supabase table reads. This
-// guard ratchets them down instead of failing on all of them at once:
-//
-//   1. Files under API_ONLY_PATHS may never query a table directly — their reads
-//      have already been moved behind apps/api.
-//   2. Any other `<client>.from('<table>')` must be listed for that exact file in
-//      the baseline. New files, or new tables in an existing file, fail.
-//   3. Baseline entries that no longer match the code fail too, so the baseline
-//      shrinks as reads migrate (run with --write-baseline to regenerate).
+// apps/web and apps/mobile never query a table directly: every
+// `<client>.from('<table>')` in either app fails. Reads and writes go through
+// apps/api, called with the typed clients in apps/web/lib/api and
+// apps/mobile/src/lib/api. Auth, Realtime channels and Storage stay allowed.
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 
 export const FRONTEND_ROOTS = ['apps/web', 'apps/mobile'];
-export const BASELINE_PATH = 'scripts/frontend-table-access-baseline.json';
 export const DYNAMIC_TABLE = '<dynamic>';
-
-/** Path prefixes whose reads have fully moved behind apps/api. Code here may never
- * query a table directly, whatever the baseline says. */
-export const API_ONLY_PATHS = new Map([
-  [
-    'apps/web/lib/schedules/',
-    'GET /schedules/calendar via getScheduleCalendar (apps/web/lib/api/schedules.ts)',
-  ],
-  [
-    'apps/web/app/actions/update-class-schedule-session.ts',
-    'GET /schedules/session/context via getClassScheduleSessionContext (apps/web/lib/api/schedules.ts)',
-  ],
-  [
-    'apps/web/app/actions/split-class-schedule-session.ts',
-    'GET /schedules/session/context via getClassScheduleSessionContext (apps/web/lib/api/schedules.ts)',
-  ],
-  [
-    'apps/web/app/actions/cancel-class-schedule-session.ts',
-    'POST /schedules/session/cancel (the API resolves the schedule itself)',
-  ],
-]);
-
-function apiOnlyReplacement(filePath) {
-  for (const [prefix, replacement] of API_ONLY_PATHS) {
-    if (filePath.startsWith(prefix)) return replacement;
-  }
-  return null;
-}
 
 const SOURCE_EXTENSION_PATTERN = /\.(?:ts|tsx)$/;
 const IGNORED_DIRECTORIES = new Set([
@@ -143,70 +109,23 @@ export function collectTableAccesses(roots = FRONTEND_ROOTS, readFile = fs.readF
   return usage;
 }
 
-export function toBaseline(usage) {
-  const files = {};
-  for (const filePath of Object.keys(usage).sort()) {
-    if (apiOnlyReplacement(filePath)) continue;
-    files[filePath] = Object.keys(usage[filePath]).sort();
-  }
-  return { files };
-}
-
-/** Compares current usage against the baseline. Returns human-readable violations. */
-export function evaluate(usage, baseline) {
+/** Every direct table read is a violation. Returns human-readable violations. */
+export function evaluate(usage) {
   const violations = [];
-  const allowed = baseline?.files ?? {};
-
   for (const [filePath, tables] of Object.entries(usage)) {
     for (const [table, lines] of Object.entries(tables)) {
-      const where = `${filePath}:${lines[0]}`;
-      const replacement = apiOnlyReplacement(filePath);
-      if (replacement) {
-        violations.push(
-          `${where} reads "${table}" directly, but this path is API-only; use ${replacement}.`,
-        );
-      } else if (!allowed[filePath]?.includes(table)) {
-        violations.push(
-          `${where} adds a direct Supabase read of "${table}". Frontend table access ` +
-            'must go through apps/api (add or reuse an endpoint in apps/api and a ' +
-            'client in lib/api/).',
-        );
-      }
-    }
-  }
-
-  for (const [filePath, tables] of Object.entries(allowed)) {
-    if (apiOnlyReplacement(filePath)) {
       violations.push(
-        `${BASELINE_PATH} lists ${filePath}, but that path is API-only and cannot be baselined.`,
+        `${filePath}:${lines[0]} reads "${table}" directly. Frontend table access must go ` +
+          'through apps/api: add or reuse an endpoint in apps/api and call it with the ' +
+          'typed client in apps/web/lib/api or apps/mobile/src/lib/api.',
       );
-      continue;
-    }
-    for (const table of tables) {
-      if (!usage[filePath]?.[table]) {
-        violations.push(
-          `${BASELINE_PATH} still lists "${table}" for ${filePath}, which no longer ` +
-            'reads it. Remove the stale entry (or run with --write-baseline) so it ' +
-            'cannot be re-added silently.',
-        );
-      }
     }
   }
-
   return violations;
 }
 
 function main() {
-  const usage = collectTableAccesses();
-
-  if (process.argv.includes('--write-baseline')) {
-    fs.writeFileSync(BASELINE_PATH, `${JSON.stringify(toBaseline(usage), null, 2)}\n`);
-    process.stdout.write(`Wrote ${BASELINE_PATH}.\n`);
-    return;
-  }
-
-  const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
-  const violations = evaluate(usage, baseline);
+  const violations = evaluate(collectTableAccesses());
 
   if (!violations.length) {
     process.stdout.write('Frontend table access guard passed.\n');

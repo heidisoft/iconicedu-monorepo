@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { permanentRedirect } from 'next/navigation';
 
-import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
-import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-import { LearningSpacesDashboard } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/learning-spaces-dashboard';
-import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
+import { renderClassroomsViewPage } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/classrooms-view-page';
+import {
+  classroomListHref,
+  resolveClassroomView,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/classroom-views';
 
 export const metadata: Metadata = {
   title: 'Admin · Classrooms',
@@ -13,20 +14,13 @@ export const metadata: Metadata = {
 
 export default async function AdminLearningSpacesPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ orgSlug: string }>;
+  searchParams: Promise<{ view?: string | string[] }>;
 }) {
   const { orgSlug } = await params;
-  const supabase = await createSupabaseServerClient();
-  const org = await buildOrgBySlug(supabase, orgSlug);
-
-  if (!org) {
-    notFound();
-  }
-
-  return (
-    <AdminPageShell title="Classrooms">
-      <LearningSpacesDashboard orgSlug={orgSlug} />
-    </AdminPageShell>
-  );
+  const view = resolveClassroomView((await searchParams).view);
+  if (view !== 'all') permanentRedirect(classroomListHref(orgSlug, view));
+  return renderClassroomsViewPage(orgSlug, 'all');
 }

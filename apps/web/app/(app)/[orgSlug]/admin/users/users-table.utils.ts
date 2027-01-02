@@ -45,3 +45,6 @@ export function groupUsersByFamily(rows: AdminUserRow[]): GroupedAdminUserRow[] 
     return [{ row, children }];
   });
 }
+
+/** Rows per page, shared by the server-rendered first page, the table and the list API. */
+export const USERS_PAGE_SIZE = 10;

@@ -81,8 +81,10 @@ function mergeStack(
 // opacity values tween to their new depth automatically.
 export function SessionCompletedCarousel({
   completions,
+  timezone,
 }: {
   completions: SessionCompletionVM[];
+  timezone?: string | null;
 }) {
   const [visibleCompletions, setVisibleCompletions] = useState(() =>
     orderForStack(completions),
@@ -221,6 +223,7 @@ export function SessionCompletedCarousel({
                     {depth === 0 ? (
                       <SessionCompletedTile
                         completion={item}
+                        timezone={timezone}
                         onVoteSubmit={(status) => {
                           if (status === 'disputed') scheduleRemove(item.id);
                           else scheduleSendToBack(item.id);

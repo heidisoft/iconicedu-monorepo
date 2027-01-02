@@ -19,9 +19,6 @@ vi.mock('@iconicedu/web/lib/org/builders/org.builder', () => ({
     name: 'Test Academy',
   }),
 }));
-vi.mock('@iconicedu/web/lib/supabase/service', () => ({
-  createSupabaseServiceClient: () => ({}),
-}));
 vi.mock('@iconicedu/web/lib/supabase/server', () => ({
   createSupabaseServerClient: async () => ({
     auth: { getUser: async () => ({ data: { user: null } }) },

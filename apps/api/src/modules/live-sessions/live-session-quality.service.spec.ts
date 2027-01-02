@@ -38,7 +38,7 @@ function setup(role: string, sessionExists = true) {
           error: null,
           data:
             table === 'accounts'
-              ? { id: 'account' }
+              ? { id: 'account', status: 'active' }
               : sessionExists
                 ? { id: 'session' }
                 : null,
@@ -49,6 +49,7 @@ function setup(role: string, sessionExists = true) {
         })),
       };
     }),
+    rpc: async () => ({ data: [], error: null }),
   } as never);
   return { events, filters, qualityRead };
 }

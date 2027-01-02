@@ -68,7 +68,7 @@ pnpm run ci               # format:check + commitlint + guards + full turbo lint
 - Config sources: `apps/api/.env.example`, `apps/web/.env.local.example`, `apps/mobile/.env.example`, `turbo.json` (`globalDependencies`/task `env` allowlist), `scripts/setup-local.sh`.
 - Required env vars (non-exhaustive, by app):
   - **API**: `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET`, `INTERNAL_REMINDERS_TOKEN`, `INTERNAL_EVENTS_TOKEN`, `INTERNAL_ACTIVITY_FEED_TOKEN`, `EXPO_ACCESS_TOKEN`, `POSTHOG_KEY`, `POSTHOG_HOST`, `PORT`.
-  - **Web**: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `INTERNAL_REMINDERS_TOKEN`, `INTERNAL_EVENTS_TOKEN`, `INTERNAL_ACTIVITY_FEED_TOKEN`, `POSTHOG_KEY`, `POSTHOG_HOST`.
+  - **Web**: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `INTERNAL_REMINDERS_TOKEN`, `INTERNAL_EVENTS_TOKEN`, `INTERNAL_ACTIVITY_FEED_TOKEN`, `POSTHOG_KEY`, `POSTHOG_HOST`.
   - **Mobile**: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (legacy `EXPO_PUBLIC_SUPABASE_ANON_KEY`), `EXPO_PUBLIC_APP_ENV`, `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_WEB_URL`, `POSTHOG_KEY`, `POSTHOG_HOST`.
 - Deployment/runtime constraints: Web deploys to Vercel; API deploys to Railway (`apps/api/railway.toml`); mobile ships via EAS Build/Update to App Store and Play Store. `node-linker=hoisted` is required in `.npmrc` for jest-expo/pnpm compatibility.
 

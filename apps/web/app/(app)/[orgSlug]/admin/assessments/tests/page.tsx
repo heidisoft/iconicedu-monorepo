@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
@@ -12,6 +13,7 @@ import {
   AdminPageHeading,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = { title: 'Admin · Tests' };
 
@@ -29,6 +31,7 @@ export default async function TestsPage({
   const { supabase } = await getDashboardAccountContext(orgSlug);
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  const actions = (await getAdminActions(org.id)).assessments;
 
   const api = createAssessmentApiClient(supabase);
   const { tests, total } = await api
@@ -43,16 +46,18 @@ export default async function TestsPage({
   const hasActiveFilters = !!(filters.search || filters.mode);
 
   return (
-    <AdminPageShell title="Tests">
+    <AdminPageShell title="Tests" menu={<AdminAreaMenu area="assessments" />}>
       <AdminPageHeading
         title="Tests"
         description="Assemble your item bank into static or adaptive assessments."
         actions={
-          <Button asChild size="sm">
-            <Link href={`/${orgSlug}/admin/assessments/tests/new`}>
-              <Plus className="mr-1.5 h-3.5 w-3.5" /> New Test
-            </Link>
-          </Button>
+          actions.author ? (
+            <Button asChild size="sm">
+              <Link href={`/${orgSlug}/admin/assessments/tests/new`}>
+                <Plus className="mr-1.5 h-3.5 w-3.5" /> New Test
+              </Link>
+            </Button>
+          ) : undefined
         }
       />
 
@@ -97,7 +102,7 @@ export default async function TestsPage({
               </>
             )}
           </div>
-          {!hasActiveFilters && (
+          {!hasActiveFilters && actions.author && (
             <Button asChild size="sm">
               <Link href={`/${orgSlug}/admin/assessments/tests/new`}>
                 <Plus className="mr-1.5 h-3.5 w-3.5" /> New Test

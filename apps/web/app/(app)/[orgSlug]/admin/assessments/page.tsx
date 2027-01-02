@@ -1,6 +1,10 @@
 import type { Metadata } from 'next';
+import {
+  getAdminActions,
+  getOrgAccess,
+} from '@iconicedu/web/lib/admin/org-access.server';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createAssessmentApiClient } from '@iconicedu/web/lib/assessments/api';
@@ -10,6 +14,7 @@ import {
   AdminPageHeading,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = {
   title: 'Admin · Assessments',
@@ -31,6 +36,11 @@ export default async function AssessmentsOverviewPage({
   const { supabase } = await getDashboardAccountContext(orgSlug);
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  // Assessments only through a team (ADR-037): their work is their classrooms' deliveries.
+  const access = await getOrgAccess(org.id);
+  if (access && !access.permissions.includes('assessments.view'))
+    redirect(`/${orgSlug}/admin/assessments/deliveries`);
+  const actions = (await getAdminActions(org.id)).assessments;
 
   const api = createAssessmentApiClient(supabase);
   const [subjects, items, tests, deliveries] = await Promise.all([
@@ -97,22 +107,26 @@ export default async function AssessmentsOverviewPage({
   ];
 
   return (
-    <AdminPageShell title="Assessments">
+    <AdminPageShell title="Assessments" menu={<AdminAreaMenu area="assessments" />}>
       <AdminPageHeading
         title="Assessments"
         description="Build and deliver adaptive assessments, track skill mastery, and generate reports."
         actions={
           <>
-            <Button asChild size="sm" variant="outline">
-              <Link href={`/${orgSlug}/admin/assessments/tests/new`}>
-                <Plus className="mr-1.5 h-3.5 w-3.5" /> New Test
-              </Link>
-            </Button>
-            <Button asChild size="sm">
-              <Link href={`/${orgSlug}/admin/assessments/items/new`}>
-                <Plus className="mr-1.5 h-3.5 w-3.5" /> New Question
-              </Link>
-            </Button>
+            {actions.author && (
+              <Button asChild size="sm" variant="outline">
+                <Link href={`/${orgSlug}/admin/assessments/tests/new`}>
+                  <Plus className="mr-1.5 h-3.5 w-3.5" /> New Test
+                </Link>
+              </Button>
+            )}
+            {actions.author && (
+              <Button asChild size="sm">
+                <Link href={`/${orgSlug}/admin/assessments/items/new`}>
+                  <Plus className="mr-1.5 h-3.5 w-3.5" /> New Question
+                </Link>
+              </Button>
+            )}
           </>
         }
       />

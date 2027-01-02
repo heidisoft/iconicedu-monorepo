@@ -5,7 +5,7 @@ import {
   getCountryCallingCode,
 } from 'libphonenumber-js';
 import type { CountryCode } from 'libphonenumber-js';
-import { BadgeCheck, ChevronDown, Info, Mail, MessageCircle, Phone } from 'lucide-react';
+import { BadgeCheck, Info, Mail, MessageCircle, Phone } from 'lucide-react';
 
 import type { UserAccountVM } from '@iconicedu/shared-types';
 import { Badge } from '@iconicedu/ui-web/ui/badge';
@@ -441,7 +441,6 @@ export function AccountTab({
                               <span className="text-muted-foreground">
                                 +{getCountryCallingCode(phoneCountry)}
                               </span>
-                              <ChevronDown className="h-3 w-3 text-muted-foreground" />
                             </span>
                           </SelectValue>
                         </SelectTrigger>
@@ -588,7 +587,6 @@ export function AccountTab({
                               <span className="text-muted-foreground">
                                 +{getCountryCallingCode(whatsappCountry)}
                               </span>
-                              <ChevronDown className="h-3 w-3 text-muted-foreground" />
                             </span>
                           </SelectValue>
                         </SelectTrigger>

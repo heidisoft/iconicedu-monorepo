@@ -3,12 +3,15 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { ContextMenu } from 'radix-ui';
 import {
+  Ban,
   Bookmark,
   Circle,
   Copy,
   CornerUpLeft,
   EyeOff,
+  Flag,
   Forward,
+  Globe,
   Loader2,
   MoreHorizontal,
   MoreVertical,
@@ -19,6 +22,9 @@ import {
 } from 'lucide-react';
 import type { MessageVM, UUID } from '@iconicedu/shared-types';
 import { useOptionalMessagesState } from './context/messages-state-provider';
+import { useReportMessage } from './message-report-provider';
+import { canBlockSender, useCommunityMessageActions } from './community-message-provider';
+import { getProfileDisplayName } from '@iconicedu/ui-web/lib/display-name';
 import { Button } from '@iconicedu/ui-web/ui/button';
 import {
   DropdownMenu,
@@ -85,6 +91,9 @@ export function MessageManagementMenu({
   const itemClass =
     'relative flex cursor-default select-none items-center rounded-sm px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50';
 
+  const reportMessage = useReportMessage();
+  const community = useCommunityMessageActions();
+  const canBlock = Boolean(community.block) && !isOwn && canBlockSender(message);
   const messagesState = useOptionalMessagesState();
   const readState = messagesState?.channel?.collections.readState;
   const channelAlreadyShowsUnread =
@@ -95,6 +104,14 @@ export function MessageManagementMenu({
     !isOwn &&
     !channelAlreadyShowsUnread;
   const channelId = messagesState?.channel?.ids?.id;
+  const threadParentId = message.social.thread?.parent.messageId;
+  // A page starts from the question, not from a reply to it.
+  const publishHref =
+    community.publishHref &&
+    messagesState?.channel?.basics.purpose === 'community' &&
+    (!threadParentId || threadParentId === message.ids.id)
+      ? community.publishHref(message)
+      : null;
 
   const handleReply = useCallback(() => {
     messagesState?.startReplyTo(message);
@@ -122,7 +139,11 @@ export function MessageManagementMenu({
   const content = (
     <>
       {canReplyToMessage && (
-        <Item className={itemClass} disabled={isReadOnly} onSelect={handleReply}>
+        <Item
+          className={itemClass}
+          disabled={isReadOnly || messagesState?.access?.canPost === false}
+          onSelect={handleReply}
+        >
           <CornerUpLeft className="mr-2 h-4 w-4" />
           Reply
         </Item>
@@ -173,11 +194,7 @@ export function MessageManagementMenu({
       {canPinMessages && (
         <>
           <Separator className="-mx-1 my-1 h-px bg-border" />
-          <Item
-            className={itemClass}
-            disabled={isReadOnly || isPinning}
-            onSelect={onTogglePinned}
-          >
+          <Item className={itemClass} disabled={isPinning} onSelect={onTogglePinned}>
             {isPinning ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : isPinned ? (
@@ -188,6 +205,33 @@ export function MessageManagementMenu({
             {isPinned ? 'Unpin message' : 'Pin message'}
           </Item>
         </>
+      )}
+      {publishHref && (
+        <>
+          <Separator className="-mx-1 my-1 h-px bg-border" />
+          <Item className={itemClass} asChild>
+            <a href={publishHref}>
+              <Globe className="mr-2 h-4 w-4" />
+              Publish as a page
+            </a>
+          </Item>
+        </>
+      )}
+      {/* Offered even in a conversation they can only read. */}
+      {((reportMessage && !isOwn) || canBlock) && (
+        <Separator className="-mx-1 my-1 h-px bg-border" />
+      )}
+      {reportMessage && !isOwn && (
+        <Item className={itemClass} onSelect={() => reportMessage(message)}>
+          <Flag className="mr-2 h-4 w-4" />
+          Report message
+        </Item>
+      )}
+      {canBlock && (
+        <Item className={itemClass} onSelect={() => community.block?.(message)}>
+          <Ban className="mr-2 h-4 w-4" />
+          Block {getProfileDisplayName(message.core.sender.profile, 'this person')}
+        </Item>
       )}
       {(isOwn || canDeleteAnyMessages) && (
         <>
@@ -214,7 +258,8 @@ export function MessageManagementMenu({
           )}
           <Item
             className={`${itemClass} text-destructive`}
-            disabled={isReadOnly || actionState?.isDeleting}
+            // Moderators may remove a message in a channel they only watch.
+            disabled={(isReadOnly && !canDeleteAnyMessages) || actionState?.isDeleting}
             onSelect={() => setConfirmDelete(true)}
           >
             {actionState?.isDeleting ? (

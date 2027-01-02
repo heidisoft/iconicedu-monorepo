@@ -9,6 +9,7 @@ import { Input } from '@iconicedu/ui-web/ui/input';
 import { Slider } from '@iconicedu/ui-web/ui/slider';
 import { Label } from '@iconicedu/ui-web/ui/label';
 import { UserSettingsTabSection } from '@iconicedu/ui-web/components/sidebar/user-settings/components/user-settings-tab-section';
+import { ProfileSaveBar, useProfileDraft } from './components/profile-save-bar';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import { AvailabilityScheduler } from '@iconicedu/ui-web/components/shared/availability-scheduler';
 import {
@@ -75,6 +76,7 @@ type EducatorAvailabilityTabProps = {
   initialAvailability?: EducatorAvailabilityVM['availability'];
   onSave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
   isEducatorAvailabilityOnboarding?: boolean;
+  embedded?: boolean;
 };
 
 export function EducatorAvailabilityTab({
@@ -83,6 +85,7 @@ export function EducatorAvailabilityTab({
   initialAvailability,
   onSave,
   isEducatorAvailabilityOnboarding = false,
+  embedded = false,
 }: EducatorAvailabilityTabProps) {
   const normalizeClassTypes = React.useCallback(
     (values?: EducatorAvailabilityVM['classTypes']): ClassTypeValue[] => {
@@ -118,16 +121,28 @@ export function EducatorAvailabilityTab({
   const isTeachingPreferencesDisabled =
     isEducatorAvailabilityOnboarding && !hasAvailability;
 
-  React.useEffect(() => {
-    setSelectedClassTypes(normalizeClassTypes(initialClassTypes));
-    setWeeklyCommitment(initialWeeklyCommitment ?? 10);
-    setAvailability(initialAvailability ?? EMPTY_DAY_AVAILABILITY);
-  }, [
-    initialAvailability,
-    initialClassTypes,
-    initialWeeklyCommitment,
-    normalizeClassTypes,
-  ]);
+  const initialDraft = React.useMemo(
+    () => ({
+      classTypes: normalizeClassTypes(initialClassTypes),
+      weeklyCommitment: initialWeeklyCommitment ?? 10,
+      availability: initialAvailability ?? EMPTY_DAY_AVAILABILITY,
+    }),
+    [
+      initialAvailability,
+      initialClassTypes,
+      initialWeeklyCommitment,
+      normalizeClassTypes,
+    ],
+  );
+  const { dirty, markSaved, discard } = useProfileDraft(
+    initialDraft,
+    { classTypes: selectedClassTypes, weeklyCommitment, availability },
+    (next) => {
+      setSelectedClassTypes(next.classTypes);
+      setWeeklyCommitment(next.weeklyCommitment);
+      setAvailability(next.availability);
+    },
+  );
 
   const toggleClassType = React.useCallback((value: ClassTypeValue) => {
     setSelectedClassTypes((prev) =>
@@ -146,10 +161,11 @@ export function EducatorAvailabilityTab({
         weeklyCommitment,
         availability,
       });
+      markSaved({ classTypes: selectedClassTypes, weeklyCommitment, availability });
     } finally {
       setIsSaving(false);
     }
-  }, [availability, onSave, selectedClassTypes, weeklyCommitment]);
+  }, [availability, markSaved, onSave, selectedClassTypes, weeklyCommitment]);
 
   const handleWeeklyChange = React.useCallback((values: number[]) => {
     const nextValue = values[0] ?? 0;
@@ -220,7 +236,8 @@ export function EducatorAvailabilityTab({
   return (
     <div className="space-y-4">
       <UserSettingsTabSection
-        title="Teaching Preferences"
+        staticSection={embedded}
+        title={embedded ? 'Class types and weekly hours' : 'Teaching Preferences'}
         subtitle={classPreferencesSubtitle}
         icon={<SlidersHorizontal className="h-5 w-5" />}
         disabled={isTeachingPreferencesDisabled}
@@ -373,7 +390,8 @@ export function EducatorAvailabilityTab({
         </div>
       </UserSettingsTabSection>
       <UserSettingsTabSection
-        title="Teaching Availability"
+        staticSection={embedded}
+        title={embedded ? 'Weekly schedule' : 'Teaching Availability'}
         subtitle={availabilitySubtitle}
         icon={<CalendarDays className="h-5 w-5" />}
         defaultOpen={isEducatorAvailabilityOnboarding}
@@ -412,6 +430,15 @@ export function EducatorAvailabilityTab({
           </div>
         </div>
       </UserSettingsTabSection>
+      {embedded && (
+        <ProfileSaveBar
+          dirty={dirty}
+          onSave={handleSave}
+          onDiscard={discard}
+          saving={isSaving}
+          saveDisabled={!onSave}
+        />
+      )}
     </div>
   );
 }

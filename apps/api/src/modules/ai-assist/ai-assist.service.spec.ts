@@ -2,7 +2,7 @@ import { AiAssistService } from './ai-assist.service';
 import { MessagesService } from '@iconicedu/api/modules/messages/messages.service';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import type { OrgAiSettingsService } from '@iconicedu/api/lib/ai/org-ai-settings.service';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import {
   BadRequestException,
   ForbiddenException,
@@ -12,7 +12,7 @@ import {
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
 }));
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   apiFeatureFlagKeys: {
     enableAiRefine: 'enable-ai-refine',
     enableAiSuggestedReplies: 'enable-ai-suggested-replies',

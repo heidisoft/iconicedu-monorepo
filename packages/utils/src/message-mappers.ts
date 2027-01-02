@@ -87,6 +87,17 @@ export function mapRowToMessageVM(
     },
     social: { reactions, ...(thread ? { thread } : {}), ...(replyTo ? { replyTo } : {}) },
     ...(state ? { state } : {}),
+    // Who confirmed is added by the API, which alone may read it.
+    ...(row.is_urgent || row.asks_acknowledgement
+      ? {
+          notice: {
+            urgent: Boolean(row.is_urgent),
+            asksAcknowledgement: Boolean(row.asks_acknowledgement),
+            acknowledgedByMe: false,
+            acknowledgedCount: 0,
+          },
+        }
+      : {}),
   };
 
   switch (row.type) {

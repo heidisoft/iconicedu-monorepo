@@ -48,6 +48,8 @@ export type PendingUpload = {
   threadId?: string;
   /** Immutable non-DM audience retained for an idempotent retry. */
   audienceProfileIds?: string[];
+  /** A support question asked in confidence stays so when it is sent again. */
+  confidential?: boolean;
 };
 
 type PendingMessageRowProps = {

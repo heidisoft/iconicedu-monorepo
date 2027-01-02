@@ -7,6 +7,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
+import { pathOnly } from '@iconicedu/api/observability/logger';
 import { reportObservedError } from '@iconicedu/utils';
 
 import { AnalyticsService } from '@iconicedu/api/analytics/analytics.service';
@@ -60,7 +61,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       route:
         context?.route ??
         (typeof request.route?.path === 'string' ? request.route.path : undefined),
-      path: request.originalUrl ?? request.url,
+      path: pathOnly(request.originalUrl ?? request.url),
       statusCode,
       durationMs,
       authUserId: request.user?.id ?? context?.authUserId,
@@ -81,7 +82,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     });
 
     const renderedMessage = Array.isArray(message) ? message.join(', ') : String(message);
-    const line = `${request.method} ${request.originalUrl ?? request.url} -> ${statusCode} reqId=${context?.requestId ?? 'unknown'}: ${renderedMessage}`;
+    const line = `${request.method} ${pathOnly(request.originalUrl ?? request.url)} -> ${statusCode} reqId=${context?.requestId ?? 'unknown'}: ${renderedMessage}`;
     if (statusCode >= 500) {
       this.logger.error(line, exception instanceof Error ? exception.stack : undefined);
     } else {

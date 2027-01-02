@@ -72,7 +72,11 @@ describe('gradeItem', () => {
   it('requires an assessment manager of the session org', async () => {
     jest.mocked(requireAssessmentSessionManager).mockResolvedValue({} as never);
     await controller.gradeItem(authed, 'sess-1', 'item-1', { score: 3 });
-    expect(requireAssessmentSessionManager).toHaveBeenCalledWith('auth-staff', 'sess-1');
+    expect(requireAssessmentSessionManager).toHaveBeenCalledWith(
+      'auth-staff',
+      'sess-1',
+      'assessments.grade',
+    );
     expect(service.gradeItem).toHaveBeenCalledWith('sess-1', 'item-1', 3);
   });
 

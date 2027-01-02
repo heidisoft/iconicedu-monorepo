@@ -114,3 +114,19 @@ describe('buildPersonalizedSessionCopy dispute reports', () => {
     });
   });
 });
+
+describe('support routing push copy', () => {
+  it('names the team and topic, never the question', () => {
+    expect(
+      buildPersonalizedSessionCopy(
+        'support.request.routed',
+        { teamName: 'Payouts', category: 'tutor_pay' },
+        'staff-1',
+      ),
+    ).toEqual({
+      title: 'A question moved to Payouts',
+      summary:
+        'A question about Tutor pay is now with Payouts, with nobody picked to answer it.',
+    });
+  });
+});

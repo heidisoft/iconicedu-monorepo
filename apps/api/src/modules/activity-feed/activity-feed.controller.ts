@@ -56,13 +56,11 @@ export class ActivityFeedController {
     @Query('orgId') orgId: string,
     @Query('kind') kind?: string,
     @Query('limit') limit?: string,
-    @Query('includeStorage') includeStorage?: string,
   ) {
     extractBearerToken(req.headers.authorization);
     const parsedLimit = limit ? Number(limit) : undefined;
     return this.adminJobActivityService.fetchJobActivity(req.user.id, orgId, {
       kind: kind || undefined,
-      includeStorage: includeStorage === 'true',
       limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
     });
   }

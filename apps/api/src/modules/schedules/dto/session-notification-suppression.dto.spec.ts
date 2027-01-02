@@ -62,4 +62,14 @@ describe('schedule session notification suppression DTOs', () => {
       }),
     ).toThrow(BadRequestException);
   });
+
+  it('reads what a cancellation covers, one session unless it says more', () => {
+    const body = { orgId: 'org-1', scheduleId: 'schedule-1' };
+    expect(parseCancelSessionDto(body).scope).toBe('occurrence');
+    for (const scope of ['thisAndFollowing', 'all'])
+      expect(parseCancelSessionDto({ ...body, scope }).scope).toBe(scope);
+    expect(() => parseCancelSessionDto({ ...body, scope: 'everything' })).toThrow(
+      BadRequestException,
+    );
+  });
 });

@@ -8,6 +8,7 @@ import { Badge } from '@iconicedu/ui-web/ui/badge';
 import { useOptionalMessagesState } from '@iconicedu/ui-web/components/messages/context/messages-state-provider';
 import { ExternalLiveSessionJoinDialog } from '@iconicedu/ui-web/components/messages/external-live-session-join-dialog';
 import { useExternalLiveSessionJoinDialog } from '@iconicedu/ui-web/components/messages/use-external-live-session-join-dialog';
+import { LessonActionsSlot } from '@iconicedu/ui-web/components/class-schedule/lesson-actions-slot';
 import type { ClassSession } from './messages-schedule-tab.utils';
 
 interface SessionCardProps {
@@ -72,6 +73,7 @@ export function SessionCard({
   openClassroomChat,
 }: SessionCardProps) {
   const { isLive, isPast, isDisabled } = getSessionCardState(session);
+  const canChange = !isPast && !isDisabled && !isLive && session.status !== 'cancelled';
   const messagesState = useOptionalMessagesState();
   const joinLiveSession = joinLiveSessionOverride ?? messagesState?.joinLiveSession;
   const [isJoinPending, setIsJoinPending] = useState(false);
@@ -246,6 +248,9 @@ export function SessionCard({
           {session.variant === 'exception' && session.reason ? (
             <p className="text-xs text-muted-foreground">{session.reason}</p>
           ) : null}
+          {canChange ? (
+            <LessonActionsSlot lessonRef={session.lessonRef ?? null} layout="notice" />
+          ) : null}
         </div>
 
         <div className="flex items-center gap-2">
@@ -283,6 +288,13 @@ export function SessionCard({
               Recording
             </Button>
           )}
+          {canChange ? (
+            <LessonActionsSlot
+              lessonRef={session.lessonRef ?? null}
+              layout="menu"
+              startAt={session.startAt}
+            />
+          ) : null}
         </div>
       </div>
       <ExternalLiveSessionJoinDialog

@@ -18,7 +18,6 @@ describe('applyInboxUnreadCount', () => {
             icon: 'notifications',
           },
         ],
-        navSecondary: [],
       },
       user: {} as never,
       collections: {
@@ -49,7 +48,6 @@ describe('applyInboxUnreadCount', () => {
             count: 3,
           },
         ],
-        navSecondary: [],
       },
       user: {} as never,
       collections: {
@@ -79,7 +77,6 @@ describe('applyInboxUnreadDelta', () => {
             count: 3,
           },
         ],
-        navSecondary: [],
       },
       user: {} as never,
       collections: {

@@ -6,8 +6,10 @@ import {
   BadgeCheck,
   Bell,
   CalendarDays,
+  Coins,
   ChevronsUpDown,
   Clock3,
+  History,
   Lightbulb,
   Loader2,
   LogOut,
@@ -24,6 +26,8 @@ import type {
   ChildProfileVM,
   EducatorAvailabilityInput,
   EducatorProfileSaveInput,
+  TutorPayOptionsVM,
+  FamilyCurrencyChoicesVM,
   FamilyLinkInviteRole,
   FamilyLinkInviteVM,
   StaffProfileSaveInput,
@@ -96,6 +100,7 @@ export function NavUser({
   onChildProfileSave,
   onAccountUpdate,
   onPrefsSave,
+  onPreferredCurrencySave,
   onLocationSave,
   onAvatarUpload,
   onAvatarRemove,
@@ -109,7 +114,11 @@ export function NavUser({
   onChildProfileCreate,
   onFamilyMemberRemove,
   onEducatorProfileSave,
+  loadTutorPayOptions,
+  loadCurrencyChoices,
   onEducatorAvailabilitySave,
+  educatorRatesContent,
+  activityContent,
   onStaffProfileSave,
   onStatusOverrideSave,
   availablePersonas,
@@ -146,6 +155,11 @@ export function NavUser({
     languagesSpoken?: string[] | null;
     themeKey?: string | null;
   }) => Promise<void> | void;
+  onPreferredCurrencySave?: (input: {
+    profileId: string;
+    orgId: string;
+    currency: string | null;
+  }) => Promise<void> | void;
   onLocationSave?: (input: {
     profileId: string;
     orgId: string;
@@ -154,6 +168,8 @@ export function NavUser({
     postalCode: string;
     countryCode?: string | null;
     countryName?: string | null;
+    /** A parent's answer at sign-up (ADR-043 §3). */
+    currency?: string;
   }) => Promise<void> | void;
   onAvatarUpload?: (input: ProfileAvatarInput) => Promise<void> | void;
   onAvatarRemove?: (input: ProfileAvatarRemoveInput) => Promise<void> | void;
@@ -206,7 +222,12 @@ export function NavUser({
   }) => Promise<ChildProfileVM> | void;
   onFamilyMemberRemove?: (input: { childAccountId: string }) => Promise<void> | void;
   onEducatorProfileSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
+  loadTutorPayOptions?: () => Promise<TutorPayOptionsVM>;
+  loadCurrencyChoices?: () => Promise<FamilyCurrencyChoicesVM>;
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
+  educatorRatesContent?: React.ReactNode;
+  /** Your activity (ADR-031), rendered by the app; the Activity tab shows only when given. */
+  activityContent?: React.ReactNode;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onStatusOverrideSave?: (input: {
     status?: 'online' | 'away' | 'offline';
@@ -223,7 +244,7 @@ export function NavUser({
   }) => Promise<void> | void;
   isPersonaSwitchEnabled?: boolean;
   isPersonaAddEnabled?: boolean;
-  onOnboardingComplete?: () => void;
+  onOnboardingComplete?: () => boolean | void;
   isViewingAsChild?: boolean;
   viewingAsProfileId?: string | null;
   childHasAuthAccount?: boolean;
@@ -285,12 +306,20 @@ export function NavUser({
 
   React.useEffect(() => {
     const handleOpenSettingsEvent = (event: Event) => {
-      const customEvent = event as CustomEvent<{ tab?: UserSettingsTab }>;
+      const customEvent = event as CustomEvent<{
+        tab?: UserSettingsTab;
+        action?: 'add-child';
+      }>;
       const tab = customEvent.detail?.tab;
       if (!tab) {
         return;
       }
       openSettings(tab);
+      if (tab === 'family' && customEvent.detail?.action === 'add-child') {
+        requestAnimationFrame(() => {
+          window.dispatchEvent(new CustomEvent('iconicedu:open-add-child-profile'));
+        });
+      }
     };
 
     window.addEventListener(
@@ -305,6 +334,13 @@ export function NavUser({
       );
     };
   }, [openSettings]);
+
+  React.useEffect(() => {
+    const returnToBooking = () => setSettingsOpen(false);
+    window.addEventListener('iconicedu:add-child-profile-finished', returnToBooking);
+    return () =>
+      window.removeEventListener('iconicedu:add-child-profile-finished', returnToBooking);
+  }, []);
 
   React.useEffect(() => {
     if (!statusDialogOpen) {
@@ -567,6 +603,18 @@ export function NavUser({
                   Availability
                 </DropdownMenuItem>
               ) : null}
+              {profile.kind === 'educator' && educatorRatesContent ? (
+                <DropdownMenuItem onSelect={() => openSettings('educator-rates')}>
+                  <Coins />
+                  Rates
+                </DropdownMenuItem>
+              ) : null}
+              {activityContent ? (
+                <DropdownMenuItem onSelect={() => openSettings('activity')}>
+                  <History />
+                  Your activity
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem onSelect={() => openSettings('preferences')}>
                 <SlidersHorizontal />
                 Preferences
@@ -602,6 +650,7 @@ export function NavUser({
           onChildProfileSave={onChildProfileSave}
           onAccountUpdate={onAccountUpdate}
           onPrefsSave={onPrefsSave}
+          onPreferredCurrencySave={onPreferredCurrencySave}
           onChildThemeSave={onChildThemeSave}
           onLocationSave={onLocationSave}
           onAvatarUpload={onAvatarUpload}
@@ -615,7 +664,11 @@ export function NavUser({
           onChildProfileCreate={onChildProfileCreate}
           onFamilyMemberRemove={onFamilyMemberRemove}
           onEducatorProfileSave={onEducatorProfileSave}
+          loadTutorPayOptions={loadTutorPayOptions}
+          loadCurrencyChoices={loadCurrencyChoices}
           onEducatorAvailabilitySave={onEducatorAvailabilitySave}
+          educatorRatesContent={educatorRatesContent}
+          activityContent={activityContent}
           onStaffProfileSave={onStaffProfileSave}
           onboardingStep={onboardingStatus?.currentStep ?? null}
           onOnboardingComplete={onOnboardingComplete}

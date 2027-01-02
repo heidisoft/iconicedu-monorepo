@@ -17,6 +17,7 @@
     "test": "jest --passWithNoTests --watchman=false",
     "test:coverage": "jest --coverage --passWithNoTests --watchman=false",
     "test:watch": "jest --watch",
+    "test:db": "jest --watchman=false --runInBand '\\.db\\.spec'",
     "test:e2e": "jest --config ./test/jest-e2e.json --passWithNoTests",
     "clean": "rm -rf dist",
     "db:generate": "prisma generate",
@@ -36,19 +37,22 @@
     "@nestjs/passport": "^11.0.5",
     "@nestjs/platform-express": "^11.1.9",
     "@nestjs/swagger": "^11.2.3",
-    "@openfeature/server-sdk": "^1.21.0",
     "@prisma/adapter-pg": "^7.0.1",
     "@prisma/client": "^7.0.1",
     "@supabase/supabase-js": "^2.86.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "jsonwebtoken": "^9.0.2",
+    "nestjs-pino": "^5.3.2",
     "openai": "^4.87.0",
     "passport": "^0.7.0",
     "pg": "^8.20.0",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
     "posthog-node": "^5.28.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "stripe": "^23.2.0"
   },
   "jest": {
     "testPathIgnorePatterns": [
@@ -74,6 +78,7 @@
     "@nestjs/testing": "^11.1.9",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.0.0",
+    "pino-pretty": "^13.2.0",
     "prisma": "^7.0.1",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3"

@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
+import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
+import { isStaffListView } from '@iconicedu/shared-types';
 
 import { getAdminLearningSpaceRows } from '@iconicedu/web/lib/admin/learning-spaces';
+import { withStaffSummaries } from '@iconicedu/web/lib/admin/staff-summaries.server';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
@@ -13,6 +16,7 @@ export async function GET(request: Request) {
   const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
   const search = url.searchParams.get('search')?.trim() ?? '';
   const status = url.searchParams.get('status') ?? 'all';
+  const staff = url.searchParams.get('staff');
   const participantId = url.searchParams.get('participantId') ?? 'all';
 
   if (!orgSlug) {
@@ -33,6 +37,7 @@ export async function GET(request: Request) {
       );
     }
 
+    // Staff only. Which classrooms (all, or their teams') is apps/api's call (ADR-037).
     const authContext = await requireAdminOrgContext(org.id);
     if (!authContext.ok) {
       return NextResponse.json(
@@ -41,7 +46,17 @@ export async function GET(request: Request) {
       );
     }
 
-    const allRows = await getAdminLearningSpaceRows(org.id);
+    const allRows = await withStaffSummaries(
+      supabase,
+      org.id,
+      'classroom',
+      staff,
+      (await getAdminLearningSpaceRows(org.id)).filter(
+        // The staff views leave out archived classrooms.
+        (row) => !isStaffListView(staff) || row.status !== 'archived',
+      ),
+      (row) => row.id,
+    );
 
     const normalizedSearch = search.toLowerCase();
     const filtered = allRows.filter((row) => {
@@ -80,7 +95,7 @@ export async function GET(request: Request) {
         success: false,
         message: error instanceof Error ? error.message : 'Failed to load classrooms',
       },
-      { status: 500 },
+      { status: error instanceof ApiHttpError ? error.status : 500 },
     );
   }
 }

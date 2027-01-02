@@ -69,6 +69,7 @@ export function MonthSection({
   return (
     <section className="space-y-0">
       <button
+        aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
           'flex w-full items-center gap-4 rounded-xl px-4 py-3 text-left transition-all',

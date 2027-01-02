@@ -1,45 +1,36 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
 import type { OrgRow } from '@iconicedu/shared-types';
 
-import { ORG_SELECT } from '@iconicedu/web/lib/org/constants/selects';
+import { createPublicApiClient } from '@iconicedu/web/lib/api/http-client';
 
-export async function getOrgById(supabase: SupabaseClient, orgId: string) {
-  return supabase
-    .from('orgs')
-    .select(ORG_SELECT)
-    .eq('id', orgId)
-    .is('deleted_at', null)
-    .maybeSingle<OrgRow>();
-}
+type OrgLookup = { data: OrgRow | null; error: { message: string } | null };
 
-export async function getOrgBySlug(supabase: SupabaseClient, slug: string) {
-  return supabase
-    .from('orgs')
-    .select(ORG_SELECT)
-    .eq('slug', slug)
-    .is('deleted_at', null)
-    .maybeSingle<OrgRow>();
-}
-
-export async function getDefaultOrg(supabase: SupabaseClient) {
-  return supabase
-    .from('orgs')
-    .select(ORG_SELECT)
-    .is('deleted_at', null)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle<OrgRow>();
-}
-
-export async function getOrgsByIds(supabase: SupabaseClient, orgIds: string[]) {
-  if (!orgIds.length) {
-    return { data: [] as OrgRow[] };
+/**
+ * A workspace's id, name and address from apps/api's public directory
+ * (`/org-directory`, ADR-038 phase 4d). The sign-in pages need them before anyone
+ * signs in, so no session is used; `_supabase` is kept for the callers' sake.
+ */
+async function lookup(path: string): Promise<OrgLookup> {
+  try {
+    const org = await createPublicApiClient().get<OrgRow | null>(path);
+    return { data: org ?? null, error: null };
+  } catch (error) {
+    return {
+      data: null,
+      error: {
+        message: error instanceof Error ? error.message : 'Unable to load workspace',
+      },
+    };
   }
+}
 
-  return supabase
-    .from('orgs')
-    .select(ORG_SELECT)
-    .in('id', orgIds)
-    .is('deleted_at', null)
-    .returns<OrgRow[]>();
+export async function getOrgById(_supabase: unknown, orgId: string) {
+  return lookup(`/org-directory/id/${encodeURIComponent(orgId)}`);
+}
+
+export async function getOrgBySlug(_supabase: unknown, slug: string) {
+  return lookup(`/org-directory/slug/${encodeURIComponent(slug)}`);
+}
+
+export async function getDefaultOrg(_supabase: unknown) {
+  return lookup('/org-directory/default');
 }

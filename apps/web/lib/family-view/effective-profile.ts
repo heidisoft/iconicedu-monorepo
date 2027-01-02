@@ -1,4 +1,4 @@
-import type { AccountRow, ProfileRow } from '@iconicedu/shared-types';
+import type { AccountRow, MyFamilyViewVM, ProfileRow } from '@iconicedu/shared-types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { getAccountByAuthUserIdInOrg } from '@iconicedu/web/lib/accounts/queries/accounts.query';
@@ -6,12 +6,7 @@ import {
   clearFamilyViewCookie,
   getFamilyViewCookieSelection,
 } from '@iconicedu/web/lib/family-view/context';
-import { getGuardianFamilyLinks } from '@iconicedu/web/lib/profile/queries/guardian.query';
-import {
-  getChildProfilesByAccountIds,
-  getProfilesByAccountId,
-} from '@iconicedu/web/lib/profile/queries/profiles.query';
-import { resolveActiveProfileForAccountInOrg } from '@iconicedu/web/lib/profile/queries/active-profile.query';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 
 export type FamilySwitchOption = {
   profileId: string;
@@ -39,35 +34,24 @@ function toSwitchLabel(kind: 'guardian' | 'child'): string {
 export async function resolveEffectiveProfileForAccountInOrg(
   supabase: SupabaseClient,
   input: {
-    account: AccountRow;
-    authUserId: string;
+    /** One of the signed-in person's own accounts; apps/api returns it in full. */
+    account: Pick<AccountRow, 'id'>;
+    authUserId?: string;
   },
 ): Promise<EffectiveProfileResolution> {
-  const activeProfileResolution = await resolveActiveProfileForAccountInOrg(supabase, {
-    accountId: input.account.id,
-    orgId: input.account.org_id,
-    activeProfileId: input.account.active_profile_id ?? null,
-    updatedByAuthUserId: input.authUserId,
-  });
-  const activeProfile = activeProfileResolution.profile;
-
-  const accountProfilesResponse = await getProfilesByAccountId(
-    supabase,
-    input.account.id,
+  // apps/api reads the profiles with the person's session and repairs a stale
+  // active profile (ADR-038 phase 4d); the family-view cookie stays here.
+  const view = await createApiClient(supabase).post<MyFamilyViewVM>(
+    `/accounts/${input.account.id}/family-view`,
+    {},
   );
-  if (accountProfilesResponse.error) {
-    throw new Error(accountProfilesResponse.error.message);
-  }
-
-  const guardianProfile =
-    activeProfile.kind === 'guardian'
-      ? activeProfile
-      : ((accountProfilesResponse.data ?? []).find((row) => row.kind === 'guardian') ??
-        null);
+  const account = view.account;
+  const activeProfile = view.activeProfile;
+  const guardianProfile = view.guardianProfile;
 
   if (!guardianProfile) {
     return {
-      account: input.account,
+      account,
       effectiveProfile: activeProfile,
       activeProfile,
       guardianProfile: null,
@@ -78,33 +62,7 @@ export async function resolveEffectiveProfileForAccountInOrg(
     };
   }
 
-  const familyLinksResponse = await getGuardianFamilyLinks(
-    supabase,
-    input.account.org_id,
-    guardianProfile.account_id,
-  );
-  if (familyLinksResponse.error) {
-    throw new Error(familyLinksResponse.error.message);
-  }
-
-  const linkedChildAccountIds = Array.from(
-    new Set(
-      (familyLinksResponse.data ?? [])
-        .map((link) => link.child_account_id)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  );
-  const linkedChildrenResponse = await getChildProfilesByAccountIds(
-    supabase,
-    input.account.org_id,
-    linkedChildAccountIds,
-  );
-  if (linkedChildrenResponse.error) {
-    throw new Error(linkedChildrenResponse.error.message);
-  }
-  const linkedChildProfiles = (linkedChildrenResponse.data ?? []).filter(
-    (profile) => profile.kind === 'child' && profile.status !== 'deleted',
-  );
+  const linkedChildProfiles = view.linkedChildProfiles;
   const linkedChildById = new Map(
     linkedChildProfiles.map((profile) => [profile.id, profile]),
   );
@@ -114,7 +72,7 @@ export async function resolveEffectiveProfileForAccountInOrg(
 
   const selectedChildProfile =
     familySelection &&
-    familySelection.orgId === input.account.org_id &&
+    familySelection.orgId === account.org_id &&
     familySelection.guardianAccountId === guardianProfile.account_id
       ? (linkedChildById.get(familySelection.childProfileId) ?? null)
       : null;
@@ -149,7 +107,7 @@ export async function resolveEffectiveProfileForAccountInOrg(
   ];
 
   return {
-    account: input.account,
+    account,
     effectiveProfile,
     activeProfile,
     guardianProfile,

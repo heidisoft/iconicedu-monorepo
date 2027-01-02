@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
-import { deleteChannel } from '@iconicedu/web/lib/admin/channel-delete';
+import { adminErrorStatus } from '@iconicedu/web/lib/admin/org-permission.server';
+import { deleteAdminChannel } from '@iconicedu/web/lib/admin/channel-writes';
 
 type DeleteChannelRequest = {
   channelId?: string;
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    await deleteChannel(channelId);
+    await deleteAdminChannel(channelId);
     return NextResponse.json({ success: true });
   } catch (error) {
     return NextResponse.json(
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
         success: false,
         message: error instanceof Error ? error.message : 'Unknown error',
       },
-      { status: 500 },
+      { status: adminErrorStatus(error) },
     );
   }
 }

@@ -14,7 +14,11 @@ describe('DevicePreviewStep', () => {
   const originals = browserMethods.map((method) =>
     Object.getOwnPropertyDescriptor(HTMLElement.prototype, method),
   );
-  beforeAll(() => {
+  beforeAll(async () => {
+    // The settings panel is lazy-loaded. Load it once up front so opening it
+    // in a test never waits on a cold module compile, which can outlast the
+    // findBy* timeout when the whole monorepo test suite runs in parallel.
+    await import('./zoom-video/zoom-settings-panel');
     for (const method of browserMethods)
       Object.defineProperty(HTMLElement.prototype, method, {
         configurable: true,

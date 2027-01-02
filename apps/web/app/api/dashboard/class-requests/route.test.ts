@@ -1,256 +1,106 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
+import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
 import { POST } from './route';
-import { resolveAppUrl } from '@iconicedu/web/lib/config/app-url';
 
-const APP_URL = resolveAppUrl();
-
-const createSupabaseServerClientMock = vi.fn();
+const supabase = { auth: {} };
+const post = vi.fn();
 const requireAuthedUserMock = vi.fn();
 const buildOrgBySlugMock = vi.fn();
-const resolveEffectiveProfileForAuthUserInOrgMock = vi.fn();
-const buildUserProfileByIdMock = vi.fn();
-const getProfilesByIdsMock = vi.fn();
-const createPrivateClassRequestChannelMock = vi.fn();
-const listClassRequestRecipientProfilesMock = vi.fn();
-const createSupabaseServiceClientMock = vi.fn();
-const sendTextMessageActionMock = vi.fn();
-const listActiveOrgSubjectCatalogMock = vi.fn();
+const resolveEffectiveProfileMock = vi.fn();
 
 vi.mock('@iconicedu/web/lib/supabase/server', () => ({
-  createSupabaseServerClient: () => createSupabaseServerClientMock(),
+  createSupabaseServerClient: async () => supabase,
 }));
-vi.mock('@iconicedu/web/lib/supabase/service', () => ({
-  createSupabaseServiceClient: () => createSupabaseServiceClientMock(),
-}));
-vi.mock('@iconicedu/web/app/actions/messages', () => ({
-  sendTextMessageAction: (...args: unknown[]) => sendTextMessageActionMock(...args),
-}));
-
+vi.mock('@iconicedu/web/lib/api/http-client', async () => {
+  const actual = await vi.importActual<
+    typeof import('@iconicedu/web/lib/api/http-client')
+  >('@iconicedu/web/lib/api/http-client');
+  return { ...actual, createApiClient: () => ({ post }) };
+});
 vi.mock('@iconicedu/web/lib/auth/requireAuthedUser', () => ({
   requireAuthedUser: (...args: unknown[]) => requireAuthedUserMock(...args),
 }));
-
 vi.mock('@iconicedu/web/lib/org/builders/org.builder', () => ({
   buildOrgBySlug: (...args: unknown[]) => buildOrgBySlugMock(...args),
 }));
-
 vi.mock('@iconicedu/web/lib/family-view/effective-profile', () => ({
   resolveEffectiveProfileForAuthUserInOrg: (...args: unknown[]) =>
-    resolveEffectiveProfileForAuthUserInOrgMock(...args),
+    resolveEffectiveProfileMock(...args),
 }));
 
-vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
-  getProfilesByIds: (...args: unknown[]) => getProfilesByIdsMock(...args),
-}));
+const request = (body: unknown) =>
+  new Request('http://localhost/api/dashboard/class-requests', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
 
-vi.mock('@iconicedu/web/lib/profile/builders/user-profile.builder', () => ({
-  buildUserProfileById: (...args: unknown[]) => buildUserProfileByIdMock(...args),
-}));
+const valid = {
+  orgSlug: 'academy',
+  requestIntent: 'ongoing-tutoring',
+  studentProfileIds: ['child-1'],
+  subjects: ['Math'],
+  learningGoals: 'Fractions',
+};
 
-vi.mock('@iconicedu/web/lib/subjects/queries/org-subject-catalog.query', () => ({
-  listActiveOrgSubjectCatalog: (...args: unknown[]) =>
-    listActiveOrgSubjectCatalogMock(...args),
-}));
-
-vi.mock('@iconicedu/web/lib/dashboard/class-request', async () => {
-  const actual = await vi.importActual<
-    typeof import('@iconicedu/web/lib/dashboard/class-request')
-  >('@iconicedu/web/lib/dashboard/class-request');
-
-  return {
-    ...actual,
-    createPrivateClassRequestChannel: (...args: unknown[]) =>
-      createPrivateClassRequestChannelMock(...args),
-    listClassRequestRecipientProfiles: (...args: unknown[]) =>
-      listClassRequestRecipientProfilesMock(...args),
-  };
-});
-
-function createMockSupabase() {
-  return {
-    from: (table: string) => {
-      if (table === 'messages') {
-        return {
-          insert: () => ({
-            select: () => ({
-              single: async () => ({ data: { id: 'message-1' }, error: null }),
-            }),
-          }),
-        };
-      }
-
-      if (table === 'message_text') {
-        return {
-          insert: async () => ({ error: null }),
-        };
-      }
-
-      throw new Error(`Unexpected table: ${table}`);
-    },
-  };
-}
-
+/** ADR-038 phase 3d: the request itself is made by apps/api. */
 describe('POST /api/dashboard/class-requests', () => {
   beforeEach(() => {
-    createSupabaseServerClientMock.mockReset();
-    requireAuthedUserMock.mockReset();
-    buildOrgBySlugMock.mockReset();
-    resolveEffectiveProfileForAuthUserInOrgMock.mockReset();
-    buildUserProfileByIdMock.mockReset();
-    getProfilesByIdsMock.mockReset();
-    createPrivateClassRequestChannelMock.mockReset();
-    listClassRequestRecipientProfilesMock.mockReset();
-    createSupabaseServiceClientMock.mockReset();
-    sendTextMessageActionMock.mockReset();
-    listActiveOrgSubjectCatalogMock.mockReset();
-
-    createSupabaseServerClientMock.mockResolvedValue(createMockSupabase());
-    createSupabaseServiceClientMock.mockReturnValue(createMockSupabase());
-    sendTextMessageActionMock.mockResolvedValue({
-      ids: { id: 'message-1', orgId: 'org-1' },
+    post.mockReset().mockResolvedValue({ success: true, channelId: 'channel-1' });
+    requireAuthedUserMock.mockReset().mockResolvedValue({ id: 'auth-1' });
+    buildOrgBySlugMock.mockReset().mockResolvedValue({ id: 'org-1' });
+    resolveEffectiveProfileMock.mockReset().mockResolvedValue({
+      effectiveProfile: { id: 'child-1', kind: 'child' },
     });
-    requireAuthedUserMock.mockResolvedValue({ id: 'auth-1' });
-    buildOrgBySlugMock.mockResolvedValue({ id: 'org-1' });
-    listActiveOrgSubjectCatalogMock.mockResolvedValue({
-      data: [
-        { subject: 'Math' },
-        { subject: 'English Language Arts' },
-        { subject: 'Science' },
-      ],
-      error: null,
-    });
-    resolveEffectiveProfileForAuthUserInOrgMock.mockResolvedValue({
-      effectiveProfile: {
-        id: 'guardian-1',
-        org_id: 'org-1',
-        kind: 'guardian',
-        display_name: 'Riley Morgan',
-      },
-    });
-    buildUserProfileByIdMock.mockResolvedValue({
-      kind: 'guardian',
-      children: {
-        items: [
-          { ids: { id: 'child-1' }, profile: { displayName: 'Maya Morgan' } },
-          { ids: { id: 'child-2' }, profile: { displayName: 'Tevin Morgan' } },
-        ],
-      },
-    });
-    getProfilesByIdsMock.mockResolvedValue({
-      data: [
-        { id: 'child-1', display_name: 'Maya Morgan' },
-        { id: 'child-2', display_name: 'Tevin Morgan' },
-      ],
-    });
-    listClassRequestRecipientProfilesMock.mockResolvedValue([{ id: 'staff-1' }]);
-    createPrivateClassRequestChannelMock.mockResolvedValue({ channelId: 'channel-1' });
   });
 
-  it('returns 400 for invalid payload', async () => {
-    const response = await POST(
-      new Request(`${APP_URL}/api/dashboard/class-requests`, {
-        method: 'POST',
-        body: JSON.stringify({}),
-      }),
-    );
-
+  it('returns 400 for an invalid payload without calling the API', async () => {
+    const response = await POST(request({ orgSlug: 'academy' }));
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({
-      success: false,
-      message: 'Invalid request payload.',
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 when the workspace is not found', async () => {
+    buildOrgBySlugMock.mockResolvedValue(null);
+    const response = await POST(request(valid));
+    expect(response.status).toBe(404);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('sends the request to apps/api as the profile the person is acting as', async () => {
+    const response = await POST(
+      request({ ...valid, otherSubject: '', specialRequirements: 'Mornings' }),
+    );
+    expect(resolveEffectiveProfileMock).toHaveBeenCalledWith(supabase, {
+      authUserId: 'auth-1',
+      orgId: 'org-1',
+    });
+    expect(post).toHaveBeenCalledWith('/onboarding/class-request', {
+      orgId: 'org-1',
+      requesterProfileId: 'child-1',
+      requestIntent: 'ongoing-tutoring',
+      studentProfileIds: ['child-1'],
+      subjects: ['Math'],
+      otherSubject: null,
+      learningGoals: 'Fractions',
+      specialRequirements: 'Mornings',
+    });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      channelId: 'channel-1',
     });
   });
 
-  it('returns 403 when caller is not parent or student', async () => {
-    resolveEffectiveProfileForAuthUserInOrgMock.mockResolvedValueOnce({
-      effectiveProfile: {
-        id: 'staff-2',
-        org_id: 'org-1',
-        kind: 'staff',
-        display_name: 'Staff Member',
-      },
-    });
-
-    const response = await POST(
-      new Request(`${APP_URL}/api/dashboard/class-requests`, {
-        method: 'POST',
-        body: JSON.stringify({
-          orgSlug: 'iconic-academy',
-          requestIntent: 'ongoing-tutoring',
-          studentProfileIds: ['child-1'],
-          subjects: ['Math'],
-          learningGoals: 'Build stronger algebra fundamentals',
-        }),
-      }),
+  it('passes on what apps/api refused, with its status', async () => {
+    post.mockRejectedValue(
+      new ApiHttpError(403, 'Only parents and students can request classes.'),
     );
-
+    const response = await POST(request(valid));
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       success: false,
-      message: 'Only parents and students can submit requests.',
-    });
-  });
-
-  it('creates channel and first message for valid parent request', async () => {
-    const response = await POST(
-      new Request(`${APP_URL}/api/dashboard/class-requests`, {
-        method: 'POST',
-        body: JSON.stringify({
-          orgSlug: 'iconic-academy',
-          requestIntent: 'trial-class',
-          studentProfileIds: ['child-1', 'child-2'],
-          subjects: ['Math', 'Other'],
-          otherSubject: 'Robotics',
-          learningGoals: 'Fractions and problem solving',
-          specialRequirements: 'Visual examples preferred',
-        }),
-      }),
-    );
-
-    expect(createPrivateClassRequestChannelMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        orgId: 'org-1',
-        topic: expect.stringContaining('Class Request'),
-        requesterProfile: expect.objectContaining({ id: 'guardian-1' }),
-        staffProfiles: [{ id: 'staff-1' }],
-      }),
-    );
-    expect(sendTextMessageActionMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        orgId: 'org-1',
-        channelId: 'channel-1',
-        senderProfileId: 'guardian-1',
-        content: expect.stringContaining('Request type: Free trial class'),
-      }),
-    );
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      success: true,
-      channelId: 'channel-1',
-    });
-  });
-
-  it('allows empty learning goals', async () => {
-    const response = await POST(
-      new Request(`${APP_URL}/api/dashboard/class-requests`, {
-        method: 'POST',
-        body: JSON.stringify({
-          orgSlug: 'iconic-academy',
-          requestIntent: 'urgent-homework-help',
-          studentProfileIds: ['child-1'],
-          subjects: ['Math'],
-          learningGoals: '',
-          specialRequirements: 'Needs visual examples',
-        }),
-      }),
-    );
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      success: true,
-      channelId: 'channel-1',
+      message: 'Only parents and students can request classes.',
     });
   });
 });

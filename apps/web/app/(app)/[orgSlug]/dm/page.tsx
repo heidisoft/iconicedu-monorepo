@@ -3,11 +3,9 @@ import { redirect } from 'next/navigation';
 
 import {
   buildChannelById,
-  buildChannelByDmKey,
   buildDirectMessageChannelsWithMessages,
 } from '@iconicedu/web/lib/channels/builders/channel.builder';
-import { getProfileById } from '@iconicedu/web/lib/profile/queries/profiles.query';
-import { ensureDirectMessageChannel } from '@iconicedu/web/lib/channels/actions/ensure-direct-message-channel';
+import { buildUserProfilesByIds } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
 import {
   getDashboardAccountContext,
   getDashboardProfileContext,
@@ -46,24 +44,13 @@ export default async function Page({ params, searchParams }: DmPageProps) {
     if (existingChannel && ['dm', 'group_dm'].includes(existingChannel.basics.kind)) {
       targetChannelId = existingChannel.ids.id;
     } else if (currentProfileId) {
-      const profileResponseById = await getProfileById(supabase, requestedId);
-      const dmProfile = profileResponseById.data;
-      if (dmProfile && dmProfile.org_id === account.org_id) {
-        const dmKey = `dm:${[currentProfileId, dmProfile.id].sort().join('-')}`;
-        const existingDm = await buildChannelByDmKey(supabase, account.org_id, dmKey, {
-          accountId: account.id,
-        });
-        if (existingDm) {
-          targetChannelId = existingDm.ids.id;
-        } else {
-          const { channelId } = await ensureDirectMessageChannel(
-            supabase,
-            account.org_id,
-            currentProfileId,
-            dmProfile.id,
-          );
-          targetChannelId = channelId;
-        }
+      // Someone in this workspace, from apps/api (ADR-038 4f).
+      const dmProfile = (
+        await buildUserProfilesByIds(supabase, account.org_id, [requestedId])
+      ).get(requestedId);
+      if (dmProfile) {
+        // That page opens the conversation, or says why it can't.
+        redirect(`${dashboardPath}/dm/${dmProfile.ids.id}`);
       }
     }
   }

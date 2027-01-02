@@ -111,8 +111,9 @@ Use the credentials and URLs in the PR's `Preview Environment Ready` comment. Do
 - `iconicedudev+educator2@gmail.com` — secondary educator scenarios
 - `iconicedudev+staff1@gmail.com` — staff-only flows
 - `iconicedudev+guardian2@gmail.com` — second guardian household coverage
+- `iconicedudev+student1@gmail.com` — student flows (local seed only)
 
-For local Supabase resets, the same aliases come from `supabase/seed.sql` and use the local-only password documented in the [setup guide](../../docs/getting-started/setup.md#6-sign-in-with-seed-data).
+For local Supabase resets, the same aliases come from `supabase/seed.sql` and `supabase/seeds/` and use the local-only password documented in the [setup guide](../../docs/getting-started/setup.md#6-sign-in-with-seed-data).
 
 ### Creating preview builds
 

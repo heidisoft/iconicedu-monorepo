@@ -1,9 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  getLocalMobileFeatureFlagFallback,
-  parseBooleanFeatureFlag,
-  type MobileFeatureFlagKey,
-} from '@/lib/feature-flags';
+import { parseBooleanFeatureFlag, type MobileFeatureFlagKey } from '@/lib/feature-flags';
 import {
   useMobileFeatureFlagClient,
   type MobileFeatureFlagClient,
@@ -30,25 +26,20 @@ export function useMobileFeatureFlag(key: MobileFeatureFlagKey): boolean {
   // Start from the cached value, not "off": a screen that reads a flag during
   // its first render (to shape its first request) must not wait for the
   // network refresh below to learn a flag that was already on last session.
-  const [enabled, setEnabled] = useState(
-    () => readCachedFlag(posthog, key) === true || getLocalMobileFeatureFlagFallback(key),
-  );
+  const [enabled, setEnabled] = useState(() => readCachedFlag(posthog, key) === true);
 
   useEffect(() => {
     let cancelled = false;
     let version = 0;
     const unsubscribe = posthog?.onFeatureFlags?.((flags) => {
       version += 1;
-      if (!cancelled)
-        setEnabled(
-          parseBooleanFeatureFlag(flags?.[key]) || getLocalMobileFeatureFlagFallback(key),
-        );
+      if (!cancelled) setEnabled(parseBooleanFeatureFlag(flags?.[key]));
     });
 
     async function evaluate() {
-      const fallback = getLocalMobileFeatureFlagFallback(key);
+      // No PostHog client (no key configured): every flag is off (ADR-034).
       if (!posthog) {
-        setEnabled(fallback);
+        setEnabled(false);
         return;
       }
 
@@ -61,11 +52,11 @@ export function useMobileFeatureFlag(key: MobileFeatureFlagKey): boolean {
           : await posthog.getFeatureFlag?.(key);
 
         if (!cancelled && evaluationVersion === version) {
-          setEnabled(parseBooleanFeatureFlag(value) || fallback);
+          setEnabled(parseBooleanFeatureFlag(value));
         }
       } catch {
         if (!cancelled) {
-          setEnabled(fallback);
+          setEnabled(false);
         }
       }
     }

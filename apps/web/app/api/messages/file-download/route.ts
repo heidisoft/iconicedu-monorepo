@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { createSignedChannelFileUrl } from '@iconicedu/web/lib/messages/queries/file-url.query';
 import { requireEffectiveActorContext } from '@iconicedu/web/lib/family-view/actor-context';
@@ -48,17 +49,16 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: false, message: 'Forbidden' }, { status: 403 });
   }
 
-  const membershipResponse = await supabase
-    .from('channel_members')
-    .select('id')
-    .eq('org_id', orgId)
-    .eq('channel_id', channelId)
-    .eq('profile_id', actor.profile.id)
-    .is('deleted_at', null)
-    .limit(1)
-    .maybeSingle();
+  // Only members of the channel may fetch its files (apps/api, ADR-038 phase 5a).
+  const membership = await createApiClient(supabase)
+    .get<{ isMember: boolean }>(
+      `/channels/${encodeURIComponent(channelId)}/membership`,
+      { orgId, profileId: actor.profile.id },
+      { cache: 'no-store' },
+    )
+    .catch(() => null);
 
-  if (!membershipResponse.data) {
+  if (!membership?.isMember) {
     return NextResponse.json({ success: false, message: 'Forbidden' }, { status: 403 });
   }
 

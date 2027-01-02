@@ -1,6 +1,8 @@
 'use client';
 
 import {
+  createContext,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -69,6 +71,36 @@ export interface ClassRequestActionProps {
 
 const OTHER_SUBJECT_VALUE = OTHER_SUBJECT_OPTION;
 
+/**
+ * Present when the organization has booking: families then book, or request a
+ * class nobody can book yet, from the booking page instead of this dialog.
+ */
+export interface ClassRequestBooking {
+  /** The organization's booking page, such as /acme/book. */
+  bookPath: string;
+}
+
+const ClassRequestBookingContext = createContext<ClassRequestBooking | null>(null);
+
+/**
+ * With booking on, every Explore Classes trigger under it leads parents to the
+ * booking page (where requests now live) and never opens the request dialog.
+ * Other roles keep their fallback link. Without it the dialog works as before.
+ */
+export function ClassRequestBookingProvider({
+  value,
+  children,
+}: {
+  value: ClassRequestBooking | null;
+  children: ReactNode;
+}) {
+  return (
+    <ClassRequestBookingContext.Provider value={value}>
+      {children}
+    </ClassRequestBookingContext.Provider>
+  );
+}
+
 const DEFAULT_SUBJECT_OPTIONS = [...STANDARD_SUBJECT_OPTIONS, OTHER_SUBJECT_VALUE];
 const DEFAULT_CLASS_REQUEST_INTENT: ClassRequestIntent = 'ongoing-tutoring';
 
@@ -128,6 +160,13 @@ export function ClassRequestAction({
   const [requestForm, setRequestForm] =
     useState<ClassRequestFormState>(createInitialFormState);
 
+  useEffect(() => {
+    const open = () => setIsRequestDialogOpen(true);
+    window.addEventListener('iconicedu:open-class-request', open);
+    return () => window.removeEventListener('iconicedu:open-class-request', open);
+  }, []);
+
+  const booking = useContext(ClassRequestBookingContext);
   const isStudentRequest = requestRole === 'students';
   const studentOptions = requestableStudents.map((student) => ({
     value: student.profileId,
@@ -241,15 +280,30 @@ export function ClassRequestAction({
     }
   };
 
+  // With booking on, requests are made in booking: parents go there, other
+  // roles get the fallback link, and the dialog below never opens.
+  const bookingPath = booking
+    ? requestRole === 'parents'
+      ? booking.bookPath
+      : fallbackHref
+    : null;
   const trigger = useMemo(
     () =>
-      renderTrigger({
-        openDialog: () => setIsRequestDialogOpen(true),
-        fallbackHref,
-        canRequestClasses,
-      }),
-    [renderTrigger, fallbackHref, canRequestClasses],
+      bookingPath
+        ? renderTrigger({
+            openDialog: () => window.location.assign(bookingPath),
+            fallbackHref: bookingPath,
+            canRequestClasses: false,
+          })
+        : renderTrigger({
+            openDialog: () => setIsRequestDialogOpen(true),
+            fallbackHref,
+            canRequestClasses,
+          }),
+    [renderTrigger, fallbackHref, canRequestClasses, bookingPath],
   );
+
+  if (bookingPath) return <>{trigger}</>;
 
   return (
     <>

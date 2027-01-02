@@ -51,8 +51,7 @@ function toActivity(completion: SessionCompletionVM): ActivityFeedLeafItemVM {
 // Routed through the shared schedule-display-timezone resolver (rather than
 // bare `toLocaleDateString`) so the day chip always agrees with `formatTime`'s
 // timezone below.
-function formatDateChip(iso: string) {
-  const timezone = resolveScheduleDisplayTimeZone();
+function formatDateChip(iso: string, timezone: string) {
   return {
     dayName: formatScheduleDisplayValue(iso, timezone, { weekday: 'short' }) ?? '',
     dayNum: formatScheduleDisplayValue(iso, timezone, { day: 'numeric' }) ?? '',
@@ -62,8 +61,7 @@ function formatDateChip(iso: string) {
 // Matches SessionCard's compact time style (messages-session-card.tsx via
 // formatCompactMeridiemTime) — lowercase am/pm, no space, plus the viewer's
 // timezone label (e.g. "9:00am New York time").
-function formatTime(iso: string) {
-  const timezone = resolveScheduleDisplayTimeZone();
+function formatTime(iso: string, timezone: string) {
   const formatted = formatScheduleDisplayTimeWithZone(iso, timezone, {
     hour: 'numeric',
     minute: '2-digit',
@@ -75,6 +73,8 @@ function formatTime(iso: string) {
 
 type SessionCompletedTileProps = {
   completion: SessionCompletionVM;
+  /** The viewer's timezone; the browser's when left out, which the server cannot know. */
+  timezone?: string | null;
   onVoteSubmit?: (status: 'confirmed' | 'disputed') => void;
   onRatingSubmit?: () => void;
   /** When provided, renders a close (×) control that removes this tile from the stack. */
@@ -87,6 +87,7 @@ type SessionCompletedTileProps = {
 // instead of Join/Message buttons. Fills the full width of its carousel slot.
 export function SessionCompletedTile({
   completion,
+  timezone,
   onVoteSubmit,
   onRatingSubmit,
   onDismiss,
@@ -94,8 +95,9 @@ export function SessionCompletedTile({
   // Tile shows when the session started (matches SessionCard elsewhere), not
   // when it ended — `sessionEndAt` here would misdate sessions that cross
   // midnight local time.
-  const { dayName, dayNum } = formatDateChip(completion.occurrenceKey);
-  const time = formatTime(completion.occurrenceKey);
+  const displayTimezone = resolveScheduleDisplayTimeZone(timezone);
+  const { dayName, dayNum } = formatDateChip(completion.occurrenceKey, displayTimezone);
+  const time = formatTime(completion.occurrenceKey, displayTimezone);
   const title = completion.sessionTitle?.trim() || 'Session';
   // The close (×) control only appears once the session is confirmed — either it
   // arrived that way, or the viewer just confirmed it in this session.

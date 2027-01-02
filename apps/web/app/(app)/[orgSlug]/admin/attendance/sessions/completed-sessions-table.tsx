@@ -1,5 +1,7 @@
 'use client';
 
+import { AdminListPagination } from '@iconicedu/web/components/admin/admin-list-pagination';
+import { ADMIN_TABLE_CLASS } from '@iconicedu/web/components/admin/admin-table';
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -7,20 +9,24 @@ import {
   Check,
   Clock,
   CircleAlert,
-  ChevronLeft,
-  ChevronRight,
   Flag,
   Loader2,
   Plus,
   Trash2,
 } from 'lucide-react';
 import { toUtcFromLocal } from '@iconicedu/utils';
-import { getCompletionParticipants } from './session-attendance-analytics';
-import type {
-  AdminSessionCompletionParticipantVM,
-  AdminSessionCompletionVM,
-  ClassSessionCompletionDisputeCategory,
+import {
+  ATTENDANCE_UNDO_MS,
+  getCompletionParticipants,
+  hasOpenReport,
+  sessionBillingOf,
+  type AdminSessionCompletionParticipantVM,
+  type AdminSessionCompletionVM,
+  type ClassSessionCompletionDisputeCategory,
+  type RecordSessionAttendancePayload,
+  type SessionAttendanceBillingVM,
 } from '@iconicedu/shared-types';
+import { isOlderSession } from './session-attendance-analytics';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,6 +38,7 @@ import {
   AlertDialogTitle,
   Button,
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -42,7 +49,6 @@ import {
   HoverCardContent,
   HoverCardTrigger,
   Input,
-  Label,
   Select,
   SelectContent,
   SelectItem,
@@ -58,11 +64,19 @@ import {
   toast,
 } from '@iconicedu/ui-web';
 import {
+  AdminField,
+  AdminSubmitButton,
+} from '@iconicedu/web/components/admin/admin-form';
+import {
   formatAttendanceDate,
   formatAttendanceDateTime,
   formatAttendanceDuration,
   formatAttendanceTimeOfDay,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/attendance/sessions/live-session-attendance.utils';
+import { RecordAttendanceDialog, RecordedAttendance } from './record-attendance-dialog';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { billingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
+import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import type { ScheduleOptionRow } from '@iconicedu/web/lib/api/schedules';
 
 const PAGE_SIZE = 10;
@@ -268,8 +282,7 @@ function CreateSessionDialog({
           onSubmit={(event) => void handleSubmit(event)}
           className="space-y-4"
         >
-          <div className="space-y-1">
-            <Label htmlFor="create-session-student">Student</Label>
+          <AdminField id="create-session-student" label="Student">
             <Select
               value={studentProfileId}
               onValueChange={handleStudentChange}
@@ -286,9 +299,8 @@ function CreateSessionDialog({
                 ))}
               </SelectContent>
             </Select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="create-session-classroom">Classroom</Label>
+          </AdminField>
+          <AdminField id="create-session-classroom" label="Classroom">
             <Select
               value={scheduleId}
               onValueChange={setScheduleId}
@@ -309,9 +321,8 @@ function CreateSessionDialog({
                 ))}
               </SelectContent>
             </Select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="create-session-date">Session date</Label>
+          </AdminField>
+          <AdminField id="create-session-date" label="Session date" required>
             <Input
               id="create-session-date"
               name="date"
@@ -319,10 +330,9 @@ function CreateSessionDialog({
               required
               disabled={isSubmitting}
             />
-          </div>
+          </AdminField>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <Label htmlFor="create-session-start">Start time</Label>
+            <AdminField id="create-session-start" label="Start time" required>
               <Input
                 id="create-session-start"
                 name="startTime"
@@ -330,9 +340,8 @@ function CreateSessionDialog({
                 required
                 disabled={isSubmitting}
               />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="create-session-end">End time</Label>
+            </AdminField>
+            <AdminField id="create-session-end" label="End time" required>
               <Input
                 id="create-session-end"
                 name="endTime"
@@ -340,19 +349,21 @@ function CreateSessionDialog({
                 required
                 disabled={isSubmitting}
               />
-            </div>
+            </AdminField>
           </div>
           <DialogFooter>
-            <Button type="submit" disabled={isSubmitting || !scheduleId}>
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
-                  Creating…
-                </>
-              ) : (
-                'Create session'
-              )}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={isSubmitting}>
+                Cancel
+              </Button>
+            </DialogClose>
+            <AdminSubmitButton
+              pending={isSubmitting}
+              pendingLabel="Creating…"
+              disabled={!scheduleId}
+            >
+              Create session
+            </AdminSubmitButton>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -449,8 +460,11 @@ function ConfirmSessionDialog({
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
-          <div className="space-y-1">
-            <Label htmlFor="confirm-session-minutes">Verified minutes</Label>
+          <AdminField
+            id="confirm-session-minutes"
+            label="Verified minutes"
+            description={<>Scheduled for {scheduledMinutes} minutes.</>}
+          >
             <Input
               id="confirm-session-minutes"
               type="number"
@@ -459,14 +473,8 @@ function ConfirmSessionDialog({
               onChange={(event) => setVerifiedMinutes(event.target.value)}
               disabled={isSubmitting}
             />
-            <p className="text-xs text-muted-foreground">
-              Scheduled for {scheduledMinutes} minutes.
-            </p>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="confirm-session-note">
-              Note{isOverride ? ' (required)' : ' (optional)'}
-            </Label>
+          </AdminField>
+          <AdminField id="confirm-session-note" label="Note" required={isOverride}>
             <Textarea
               id="confirm-session-note"
               value={note}
@@ -475,18 +483,16 @@ function ConfirmSessionDialog({
               maxLength={500}
               placeholder="Why the verified duration differs from the schedule…"
             />
-          </div>
+          </AdminField>
           <DialogFooter>
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
-                  Confirming…
-                </>
-              ) : (
-                'Confirm session'
-              )}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={isSubmitting}>
+                Cancel
+              </Button>
+            </DialogClose>
+            <AdminSubmitButton pending={isSubmitting} pendingLabel="Confirming…">
+              Confirm session
+            </AdminSubmitButton>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -568,8 +574,7 @@ function DisputeSessionDialog({
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
-          <div className="space-y-1">
-            <Label htmlFor="dispute-session-category">Reason</Label>
+          <AdminField id="dispute-session-category" label="Reason">
             <Select
               value={category}
               onValueChange={(value) =>
@@ -588,9 +593,8 @@ function DisputeSessionDialog({
                 ))}
               </SelectContent>
             </Select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="dispute-session-reason">Notes (optional)</Label>
+          </AdminField>
+          <AdminField id="dispute-session-reason" label="Notes">
             <Textarea
               id="dispute-session-reason"
               value={reason}
@@ -599,18 +603,20 @@ function DisputeSessionDialog({
               maxLength={500}
               placeholder="Any extra context for this report…"
             />
-          </div>
+          </AdminField>
           <DialogFooter>
-            <Button type="submit" disabled={isSubmitting} variant="destructive">
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
-                  Reporting…
-                </>
-              ) : (
-                'Report session'
-              )}
-            </Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={isSubmitting}>
+                Cancel
+              </Button>
+            </DialogClose>
+            <AdminSubmitButton
+              pending={isSubmitting}
+              pendingLabel="Reporting…"
+              variant="destructive"
+            >
+              Report session
+            </AdminSubmitButton>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -625,6 +631,7 @@ export function CompletedSessionsTable({
   allowVerifiedDurationOverride = false,
   showDisputeDetails = false,
   showCompletionReports = false,
+  billing,
 }: {
   rows: AdminSessionCompletionVM[];
   schedules: ScheduleOptionRow[];
@@ -633,6 +640,8 @@ export function CompletedSessionsTable({
   showDisputeDetails?: boolean;
   /** `enable-session-completion-reports`: participant "wrongly marked complete" reports. */
   showCompletionReports?: boolean;
+  /** Who is billed for the sessions, and whether this person decides what is charged. */
+  billing?: SessionAttendanceBillingVM | null;
 }) {
   const router = useRouter();
   const [page, setPage] = React.useState(1);
@@ -644,11 +653,6 @@ export function CompletedSessionsTable({
   React.useEffect(() => {
     setPage(1);
   }, [rows]);
-
-  // Mirrors UNDO_WINDOW_MS in the API's SessionCompletionsService — the server
-  // is the real enforcement point, this just stops offering an action that
-  // would fail once the window has definitely closed.
-  const UNDO_WINDOW_MS = 60_000;
 
   const handleUndoStaffConfirm = async (row: AdminSessionCompletionVM) => {
     const response = await fetch('/api/admin/session-completions/undo', {
@@ -675,7 +679,7 @@ export function CompletedSessionsTable({
   const handleConfirmed = (row: AdminSessionCompletionVM) => {
     router.refresh();
     toast.success('Session confirmed', {
-      duration: UNDO_WINDOW_MS,
+      duration: ATTENDANCE_UNDO_MS,
       action: {
         label: 'Undo',
         onClick: () =>
@@ -687,6 +691,46 @@ export function CompletedSessionsTable({
           }),
       },
     });
+  };
+
+  const handleRecordAttendance = async (
+    row: AdminSessionCompletionVM,
+    input: RecordSessionAttendancePayload,
+  ) => {
+    const api = billingOperationsApi(
+      createApiClient(createSupabaseBrowserClient()),
+      orgId,
+    );
+    const { undoable, waitingForBilling, undoId } =
+      await api.recordSessionAttendance(input);
+    if (undoable) {
+      handleConfirmed(row);
+      return;
+    }
+    router.refresh();
+    toast.success(
+      waitingForBilling
+        ? 'Sent for approval. The family isn’t charged until then.'
+        : 'Attendance recorded. Billing follows it in about a minute.',
+      undoId
+        ? {
+            duration: ATTENDANCE_UNDO_MS,
+            action: {
+              label: 'Undo',
+              onClick: () =>
+                toast.promise(
+                  api.undoSessionAttendance(undoId).then(() => router.refresh()),
+                  {
+                    loading: 'Undoing…',
+                    success: 'Undone. Nothing was charged or returned.',
+                    error: (error) =>
+                      error instanceof Error ? error.message : 'Unable to undo this.',
+                  },
+                ),
+            },
+          }
+        : undefined,
+    );
   };
 
   // Legacy path for when allowVerifiedDurationOverride is off: confirms with no
@@ -771,7 +815,7 @@ export function CompletedSessionsTable({
       <div className="flex items-center justify-end border-b px-4 py-3">
         <CreateSessionDialog orgId={orgId} schedules={schedules} />
       </div>
-      <Table>
+      <Table className={ADMIN_TABLE_CLASS}>
         <TableHeader>
           <TableRow>
             <TableHead>Session</TableHead>
@@ -796,6 +840,16 @@ export function CompletedSessionsTable({
             const needsConfirmation = participants.some(
               (person) => person.status !== 'confirmed',
             );
+            const billed = sessionBillingOf(row, billing);
+            const openReport = hasOpenReport(row, billed?.decisions ?? []);
+            const canDecide = billing?.canDecide ?? false;
+            // Older sessions are probably billed already, so only approvers change them.
+            const tooOld =
+              billing?.canDecide === false && isOlderSession(row.sessionEndAt);
+            // An approver's decision is final for everyone else, until a new report.
+            const decided = Boolean(billed?.decisions.length) && !openReport;
+            // Even after a new report, what a decision rests on is an approver's to delete.
+            const canDelete = !tooOld && (canDecide || !billed?.decisions.length);
             return (
               <TableRow key={row.id}>
                 <TableCell className="font-medium">
@@ -899,16 +953,18 @@ export function CompletedSessionsTable({
                               </HoverCard>
                             )}
                           </div>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-6 w-6 shrink-0 p-0 text-muted-foreground hover:text-destructive"
-                            aria-label={`Delete ${person.displayName}'s submission`}
-                            title="Delete this submission"
-                            onClick={() => setPendingDelete({ row, person })}
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
+                          {canDelete && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 w-6 shrink-0 p-0 text-muted-foreground hover:text-destructive"
+                              aria-label={`Delete ${person.displayName}'s submission`}
+                              title="Delete this submission"
+                              onClick={() => setPendingDelete({ row, person })}
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          )}
                         </li>
                       );
                     })}
@@ -940,8 +996,49 @@ export function CompletedSessionsTable({
                   )}
                 </TableCell>
                 <TableCell>
+                  {billed ? (
+                    <div className="mb-2 space-y-1">
+                      <RecordedAttendance {...billed} />
+                      {billed.proposal ? null : openReport ? (
+                        <p className="max-w-[16rem] whitespace-normal text-xs text-warning">
+                          Problem reported. Not charged until{' '}
+                          {canDecide ? 'you record what happened' : 'staff settle it'}.
+                        </p>
+                      ) : !billed.decisions.length && !needsConfirmation ? (
+                        <p className="text-xs text-muted-foreground">Confirmed</p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <div className="flex flex-wrap items-center gap-2">
-                    {needsConfirmation ? (
+                    {tooOld ? (
+                      <span className="max-w-[16rem] whitespace-normal text-xs text-muted-foreground">
+                        Only staff who approve attendance can change a session older than
+                        three months.
+                      </span>
+                    ) : billed && decided && !canDecide ? null : billed ? (
+                      <>
+                        <RecordAttendanceDialog
+                          row={row}
+                          billing={billed}
+                          scheduledMinutes={getScheduledMinutes(row)}
+                          settled={
+                            !openReport &&
+                            !billed.proposal &&
+                            (billed.decisions.length > 0 || !needsConfirmation)
+                          }
+                          onRecord={(input) => handleRecordAttendance(row, input)}
+                        />
+                        {needsConfirmation &&
+                          !hasDispute &&
+                          !billed.proposal &&
+                          !billed.decisions.length && (
+                            <DisputeSessionDialog
+                              row={row}
+                              onSubmitted={() => router.refresh()}
+                            />
+                          )}
+                      </>
+                    ) : needsConfirmation ? (
                       allowVerifiedDurationOverride ? (
                         <>
                           {hasDispute && (
@@ -1008,16 +1105,18 @@ export function CompletedSessionsTable({
                     ) : (
                       <span className="text-xs text-muted-foreground">Confirmed</span>
                     )}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-                      aria-label="Delete this session entry"
-                      title="Delete this session entry (wrong submission)"
-                      onClick={() => setPendingDelete({ row, person: null })}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
+                    {canDelete && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                        aria-label="Delete this session entry"
+                        title="Delete this session entry (wrong submission)"
+                        onClick={() => setPendingDelete({ row, person: null })}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    )}
                   </div>
                 </TableCell>
               </TableRow>
@@ -1025,39 +1124,13 @@ export function CompletedSessionsTable({
           })}
         </TableBody>
       </Table>
-      {rows.length > 0 && (
-        <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
-          <p className="text-xs text-muted-foreground">
-            Showing {(currentPage - 1) * PAGE_SIZE + 1}–
-            {Math.min(currentPage * PAGE_SIZE, rows.length)} of {rows.length}
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1"
-              disabled={currentPage <= 1}
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              Previous
-            </Button>
-            <span className="text-xs text-muted-foreground">
-              Page {currentPage} of {totalPages}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1"
-              disabled={currentPage >= totalPages}
-              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-            >
-              Next
-              <ChevronRight className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        </div>
-      )}
+      <AdminListPagination
+        pageIndex={currentPage}
+        pageCount={totalPages}
+        total={rows.length}
+        pageSize={PAGE_SIZE}
+        onPageChange={setPage}
+      />
 
       <AlertDialog
         open={Boolean(pendingDelete)}

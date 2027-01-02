@@ -46,6 +46,25 @@ describe('HS256 with SUPABASE_JWT_SECRET', () => {
     expect(getUser).not.toHaveBeenCalled();
   });
 
+  it('passes on the verified sign-in email, and none for a phone-only account', async () => {
+    const service = new AuthService();
+    await expect(
+      service.verifyToken(hs256({ sub: 'user-1', email: 'parent@example.invalid' })),
+    ).resolves.toMatchObject({ email: 'parent@example.invalid' });
+    // Supabase sends an empty email when the account has only a phone number.
+    const phoneOnly = await service.verifyToken(hs256({ sub: 'user-2', email: '' }));
+    expect(phoneOnly).not.toHaveProperty('email');
+
+    process.env.SUPABASE_JWT_SECRET = 'stale-secret';
+    getUser.mockResolvedValue({
+      data: { user: { id: 'user-3', email: 'other@example.invalid' } },
+      error: null,
+    });
+    await expect(
+      new AuthService().verifyToken(hs256({ sub: 'user-3' })),
+    ).resolves.toMatchObject({ email: 'other@example.invalid' });
+  });
+
   it('rejects a forged token (wrong secret) once Supabase also rejects it', async () => {
     const forged = hs256({ sub: 'victim' }, 'attacker-secret');
     await expect(new AuthService().verifyToken(forged)).resolves.toBeNull();

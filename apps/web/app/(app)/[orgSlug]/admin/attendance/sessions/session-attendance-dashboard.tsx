@@ -7,6 +7,7 @@ import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import type {
   AdminOrgProfileOptionVM,
   AdminSessionCompletionVM,
+  SessionAttendanceBillingVM,
 } from '@iconicedu/shared-types';
 import {
   type ChartConfig,
@@ -34,12 +35,15 @@ import {
 import type { ScheduleOptionRow } from '@iconicedu/web/lib/api/schedules';
 import {
   ALL_COMPLETION_MONTHS,
+  WAITING_FOR_APPROVAL,
+  buildClassroomFilterHref,
   buildConfirmerBreakdown,
   buildMonthFilterHref,
   buildWeeklySessionTrend,
   filterCompletions,
   formatCompletionMonth,
   summarizeCompletions,
+  waitingSessionKeys,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/attendance/sessions/session-attendance-analytics';
 
 const DEFAULT_FILTERS = {
@@ -241,30 +245,45 @@ function Breakdown({
 function OverviewSection({
   rowsPromise,
   rosterPromise,
+  billingPromise,
   filters,
   update,
+  handleClassroomChange,
   selectedMonth,
   monthOptions,
   handleMonthChange,
   selectedPeriodLabel,
+  onClearFilters,
 }: {
   rowsPromise: Promise<AdminSessionCompletionVM[]>;
   rosterPromise: Promise<[AdminOrgProfileOptionVM[], AdminOrgProfileOptionVM[]]>;
+  billingPromise: Promise<SessionAttendanceBillingVM | null>;
   filters: Filters;
   update: (key: keyof Filters) => (value: string) => void;
+  handleClassroomChange: (value: string) => void;
   selectedMonth: string;
   monthOptions: string[];
   handleMonthChange: (value: string) => void;
   selectedPeriodLabel: string;
+  onClearFilters: () => void;
 }) {
   const rows = React.use(rowsPromise);
   const [teachers, parents] = React.use(rosterPromise);
+  const billing = React.use(billingPromise);
+  const filtersChanged = (Object.keys(DEFAULT_FILTERS) as (keyof Filters)[]).some(
+    (key) => filters[key] !== DEFAULT_FILTERS[key],
+  );
 
   // Threading `selectedMonth` through keeps the period label and count honest —
   // it's a no-op for "all months" since the server already scoped `rows`.
   const filtered = React.useMemo(
-    () => filterCompletions(rows, { ...filters, month: selectedMonth }),
-    [filters, rows, selectedMonth],
+    () =>
+      filterCompletions(
+        rows,
+        { ...filters, month: selectedMonth },
+        waitingSessionKeys(billing),
+      ),
+    [billing, filters, rows, selectedMonth],
   );
   // The top metric tiles count every session in the month, not just completed
   // ones, so pending/disputed sessions are reflected here too.
@@ -276,6 +295,9 @@ function OverviewSection({
         : [],
     ),
   );
+  // Linked from a class with no sessions yet: the filter still says what it shows.
+  if (filters.classroomId !== 'all' && !classrooms.has(filters.classroomId))
+    classrooms.set(filters.classroomId, 'This classroom');
   const students = [...new Set(rows.flatMap((row) => row.studentNames))].sort((a, b) =>
     a.localeCompare(b),
   );
@@ -325,6 +347,8 @@ function OverviewSection({
           search={filters.search}
           onSearchChange={update('search')}
           searchPlaceholder="Search completed lessons"
+          onClear={onClearFilters}
+          canClear={filtersChanged}
           filterGroups={[
             {
               label: 'Month',
@@ -341,7 +365,7 @@ function OverviewSection({
             {
               label: 'Classroom',
               value: filters.classroomId,
-              onChange: update('classroomId'),
+              onChange: handleClassroomChange,
               options: options(classrooms, 'All classrooms'),
             },
           ]}
@@ -412,7 +436,8 @@ function OverviewSection({
               { value: 'confirmed', label: 'Confirmed' },
               { value: 'auto_confirmed', label: 'Auto-confirmed' },
               { value: 'mixed', label: 'Mixed' },
-              { value: 'pending', label: 'Pending' },
+              { value: 'pending', label: 'Nobody confirmed' },
+              { value: WAITING_FOR_APPROVAL, label: 'Waiting for approval' },
               { value: 'disputed', label: 'Disputed' },
             ],
           }}
@@ -428,6 +453,7 @@ function OverviewSection({
 function TableSection({
   rowsPromise,
   schedulesPromise,
+  billingPromise,
   filters,
   selectedMonth,
   orgId,
@@ -437,6 +463,7 @@ function TableSection({
 }: {
   rowsPromise: Promise<AdminSessionCompletionVM[]>;
   schedulesPromise: Promise<ScheduleOptionRow[]>;
+  billingPromise: Promise<SessionAttendanceBillingVM | null>;
   filters: Filters;
   selectedMonth: string;
   orgId: string;
@@ -446,9 +473,15 @@ function TableSection({
 }) {
   const rows = React.use(rowsPromise);
   const schedules = React.use(schedulesPromise);
+  const billing = React.use(billingPromise);
   const filtered = React.useMemo(
-    () => filterCompletions(rows, { ...filters, month: selectedMonth }),
-    [filters, rows, selectedMonth],
+    () =>
+      filterCompletions(
+        rows,
+        { ...filters, month: selectedMonth },
+        waitingSessionKeys(billing),
+      ),
+    [billing, filters, rows, selectedMonth],
   );
 
   return (
@@ -459,6 +492,7 @@ function TableSection({
       allowVerifiedDurationOverride={allowVerifiedDurationOverride}
       showDisputeDetails={showDisputeDetails}
       showCompletionReports={showCompletionReports}
+      billing={billing}
     />
   );
 }
@@ -468,6 +502,7 @@ export function SessionAttendanceDashboard({
   trendRowsPromise,
   rosterPromise,
   schedulesPromise,
+  billingPromise,
   selectedMonth,
   monthOptions,
   orgId,
@@ -479,6 +514,7 @@ export function SessionAttendanceDashboard({
   trendRowsPromise: Promise<AdminSessionCompletionVM[]>;
   rosterPromise: Promise<[AdminOrgProfileOptionVM[], AdminOrgProfileOptionVM[]]>;
   schedulesPromise: Promise<ScheduleOptionRow[]>;
+  billingPromise: Promise<SessionAttendanceBillingVM | null>;
   selectedMonth: string;
   monthOptions: string[];
   orgId: string;
@@ -490,7 +526,13 @@ export function SessionAttendanceDashboard({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [isMonthPending, startMonthTransition] = React.useTransition();
-  const [filters, setFilters] = React.useState<Filters>(DEFAULT_FILTERS);
+  // A class's Billing tab links here with its own sessions already chosen.
+  const [filters, setFilters] = React.useState<Filters>(() => ({
+    ...DEFAULT_FILTERS,
+    classroomId: searchParams.get('classroom') || DEFAULT_FILTERS.classroomId,
+    // The staff home page links to the sessions that wait for somebody.
+    method: searchParams.get('status') || DEFAULT_FILTERS.method,
+  }));
   const update = (key: keyof Filters) => (value: string) =>
     setFilters((current) => ({ ...current, [key]: value }));
 
@@ -507,6 +549,17 @@ export function SessionAttendanceDashboard({
       });
     },
     [pathname, router, searchParams, selectedMonth],
+  );
+
+  const handleClassroomChange = React.useCallback(
+    (value: string) => {
+      setFilters((current) => ({ ...current, classroomId: value }));
+      const href = buildClassroomFilterHref(pathname, searchParams.toString(), value);
+      startMonthTransition(() => {
+        router.replace(href, { scroll: false });
+      });
+    },
+    [pathname, router, searchParams],
   );
 
   const selectedPeriodLabel =
@@ -540,12 +593,19 @@ export function SessionAttendanceDashboard({
         <OverviewSection
           rowsPromise={rowsPromise}
           rosterPromise={rosterPromise}
+          billingPromise={billingPromise}
           filters={filters}
           update={update}
+          handleClassroomChange={handleClassroomChange}
           selectedMonth={selectedMonth}
           monthOptions={monthOptions}
           handleMonthChange={handleMonthChange}
           selectedPeriodLabel={selectedPeriodLabel}
+          onClearFilters={() => {
+            if (filters.classroomId !== DEFAULT_FILTERS.classroomId)
+              handleClassroomChange(DEFAULT_FILTERS.classroomId);
+            setFilters(DEFAULT_FILTERS);
+          }}
         />
       </React.Suspense>
 
@@ -553,6 +613,7 @@ export function SessionAttendanceDashboard({
         <TableSection
           rowsPromise={rowsPromise}
           schedulesPromise={schedulesPromise}
+          billingPromise={billingPromise}
           filters={filters}
           selectedMonth={selectedMonth}
           orgId={orgId}

@@ -187,7 +187,9 @@ diagnosing a release-only bug, export with either variable set to `0`.
 
 The **What's new** popup remains a separate release announcement. For each
 release announcement, update `apps/mobile/src/lib/release-notes.ts` with a new
-unique ID and user-facing highlights. Users updating from an earlier release
+unique ID and user-facing highlights: at most five short items, because the
+popup does not scroll and every profile kind sees it (`release-notes.test.ts`
+checks this). Users updating from an earlier release
 see it until they dismiss it; dismissal is saved by release ID. A fresh install
 (no saved release ID) never sees it: the current release is recorded as seen
 silently, so only later releases are announced. General release notes
@@ -256,6 +258,7 @@ The current production host is Railway. Repository CI configures the Railway ser
 | `DAILY_REST_BASE_URL`       | Daily.co REST API base URL. Optional — defaults to `https://api.daily.co/v1`                                                                                                                          |
 | `DAILY_WEBHOOK_SECRET`      | Verifies incoming Daily webhook signatures. Optional — verification is skipped when unset                                                                                                             |
 | `PORT`                      | HTTP port (default `3001`)                                                                                                                                                                            |
+| `LOG_LEVEL`                 | pino log level: `trace`, `debug`, `info`, `warn`, `error` or `silent`. Optional — defaults to `info` (`silent` under tests). Logs are JSON lines on stdout; see [audit-log.md](audit-log.md)          |
 
 Prisma does not own production migrations. Generate the client during the build, apply the forward-only files in `supabase/migrations`, then start the API. Never run `prisma migrate dev`, `prisma migrate deploy`, or `prisma db push` against a repository environment.
 
@@ -375,6 +378,44 @@ When a PR introduces a new production env var, add it to
 variable before merge. The production job fails before mutating anything if a
 required manifest value is missing.
 
+The manifest's `vercelForbidden` list names variables web must never hold
+([ADR-039](../decisions/039-remove-the-service-role-key-from-web.md)); today that
+is `SUPABASE_SERVICE_ROLE_KEY`. The production job refuses a manifest whose
+`vercel` array includes one. After writing the `vercel` values it deletes every
+forbidden variable from the Vercel project, for every target, with a warning that
+names it, then fails if any is still there. Writing the manifest never deletes a
+key it dropped, so this is what removes one. If the warning appears on a later
+deploy, something re-added the key: check the Vercel dashboard and any
+Supabase–Vercel integration.
+
+#### First production deploy without web's service-role key (ADR-039 step 3)
+
+Until the change that deletes web's service-role client (ADR-039 steps 1 and 2) is
+deployed, production web still reads the key, including on its sign-in and sign-up
+pages. Do not delete it from Vercel by hand before then.
+
+On the first production deploy that includes those steps:
+
+1. Confirm the `Configure Vercel production env` step logged the warning that it
+   removed `SUPABASE_SERVICE_ROLE_KEY`, then `Vercel holds no forbidden variables.`
+2. Check production web: sign in, open the admin users page, send a message and
+   open a classroom.
+3. In the Vercel project, open Settings → Environment Variables and confirm the key
+   is gone for production, preview and development. Under Integrations, if a
+   Supabase integration is connected, turn off its environment variable sync or
+   disconnect it; the manifest already sets every Supabase value web needs.
+4. On the next production deploy, confirm the warning does not appear. If it does,
+   something re-added the key.
+
+Vercel may build the merged commit before the sync removes the key, so that first
+deployment can still carry it, unused. The next deployment is built without it.
+
+**Rolling back:** promote or instantly roll back to an earlier deployment; each
+keeps the variables it was built with. Do not redeploy a commit from before
+ADR-039 step 1: it would build without the key, and its sign-in would fail. If
+that is unavoidable, add the key back for that deployment and remove it again
+afterwards.
+
 After functions are deployed and migrations are applied, configure pg_cron with the Supabase project URL:
 
 ```sql
@@ -388,6 +429,10 @@ Required production checks:
 - `events-dispatch` is deployed with `verify_jwt=false`.
 - `cron.job` includes `edge-function-events-dispatch`, `edge-function-reminders-dispatch`, and `edge-function-channel-read-state-repair`.
 - `cron.job` includes `notification-job-retention` (hourly, `41 * * * *`); see [Notification Job Retention](notification-retention.md).
+- `cron.job` includes `deleted-message-retention` (daily, `43 3 * * *`) and `automatic-channel-members` (daily, `53 3 * * *`); see [Deleted Message Retention](deleted-message-retention.md) and [Channel Audiences And Announcements](channel-audiences.md).
+- After `20261226200000_support_requests.sql`, `support_requests` holds a row for every existing support and class-request question, and the overdue reminder runs inside the every-minute scheduled-message dispatcher, with no cron of its own. Owners have been told that the Admin role no longer reads support by default; see [Support Queue](support-queue.md).
+- At least two people in each organization hold `messages.moderate` and two hold `support.confidential`: **Report message**, the sending limits and moderation apply as soon as `20261226210000_message_reports.sql` and the API are deployed; see [Message Reports](message-reports.md).
+- `cron.job` includes `held-post-retention` (daily, `4 3 * * *`). No community channel is created until the pilot checklist in [Community Channels](community-channels.md#running-the-pilot) is done.
 - `cron.job` does not include deprecated `edge-function-notifications-dispatch`, `edge-function-reminders-reconcile-dispatch`, `edge-function-activity-worker-dispatch`, or `edge-function-activity-projector-dispatch`.
 - `EXPO_ACCESS_TOKEN` is set in `apps/api` if push delivery should use Expo authenticated sends.
 - iOS release builds are signed with the production APNs entitlement, and a real-device notification delivery test succeeds after TestFlight/App Store signing.
@@ -486,7 +531,7 @@ Production migrations run before the workflow triggers the API deployment. Exist
 A new env var has more consumers than it looks like it does — missing one silently breaks the feature in exactly one environment (a past miss: an env var reached Railway PR previews but not Vercel PR previews, so saving settings 500'd only on preview, not locally or in production). Wire every consumer in the same change:
 
 1. **Local dev**: add it to `apps/api/.env.example` and/or `apps/web/.env.local.example` (whichever app(s) read it), with a comment on where the real value comes from.
-2. **Production**: add an entry to the relevant array(s) — `railway` (apps/api) and/or `vercel` (apps/web) — in [`ops/env/production.env.json`](../../ops/env/production.env.json). This is the only place production env resolution is defined; the CI job that deploys to production reads this manifest generically, so nothing else to touch there.
+2. **Production**: add an entry to the relevant array(s) — `railway` (apps/api) and/or `vercel` (apps/web) — in [`ops/env/production.env.json`](../../ops/env/production.env.json). A name in `vercelForbidden` can never go in `vercel`. This is the only place production env resolution is defined; the CI job that deploys to production reads this manifest generically, so nothing else to touch there.
 3. **PR previews**: unlike production, the two PR-preview steps in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) do **not** read the manifest — each hardcodes its own variable list and both need the addition separately:
    - The `Configure Railway PR environment` step building `VARS_JSON` (apps/api preview).
    - The `Configure Vercel preview env vars` step building `VERCEL_ENV_PAYLOAD` (apps/web preview).
@@ -515,7 +560,7 @@ credential failures must not block database schema delivery. The production
 GitHub Environment approval still applies. A Railway `Not Authorized` failure
 requires correcting the account/workspace token's project access separately.
 
-Run `pnpm test:db:session-confirmation` against the local Supabase database to
+Run `pnpm test:db supabase/tests/session_completion_confirmation_schema.test.sql` against the local Supabase database to
 reproduce the missing-column failure and verify the forward repair, tutor/staff
 writes, audit attribution, report preservation, and constraints. All fixtures and
 schema changes roll back; this command does not reset the local database.

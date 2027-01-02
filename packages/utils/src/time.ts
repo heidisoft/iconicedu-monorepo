@@ -38,13 +38,22 @@ function appendTimezoneLabel(value: string, timezone: string, includeTimezone: b
   return `${value} ${getTimezoneDisplayLabel(timezone)}`;
 }
 
+// Building a formatter is slow, and a time search checks the same few names thousands
+// of times. Names can come from requests, so the set stops growing at a limit.
+const knownTimezones = new Set<string>();
+const MAX_KNOWN_TIMEZONES = 1000;
+
 export function isValidTimezone(value?: string | null) {
   if (!value || !value.trim()) {
     return false;
   }
+  if (knownTimezones.has(value)) {
+    return true;
+  }
 
   try {
     Intl.DateTimeFormat('en-US', { timeZone: value });
+    if (knownTimezones.size < MAX_KNOWN_TIMEZONES) knownTimezones.add(value);
     return true;
   } catch {
     return false;
@@ -222,4 +231,16 @@ export function getLocalTime(isoUtc: string, timezone: string) {
     return null;
   }
   return formatInTimeZone(utcDate, resolveViewerTimezone(timezone), 'HH:mm');
+}
+
+/** A calendar day (`YYYY-MM-DD`) in words, the same wherever it is read. */
+export function formatCalendarDay(day: string) {
+  return formatDate(`${day}T12:00:00.000Z`, 'UTC', 'natural');
+}
+
+/** Days from one calendar day to another, both included. */
+export function formatCalendarDays({ from, to }: { from: string; to: string }) {
+  return from === to
+    ? formatCalendarDay(from)
+    : `${formatCalendarDay(from)} to ${formatCalendarDay(to)}`;
 }

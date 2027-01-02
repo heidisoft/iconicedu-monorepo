@@ -12,10 +12,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { CalendarCheck, ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { SessionHistorySkeleton } from '@/components/skeletons';
 import { CompletedSessionRow } from '@/components/sessions/completed-session-row';
+import { RecordAttendanceSheet } from '@/components/sessions/record-attendance-sheet';
 import { ReportCompletionSheet } from '@/components/sessions/report-completion-sheet';
 import { SessionCompletedTile } from '@/components/sessions/session-completed-tile';
+import { SessionProblemSheet } from '@/components/sessions/session-problem-sheet';
 import { useCompletedSessionsHistory } from '@/hooks/use-completed-sessions-history';
+import { useStaffAttendance } from '@/hooks/use-staff-attendance';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import {
@@ -108,6 +112,29 @@ function makeStyles(C: AppColors) {
     },
     retryText: { fontSize: 14, fontWeight: '600', color: C.actionForeground },
     footer: { paddingVertical: 16 },
+    notice: { fontSize: 13, lineHeight: 18, color: C.textMuted },
+    undoBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      marginHorizontal: 16,
+      marginBottom: 12,
+      paddingLeft: 14,
+      paddingRight: 6,
+      paddingVertical: 6,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: C.border,
+      backgroundColor: C.card,
+    },
+    undoText: { flex: 1, fontSize: 14, lineHeight: 19, color: C.text },
+    undoButton: {
+      minHeight: 44,
+      minWidth: 64,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    undoButtonText: { fontSize: 14, fontWeight: '700', color: C.action },
   });
 }
 
@@ -115,6 +142,8 @@ const TABS: Array<{ key: CompletedSessionsTab; label: string }> = [
   { key: 'completed', label: 'Completed' },
   { key: 'pending', label: 'Awaiting confirmation' },
 ];
+// Staff's second tab also has reported sessions and attendance waiting for approval.
+const STAFF_PENDING_LABEL = 'Needs action';
 
 // How long a just-rated or just-reported tile keeps its confirmation on screen before it leaves
 // the Awaiting tab — same pause as the Home carousel used.
@@ -149,6 +178,7 @@ export default function CompletedSessionsScreen() {
     rows,
     counts,
     isOrgAdminView,
+    attendanceFailed,
     isPending,
     isError,
     hasNextPage,
@@ -156,6 +186,18 @@ export default function CompletedSessionsScreen() {
     fetchNextPage,
     refetch,
   } = useCompletedSessionsHistory(tab, month);
+
+  const attendance = useStaffAttendance();
+  const { confirm: confirmSession } = attendance;
+  const [recordTarget, setRecordTarget] = useState<Row | null>(null);
+  const [problemTarget, setProblemTarget] = useState<Row | null>(null);
+  const handleStaffAction = useCallback(
+    (row: Row) => {
+      if (row.staff?.action?.kind === 'attendance') setRecordTarget(row);
+      else if (row.staff?.action) void confirmSession(row.staff);
+    },
+    [confirmSession],
+  );
 
   // A confirm/dispute from a pending tile changes the counts, the Completed tab
   // and the home carousel. The tile itself stays put (it still shows the rating
@@ -271,13 +313,18 @@ export default function CompletedSessionsScreen() {
           onReport={setReportTarget}
           onRated={handleCompletionChanged}
           onOpenClassroom={handleOpenClassroom}
+          onStaffAction={handleStaffAction}
+          onStaffReport={setProblemTarget}
+          staffBusy={attendance.confirmingId !== null}
         />
       ),
     [
+      attendance.confirmingId,
       colors,
       handleCompletionChanged,
       handleOpenClassroom,
       handleSettled,
+      handleStaffAction,
       reportedIds,
       reportsEnabled,
     ],
@@ -285,11 +332,7 @@ export default function CompletedSessionsScreen() {
 
   let content: React.ReactNode;
   if (isPending && !refreshing) {
-    content = (
-      <View style={s.centered}>
-        <ActivityIndicator size="large" color={colors.teal} />
-      </View>
-    );
+    content = <SessionHistorySkeleton />;
   } else if (isError && visibleRows.length === 0) {
     content = (
       <View style={s.centered}>
@@ -341,7 +384,9 @@ export default function CompletedSessionsScreen() {
             <Text style={s.emptyDesc}>
               {tab === 'completed'
                 ? `Sessions completed in ${month.label} will appear here.`
-                : `Nothing is awaiting confirmation for ${month.label}.`}
+                : isOrgAdminView
+                  ? `Nothing needs action for ${month.label}.`
+                  : `Nothing is awaiting confirmation for ${month.label}.`}
             </Text>
           </View>
         }
@@ -394,7 +439,9 @@ export default function CompletedSessionsScreen() {
         </View>
 
         <View style={s.segment} accessibilityRole="tablist">
-          {TABS.map(({ key, label }) => {
+          {TABS.map(({ key, label: ownLabel }) => {
+            const label =
+              isOrgAdminView && key === 'pending' ? STAFF_PENDING_LABEL : ownLabel;
             const active = key === tab;
             const count = counts ? counts[key] : null;
             const text = count == null ? label : `${label} (${count})`;
@@ -417,9 +464,60 @@ export default function CompletedSessionsScreen() {
             );
           })}
         </View>
+        {attendanceFailed ? (
+          <Text style={s.notice}>
+            We couldn’t load who is billed, so attendance can’t be recorded right now.
+            Pull down to try again.
+          </Text>
+        ) : null}
       </View>
 
       {content}
+
+      {attendance.undo ? (
+        <View style={s.undoBar} accessibilityLiveRegion="polite">
+          <Text style={s.undoText}>{attendance.undo.message}</Text>
+          <TouchableOpacity
+            style={s.undoButton}
+            onPress={() => void attendance.runUndo()}
+            disabled={attendance.undoing}
+            accessibilityRole="button"
+            accessibilityLabel="Undo"
+            accessibilityState={{
+              disabled: attendance.undoing,
+              busy: attendance.undoing,
+            }}
+          >
+            {attendance.undoing ? (
+              <ActivityIndicator color={colors.action} />
+            ) : (
+              <Text style={s.undoButtonText}>Undo</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      <RecordAttendanceSheet
+        row={recordTarget}
+        colors={colors}
+        onClose={() => setRecordTarget(null)}
+        onRecord={async (staff, input) => {
+          await attendance.record(staff, input);
+          setRecordTarget(null);
+        }}
+      />
+      <SessionProblemSheet
+        sessionId={problemTarget?.id ?? null}
+        explanation="Say what went wrong. The session is on hold until staff settle it."
+        colors={colors}
+        testID="session-problem-sheet"
+        onClose={() => setProblemTarget(null)}
+        onSubmit={async (category, reason) => {
+          if (!problemTarget?.staff) return;
+          await attendance.report(problemTarget.staff, category, reason);
+          setProblemTarget(null);
+        }}
+      />
 
       <ReportCompletionSheet
         completion={reportTarget?.completion ?? null}

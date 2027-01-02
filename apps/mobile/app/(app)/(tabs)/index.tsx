@@ -7,6 +7,12 @@ import {
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { ParentReferralExplainer } from '@/components/home/parent-referral-explainer';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
+import { AssignedWorkRow } from '@/components/home/assigned-work-row';
+import {
+  FamilyContactButton,
+  FamilyContactsCard,
+} from '@/components/home/family-contacts-card';
 import { ParentHomeTiles } from '@/components/home/parent-home-tiles';
 import React, { useState, useCallback, useRef } from 'react';
 import {
@@ -38,6 +44,7 @@ import { Card, IconButton, SiteLogo } from '@iconicedu/ui-native';
 import { useAuth } from '@/providers/auth-provider';
 import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
+import { useLessonChanges } from '@/components/lessons/lesson-changes';
 import { useUpcomingSessions } from '@/hooks/use-upcoming-sessions';
 import { useCompletedSessions } from '@/hooks/use-completed-sessions';
 import { useFamilyLinks } from '@/hooks/use-family-links';
@@ -56,10 +63,6 @@ import {
   splitHomeSessionsByTimeline,
 } from '@/lib/home-metrics';
 import { fetchOrgSessions, queryKeys } from '@/lib/api/queries';
-import {
-  ClassRequestSheet,
-  type RequestableStudent,
-} from '@/components/home/class-request-sheet';
 import type { AppColors } from '@/lib/theme';
 import { profileAvatarColors } from '@/lib/profile-avatar-colors';
 
@@ -458,9 +461,11 @@ function makeStyles(C: AppColors) {
 
 export default function HomeScreen() {
   const isHomeFocused = useIsFocused();
-  const enableParentReferrals = useMobileFeatureFlag(
-    mobileFeatureFlagKeys.enableParentReferrals,
-  );
+  // Released by the platform flag, used when the organization has the add-on on (ADR-040 §8).
+  const { hasAddOn } = useOrgPermissions();
+  const enableParentReferrals =
+    useMobileFeatureFlag(mobileFeatureFlagKeys.enableParentReferrals) &&
+    hasAddOn('parent_referrals');
   const enableCompletedSessionsList = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMobileCompletedSessionsList,
   );
@@ -514,6 +519,7 @@ export default function HomeScreen() {
   const orgId = (account as Record<string, unknown> | undefined)?.org_id as
     | string
     | undefined;
+  const lessonChanges = useLessonChanges(orgId ?? '', !isViewingAsChild);
   const primaryRole = (account as Record<string, unknown> | undefined)?.primary_role as
     | string
     | null
@@ -639,8 +645,7 @@ export default function HomeScreen() {
   React.useEffect(() => {
     setFamilyIntro(null);
   }, [orgId, guardianAccountId, isViewingAsChild, profileData?.kind]);
-  const [classRequestOpen, setClassRequestOpen] = useState(false);
-  const requestableStudents = React.useMemo<RequestableStudent[]>(() => {
+  const requestableStudents = React.useMemo(() => {
     const children = familySwitchOptions
       .filter((option) => option.kind === 'child')
       .map((option) => ({
@@ -661,15 +666,17 @@ export default function HomeScreen() {
 
     return children;
   }, [familySwitchOptions, fullName, profileData?.id, profileData?.kind]);
-  const defaultRequestStudentIds = React.useMemo(() => {
-    if (isViewingAsChild && profileData?.id) return [profileData.id];
-    return requestableStudents[0]?.profileId ? [requestableStudents[0].profileId] : [];
-  }, [isViewingAsChild, profileData?.id, requestableStudents]);
   const canRequestClasses =
     ['guardian', 'child'].includes(profileData?.kind ?? '') &&
     requestableStudents.length > 0;
+  // Classes are booked, or requested, from booking, and only parents book.
+  const canBookClasses =
+    canRequestClasses && profileData?.kind === 'guardian' && !isViewingAsChild;
+  const openRequestFlow = useCallback(() => {
+    router.push('/(app)/billing/book');
+  }, [router]);
   const shouldShowClassRequestCta =
-    canRequestClasses &&
+    canBookClasses &&
     !sessionsLoading &&
     !refreshing &&
     topMetrics.thirdMetricTitle === 'Active Subjects' &&
@@ -812,16 +819,6 @@ export default function HomeScreen() {
       switchFamilyView,
     ],
   );
-  const handleClassRequestCreated = useCallback(
-    (channelId: string) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.channels(orgId ?? '') });
-      router.push({
-        pathname: '/(app)/channel/[channelId]',
-        params: { channelId },
-      });
-    },
-    [orgId, queryClient, router],
-  );
 
   // ── Home tour (enable-mobile-app-tour) ──
   // One step spotlights the whole overview row. Parent promotions come first
@@ -839,6 +836,38 @@ export default function HomeScreen() {
     },
   });
   const supportTourAnchor = useTourAnchor(TOUR_ANCHORS.homeSupport);
+  const supportButton = supportChannel?.id ? (
+    <TouchableOpacity
+      {...supportTourAnchor}
+      style={s.supportBtn}
+      onPress={() =>
+        router.push({
+          pathname: '/(app)/channel/[channelId]',
+          params: {
+            channelId: supportChannel.id,
+            topic: supportChannel.topic ?? 'Live Support',
+            iconKey: supportChannel.icon_key ?? 'life-buoy',
+            themeKey: supportChannel.themeKey ?? '',
+            messageUiThemeKey: supportChannel.messageUiThemeKey ?? 'feed',
+            isLearningSpace: '0',
+            purpose: 'support',
+          },
+        })
+      }
+      activeOpacity={0.8}
+      accessibilityLabel="Open live support"
+    >
+      <View style={s.supportIconWrap}>
+        <LifeBuoy size={14} color={supportPalette.text} />
+      </View>
+      <Text style={s.supportBtnText}>Support</Text>
+    </TouchableOpacity>
+  ) : null;
+  // ADR-040 §9: with lessons coming, the parent's contact takes the Support
+  // button's place at the top right and the contact card goes.
+  const isGuardianHome =
+    profileData?.kind === 'guardian' && Boolean(guardianProfileId && orgId);
+  const contactInHeader = isGuardianHome && sessions.length > 0;
   useScreenTour('home', {
     ready: isHomeFocused && !homeHeaderLoading && !overviewLoading,
   });
@@ -1065,33 +1094,15 @@ export default function HomeScreen() {
             </Text>
             <View style={s.headlineRow}>
               <Text style={s.headline}>Welcome back</Text>
-              {supportChannel?.id ? (
-                <TouchableOpacity
-                  {...supportTourAnchor}
-                  style={s.supportBtn}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/(app)/channel/[channelId]',
-                      params: {
-                        channelId: supportChannel.id,
-                        topic: supportChannel.topic ?? 'Live Support',
-                        iconKey: supportChannel.icon_key ?? 'life-buoy',
-                        themeKey: supportChannel.themeKey ?? '',
-                        messageUiThemeKey: supportChannel.messageUiThemeKey ?? 'feed',
-                        isLearningSpace: '0',
-                        purpose: 'support',
-                      },
-                    })
-                  }
-                  activeOpacity={0.8}
-                  accessibilityLabel="Open live support"
-                >
-                  <View style={s.supportIconWrap}>
-                    <LifeBuoy size={14} color={supportPalette.text} />
-                  </View>
-                  <Text style={s.supportBtnText}>Support</Text>
-                </TouchableOpacity>
-              ) : null}
+              {contactInHeader ? (
+                <FamilyContactButton
+                  orgId={orgId!}
+                  profileId={guardianProfileId!}
+                  fallback={supportButton}
+                />
+              ) : (
+                supportButton
+              )}
             </View>
           </View>
         )}
@@ -1141,9 +1152,7 @@ export default function HomeScreen() {
                       orgId={orgId}
                       accountId={guardianAccountId}
                       onAddChild={() => setFamilyIntro('child')}
-                      onRequestClass={
-                        canRequestClasses ? () => setFamilyIntro('class') : undefined
-                      }
+                      onRequestClass={canRequestClasses ? openRequestFlow : undefined}
                       onRefer={
                         enableParentReferrals
                           ? () => setReferralExplainerOpen(true)
@@ -1184,9 +1193,7 @@ export default function HomeScreen() {
                       highlight={familyActionsHighlight}
                       referralsEnabled={enableParentReferrals}
                       onAddChild={() => setFamilyIntro('child')}
-                      onRequestClass={
-                        canRequestClasses ? () => setFamilyIntro('class') : undefined
-                      }
+                      onRequestClass={canRequestClasses ? openRequestFlow : undefined}
                       onRefer={
                         enableParentReferrals
                           ? () => setReferralExplainerOpen(true)
@@ -1198,6 +1205,11 @@ export default function HomeScreen() {
             </View>
           )}
         </View>
+
+        {profileData?.kind === 'staff' ? <AssignedWorkRow /> : null}
+        {isGuardianHome && !contactInHeader ? (
+          <FamilyContactsCard orgId={orgId!} profileId={guardianProfileId!} />
+        ) : null}
 
         {enableCompletedSessionsList ? null : showRecentlyCompletedSkeleton ? (
           <View style={{ gap: 10 }}>
@@ -1250,6 +1262,7 @@ export default function HomeScreen() {
                     session={session}
                     pressTarget="messages"
                     titleVariant="message-list"
+                    onOpenMenu={lessonChanges.menuFor(session)}
                   />
                 ))}
               </View>
@@ -1286,6 +1299,7 @@ export default function HomeScreen() {
                     session={session}
                     pressTarget="messages"
                     titleVariant="message-list"
+                    onOpenMenu={lessonChanges.menuFor(session)}
                   />
                 ))}
               </View>
@@ -1321,6 +1335,7 @@ export default function HomeScreen() {
                   pressTarget="messages"
                   titleVariant="message-list"
                   showJoinButton={false}
+                  onOpenMenu={lessonChanges.menuFor(session)}
                 />
               ))}
             </View>
@@ -1338,8 +1353,9 @@ export default function HomeScreen() {
                 </View>
               </View>
               <TouchableOpacity
+                testID="home-explore-classes"
                 style={s.boostButton}
-                onPress={() => setClassRequestOpen(true)}
+                onPress={openRequestFlow}
                 activeOpacity={0.85}
               >
                 <Sparkles size={16} color={colors.actionForeground} />
@@ -1463,7 +1479,6 @@ export default function HomeScreen() {
           onContinue={() => {
             setFamilyIntro(null);
             if (familyIntro === 'child') router.push('/(app)/settings/child');
-            else if (canRequestClasses) setClassRequestOpen(true);
           }}
           onInvite={() => {
             setFamilyIntro(null);
@@ -1471,13 +1486,7 @@ export default function HomeScreen() {
           }}
         />
       )}
-      <ClassRequestSheet
-        visible={classRequestOpen}
-        onClose={() => setClassRequestOpen(false)}
-        students={requestableStudents}
-        defaultStudentIds={defaultRequestStudentIds}
-        onCreated={handleClassRequestCreated}
-      />
+      {lessonChanges.sheets}
     </SafeAreaView>
   );
 }

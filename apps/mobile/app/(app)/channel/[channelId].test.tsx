@@ -1,5 +1,6 @@
+import { Alert } from 'react-native';
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 const mockUseLocalSearchParams = jest.fn();
 const mockRouterPush = jest.fn();
@@ -18,6 +19,31 @@ const mockQueryClient = {
   refetchQueries: jest.fn(),
 };
 
+const mockSendTextMessage = jest.fn();
+const mockSendFileMessage = jest.fn();
+const mockCan = jest.fn(() => false);
+const latestListProps: {
+  current: {
+    pendingUploads: Array<{ id: string }>;
+    onRetryUpload: (id: string) => Promise<void>;
+  } | null;
+} = { current: null };
+const latestInputProps: { current: { onSend: (text: string) => Promise<void> } | null } =
+  { current: null };
+
+jest.mock('@/hooks/use-channels', () => ({ useChannels: () => ({ data: [] }) }));
+jest.mock('@/hooks/use-push-nudge', () => ({
+  usePushNudge: () => ({ isVisible: false, triggerNudge: jest.fn() }),
+}));
+jest.mock('@/components/messages/themes/feed-message-list', () => ({
+  FeedMessageList: (props: NonNullable<typeof latestListProps.current>) => {
+    latestListProps.current = props;
+    return null;
+  },
+}));
+jest.mock('@/hooks/use-org-permissions', () => ({
+  useOrgPermissions: () => ({ can: mockCan, isReady: true }),
+}));
 jest.mock('expo-router', () => ({
   useLocalSearchParams: (...args: unknown[]) => mockUseLocalSearchParams(...args),
   useRouter: (...args: unknown[]) => mockUseRouter(...args),
@@ -118,8 +144,8 @@ jest.mock('@/lib/api/queries', () => ({
   ensureDirectMessageChannelForProfiles: (...args: unknown[]) =>
     mockEnsureDirectMessageChannelForProfiles(...args),
   markChannelReadState: jest.fn(),
-  sendTextMessage: jest.fn(),
-  sendFileMessage: jest.fn(),
+  sendTextMessage: (...args: unknown[]) => mockSendTextMessage(...args),
+  sendFileMessage: (...args: unknown[]) => mockSendFileMessage(...args),
   sendFilesMessage: jest.fn(),
   uploadChannelFile: jest.fn(),
   buildMessageStoragePath: jest.fn(),
@@ -149,8 +175,9 @@ jest.mock('@/components/messages/message-list', () => ({
 }));
 
 jest.mock('@/components/messages/message-input', () => ({
-  MessageInput: () => {
+  MessageInput: (props: { onSend: (text: string) => Promise<void> }) => {
     const { Text } = require('react-native');
+    latestInputProps.current = props;
     return <Text>MessageInput</Text>;
   },
 }));
@@ -270,7 +297,7 @@ describe('ChannelConversationScreen', () => {
     );
   });
 
-  it('renders the composer for staff observers who are not channel members', async () => {
+  it('keeps the composer until the API has said what they may do', async () => {
     mockUseLocalSearchParams.mockReturnValue({
       channelId: 'channel-1',
       topic: 'Biology',
@@ -283,7 +310,7 @@ describe('ChannelConversationScreen', () => {
     await waitFor(() => {
       expect(screen.getByText('MessageInput')).toBeTruthy();
     });
-    expect(screen.queryByText('Read-only supervised conversation')).toBeNull();
+    expect(screen.queryByTestId('conversation-closed-note')).toBeNull();
     expect(mockConversationHeader).toHaveBeenCalledWith(
       expect.objectContaining({ isReadOnly: false }),
     );
@@ -337,7 +364,7 @@ describe('ChannelConversationScreen', () => {
     await waitFor(() => {
       expect(screen.getByText('MessageInput')).toBeTruthy();
     });
-    expect(screen.queryByText('Read-only supervised conversation')).toBeNull();
+    expect(screen.queryByTestId('conversation-closed-note')).toBeNull();
     expect(mockConversationHeader).toHaveBeenCalledWith(
       expect.objectContaining({ isReadOnly: false }),
     );
@@ -446,5 +473,94 @@ describe('ChannelConversationScreen', () => {
         loading: false,
       }),
     );
+  });
+
+  it.each([true, false])(
+    'clears a post a moderator has, and says so (reliable sending: %s)',
+    async (reliable) => {
+      const { ApiError } = jest.requireActual('@/lib/api/http-client');
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+      mockUseMobileFeatureFlag.mockImplementation(
+        (key: string) => reliable && key === 'enable-message-send-reliability',
+      );
+      mockUseLocalSearchParams.mockReturnValue({ channelId: 'channel-1' });
+      mockFetchIsChannelMember.mockReturnValue(true);
+      mockSendTextMessage.mockRejectedValue(
+        new ApiError('A moderator will look at it.', 403, { reason: 'held' }),
+      );
+      renderScreen();
+      await waitFor(() => expect(screen.getByText('MessageInput')).toBeTruthy());
+      // Resolving is what clears the composer.
+      await act(() => latestInputProps.current!.onSend('Hello'));
+      expect(alert).toHaveBeenCalledWith(
+        'Waiting for a moderator',
+        'A moderator will look at it.',
+      );
+      alert.mockRestore();
+    },
+  );
+
+  describe('asking support in confidence', () => {
+    const flags = ['enable-message-send-reliability'];
+    const file = { uri: 'file://a', name: 'a.pdf', mimeType: 'application/pdf' };
+    const input = () =>
+      latestInputProps.current as unknown as {
+        onSend: (text: string, meta: object) => Promise<void>;
+        onSendAttachment: (
+          files: object[],
+          caption?: string,
+          id?: string,
+        ) => Promise<void>;
+      };
+    const choice = () => screen.getByLabelText('Ask in confidence');
+    const confidentialOf = (call: unknown[]) =>
+      (call[6] as { confidential?: boolean })?.confidential;
+
+    beforeEach(() => {
+      mockCan.mockReturnValue(false);
+      mockUseLocalSearchParams.mockReturnValue({ channelId: 'channel-1' });
+      mockUseMobileFeatureFlag.mockImplementation((key) => flags.includes(key));
+      const original = mockUseQuery.getMockImplementation()!;
+      mockUseQuery.mockImplementation((options) => {
+        const result = original(options);
+        return options.queryKey[0] === 'channelMeta'
+          ? { ...result, data: { ...result.data, topic: 'Support', is_support: true } }
+          : result;
+      });
+    });
+
+    it('marks the question, then clears the choice', async () => {
+      mockSendTextMessage.mockResolvedValue({ id: 'm1' });
+      renderScreen();
+      fireEvent(choice(), 'valueChange', true);
+      await act(() => input().onSend('A worry', { clientMessageId: 'c1' }));
+      expect(confidentialOf(mockSendTextMessage.mock.calls[0])).toBe(true);
+      expect(choice().props.value).toBe(false);
+    });
+
+    it('keeps it when a failed question or file is sent again', async () => {
+      mockSendTextMessage.mockRejectedValue(new Error('network down'));
+      mockSendFileMessage.mockRejectedValue(new Error('network down'));
+      renderScreen();
+      fireEvent(choice(), 'valueChange', true);
+      await act(() =>
+        input()
+          .onSend('A worry', { clientMessageId: 'c1' })
+          .catch(() => {}),
+      );
+      await act(() => input().onSendAttachment([file], undefined, 'c2'));
+      fireEvent(choice(), 'valueChange', false);
+      for (const { id } of latestListProps.current!.pendingUploads) {
+        await act(() => latestListProps.current!.onRetryUpload(id));
+      }
+      expect(mockSendTextMessage.mock.calls.map(confidentialOf)).toEqual([true, true]);
+      expect(mockSendFileMessage.mock.calls.map((call) => call[9])).toEqual([true, true]);
+    });
+
+    it('is not offered to staff who answer support', () => {
+      mockCan.mockReturnValue(true);
+      renderScreen();
+      expect(screen.queryByLabelText('Ask in confidence')).toBeNull();
+    });
   });
 });

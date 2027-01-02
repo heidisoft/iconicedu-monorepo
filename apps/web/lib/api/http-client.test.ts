@@ -60,3 +60,32 @@ describe('typed public and authenticated API clients', () => {
     expect(new ApiHttpError(500, 'Unavailable')).toBeInstanceOf(Error);
   });
 });
+
+describe('relayToApi', () => {
+  it('posts the exact bytes and headers to apps/api, minus hop-by-hop ones', async () => {
+    const fetchMock = vi
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(new Response('{}', { status: 202 }));
+    const { relayToApi } = await import('./http-client');
+    const raw = '{"a":  1}';
+
+    const response = await relayToApi('/live-session-webhooks/zoom', {
+      body: raw,
+      headers: new Headers({
+        'x-zm-signature': 'sig',
+        host: 'web',
+        'content-length': '9',
+      }),
+    });
+
+    expect(response.status).toBe(202);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/live-session-webhooks\/zoom$/);
+    expect(init.body).toBe(raw);
+    const sent = init.headers as Headers;
+    expect(sent.get('x-zm-signature')).toBe('sig');
+    expect(sent.has('host')).toBe(false);
+    expect(sent.has('content-length')).toBe(false);
+    fetchMock.mockRestore();
+  });
+});

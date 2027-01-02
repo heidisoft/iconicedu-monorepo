@@ -1,13 +1,9 @@
 import { NextResponse } from 'next/server';
 
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { requireEffectiveActorContext } from '@iconicedu/web/lib/family-view/actor-context';
-import {
-  mapConnectionStatusToDisplayStatus,
-  mapConnectionStatusToLiveStatus,
-  type PresenceConnectionStatus,
-} from '@iconicedu/web/lib/presence/status';
+import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
+import type { PresenceConnectionStatus } from '@iconicedu/web/lib/presence/status';
 
 type PresenceBody = {
   status?: PresenceConnectionStatus;
@@ -48,22 +44,6 @@ export async function POST(request: Request) {
   const status: PresenceConnectionStatus = VALID_STATUS.has(body.status ?? 'online')
     ? (body.status ?? 'online')
     : 'online';
-  const shouldClearState = body.clearState === true;
-  const hasStateText = Object.prototype.hasOwnProperty.call(body, 'stateText');
-  const hasStateEmoji = Object.prototype.hasOwnProperty.call(body, 'stateEmoji');
-  const hasStateExpiresAt = Object.prototype.hasOwnProperty.call(body, 'stateExpiresAt');
-
-  const parseOptionalDate = (value?: string | null) => {
-    if (!value?.trim()) {
-      return null;
-    }
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) {
-      return null;
-    }
-    return parsed.toISOString();
-  };
-
   const supabase = await createSupabaseServerClient();
   let actor;
   try {
@@ -91,39 +71,29 @@ export async function POST(request: Request) {
     );
   }
 
-  const now = new Date().toISOString();
-  const serviceClient = createSupabaseServiceClient();
-  const upsertPayload: Record<string, unknown> = {
-    org_id: actor.account.org_id,
-    profile_id: actor.profile.id,
-    live_status: mapConnectionStatusToLiveStatus(status),
-    display_status: mapConnectionStatusToDisplayStatus(status),
-    last_seen_at: now,
-    presence_loaded: true,
+  // apps/api writes it (ADR-038). This route stays because the page-close beacon can't
+  // send a token; it forwards the custom-status keys only when the body has them.
+  const forwarded: Record<string, unknown> = {
+    orgId: actor.account.org_id,
+    profileId: actor.profile.id,
+    status,
   };
-
-  if (shouldClearState) {
-    upsertPayload.state_text = null;
-    upsertPayload.state_emoji = null;
-    upsertPayload.state_expires_at = null;
-  } else {
-    if (hasStateText) {
-      upsertPayload.state_text = body.stateText?.trim() ? body.stateText.trim() : null;
-    }
-    if (hasStateEmoji) {
-      upsertPayload.state_emoji = body.stateEmoji?.trim() ? body.stateEmoji.trim() : null;
-    }
-    if (hasStateExpiresAt) {
-      upsertPayload.state_expires_at = parseOptionalDate(body.stateExpiresAt);
-    }
+  if (body.clearState === true) forwarded.clearState = true;
+  for (const key of ['stateText', 'stateEmoji', 'stateExpiresAt'] as const) {
+    if (Object.prototype.hasOwnProperty.call(body, key)) forwarded[key] = body[key];
   }
 
-  const { error } = await serviceClient
-    .from('profile_presence')
-    .upsert(upsertPayload, { onConflict: 'org_id,profile_id' });
-
-  if (error) {
-    return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+  try {
+    await createApiClient(supabase).post('/presence', forwarded);
+  } catch (error) {
+    const status = error instanceof ApiHttpError ? error.status : 500;
+    return NextResponse.json(
+      {
+        success: false,
+        message: error instanceof Error ? error.message : 'Unable to update status',
+      },
+      { status: status >= 400 && status < 600 ? status : 500 },
+    );
   }
 
   return NextResponse.json({ success: true });

@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import type {
   ChannelVM,
+  ConversationAccessVM,
   ConnectionVM,
   MessageMentionVM,
   MessageReplyReferenceVM,
@@ -14,6 +15,7 @@ import type {
   ThreadVM,
   UUID,
 } from '@iconicedu/shared-types';
+import type { MessagesGroupControls } from '../group-message-dialogs';
 import { buildReplyReferenceFromMessage } from '../message-reply-reference.utils';
 
 type ThreadData = {
@@ -32,9 +34,23 @@ export type MessageActionState = {
   sendFailed?: boolean;
 };
 
+/** A link in the conversation header's ⋯ menu, such as editing the classroom. */
+export interface MessagesHeaderMenuLink {
+  key: string;
+  label: string;
+  href: string;
+  icon?: 'edit' | 'billing' | 'support';
+}
+
 interface MessagesStateContextValue {
   channel: ChannelVM;
+  /** Links shown first in the header's ⋯ menu; the caller decides who sees them. */
+  headerMenuLinks: MessagesHeaderMenuLink[];
+  /** Adding people and leaving, for direct and group messages. */
+  group: MessagesGroupControls | null;
   isReadOnly: boolean;
+  /** What the viewer may do here, decided by the API. Null where nothing asked it. */
+  access: ConversationAccessVM | null;
   currentUserId: string;
   /** Staff/educators can manage the channel (pin messages, etc.) — see MessagesShell wiring. */
   canManageChannel: boolean;
@@ -162,10 +178,13 @@ const isSameIntent = (
   return true;
 };
 
+const EMPTY_HEADER_MENU_LINKS: MessagesHeaderMenuLink[] = [];
+
 export function MessagesStateProvider({
   channel,
   currentUserId: initialCurrentUserId = '',
   isReadOnly = false,
+  access = null,
   showCreateMessageTypeButton = true,
   canManageChannel = false,
   enableMessagePinning = false,
@@ -176,11 +195,14 @@ export function MessagesStateProvider({
   enableNotificationConversationControls = false,
   enableMessageSendReliability = false,
   enableStaffMessageReview = false,
+  headerMenuLinks = EMPTY_HEADER_MENU_LINKS,
+  group = null,
   children,
 }: {
   channel: ChannelVM;
   currentUserId?: string;
   isReadOnly?: boolean;
+  access?: ConversationAccessVM | null;
   showCreateMessageTypeButton?: boolean;
   canManageChannel?: boolean;
   enableMessagePinning?: boolean;
@@ -191,6 +213,8 @@ export function MessagesStateProvider({
   enableNotificationConversationControls?: boolean;
   enableMessageSendReliability?: boolean;
   enableStaffMessageReview?: boolean;
+  headerMenuLinks?: MessagesHeaderMenuLink[];
+  group?: MessagesGroupControls | null;
   children: React.ReactNode;
 }) {
   const [state, setState] = useState<MessagesRightSidebarState>({
@@ -350,7 +374,10 @@ export function MessagesStateProvider({
   const value = useMemo(
     () => ({
       channel,
+      headerMenuLinks,
+      group,
       isReadOnly,
+      access,
       currentUserId,
       canManageChannel,
       enableMessagePinning,
@@ -403,7 +430,10 @@ export function MessagesStateProvider({
     }),
     [
       channel,
+      headerMenuLinks,
+      group,
       isReadOnly,
+      access,
       currentUserId,
       canManageChannel,
       enableMessagePinning,

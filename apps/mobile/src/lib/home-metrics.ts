@@ -1,3 +1,4 @@
+import { lessonRefOfSchedule } from '@/lib/lesson-ref';
 import type { ClassScheduleVM, SessionCompletionVM } from '@iconicedu/shared-types';
 import {
   buildCompletionLookup,
@@ -439,6 +440,7 @@ function buildHomeScopedSchedules(input: {
 
     return {
       id: schedule.ids.id,
+      lessonRef: lessonRefOfSchedule(schedule),
       label: schedule.title,
       time: formatTimeBadge(schedule.startAt),
       participantLabel: getParticipantLabel({ schedule, profileKind: input.profileKind }),

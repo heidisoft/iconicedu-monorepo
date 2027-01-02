@@ -44,6 +44,10 @@ type ResponsiveDialogProps = {
   containerClassName?: string;
   bodyClassName?: string;
   dialogProps?: React.ComponentProps<typeof Dialog>;
+  dialogContentProps?: Pick<
+    React.ComponentProps<typeof DialogContent>,
+    'onInteractOutside'
+  >;
   drawerProps?:
     | (React.ComponentProps<typeof Drawer> & Record<string, unknown>)
     | undefined;
@@ -69,6 +73,7 @@ export function ResponsiveDialog({
   containerClassName,
   bodyClassName,
   dialogProps,
+  dialogContentProps,
   drawerProps,
 }: ResponsiveDialogProps) {
   const isMobileView = useIsMobile();
@@ -146,6 +151,7 @@ export function ResponsiveDialog({
       <DialogContent
         className={dialogContentClassName}
         showCloseButton={dialogShowCloseButton}
+        {...dialogContentProps}
       >
         {renderContent(
           dialogHeaderContent,

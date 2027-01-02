@@ -1,4 +1,3 @@
-import { supabase } from '@/lib/supabase/client';
 import { apiGet, apiPost, apiPut } from '@/lib/api/http-client';
 import type {
   ChildProfileVM,
@@ -76,12 +75,11 @@ export async function saveNameStep(
   });
 }
 
-export async function savePhoneStep(accountId: string, phone: string) {
-  const { error } = await supabase
-    .from('accounts')
-    .update({ phone_e164: phone.trim() || null })
-    .eq('id', accountId);
-  if (error) throw error;
+export async function savePhoneStep(accountId: string, orgId: string, phone: string) {
+  await apiPut(`/accounts/${accountId}/contacts`, {
+    orgId,
+    phoneE164: phone.trim() || null,
+  });
 }
 
 export async function saveTimezoneStep(profileId: string, timezone: string) {
@@ -94,21 +92,11 @@ export async function saveStudentStep(
   birthYear: number | null,
   gradeLevel: string | null,
 ) {
-  const { error: profileError } = await supabase
-    .from('child_profiles')
-    .upsert(
-      { profile_id: profileId, org_id: orgId, birth_year: birthYear },
-      { onConflict: 'profile_id' },
-    );
-  if (profileError) throw profileError;
-
-  if (gradeLevel) {
-    await supabase.from('child_profile_grade_level').delete().eq('profile_id', profileId);
-    const { error: gradeError } = await supabase
-      .from('child_profile_grade_level')
-      .insert({ profile_id: profileId, org_id: orgId, grade_id: gradeLevel });
-    if (gradeError) throw gradeError;
-  }
+  await apiPut(`/profiles/${profileId}/onboarding/student`, {
+    orgId,
+    birthYear,
+    gradeLevel,
+  });
 }
 
 export async function saveLocationStep(
@@ -132,34 +120,11 @@ export async function saveEducatorProfileStep(
   subjects: string[],
   gradeLevels: string[],
 ) {
-  await supabase.from('educator_profile_subjects').delete().eq('profile_id', profileId);
-  if (subjects.length > 0) {
-    const subjectRows = subjects.map((subject) => ({
-      profile_id: profileId,
-      org_id: orgId,
-      subject,
-    }));
-    const { error } = await supabase
-      .from('educator_profile_subjects')
-      .insert(subjectRows);
-    if (error) throw error;
-  }
-
-  await supabase
-    .from('educator_profile_grade_levels')
-    .delete()
-    .eq('profile_id', profileId);
-  if (gradeLevels.length > 0) {
-    const gradeRows = gradeLevels.map((grade_id) => ({
-      profile_id: profileId,
-      org_id: orgId,
-      grade_id,
-    }));
-    const { error } = await supabase
-      .from('educator_profile_grade_levels')
-      .insert(gradeRows);
-    if (error) throw error;
-  }
+  await apiPut(`/profiles/${profileId}/onboarding/teaching`, {
+    orgId,
+    subjects,
+    gradeLevels,
+  });
 }
 
 export async function saveEducatorAvailabilityStep(
@@ -169,26 +134,16 @@ export async function saveEducatorAvailabilityStep(
   weeklyCommitment: number | null,
   availability: DayAvailability,
 ) {
-  const { error } = await supabase.from('educator_availabilities').upsert(
-    {
-      profile_id: profileId,
-      org_id: orgId,
-      class_types: classTypes,
-      weekly_commitment: weeklyCommitment,
-      availability,
-    },
-    { onConflict: 'profile_id' },
-  );
-  if (error) throw error;
+  await apiPut(`/profiles/${profileId}/educator-availability`, {
+    orgId,
+    classTypes,
+    weeklyCommitment,
+    availability,
+  });
 }
 
 export async function completeOnboarding(accountId: string) {
-  const { error } = await supabase
-    .from('accounts')
-    .update({ onboarding_completed_at: new Date().toISOString() })
-    .eq('id', accountId)
-    .is('onboarding_completed_at', null);
-  if (error) throw error;
+  await apiPost(`/accounts/${accountId}/onboarding-complete`, {});
 }
 
 export function fetchTimezoneLocationHint(

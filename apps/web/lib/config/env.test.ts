@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { getPublicWebEnv, getServiceWebEnv } from './env';
+import { getPublicWebEnv } from './env';
 
 describe('web env config', () => {
   it('reads the public supabase env', () => {
@@ -73,27 +73,5 @@ describe('web env config', () => {
         NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co',
       }),
     ).toThrow('Missing required environment variable');
-  });
-
-  it('requires the service role key for server-only admin access', () => {
-    expect(
-      getServiceWebEnv({
-        NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co',
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'publishable-key',
-        SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
-      }),
-    ).toEqual({
-      supabaseUrl: 'https://example.supabase.co',
-      supabasePublishableKey: 'publishable-key',
-      supabaseServiceRoleKey: 'service-role-key',
-      turnstileSiteKey: null,
-    });
-
-    expect(() =>
-      getServiceWebEnv({
-        NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co',
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'publishable-key',
-      }),
-    ).toThrow('Missing required environment variable: SUPABASE_SERVICE_ROLE_KEY');
   });
 });

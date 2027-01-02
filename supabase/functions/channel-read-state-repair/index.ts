@@ -1,5 +1,7 @@
 /* global Deno, Response */
 
+import { startRun } from '../_shared/request-log.ts';
+
 const jsonHeaders = { 'Content-Type': 'application/json' };
 
 function requireEnv(name: string): string {
@@ -69,6 +71,7 @@ async function recomputeOrg(
 }
 
 Deno.serve(async () => {
+  const run = startRun('channel-read-state-repair');
   const startedAt = Date.now();
 
   try {
@@ -82,6 +85,11 @@ Deno.serve(async () => {
       repairedChannels += await recomputeOrg(supabaseUrl, serviceRoleKey, orgId);
     }
 
+    run.log('info', 'channel_read_state_repair.succeeded', {
+      orgCount: orgIds.length,
+      repairedChannels,
+      durationMs: Date.now() - startedAt,
+    });
     return new Response(
       JSON.stringify({
         ok: true,
@@ -92,10 +100,15 @@ Deno.serve(async () => {
       { headers: jsonHeaders },
     );
   } catch (error) {
+    run.log('error', 'channel_read_state_repair.failed', {
+      error: toErrorMessage(error),
+      durationMs: Date.now() - startedAt,
+    });
     return new Response(
       JSON.stringify({
         ok: false,
-        error: toErrorMessage(error),
+        error: 'failed',
+        requestId: run.requestId,
         durationMs: Date.now() - startedAt,
       }),
       { status: 500, headers: jsonHeaders },

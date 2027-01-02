@@ -1,7 +1,9 @@
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import {
   hashMeetingLink,
+  hashMeetingPasscode,
   issueMeetingLink,
+  meetingPasscodeMatches,
   resolveMeetingLink,
   redeemMeetingHandoff,
 } from './meeting-browser-links';
@@ -39,11 +41,30 @@ describe('meeting-scoped browser capabilities', () => {
   it('invitation tokens carry no sender identity and are bound to the current passcode', async () => {
     await issueMeetingLink('session', 'invite', null, 'synthetic-passcode');
     expect(query.insert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        auth_user_id: null,
-        passcode_hash: hashMeetingLink('synthetic-passcode'),
-      }),
+      expect.objectContaining({ auth_user_id: null, passcode_hash: expect.any(String) }),
     );
+    const stored = query.insert.mock.calls[0][0].passcode_hash as string;
+    // Salted and slow: not the plain hash, and only the right passcode matches.
+    expect(stored).toMatch(/^scrypt:/);
+    expect(stored).not.toContain(hashMeetingLink('synthetic-passcode'));
+    expect(meetingPasscodeMatches(stored, 'synthetic-passcode')).toBe(true);
+    expect(meetingPasscodeMatches(stored, 'synthetic-passcodf')).toBe(false);
+  });
+  it('salts each passcode hash and only matches scrypt hashes', async () => {
+    expect(hashMeetingPasscode('1234')).not.toBe(hashMeetingPasscode('1234'));
+    expect(meetingPasscodeMatches(hashMeetingLink('1234'), '1234')).toBe(false);
+    expect(meetingPasscodeMatches(null, '')).toBe(false);
+    expect(meetingPasscodeMatches('scrypt:broken', '1234')).toBe(false);
+
+    query.maybeSingle.mockResolvedValue({
+      data: { purpose: 'invite', passcode_hash: hashMeetingPasscode('right') },
+      error: null,
+    });
+    await expect(
+      resolveMeetingLink('a'.repeat(32), 'session', 'right'),
+    ).resolves.toMatchObject({
+      purpose: 'invite',
+    });
   });
   it('requires meeting scope, expiry and an unchanged passcode', async () => {
     query.maybeSingle.mockResolvedValue({

@@ -1,13 +1,17 @@
 import React, { useContext, createContext, useEffect, useMemo } from 'react';
 import { NativeModules } from 'react-native';
 import Constants from 'expo-constants';
-import { PostHog, PostHogProvider, usePostHog } from 'posthog-react-native';
+import { PostHogProvider, usePostHog } from 'posthog-react-native';
 import type { AnalyticsClient } from '@iconicedu/utils';
 import { createNoopAnalytics, setGlobalErrorReporter } from '@iconicedu/utils';
+import { mobileFeatureFlagAppEnv } from '@/lib/feature-flags';
 import {
   MobileFeatureFlagsProvider,
   type MobileFeatureFlagClient,
 } from './mobile-feature-flags-provider';
+
+/** ADR-034: flag requests carry the environment, so PostHog can target it. */
+const FLAG_PERSON_PROPERTIES = { app_env: mobileFeatureFlagAppEnv() };
 
 const POSTHOG_KEY: string =
   (Constants.expoConfig?.extra?.['posthogKey'] as string | undefined) ??
@@ -44,22 +48,20 @@ const AnalyticsContext = createContext<AnalyticsClient>(createNoopAnalytics());
  * Bridges PostHog's hook into the vendor-agnostic AnalyticsClient context.
  * Must be mounted inside <PostHogProvider>.
  */
-function AnalyticsBridge({
-  children,
-  flagsClient,
-}: {
-  children: React.ReactNode;
-  flagsClient: PostHog | null;
-}) {
+function AnalyticsBridge({ children }: { children: React.ReactNode }) {
   const ph = usePostHog();
-  const featureFlagClient = (flagsClient ?? ph) as MobileFeatureFlagClient;
+  // ADR-034: the one PostHog client answers flags too; there is no separate flags project.
+  const featureFlagClient = ph as MobileFeatureFlagClient;
+
+  useEffect(() => {
+    ph.setPersonPropertiesForFlags?.(FLAG_PERSON_PROPERTIES);
+  }, [ph]);
 
   const client = useMemo<AnalyticsClient>(
     () => ({
       identify(userId: string, traits?: Record<string, unknown>) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         ph.identify(userId, traits as any);
-        flagsClient?.identify(userId, traits as Parameters<PostHog['identify']>[1]);
       },
       capture(event: string, properties?: Record<string, unknown>) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -71,13 +73,14 @@ function AnalyticsBridge({
       },
       reset() {
         ph.reset();
-        flagsClient?.reset();
+        // reset() clears the properties flags are evaluated with; keep the environment.
+        ph.setPersonPropertiesForFlags?.(FLAG_PERSON_PROPERTIES);
       },
       flush() {
         ph.flush();
       },
     }),
-    [ph, flagsClient],
+    [ph],
   );
 
   useEffect(() => {
@@ -109,31 +112,10 @@ function AnalyticsBridge({
  * in the PostHog Activity Feed immediately without waiting for the 30 s batch.
  */
 export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
-  const flagsClient = useMemo(() => {
-    // This optional project is for local flags only; release builds ignore it.
-    // eslint-disable-next-line no-undef
-    const key = __DEV__ ? process.env.EXPO_PUBLIC_POSTHOG_FLAGS_KEY?.trim() : undefined;
-    return key
-      ? new PostHog(key, {
-          host: process.env.EXPO_PUBLIC_POSTHOG_FLAGS_HOST?.trim() || POSTHOG_HOST,
-          persistence: 'memory',
-          captureAppLifecycleEvents: false,
-          enableSessionReplay: false,
-          errorTracking: { autocapture: false },
-          before_send: () => null,
-        })
-      : null;
-  }, []);
-  useEffect(
-    () => () => {
-      void flagsClient?.shutdown();
-    },
-    [flagsClient],
-  );
   if (!POSTHOG_KEY) {
     // No key configured — use noop in dev/CI to avoid crashing.
     return (
-      <MobileFeatureFlagsProvider client={flagsClient}>
+      <MobileFeatureFlagsProvider client={null}>
         <AnalyticsContext.Provider value={createNoopAnalytics()}>
           {children}
         </AnalyticsContext.Provider>
@@ -175,7 +157,7 @@ export function AnalyticsProvider({ children }: { children: React.ReactNode }) {
         },
       }}
     >
-      <AnalyticsBridge flagsClient={flagsClient}>{children}</AnalyticsBridge>
+      <AnalyticsBridge>{children}</AnalyticsBridge>
     </PostHogProvider>
   );
 }

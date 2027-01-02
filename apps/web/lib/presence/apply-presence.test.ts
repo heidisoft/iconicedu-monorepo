@@ -64,7 +64,7 @@ const makeSidebarData = (): SidebarLeftDataVM =>
     user: {
       profile: makeProfile('profile-1'),
     },
-    navigation: { navMain: [], navSecondary: [] },
+    navigation: { navMain: [] },
     collections: {
       directMessages: [makeChannel()],
       learningSpaces: [],

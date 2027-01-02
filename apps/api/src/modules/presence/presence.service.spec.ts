@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { PresenceService } from './presence.service';
+import { PresenceService, customStateColumns } from './presence.service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
@@ -99,4 +99,41 @@ it.each([
     BadRequestException,
   );
   expect(getUser).not.toHaveBeenCalled();
+});
+
+describe('customStateColumns', () => {
+  it('writes only the custom status keys the body has, trimmed', () => {
+    expect(customStateColumns({ status: 'online' } as never)).toEqual({});
+    expect(
+      customStateColumns({
+        stateText: '  In a meeting ',
+        stateEmoji: '📅',
+        stateExpiresAt: '2026-02-16T12:00:00Z',
+      } as never),
+    ).toEqual({
+      state_text: 'In a meeting',
+      state_emoji: '📅',
+      state_expires_at: '2026-02-16T12:00:00.000Z',
+    });
+    expect(
+      customStateColumns({ stateText: '  ', stateExpiresAt: 'soon' } as never),
+    ).toEqual({
+      state_text: null,
+      state_expires_at: null,
+    });
+  });
+
+  it('clears all three when asked, and refuses text that is too long or not text', () => {
+    expect(customStateColumns({ clearState: true, stateText: 'x' } as never)).toEqual({
+      state_text: null,
+      state_emoji: null,
+      state_expires_at: null,
+    });
+    expect(() => customStateColumns({ stateText: 'x'.repeat(101) } as never)).toThrow(
+      'Status text is too long.',
+    );
+    expect(() => customStateColumns({ stateEmoji: 5 } as never)).toThrow(
+      'Invalid presence update.',
+    );
+  });
 });

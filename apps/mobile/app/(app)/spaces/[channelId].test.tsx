@@ -203,8 +203,8 @@ jest.mock('@/components/messages/channel-info-sheet', () => ({
   ChannelInfoSheet: () => null,
 }));
 
-jest.mock('@/components/messages/space-sessions-tab', () => ({
-  SpaceSessionsTab: () => null,
+jest.mock('@/components/lessons/classroom-sessions-tab', () => ({
+  ClassroomSessionsTab: () => null,
 }));
 
 jest.mock('react-native-safe-area-context', () => ({

@@ -1,19 +1,19 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { reportMobileObservedError } from '@/lib/analytics/report-error';
-import {
-  Alert,
-  View,
-  Text,
-  StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
-} from 'react-native';
+import { Alert, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { MessageMentionVM, MessageVM, UserProfileVM } from '@iconicedu/shared-types';
+import {
+  isReviewableConversation,
+  type MessageMentionVM,
+  type MessageVM,
+  type UserProfileVM,
+} from '@iconicedu/shared-types';
 import { useAccount } from '@/hooks/use-account';
+import { useBlockMember } from '@/hooks/use-block-member';
+import { useReportMessage } from '@/hooks/use-report-message';
 import { useProfile } from '@/hooks/use-profile';
 import { useMessages } from '@/hooks/use-messages';
 import {
@@ -44,6 +44,15 @@ import {
 import { TypingIndicator } from '@/components/messages/typing-indicator';
 import { ConversationHeader } from '@/components/messages/conversation-header';
 import { MessageActionsSheet } from '@/components/messages/message-actions-sheet';
+import { useConversationAccess } from '@/hooks/use-conversation-access';
+import { ConversationClosedNote } from '@/components/messages/conversation-closed-note';
+import { ReviewNotice } from '@/components/messages/review-notice';
+import { AddPeopleSheet } from '@/components/messages/add-people-sheet';
+import {
+  addPeopleToConversation,
+  fetchGroupOptions,
+  leaveGroupMessage,
+} from '@/lib/api/channel/groups';
 import { ChannelInfoSheet } from '@/components/messages/channel-info-sheet';
 import { ProfileSheet } from '@/components/messages/profile-sheet';
 import { buildMobileChannelEmptyStateCopy } from '@/lib/message-empty-state';
@@ -101,6 +110,8 @@ export default function DmConversationScreen() {
   }>();
 
   const router = useRouter();
+  const onReport = useReportMessage();
+  const onBlock = useBlockMember();
   const isFocused = useIsFocused();
   const queryClient = useQueryClient();
   const { data: account } = useAccount();
@@ -130,6 +141,15 @@ export default function DmConversationScreen() {
     ((account as Record<string, unknown> | undefined)?.id as string) ?? '';
   const profileRecord = (profile as Record<string, unknown> | undefined) ?? undefined;
   const profileId = (profileRecord?.id as string | undefined) ?? '';
+  const {
+    access,
+    isReadOnly: isObserving,
+    canPost,
+    canReply,
+    canReact,
+    canPin,
+    canModerate,
+  } = useConversationAccess({ orgId, channelId: channelId ?? '', profileId });
   const senderName =
     (profileRecord?.display_name as string | undefined)?.trim() ||
     (profileRecord?.first_name as string | undefined)?.trim() ||
@@ -160,7 +180,16 @@ export default function DmConversationScreen() {
   );
 
   const dmPartner = getDmPartner(dmMeta);
-  const resolvedTopic = participantName(dmPartner) ?? dmMeta?.topic ?? 'Direct Message';
+  const isGroup = dmMeta?.kind === 'group_dm';
+  // People are told whenever staff can review (ADR-028 §5), never behind a flag. This screen only
+  // opens direct and group messages, so the notice shows while the kind is still loading.
+  const showReviewNotice = dmMeta ? isReviewableConversation(dmMeta.kind) : true;
+  // A group is known by the people in it, so a new member changes its name.
+  const groupTitle = isGroup
+    ? (dmMeta?.participants ?? []).map(participantName).filter(Boolean).join(', ')
+    : '';
+  const resolvedTopic =
+    groupTitle || (participantName(dmPartner) ?? dmMeta?.topic ?? 'Direct Message');
   const resolvedAvatarSeed = dmPartner?.avatar_seed ?? dmPartner?.id ?? undefined;
   const resolvedPresenceProfileId = dmPartner?.id ?? '';
   const resolvedAvatarUrl = dmPartner?.avatar_url ?? undefined;
@@ -174,6 +203,7 @@ export default function DmConversationScreen() {
     dmPartner?.country_name ?? avatarCountryName ?? undefined;
   const resolvedSubtitle = dmMeta?.description ?? 'Direct Message';
   const resolvedIsSupervised = dmMeta?.is_supervised === true;
+  const isReadOnly = resolvedIsSupervised || isObserving;
   const resolvedSupervisedChildName = dmMeta?.supervised_child_name ?? undefined;
   const presenceByProfileId = useOnlineProfileIds(
     orgId,
@@ -393,6 +423,59 @@ export default function DmConversationScreen() {
     },
     [orgId, profileId, queryClient, router],
   );
+
+  // ── Group messages: add people (a new group) and leave ──
+  const [addPeopleVisible, setAddPeopleVisible] = useState(false);
+  const groupTarget = useMemo(
+    () => ({ orgId, profileId, channelId: channelId ?? '' }),
+    [channelId, orgId, profileId],
+  );
+  const loadGroupOptions = useCallback(
+    () => fetchGroupOptions(groupTarget),
+    [groupTarget],
+  );
+  const canAddPeople = access?.canAddPeople === true;
+  const canLeaveGroup = isGroup && access?.isMember === true;
+  const refreshConversationLists = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: ['directMessages', orgId] }),
+    [orgId, queryClient],
+  );
+  const handleAddPeople = useCallback(
+    async (profileIds: string[]) => {
+      const started = await addPeopleToConversation(groupTarget, profileIds);
+      void refreshConversationLists();
+      router.push({
+        pathname: '/(app)/dm/[channelId]',
+        params: { channelId: started.channelId },
+      });
+    },
+    [groupTarget, refreshConversationLists, router],
+  );
+  const confirmLeaveGroup = useCallback(() => {
+    Alert.alert(
+      'Leave this group?',
+      'You won’t be able to read it any more. The others keep the messages you sent.',
+      [
+        { text: 'Stay', style: 'cancel' },
+        {
+          text: 'Leave group',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await leaveGroupMessage(groupTarget);
+              void refreshConversationLists();
+              router.back();
+            } catch (error) {
+              Alert.alert(
+                'Couldn’t leave',
+                error instanceof Error ? error.message : 'Unable to leave the group.',
+              );
+            }
+          },
+        },
+      ],
+    );
+  }, [groupTarget, refreshConversationLists, router]);
 
   // ── Long-press actions sheet state ──
   const [actionsMessage, setActionsMessage] = useState<MessageVM | null>(null);
@@ -1071,7 +1154,7 @@ export default function DmConversationScreen() {
             : undefined
         }
         secondaryAvatarRole={resolvedIsSupervised ? 'child' : undefined}
-        isReadOnly={resolvedIsSupervised}
+        isReadOnly={isReadOnly}
         loading={isLoadingDmMeta && !dmMeta}
         onBack={() => router.back()}
         onMore={() => setInfoVisible(true)}
@@ -1103,11 +1186,13 @@ export default function DmConversationScreen() {
             hasOlderMessages={hasOlderMessages}
             refreshing={isRefetching}
             onRefresh={refreshConversation}
-            onMessageLongPress={resolvedIsSupervised ? undefined : handleLongPress}
-            onReactionToggle={resolvedIsSupervised ? undefined : handleReactionToggle}
-            onThreadOpen={resolvedIsSupervised ? undefined : handleThreadOpen}
+            onMessageLongPress={
+              isReadOnly && !canModerate && !canPin ? undefined : handleLongPress
+            }
+            onReactionToggle={isReadOnly || !canReact ? undefined : handleReactionToggle}
+            onThreadOpen={isReadOnly || !canReply ? undefined : handleThreadOpen}
             onProfilePress={setProfileUser}
-            isReadOnly={resolvedIsSupervised}
+            isReadOnly={isReadOnly}
             onUnreadViewed={handleUnreadViewed}
             isScreenActive={isFocused}
             emptyTitle={emptyStateCopy.title}
@@ -1123,25 +1208,8 @@ export default function DmConversationScreen() {
           />
         )}
         <TypingIndicator typingUsers={typingUsers} />
-        {resolvedIsSupervised ? (
-          <View
-            style={[
-              styles.supervisedNotice,
-              { backgroundColor: colors.tealBg, borderTopColor: colors.teal },
-            ]}
-          >
-            <Text
-              style={{
-                fontSize: 14,
-                color: colors.teal,
-                textAlign: 'center',
-                fontWeight: '600',
-              }}
-            >
-              You are viewing this conversation in read-only mode
-            </Text>
-          </View>
-        ) : (
+        {showReviewNotice ? <ReviewNotice /> : null}
+        {!isReadOnly && canPost ? (
           <MessageInput
             onSend={handleSend}
             onSendAttachment={handleSendAttachment}
@@ -1171,6 +1239,8 @@ export default function DmConversationScreen() {
             mentionCandidates={mentionCandidates}
             enableSendReliability={enableMessageSendReliability}
           />
+        ) : (
+          <ConversationClosedNote access={access} />
         )}
       </KeyboardAvoidingView>
 
@@ -1209,7 +1279,33 @@ export default function DmConversationScreen() {
           setInfoVisible(false);
           p2.openScheduledSheet();
         }}
+        onAddPeople={
+          canAddPeople
+            ? () => {
+                setInfoVisible(false);
+                setAddPeopleVisible(true);
+              }
+            : undefined
+        }
+        onLeaveGroup={
+          canLeaveGroup
+            ? () => {
+                setInfoVisible(false);
+                confirmLeaveGroup();
+              }
+            : undefined
+        }
       />
+
+      {canAddPeople ? (
+        <AddPeopleSheet
+          visible={addPeopleVisible}
+          onClose={() => setAddPeopleVisible(false)}
+          colors={colors}
+          loadOptions={loadGroupOptions}
+          addPeople={handleAddPeople}
+        />
+      ) : null}
 
       {/* Pinned messages */}
       <PinnedMessagesSheet
@@ -1261,18 +1357,25 @@ export default function DmConversationScreen() {
         visible={actionsVisible}
         message={actionsMessage}
         isOwn={actionsMessage ? isOwnMessage(actionsMessage) : false}
-        isReadOnly={resolvedIsSupervised}
+        isReadOnly={isReadOnly}
         onClose={() => setActionsVisible(false)}
         onReact={handleReactionToggle}
         onThread={handleThreadOpen}
         onDelete={handleDelete}
-        enablePinning={p2.enablePinning}
+        canReact={canReact}
+        canReply={canReply}
+        enablePinning={p2.enablePinning && canPin}
+        canModerate={canModerate}
         isPinned={actionsMessage ? p2.pinnedMessageIds.has(actionsMessage.ids.id) : false}
         onTogglePin={p2.handleTogglePin}
-        onQuoteReply={enableMessageReplyReference ? handleQuoteReply : undefined}
+        onQuoteReply={
+          enableMessageReplyReference && canPost ? handleQuoteReply : undefined
+        }
         onMarkUnread={enableMessageMarkUnread ? handleMarkUnread : undefined}
         isChannelUnread={isChannelUnread}
         onEdit={handleEditMessage}
+        onReport={onReport}
+        onBlock={onBlock}
       />
 
       {/* Push notification nudge */}
@@ -1290,10 +1393,4 @@ export default function DmConversationScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   flex: { flex: 1 },
-  supervisedNotice: {
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-  },
 });

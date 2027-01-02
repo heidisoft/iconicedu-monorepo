@@ -1,4 +1,6 @@
 import { ForbiddenException, InternalServerErrorException } from '@nestjs/common';
+import type { OrgPermissionKey } from '@iconicedu/shared-types';
+import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
 const ADMIN_ROLE_KEYS = ['owner', 'admin', 'staff'];
@@ -6,11 +8,19 @@ const ADMIN_ROLE_KEYS = ['owner', 'admin', 'staff'];
 /**
  * Resolves the caller's account in the org and asserts it holds an
  * owner/admin/staff role. Mirrors the check used across admin query services.
+ *
+ * Pass `permission` to require one admin area instead (see org-access.ts): staff then
+ * need it in their built-in or custom role.
  */
 export async function requireAdminAccount(
   authUserId: string,
   orgId: string,
+  permission?: OrgPermissionKey,
 ): Promise<{ accountId: string }> {
+  if (permission) {
+    const { accountId } = await requireOrgPermission(authUserId, orgId, permission);
+    return { accountId };
+  }
   const supabase = createSupabaseServiceClient();
 
   const { data: account, error: accountError } = await supabase

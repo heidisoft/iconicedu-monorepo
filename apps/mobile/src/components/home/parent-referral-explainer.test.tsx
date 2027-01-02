@@ -7,6 +7,16 @@ const mockPrepare = jest.fn();
 const mockRetry = jest.fn();
 let mockEnabled = true;
 const mockQuery = jest.fn();
+// ADR-040 §8: the organization has every add-on on.
+jest.mock('@/hooks/use-org-permissions', () => ({
+  useOrgPermissions: () => ({
+    can: () => false,
+    canSomewhere: () => false,
+    hasAddOn: () => true,
+    isReady: true,
+  }),
+}));
+
 jest.mock('@/hooks/use-mobile-feature-flag', () => ({
   useMobileFeatureFlag: () => mockEnabled,
 }));

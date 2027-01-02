@@ -46,6 +46,12 @@ export function ListFilters({ filters = [], searchPlaceholder = 'Search…' }: P
     startTransition(() => router.replace(`${pathname}?${params.toString()}`));
   }
 
+  function clearAll() {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    setSearchValue('');
+    startTransition(() => router.replace(pathname));
+  }
+
   function handleSearchChange(value: string) {
     setSearchValue(value);
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -58,6 +64,8 @@ export function ListFilters({ filters = [], searchPlaceholder = 'Search…' }: P
       search={searchValue}
       onSearchChange={handleSearchChange}
       searchPlaceholder={searchPlaceholder}
+      onClear={clearAll}
+      canClear={searchParams.toString() !== ''}
       filterGroups={filters.map((filter) => ({
         label: filter.label,
         value: searchParams.get(filter.key) ?? 'all',

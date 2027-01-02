@@ -5,9 +5,7 @@ import { notFound, redirect } from 'next/navigation';
 import OrgLoginClient from '@iconicedu/web/app/(auth)/[orgSlug]/login/org-login-client';
 import { MobileAppPrompt } from '@iconicedu/web/app/(auth)/shared/mobile-app-prompt';
 import { getAccountByAuthUserIdInOrg } from '@iconicedu/web/lib/accounts/queries/accounts.query';
-import { resolveOrgDashboardPath } from '@iconicedu/web/lib/org/resolve-dashboard-path';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { resolveOrgLoginReason } from '@iconicedu/web/app/(auth)/[orgSlug]/login/login-reason';
 import { enableMobileAppleSignIn, enableMobileGoogleSignIn } from '@iconicedu/web/flags';
@@ -31,28 +29,27 @@ export default async function OrgLoginPage({
 }) {
   const { orgSlug } = await params;
   const resolvedSearchParams = searchParams ? await searchParams : undefined;
-  const serviceSupabase = createSupabaseServiceClient();
-  const org = await buildOrgBySlug(serviceSupabase, orgSlug);
+  const sessionSupabase = await createSupabaseServerClient();
+  // The workspace comes from apps/api's public directory (ADR-038 4d).
+  const org = await buildOrgBySlug(sessionSupabase, orgSlug);
 
   if (!org) {
     notFound();
   }
 
-  const sessionSupabase = await createSupabaseServerClient();
   const {
     data: { user },
   } = await sessionSupabase.auth.getUser();
 
   if (user) {
+    // Their own account, read with their session (ADR-038 4d).
     const accountResponse = await getAccountByAuthUserIdInOrg(
-      serviceSupabase,
+      sessionSupabase,
       user.id,
       org.id,
     );
     if (accountResponse.data?.org_id) {
-      redirect(
-        await resolveOrgDashboardPath(serviceSupabase, accountResponse.data.org_id),
-      );
+      redirect(`/${org.slug}`);
     }
     redirect(`/${org.slug}/get-started`);
   }

@@ -1,4 +1,5 @@
 import type { NotificationPreferencesService } from '@iconicedu/api/modules/notification-preferences/notification-preferences.service';
+import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { ProfilesService } from './profiles.service';
 
@@ -16,7 +17,9 @@ it('saves normalized location with the session and live profile id filter', asyn
     eq: jest.fn(),
     is: jest.fn(),
     select: jest.fn(),
-    single: jest.fn().mockResolvedValue({ data: { id: 'profile-1' }, error: null }),
+    single: jest
+      .fn()
+      .mockResolvedValue({ data: { id: 'profile-1', org_id: 'org-1' }, error: null }),
   };
   for (const method of ['update', 'eq', 'is', 'select'] as const)
     chain[method].mockReturnValue(chain);
@@ -25,6 +28,13 @@ it('saves normalized location with the session and live profile id filter', asyn
     .mocked(createSupabaseSessionClient)
     .mockReturnValue({ from } as unknown as ReturnType<
       typeof createSupabaseSessionClient
+    >);
+  const upsert = jest.fn().mockResolvedValue({ error: null });
+  const serviceFrom = jest.fn().mockReturnValue({ upsert });
+  jest
+    .mocked(createSupabaseServiceClient)
+    .mockReturnValue({ from: serviceFrom } as unknown as ReturnType<
+      typeof createSupabaseServiceClient
     >);
   await service.updateLocation('session-token', 'profile-1', {
     countryCode: 'US',
@@ -38,10 +48,23 @@ it('saves normalized location with the session and live profile id filter', asyn
   expect(chain.update).toHaveBeenCalledWith(
     expect.objectContaining({
       country_code: 'US',
-      city: 'New York',
+      country_name: 'United States',
       region: 'New York',
+    }),
+  );
+  // City and postal code are private: they go to their own table, never to profiles.
+  const profileUpdate = chain.update.mock.calls[0]![0] as Record<string, unknown>;
+  expect(profileUpdate).not.toHaveProperty('city');
+  expect(profileUpdate).not.toHaveProperty('postal_code');
+  expect(serviceFrom).toHaveBeenCalledWith('profile_private_details');
+  expect(upsert).toHaveBeenCalledWith(
+    expect.objectContaining({
+      profile_id: 'profile-1',
+      org_id: 'org-1',
+      city: 'New York',
       postal_code: '00501',
     }),
+    expect.anything(),
   );
 });
 it('rejects a missing US ZIP before contacting the database', async () => {

@@ -30,10 +30,13 @@ import {
   Search,
   CalendarClock,
   ShieldCheck,
+  LogOut,
+  UserPlus,
 } from 'lucide-react-native';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 import type {
+  ChannelFileItemVM,
   ChannelUiTabKeyVM,
   MessageVM,
   TextMessageVM,
@@ -49,12 +52,22 @@ import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
 import { useJoinLiveSession } from '@/hooks/use-join-live-session';
 import {
+  isClassroomPaused,
+  paymentNeededCoverage,
+} from '@/lib/billing/join-payment-needed';
+import {
+  ClassroomBillingRow,
+  type ClassroomBillingTarget,
+} from '@/components/billing/classroom-billing-row';
+import {
   isExternalJoinHref,
   resolveExternalJoinProviderLabel,
 } from '@/lib/messages/live-session-join';
 import {
   ensureDirectMessageChannelForProfiles,
+  fetchChannelAttachments,
   fetchChannelMembers,
+  fetchChannelMetaByChannelId,
   queryKeys,
 } from '@/lib/api/queries';
 import { profileAvatarColors, profileAvatarBg } from '@/lib/profile-avatar-colors';
@@ -118,6 +131,20 @@ type FileItem = {
   createdAt: string;
   kind: 'image' | 'file';
 };
+
+/** The files apps/api lists for the channel, pictures shown as images (ADR-038 5a). */
+function toFileItems(files: ChannelFileItemVM[]): FileItem[] {
+  return files.map((file) => ({
+    id: file.ids.id,
+    name: file.name,
+    url: file.url,
+    storagePath: file.storagePath,
+    mimeType: file.mimeType ?? undefined,
+    size: file.size ?? undefined,
+    createdAt: file.createdAt,
+    kind: file.mimeType?.startsWith('image/') ? 'image' : 'file',
+  }));
+}
 
 function formatFileSize(bytes?: number): string {
   if (!bytes) return '';
@@ -331,6 +358,10 @@ export type ChannelInfoSheetProps = {
   /** Gated by `enableScheduledSend` — shows a "Scheduled messages" quick-action entry. */
   enableScheduledSend?: boolean;
   onOpenScheduled?: () => void;
+  /** Starts a group with more people; left out where that isn't possible. */
+  onAddPeople?: () => void;
+  /** Leaves a group message. */
+  onLeaveGroup?: () => void;
 };
 
 // ─── Tab definitions ───────────────────────────────────────────────────────────
@@ -399,6 +430,8 @@ function QuickActions({
   onOpenSearch,
   enableScheduledSend,
   onOpenScheduled,
+  onAddPeople,
+  onLeaveGroup,
   colors,
   s,
 }: {
@@ -408,6 +441,8 @@ function QuickActions({
   onOpenSearch?: () => void;
   enableScheduledSend: boolean;
   onOpenScheduled?: () => void;
+  onAddPeople?: () => void;
+  onLeaveGroup?: () => void;
   colors: AppColors;
   s: ReturnType<typeof makeStyles>;
 }) {
@@ -439,6 +474,22 @@ function QuickActions({
       label: 'Scheduled',
       icon: <CalendarClock size={20} color={colors.text} />,
       onPress: onOpenScheduled,
+    });
+  }
+  if (onAddPeople) {
+    items.push({
+      key: 'add-people',
+      label: 'Add people',
+      icon: <UserPlus size={20} color={colors.text} />,
+      onPress: onAddPeople,
+    });
+  }
+  if (onLeaveGroup) {
+    items.push({
+      key: 'leave-group',
+      label: 'Leave group',
+      icon: <LogOut size={20} color={colors.text} />,
+      onPress: onLeaveGroup,
     });
   }
 
@@ -1261,6 +1312,8 @@ export function ChannelInfoSheet({
   onOpenSearch,
   enableScheduledSend = false,
   onOpenScheduled,
+  onAddPeople,
+  onLeaveGroup,
 }: ChannelInfoSheetProps) {
   const { colors } = useTheme();
   const router = useRouter();
@@ -1270,6 +1323,7 @@ export function ChannelInfoSheet({
   const joinLiveSession = useJoinLiveSession();
   const s = useMemo(() => makeStyles(colors), [colors]);
   const orgId = account?.org_id ?? '';
+  const accountId = account?.id ?? '';
   const currentProfileId =
     ((profile as Record<string, unknown> | undefined)?.id as string | undefined) ?? '';
 
@@ -1284,6 +1338,15 @@ export function ChannelInfoSheet({
   const joinTransitionTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  // TASK-022: Billing opens once the sheet has finished dismissing; pushing in
+  // the same tick as closing this router-backed sheet would pop the new screen.
+  const pendingBillingRef = React.useRef<ClassroomBillingTarget | null>(null);
+  const openBillingAfterDismiss = useCallback(() => {
+    const target = pendingBillingRef.current;
+    if (!target) return;
+    pendingBillingRef.current = null;
+    router.push({ pathname: '/(app)/billing', params: target } as never);
+  }, [router]);
 
   const enableNotificationConversationControls = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableNotificationConversationControls,
@@ -1354,7 +1417,12 @@ export function ChannelInfoSheet({
             joinHref = result.joinPath;
             providerHint = result.provider;
             passcode = result.passcode;
-          } catch {
+          } catch (error) {
+            // Payment needed: already explained; don't bypass it with the static link.
+            if (paymentNeededCoverage(error) || isClassroomPaused(error)) {
+              setIsJoining(false);
+              return;
+            }
             joinHref = null;
           }
         }
@@ -1417,60 +1485,20 @@ export function ChannelInfoSheet({
 
     (async () => {
       try {
-        const [filesResult, mediaResult] = await Promise.all([
-          supabase
-            .from('channel_files')
-            .select('id, url, name, mime_type, size, created_at')
-            .eq('channel_id', channelId)
-            .is('deleted_at', null)
-            .order('created_at', { ascending: false })
-            .limit(100),
-          supabase
-            .from('channel_media')
-            .select('id, url, name, created_at')
-            .eq('channel_id', channelId)
-            .is('deleted_at', null)
-            .order('created_at', { ascending: false })
-            .limit(100),
-        ]);
-
-        const items: FileItem[] = [];
-
-        for (const f of filesResult.data ?? []) {
-          items.push({
-            id: String(f.id),
-            name: String(f.name ?? 'file'),
-            url: String(f.url),
-            storagePath: String(f.url), // url IS the storage path in this table
-            mimeType: f.mime_type ? String(f.mime_type) : undefined,
-            size: f.size ? Number(f.size) : undefined,
-            createdAt: String(f.created_at),
-            kind: 'file',
-          });
-        }
-
-        for (const m of mediaResult.data ?? []) {
-          items.push({
-            id: String(m.id),
-            name: String(m.name ?? 'image'),
-            url: String(m.url),
-            storagePath: String(m.url), // url IS the storage path in this table
-            createdAt: String(m.created_at),
-            kind: 'image',
-          });
-        }
-
-        items.sort(
-          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        // apps/api leaves out files of messages the person may not read.
+        const { files } = await fetchChannelAttachments(
+          orgId,
+          channelId,
+          currentProfileId,
         );
-        setFileItems(items);
+        setFileItems(toFileItems(files));
       } catch {
         // silently fail — empty files tab
       } finally {
         setFilesLoading(false);
       }
     })();
-  }, [visible, channelId, isDm]);
+  }, [visible, channelId, isDm, orgId, currentProfileId]);
 
   useEffect(() => {
     if (!visible || !channelId || isDm) return;
@@ -1517,23 +1545,14 @@ export function ChannelInfoSheet({
 
     (async () => {
       try {
-        const { data, error } = await supabase
-          .from('channels')
-          .select('ui_defaults')
-          .eq('id', channelId)
-          .is('deleted_at', null)
-          .maybeSingle();
-
-        if (error) {
-          throw error;
-        }
-
-        setChannelUiDefaults(parseChannelUiDefaults(data?.ui_defaults));
+        // The channel's settings come with its details from apps/api.
+        const meta = await fetchChannelMetaByChannelId(orgId, accountId, channelId);
+        setChannelUiDefaults(parseChannelUiDefaults(meta?.ui_defaults));
       } catch {
         setChannelUiDefaults({ disabledTabs: [] });
       }
     })();
-  }, [channelId, isDm, visible]);
+  }, [accountId, channelId, isDm, orgId, visible]);
 
   // Derived data for saved/members tabs (from messages prop)
   const savedItems = useMemo(() => extractSaved(messages), [messages]);
@@ -1606,7 +1625,12 @@ export function ChannelInfoSheet({
     <>
       {/* Channels/classrooms open at the medium detent (drag up for more); a DM is
           a short profile-style card, so it fits its content. */}
-      <NativeSheet visible={visible} onClose={onClose} expandable={!isDm}>
+      <NativeSheet
+        visible={visible}
+        onClose={onClose}
+        onDidDismiss={openBillingAfterDismiss}
+        expandable={!isDm}
+      >
         {isDm ? (
           /* ── DM: the other person, profile-style ── */
           <ScrollView
@@ -1643,6 +1667,8 @@ export function ChannelInfoSheet({
               onOpenSearch={onOpenSearch}
               enableScheduledSend={enableScheduledSend}
               onOpenScheduled={onOpenScheduled}
+              onAddPeople={onAddPeople}
+              onLeaveGroup={onLeaveGroup}
               colors={colors}
               s={s}
             />
@@ -1712,9 +1738,23 @@ export function ChannelInfoSheet({
               onOpenSearch={onOpenSearch}
               enableScheduledSend={enableScheduledSend}
               onOpenScheduled={onOpenScheduled}
+              onAddPeople={onAddPeople}
+              onLeaveGroup={onLeaveGroup}
               colors={colors}
               s={s}
             />
+
+            {kind === 'space' && !!channelId && !!orgId && (
+              <ClassroomBillingRow
+                orgId={orgId}
+                channelId={channelId}
+                colors={colors}
+                onOpen={(target) => {
+                  pendingBillingRef.current = target;
+                  onClose();
+                }}
+              />
+            )}
 
             {/* Per-conversation notification controls */}
             {showNotificationControls && (
@@ -1792,6 +1832,7 @@ export function ChannelInfoSheet({
 }
 
 export const __test__ = {
+  toFileItems,
   getVisibleChannelInfoTabs,
   parseChannelUiDefaults,
   resolveNotificationControlsVisibility,

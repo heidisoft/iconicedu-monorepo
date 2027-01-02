@@ -44,7 +44,9 @@ Everything else goes through `apps/api`:
 - privileged operations and service-role credentials; and
 - API endpoints required by new web or mobile features.
 
-`pnpm guard:frontend-table-access` blocks new `supabase.from(...)` reads in either frontend. Legacy reads are baselined in `scripts/frontend-table-access-baseline.json`; when you migrate one, regenerate the baseline with `pnpm guard:frontend-table-access:update`. Never add entries to it.
+`pnpm guard:frontend-table-access` fails on any `supabase.from(...)` in either frontend. There is no baseline and no exception list: a new read needs an `apps/api` endpoint.
+
+The frontends never hold the Supabase service-role key. `pnpm guard:frontend-service-role` fails when web or mobile app code names the key or imports a `supabase/service` client; privileged work belongs in `apps/api` ([ADR-039](docs/decisions/039-remove-the-service-role-key-from-web.md)). End-to-end harnesses and local scripts may use the local stack's key.
 
 ### API Clients
 

@@ -6,6 +6,8 @@ import type {
   ChildProfileVM,
   EducatorAvailabilityInput,
   EducatorProfileSaveInput,
+  TutorPayOptionsVM,
+  FamilyCurrencyChoicesVM,
   FamilyLinkInviteRole,
   FamilyLinkInviteVM,
   StaffProfileSaveInput,
@@ -76,6 +78,11 @@ export type UserSettingsTabsProps = {
     languagesSpoken?: string[] | null;
     themeKey?: string | null;
   }) => Promise<void> | void;
+  onPreferredCurrencySave?: (input: {
+    profileId: string;
+    orgId: string;
+    currency: string | null;
+  }) => Promise<void> | void;
   onChildThemeSave?: (input: {
     profileId: string;
     orgId: string;
@@ -109,6 +116,8 @@ export type UserSettingsTabsProps = {
     postalCode: string;
     countryCode?: string | null;
     countryName?: string | null;
+    /** A parent's answer at sign-up (ADR-043 §3). */
+    currency?: string;
   }) => Promise<void> | void;
   onAccountUpdate?: (input: {
     accountId: string;
@@ -140,7 +149,16 @@ export type UserSettingsTabsProps = {
   }) => Promise<ChildProfileVM> | void;
   onFamilyMemberRemove?: (input: { childAccountId: string }) => Promise<void> | void;
   onEducatorProfileSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
+  loadTutorPayOptions?: () => Promise<TutorPayOptionsVM>;
+  loadCurrencyChoices?: () => Promise<FamilyCurrencyChoicesVM>;
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
+  /**
+   * The tutor's rates panel, rendered by the app (it calls the API). The
+   * Rates tab shows only for a tutor and only when this is given.
+   */
+  educatorRatesContent?: React.ReactNode;
+  /** Your activity (ADR-031), rendered by the app; the Activity tab shows only when given. */
+  activityContent?: React.ReactNode;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onboardingStep?: OnboardingStep | null;
   scrollToken?: number;
@@ -176,6 +194,7 @@ export function UserSettingsTabs({
   onAvatarUpload,
   onAvatarRemove,
   onPrefsSave,
+  onPreferredCurrencySave,
   onNotificationPreferenceSave,
   onNotificationPreferenceScopeDelete,
   availableAlertChannels,
@@ -188,7 +207,11 @@ export function UserSettingsTabs({
   onChildProfileCreate,
   onFamilyMemberRemove,
   onEducatorProfileSave,
+  loadTutorPayOptions,
+  loadCurrencyChoices,
   onEducatorAvailabilitySave,
+  educatorRatesContent,
+  activityContent,
   onStaffProfileSave,
   onboardingStep,
   scrollToken = 0,
@@ -380,8 +403,14 @@ export function UserSettingsTabs({
     if (tab.value === 'educator-availability') {
       return profile.kind === 'educator';
     }
+    if (tab.value === 'educator-rates') {
+      return profile.kind === 'educator' && Boolean(educatorRatesContent);
+    }
     if (tab.value === 'staff-profile') {
       return profile.kind === 'staff';
+    }
+    if (tab.value === 'activity') {
+      return Boolean(activityContent);
     }
     return true;
   });
@@ -498,6 +527,7 @@ export function UserSettingsTabs({
                 subjectOptions={subjectOptions}
                 fallbackCountryCode={profile.location?.countryCode}
                 onSave={onEducatorProfileSave}
+                loadPayOptions={loadTutorPayOptions}
                 isEducatorOnboarding={isEducatorProfileOnboarding}
               />
             </TabsContent>
@@ -518,6 +548,16 @@ export function UserSettingsTabs({
                 onSave={onEducatorAvailabilitySave}
                 isEducatorAvailabilityOnboarding={isEducatorAvailabilityOnboarding}
               />
+            </TabsContent>
+          ) : null}
+          {profile.kind === 'educator' && educatorRatesContent ? (
+            <TabsContent value="educator-rates" className="mt-0 space-y-8 w-full px-1">
+              {educatorRatesContent}
+            </TabsContent>
+          ) : null}
+          {activityContent ? (
+            <TabsContent value="activity" className="mt-0 space-y-8 w-full px-1">
+              {activityContent}
             </TabsContent>
           ) : null}
           {childProfile ? (
@@ -569,6 +609,7 @@ export function UserSettingsTabs({
               }
               scrollToken={scrollToken}
               onPrefsSave={onPrefsSave}
+              onPreferredCurrencySave={onPreferredCurrencySave}
               onboardingRequiredSection={preferencesSectionKey}
               lockSections={Boolean(preferencesGuidance)}
             />
@@ -581,6 +622,12 @@ export function UserSettingsTabs({
               scrollToken={scrollToken}
               onLocationContinue={onLocationContinue}
               expandLocation={Boolean(locationGuidance)}
+              loadCurrencyChoices={
+                isLocationOnboarding && profile.kind === 'guardian'
+                  ? loadCurrencyChoices
+                  : undefined
+              }
+              preferredCurrency={prefs.preferredCurrency}
             />
           </TabsContent>
 

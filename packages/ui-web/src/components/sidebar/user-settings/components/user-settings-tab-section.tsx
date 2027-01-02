@@ -9,6 +9,7 @@ import {
 } from '@iconicedu/ui-web/ui/collapsible';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import {
+  USER_SETTINGS_CARD_CLASS,
   USER_SETTINGS_SECTION_ICON_CLASS,
   USER_SETTINGS_SECTION_SURFACE_CLASS,
 } from '@iconicedu/ui-web/components/sidebar/user-settings/user-settings.theme';
@@ -27,6 +28,7 @@ type UserSettingsTabSectionProps = {
   className?: string;
   contentClassName?: string;
   disabled?: boolean;
+  staticSection?: boolean;
 };
 
 export function UserSettingsTabSection({
@@ -42,6 +44,7 @@ export function UserSettingsTabSection({
   className,
   contentClassName,
   disabled = false,
+  staticSection = false,
 }: UserSettingsTabSectionProps) {
   const handleOpenChange = (nextOpen: boolean) => {
     if (disabled) {
@@ -49,6 +52,17 @@ export function UserSettingsTabSection({
     }
     onOpenChange?.(nextOpen);
   };
+
+  if (staticSection) {
+    return (
+      <section
+        className={cn(USER_SETTINGS_CARD_CLASS, 'space-y-4 p-4 sm:p-5', className)}
+      >
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <div className={contentClassName}>{children}</div>
+      </section>
+    );
+  }
 
   return (
     <>

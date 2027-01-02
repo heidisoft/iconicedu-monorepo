@@ -4,6 +4,9 @@ import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 jest.mock('@iconicedu/api/lib/supabase/service');
 jest.mock('@iconicedu/api/lib/supabase/session');
+import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
+import { normalizeOrgMemberPolicies } from '@iconicedu/shared-types';
+jest.mock('@iconicedu/api/lib/org/member-policies');
 const orgId = '00000000-0000-4000-8000-000000000001';
 const profileId = '00000000-0000-4000-8000-000000000002';
 const candidate = (
@@ -17,6 +20,7 @@ function setup(
   kind: string,
   candidates: ReturnType<typeof candidate>[],
   authorized = true,
+  staffRole = false,
 ) {
   const actor = { id: profileId, org_id: orgId, account_id: 'account', kind };
   const profileResults = [actor, actor];
@@ -39,7 +43,9 @@ function setup(
           ? profileResults.shift()
           : table === 'accounts' && authorized && !chain.in.mock.calls.length
             ? { id: 'account' }
-            : null,
+            : table === 'user_roles' && staffRole
+              ? { id: 'role' }
+              : null,
       error: null,
     }));
     chain.range = jest.fn(async () => ({ data: candidates, error: null }));
@@ -70,6 +76,21 @@ it('staff can discover all parents and tutors without a class check', async () =
   expect(chains.at(-1)?.in).toHaveBeenCalledWith('kind', ['guardian', 'educator']);
   expect(chains.at(-1)?.eq).toHaveBeenCalledWith('org_id', orgId);
   expect(chains.at(-1)?.is).toHaveBeenCalledWith('deleted_at', null);
+});
+it('lists colleagues only when staff ask for them', async () => {
+  const staff = setup('staff', [candidate('colleague', 'staff')]);
+  expect(
+    await staff.service.getDirectMessageContacts('token', {
+      orgId,
+      profileId,
+      includeAll: true,
+    }),
+  ).toEqual([{ id: 'colleague', kind: 'staff', name: 'colleague' }]);
+  expect(staff.chains.at(-1)?.in).toHaveBeenCalledWith('kind', [
+    'guardian',
+    'educator',
+    'staff',
+  ]);
 });
 it('leaves out unfinished signups and nameless profiles', async () => {
   const { service, rpc, chains } = setup('staff', [
@@ -131,7 +152,7 @@ it('rejects another account profile before reading the directory', async () => {
   ).rejects.toBeInstanceOf(ForbiddenException);
   expect(chains.every((chain) => chain.range.mock.calls.length === 0)).toBe(true);
 });
-it('does not return contacts to child profiles', async () => {
+it('returns students nothing unless everyone is asked for, as released mobile builds expect', async () => {
   const { service } = setup('child', []);
   expect(await service.getDirectMessageContacts('token', { orgId, profileId })).toEqual(
     [],
@@ -151,4 +172,82 @@ it('validates identifiers before accessing the directory', async () => {
     service.getDirectMessageContacts('token', { orgId: 'invalid', profileId }),
   ).rejects.toThrow();
   expect(chains).toHaveLength(0);
+});
+
+describe('everyone a tutor, parent or student may message', () => {
+  const people = [
+    candidate('tutor', 'educator'),
+    candidate('parent', 'guardian'),
+    candidate('student', 'child'),
+    candidate('colleague', 'staff'),
+    candidate('stranger', 'guardian'),
+  ];
+  const connected = ['tutor', 'parent', 'student', 'colleague'];
+  async function contactIds(
+    kind: string,
+    messaging = {},
+    { staffRole = false, ids = connected } = {},
+  ) {
+    jest.mocked(loadOrgMemberPolicies).mockResolvedValue({
+      ...normalizeOrgMemberPolicies({ messaging }),
+      updatedAt: null,
+    });
+    const { service, rpc, chains } = setup(kind, people, true, staffRole);
+    rpc.mockResolvedValue({ data: ids, error: null });
+    const contacts = await service.getDirectMessageContacts('token', {
+      orgId,
+      profileId,
+      includeAll: true,
+    });
+    expect(rpc.mock.calls).toEqual([
+      [
+        'direct_message_connected_profile_ids',
+        { p_org_id: orgId, p_profile_id: profileId },
+      ],
+    ]);
+    return { ids: contacts.map(({ id }) => id), chains };
+  }
+
+  it.each(['educator', 'guardian', 'child'])(
+    'lists only people connected to a %s',
+    async (kind) => {
+      expect((await contactIds(kind, { studentDirectMessages: 'anyone' })).ids).toEqual([
+        'colleague',
+        'parent',
+        'student',
+        'tutor',
+      ]);
+    },
+  );
+
+  it('follows the messaging rules', async () => {
+    expect((await contactIds('educator', { tutorDirectMessages: false })).ids).toEqual([
+      'colleague',
+      'parent',
+      'student',
+    ]);
+    const student = (rule: string) =>
+      contactIds('child', { studentDirectMessages: rule }).then(({ ids }) => ids);
+    expect(await student('tutors_and_family')).toEqual(['parent', 'tutor']);
+    expect(await student('none')).toEqual([]);
+  });
+
+  it('does not read the directory for someone with no connections', async () => {
+    const { ids, chains } = await contactIds('guardian', {}, { ids: [] });
+    expect(ids).toEqual([]);
+    expect(chains.every((chain) => chain.range.mock.calls.length === 0)).toBe(true);
+  });
+
+  it('lists a tutor with a staff role only people they could really message', async () => {
+    const { ids } = await contactIds('educator', {}, { staffRole: true, ids: [] });
+    expect(ids).toEqual(['colleague', 'tutor']);
+  });
+
+  it('fails closed when the connections cannot be read', async () => {
+    const { service, rpc } = setup('child', people);
+    rpc.mockResolvedValue({ data: null, error: { message: 'failed' } });
+    await expect(
+      service.getDirectMessageContacts('token', { orgId, profileId, includeAll: true }),
+    ).rejects.toThrow();
+  });
 });

@@ -100,9 +100,34 @@ jest.mock('@/providers/theme-provider', () => ({
 
 jest.mock('@/hooks/use-account', () => ({
   useAccount: () => ({
-    data: { id: 'account-1', primary_role: 'guardian' },
+    data: { id: 'account-1', org_id: 'org-1', primary_role: 'guardian' },
     isPending: false,
     refetch: jest.fn(),
+  }),
+}));
+
+let mockBillingFamilies: unknown = null;
+const mockUseBillingFamilies = jest.fn((_orgId: unknown, _enabled: unknown) => ({
+  data: mockBillingFamilies,
+}));
+jest.mock('@/hooks/use-billing-families', () => ({
+  useBillingFamilies: (orgId: unknown, enabled: unknown) =>
+    mockUseBillingFamilies(orgId, enabled),
+}));
+const mockUseTutorTeaching = jest.fn((_orgId: unknown, _enabled: unknown) => ({
+  data: false,
+}));
+jest.mock('@/hooks/use-tutor-teaching', () => ({
+  useTutorTeaching: (orgId: unknown, enabled: unknown) =>
+    mockUseTutorTeaching(orgId, enabled),
+}));
+
+let mockCommunityOn = false;
+jest.mock('@/hooks/use-org-permissions', () => ({
+  useOrgPermissions: () => ({
+    can: () => false,
+    hasAddOn: (key: string) => key === 'community_channels' && mockCommunityOn,
+    isReady: true,
   }),
 }));
 
@@ -185,6 +210,11 @@ jest.mock('lucide-react-native', () => {
     GraduationCap: Icon,
     Home: Icon,
     MessageCircle: Icon,
+    CreditCard: Icon,
+    CalendarPlus: Icon,
+    Hash: Icon,
+    History: Icon,
+    LifeBuoy: Icon,
   };
 });
 
@@ -194,6 +224,7 @@ describe('AccountScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockTourReplays = [];
+    mockCommunityOn = false;
   });
 
   it('renders the family switch row above personal and opens the same switch drawer as home', () => {
@@ -221,6 +252,42 @@ describe('AccountScreen', () => {
     fireEvent.press(screen.getByText('Privacy & Data'));
 
     expect(mockPush).toHaveBeenCalledWith('/(app)/settings/privacy-data');
+  });
+
+  it('shows Book a class and Billing only when the organization has booking', () => {
+    mockBillingFamilies = null;
+    const { unmount } = render(<AccountScreen />);
+    expect(screen.queryByText('Billing')).toBeNull();
+    expect(mockUseBillingFamilies).toHaveBeenCalledWith('org-1', true);
+    unmount();
+
+    mockBillingFamilies = { families: [], orgSlug: 'iconic-academy' };
+    render(<AccountScreen />);
+    fireEvent.press(screen.getByText('Book a class'));
+    expect(mockPush).toHaveBeenCalledWith('/(app)/billing/book');
+    fireEvent.press(screen.getByText('Billing'));
+    expect(mockPush).toHaveBeenCalledWith('/(app)/billing');
+    mockBillingFamilies = null;
+  });
+
+  it('opens support requests, and offers Browse channels only with its add-on', () => {
+    const { unmount } = render(<AccountScreen />);
+    expect(screen.queryByText('Browse channels')).toBeNull();
+    fireEvent.press(screen.getByText('Support requests'));
+    expect(mockPush).toHaveBeenCalledWith('/support');
+    unmount();
+
+    mockCommunityOn = true;
+    render(<AccountScreen />);
+    fireEvent.press(screen.getByText('Browse channels'));
+    expect(mockPush).toHaveBeenCalledWith('/channels-browse');
+  });
+
+  it('shows Teaching only to a tutor whose organization has booking on', () => {
+    render(<AccountScreen />);
+    // The mocked profile is a guardian, so the tutor check is not even asked.
+    expect(mockUseTutorTeaching).toHaveBeenCalledWith('org-1', false);
+    expect(screen.queryByText('Availability, away times and rates')).toBeNull();
   });
 
   it('hides Help when no tour applies', () => {

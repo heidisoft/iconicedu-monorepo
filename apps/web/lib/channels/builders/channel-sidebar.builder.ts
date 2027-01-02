@@ -8,13 +8,7 @@ import {
   mapChannelReadStateRow,
   mapChannelRowToVM,
 } from '@iconicedu/web/lib/channels/mappers/channel.mapper';
-import {
-  getChannelCapabilitiesByChannelIds,
-  getChannelParticipantsByChannelIds,
-  getChannelReadStatesByAccountId,
-  getChannelsByOrg,
-} from '@iconicedu/web/lib/channels/queries/channels.query';
-import { getThreadReadStatesByAccountId } from '@iconicedu/web/lib/messages/queries/messages.query';
+import { getChannelRows } from '@iconicedu/web/lib/api/channel-rows';
 import { loadParticipantsByChannel } from '@iconicedu/web/lib/channels/builders/channel.builder';
 import { buildChannelMessages } from '@iconicedu/web/lib/messages/builders/channel-messages.builder';
 
@@ -23,8 +17,8 @@ type SidebarProjectionOptions = {
 };
 
 // Bounded projection of every org channel for sidebar/navigation rendering: metadata,
-// participants, capabilities, and unread counts, batched across all channels in a
-// fixed number of queries regardless of channel count. Sidebar consumers only ever
+// participants, capabilities, and unread counts, batched across all channels in one
+// apps/api call regardless of channel count. Sidebar consumers only ever
 // read `collections.participants` and `collections.readState` off a channel VM (never
 // `messages`/`media`/`files`), so this intentionally skips the per-channel
 // thread/message/media/file builders that `channel.builder.ts` runs for detail routes.
@@ -33,43 +27,28 @@ export async function buildChannelsSidebarProjection(
   orgId: string,
   options: SidebarProjectionOptions = {},
 ): Promise<ChannelVM[]> {
-  const channelsResponse = await getChannelsByOrg(supabase, orgId);
-  const rows = channelsResponse.data ?? [];
+  const {
+    channels: rows,
+    members,
+    capabilities: capabilityRows,
+    readStates,
+    threadReadStates,
+  } = await getChannelRows(supabase, orgId, { accountId: options.accountId });
   if (!rows.length) {
     return [];
   }
 
-  const channelIds = rows.map((row) => row.id);
-  const [
-    membersResponse,
-    capabilitiesResponse,
-    channelReadStatesResponse,
-    threadReadStatesResponse,
-  ] = await Promise.all([
-    getChannelParticipantsByChannelIds(supabase, orgId, channelIds),
-    getChannelCapabilitiesByChannelIds(supabase, orgId, channelIds),
-    options.accountId
-      ? getChannelReadStatesByAccountId(supabase, orgId, options.accountId)
-      : Promise.resolve({ data: [] }),
-    options.accountId
-      ? getThreadReadStatesByAccountId(supabase, orgId, options.accountId)
-      : Promise.resolve({ data: [] }),
-  ]);
-
-  const membersByChannel = groupBy(membersResponse.data ?? [], (row) => row.channel_id);
-  const capabilitiesByChannel = groupBy(
-    capabilitiesResponse.data ?? [],
-    (row) => row.channel_id,
-  );
+  const membersByChannel = groupBy(members, (row) => row.channel_id);
+  const capabilitiesByChannel = groupBy(capabilityRows, (row) => row.channel_id);
   const channelReadStateByChannel = new Map(
-    (channelReadStatesResponse.data ?? []).map((row) => [row.channel_id, row]),
+    readStates.map((row) => [row.channel_id, row]),
   );
 
   // `channel_read_state` rows with a `thread_id` already carry a maintained
   // `unread_count` per thread; summing them per `channel_id` gives the sidebar's
   // per-channel thread-unread badge without fetching a single thread or message row.
   const threadUnreadByChannel = new Map<string, number>();
-  (threadReadStatesResponse.data ?? []).forEach((row) => {
+  threadReadStates.forEach((row) => {
     if (!row.channel_id) {
       return;
     }

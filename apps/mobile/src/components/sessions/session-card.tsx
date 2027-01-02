@@ -17,12 +17,17 @@ import {
   ShieldUser,
   User,
   BriefcaseBusiness,
+  MoreHorizontal,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 import { fetchSpaceChannelMetaByChannelId } from '@/lib/api/queries';
 import { useJoinLiveSession } from '@/hooks/use-join-live-session';
+import {
+  isClassroomPaused,
+  paymentNeededCoverage,
+} from '@/lib/billing/join-payment-needed';
 import { useSessionJoinState } from '@/hooks/use-session-join-state';
 import {
   isExternalJoinHref,
@@ -42,6 +47,8 @@ export type ClassSession = {
   scheduleId?: string;
   recurrenceId?: string | null;
   occurrenceKey?: string | null;
+  /** `${scheduleId}|${epoch ms of the original start}`: finds the booked lesson it shows. */
+  lessonRef?: string | null;
   canCancel?: boolean;
   label: string;
   time: string;
@@ -156,6 +163,7 @@ export function SessionCard({
   pressTarget = 'sessions',
   enableCardPress = true,
   cancelAction,
+  onOpenMenu,
 }: {
   session: ClassSession;
   style?: ViewStyle;
@@ -170,6 +178,8 @@ export function SessionCard({
     disabled?: boolean;
     accessibilityLabel?: string;
   } | null;
+  /** What the viewer may do with this session; shows a ⋯ button. */
+  onOpenMenu?: () => void;
 }) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
@@ -265,7 +275,9 @@ export function SessionCard({
 
                 handleOpenJoinHref(result.joinPath);
                 return;
-              } catch {
+              } catch (error) {
+                // Payment needed: already explained; don't bypass it with the static link.
+                if (paymentNeededCoverage(error) || isClassroomPaused(error)) return;
                 // Fall through to the static channel-level link below.
               }
 
@@ -359,6 +371,16 @@ export function SessionCard({
         ]}
         accessibilityRole="button"
         accessibilityLabel="Open session details"
+        // A card that doesn't open must not hide its own buttons from screen readers.
+        accessible={Boolean(handlePress)}
+        accessibilityActions={
+          onOpenMenu && !isPast && !isDisabled
+            ? [{ name: 'change', label: 'Change this lesson' }]
+            : undefined
+        }
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === 'change') onOpenMenu?.();
+        }}
         onPress={handlePress}
         disabled={!session.channelId || !enableCardPress}
         activeOpacity={0.75}
@@ -649,6 +671,18 @@ export function SessionCard({
               </Text>
             </TouchableOpacity>
           ) : null}
+          {onOpenMenu && !isPast && !isDisabled ? (
+            <TouchableOpacity
+              style={s.menuBtn}
+              onPress={onOpenMenu}
+              activeOpacity={0.6}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={`Change ${session.label}, ${session.dayName} ${session.dayNum}, ${session.time}`}
+            >
+              <MoreHorizontal size={20} color={colors.textMuted} />
+            </TouchableOpacity>
+          ) : null}
         </View>
       </TouchableOpacity>
       <LiveSessionJoinDialog
@@ -708,6 +742,13 @@ function makeStyles(C: AppColors) {
       fontSize: 17,
       fontWeight: '700',
       lineHeight: 20,
+    },
+    menuBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     sessionInfo: {
       flex: 1,

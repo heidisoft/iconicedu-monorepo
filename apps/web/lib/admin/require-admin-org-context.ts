@@ -1,5 +1,11 @@
 import { requireEffectiveActorContext } from '@iconicedu/web/lib/family-view/actor-context';
 import { getUserRoles } from '@iconicedu/web/lib/profile/queries/roles.query';
+import type { OrgPermissionKey } from '@iconicedu/shared-types';
+
+import {
+  AdminPermissionError,
+  assertOrgPermission,
+} from '@iconicedu/web/lib/admin/org-permission.server';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 
 export type AdminOrgContextSuccess = {
@@ -30,9 +36,18 @@ function isAllowedAdminRole(roleKey: string | null | undefined) {
   return roleKey === 'owner' || roleKey === 'admin' || roleKey === 'staff';
 }
 
+/**
+ * Checks the caller is an owner, admin or staff member of the org. With
+ * `permission`, also that their role holds it (asked of apps/api).
+ */
 export async function requireAdminOrgContext(
   orgId: string,
-  _options?: { allowStaff?: boolean },
+  options?: {
+    allowStaff?: boolean;
+    permission?: OrgPermissionKey;
+    /** Count team permissions too: see assertOrgPermission. */
+    teams?: boolean;
+  },
 ): Promise<AdminOrgContextResult> {
   const supabase = await createSupabaseServerClient();
   let actor;
@@ -63,6 +78,18 @@ export async function requireAdminOrgContext(
   );
   if (!hasAdminRole) {
     return { ok: false as const, status: 403, message: 'Forbidden' };
+  }
+  if (options?.permission) {
+    try {
+      await assertOrgPermission(supabase, orgId, options.permission, {
+        teams: options.teams,
+      });
+    } catch (error) {
+      if (error instanceof AdminPermissionError) {
+        return { ok: false as const, status: error.status, message: error.message };
+      }
+      throw error;
+    }
   }
 
   return {

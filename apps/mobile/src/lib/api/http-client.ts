@@ -34,6 +34,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** The parsed error response, for callers that read a structured refusal. */
+    readonly body?: unknown,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -48,11 +50,16 @@ async function parseResponse<T>(response: Response): Promise<T> {
     throw new ApiError(
       errorBody?.message ?? `API error ${response.status}`,
       response.status,
+      errorBody ?? undefined,
     );
   }
 
   if (response.status === 204) {
     return undefined as T;
+  }
+  // The API sends an empty body when a handler returns null ("nothing visible").
+  if (response.headers?.get('content-length') === '0') {
+    return null as T;
   }
 
   return response.json() as Promise<T>;
@@ -101,6 +108,7 @@ export async function apiDelete<T>(path: string, body?: unknown): Promise<T> {
 export async function apiGet<T>(
   path: string,
   params?: Record<string, string | number | boolean | null | undefined>,
+  options?: Pick<RequestInit, 'signal'>,
 ): Promise<T> {
   const query = new URLSearchParams();
   Object.entries(params ?? {}).forEach(([key, value]) => {
@@ -110,6 +118,7 @@ export async function apiGet<T>(
 
   const url = `${resolveApiBaseUrl()}${path}${query.size ? `?${query.toString()}` : ''}`;
   const response = await fetch(url, {
+    ...options,
     method: 'GET',
     headers: await getAuthHeaders(),
   });

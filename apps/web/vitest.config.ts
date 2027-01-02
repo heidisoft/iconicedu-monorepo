@@ -36,7 +36,8 @@ export default defineConfig({
     globals: true,
     css: false,
     pool: isCI ? 'forks' : 'vmThreads',
-    testTimeout: isCI ? 15000 : undefined,
+    // The pre-push hook runs every suite at once, so local runs need CI's limit too.
+    testTimeout: 15000,
     // Local coverage uses vmThreads so V8 inspector coverage stays connected.
     vmMemoryLimit: isCI ? undefined : '512MB',
     server: {

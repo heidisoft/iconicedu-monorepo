@@ -4,17 +4,17 @@ const {
   createSupabaseServerClientMock,
   requireAdminAuthContextMock,
   getAccountByAuthUserIdMock,
-  getProfileByAccountIdMock,
   publishActivityEventMock,
   apiPostMock,
+  apiPutMock,
   getLearningSpaceEditContextMock,
 } = vi.hoisted(() => ({
   createSupabaseServerClientMock: vi.fn(),
   requireAdminAuthContextMock: vi.fn(),
   getAccountByAuthUserIdMock: vi.fn(),
-  getProfileByAccountIdMock: vi.fn(),
   publishActivityEventMock: vi.fn(),
   apiPostMock: vi.fn(),
+  apiPutMock: vi.fn(),
   getLearningSpaceEditContextMock: vi.fn(),
 }));
 
@@ -30,20 +30,52 @@ vi.mock('@iconicedu/web/lib/accounts/queries/accounts.query', () => ({
   getAccountByAuthUserId: getAccountByAuthUserIdMock,
 }));
 
-vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
-  getProfileByAccountId: getProfileByAccountIdMock,
-}));
-
 vi.mock('@iconicedu/web/lib/activity-feed/publisher/activity-publisher', () => ({
   publishActivityEvent: publishActivityEventMock,
 }));
 
 vi.mock('@iconicedu/web/lib/api/http-client', () => ({
-  createApiClient: vi.fn(() => ({ post: apiPostMock })),
+  createApiClient: vi.fn(() => ({ post: apiPostMock, put: apiPutMock })),
 }));
 
-vi.mock('@iconicedu/web/lib/api/schedules', () => ({
-  getLearningSpaceEditContext: getLearningSpaceEditContextMock,
+type FixtureClient = {
+  from: (table: string) => {
+    select: (columns: string) => {
+      maybeSingle: () => Promise<{
+        data: { channel_id?: string } | null;
+        error: { message: string } | null;
+      }>;
+    };
+  };
+};
+
+// apps/api's classroom detail, built from each test's own fixtures: the
+// learning_spaces and learning_space_channels chains below stand for the
+// classroom and its primary channel, and getLearningSpaceEditContextMock for the
+// edit snapshot the same response carries.
+vi.mock('@iconicedu/web/lib/api/admin-classrooms', () => ({
+  getAdminClassroomDetail: vi.fn(
+    async (supabase: FixtureClient, orgId: string, learningSpaceId: string) => {
+      const classroom = await supabase.from('learning_spaces').select('*').maybeSingle();
+      if (classroom.error) throw new Error(classroom.error.message);
+      if (!classroom.data) return null;
+      const link = await supabase
+        .from('learning_space_channels')
+        .select('*')
+        .maybeSingle();
+      if (link.error) throw new Error(link.error.message);
+      const primaryChannelId = link.data?.channel_id ?? null;
+      return {
+        classroom: classroom.data,
+        primaryChannelId,
+        context: await getLearningSpaceEditContextMock(supabase, {
+          orgId,
+          learningSpaceId,
+          channelId: primaryChannelId,
+        }),
+      };
+    },
+  ),
 }));
 
 import type { LearningSpaceCreatePayload } from '@iconicedu/shared-types';
@@ -162,6 +194,14 @@ function buildEditContextFixture(input: {
         }
       : null,
   };
+}
+
+/** Every classroom write the API received left the schedules alone. */
+function expectSchedulesUntouched() {
+  expect(apiPostMock).not.toHaveBeenCalled();
+  for (const [, body] of apiPutMock.mock.calls) {
+    expect(body).toMatchObject({ schedules: null });
+  }
 }
 
 describe('updateLearningSpaceFromPayload no-op behavior', () => {
@@ -303,12 +343,11 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
         org_id: 'org-1',
       },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-actor-1' } });
 
     await updateLearningSpaceFromPayload('space-1', payload);
 
     expect(publishActivityEventMock).not.toHaveBeenCalled();
-    expect(apiPostMock).not.toHaveBeenCalled();
+    expectSchedulesUntouched();
   });
 
   it('emits class.updated only for info-only edits with unchanged schedule semantics', async () => {
@@ -430,12 +469,17 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
         org_id: 'org-1',
       },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-actor-1' } });
     publishActivityEventMock.mockResolvedValue({ id: 'activity-1' });
 
     await updateLearningSpaceFromPayload('space-1', payload);
 
-    expect(apiPostMock).not.toHaveBeenCalled();
+    // An info-only edit saves the details and leaves the schedules alone, so
+    // roles without change-schedules permission can make it (ADR-012).
+    expect(apiPutMock).toHaveBeenCalledWith(
+      '/admin/learning-spaces/space-1',
+      expect.objectContaining({ orgId: 'org-1', schedules: null }),
+    );
+    expectSchedulesUntouched();
     expect(publishActivityEventMock).not.toHaveBeenCalled();
   });
 
@@ -568,14 +612,19 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
         org_id: 'org-1',
       },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-actor-1' } });
     publishActivityEventMock.mockResolvedValue({ id: 'activity-1' });
 
     await updateLearningSpaceFromPayload('space-1', payload);
 
-    expect(apiPostMock).toHaveBeenCalledWith(
-      '/schedules/learning-space/replace',
-      expect.objectContaining({ orgId: 'org-1', learningSpaceId: 'space-1' }),
+    expect(apiPutMock).toHaveBeenCalledWith(
+      '/admin/learning-spaces/space-1',
+      expect.objectContaining({
+        orgId: 'org-1',
+        schedules: expect.objectContaining({
+          rows: [expect.objectContaining({ id: 'schedule-1' })],
+          removedScheduleIds: [],
+        }),
+      }),
     );
     expect(publishActivityEventMock).not.toHaveBeenCalled();
 
@@ -822,7 +871,6 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
         org_id: 'org-1',
       },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-actor-1' } });
     publishActivityEventMock.mockResolvedValue({ id: 'activity-1' });
 
     await updateLearningSpaceFromPayload('space-1', payload);
@@ -972,7 +1020,6 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
         org_id: 'org-1',
       },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-actor-1' } });
     publishActivityEventMock.mockResolvedValue({ id: 'activity-1' });
 
     await updateLearningSpaceFromPayload('space-1', payload);
@@ -1153,12 +1200,11 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
         org_id: 'org-1',
       },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-actor-1' } });
 
     await updateLearningSpaceFromPayload('space-1', payload);
 
     expect(publishActivityEventMock).not.toHaveBeenCalled();
-    expect(apiPostMock).not.toHaveBeenCalled();
+    expectSchedulesUntouched();
   });
 
   it('does not emit schedule activity for unchanged overrides saved with legacy patch keys', async () => {
@@ -1326,11 +1372,10 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
         org_id: 'org-1',
       },
     });
-    getProfileByAccountIdMock.mockResolvedValue({ data: { id: 'profile-actor-1' } });
 
     await updateLearningSpaceFromPayload('space-1', payload);
 
     expect(publishActivityEventMock).not.toHaveBeenCalled();
-    expect(apiPostMock).not.toHaveBeenCalled();
+    expectSchedulesUntouched();
   });
 });

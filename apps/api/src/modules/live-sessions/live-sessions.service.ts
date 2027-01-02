@@ -1,3 +1,4 @@
+import { getRequestContext } from '@iconicedu/api/observability/request-context';
 import { requireMeetingAdmission, meetingAdmissionStatus } from './meeting-admissions';
 import {
   issueMeetingLink,
@@ -7,7 +8,7 @@ import {
 import { issueAnnotationAccess } from '../screen-annotations/annotation-access';
 import { issueWhiteboardAccess } from '../whiteboards/whiteboard-access';
 import { platformFeatureFlagKeys } from '@iconicedu/shared-types';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { parseLiveSessionSettings, settingsFromSnapshot } from './live-session-settings';
 import type {
   LiveSessionJoinCredentialsVM,
@@ -25,10 +26,11 @@ import {
   InternalServerErrorException,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { JoinCoverageService } from '@iconicedu/api/modules/billing/join-coverage.service';
 import {
   createOrJoinLiveSession,
-  hasOrgStaffRole,
   resolveAuthorizedLiveSessionProfileIds,
   verifyChannelMembership,
   getWebAppUrl,
@@ -39,6 +41,7 @@ import type { LiveSessionProviderVM } from '@iconicedu/shared-types';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { loadAndAuthorizeProfile } from '@iconicedu/api/lib/actor/resolve-actor-profile';
+import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
 import type { JoinLiveSessionDto } from '@iconicedu/api/modules/live-sessions/dto/join-live-session.dto';
 import type { GuestJoinLiveSessionDto } from '@iconicedu/api/modules/live-sessions/dto/guest-join-live-session.dto';
 import type { SubmitLiveSessionFeedbackDto } from '@iconicedu/api/modules/live-sessions/dto/submit-live-session-feedback.dto';
@@ -238,6 +241,39 @@ function checkAuditEventRateLimit(key: string) {
 
 @Injectable()
 export class LiveSessionsService {
+  constructor(@Optional() private readonly joinCoverage?: JoinCoverageService) {}
+
+  /**
+   * TASK-032 (REQ-021): a learner in a lesson-credit classroom joins only when
+   * the lesson is covered or within the payment allowance. Only learners are
+   * checked; invitations and browser handoffs end in a guest join or member
+   * access, which check again, so a shared link cannot skip it.
+   */
+  private async requireJoinCoverage(
+    orgId: string,
+    channelId: string | null | undefined,
+    profileId: string | null | undefined,
+    kind?: string | null,
+  ) {
+    if (!this.joinCoverage || !channelId || !profileId) return;
+    let profileKind = kind;
+    if (profileKind === undefined) {
+      const result = await createSupabaseServiceClient()
+        .from('profiles')
+        .select('kind')
+        .eq('org_id', orgId)
+        .eq('id', profileId)
+        .maybeSingle<{ kind: string }>();
+      profileKind = result.data?.kind ?? null;
+    }
+    await this.joinCoverage.assertLearnerMayJoin({
+      orgId,
+      channelId,
+      profileId,
+      profileKind,
+    });
+  }
+
   /** Optional collaboration failures cannot prevent authorized audio/video joins. */
   private async whiteboardAccess(
     sessionId: string,
@@ -306,6 +342,7 @@ export class LiveSessionsService {
       ? parseLiveSessionSettings(config.settings)
       : undefined;
 
+    await this.requireJoinCoverage(input.orgId, channelId, profile.id, profile.kind);
     try {
       return await createOrJoinLiveSession({
         serviceSupabase,
@@ -348,7 +385,7 @@ export class LiveSessionsService {
     input: JoinLiveSessionDto,
   ): Promise<LiveSessionMemberAccessVM> {
     const db = createSupabaseServiceClient();
-    const { profile } = await loadAndAuthorizeProfile({
+    const { profile, account } = await loadAndAuthorizeProfile({
       sessionSupabase: createSupabaseSessionClient(accessToken),
       serviceSupabase: db,
       orgId: input.orgId,
@@ -374,6 +411,12 @@ export class LiveSessionsService {
     });
     if (!(await verifyChannelMembership(db, input.orgId, session.channel_id, ids)))
       throw new ForbiddenException('Classroom access is required');
+    await this.requireJoinCoverage(
+      input.orgId,
+      session.channel_id,
+      profile.id,
+      profile.kind,
+    );
     const channelResult = await db
       .from('channels')
       .select('topic, purpose, kind, live_session_config')
@@ -405,7 +448,8 @@ export class LiveSessionsService {
       profileId: profile.id,
       displayName,
       isHost:
-        profile.kind === 'educator' || (await hasOrgStaffRole(db, input.orgId, ids)),
+        profile.kind === 'educator' ||
+        (await this.canHostLiveSessions(input.orgId, account.id)),
     });
     return {
       provider,
@@ -699,8 +743,9 @@ export class LiveSessionsService {
         : null;
     if (link?.auth_user_id && !identity?.profileId)
       throw new ForbiddenException('Meeting access has expired');
+    // People who host don't join on behalf of a child.
     const isStaff = identity?.profileId
-      ? await hasOrgStaffRole(serviceSupabase, session.org_id, [identity.profileId])
+      ? await this.canHostLiveSessions(session.org_id, identity.accountId)
       : false;
     const students = isStaff
       ? undefined
@@ -734,6 +779,13 @@ export class LiveSessionsService {
       throw new BadRequestException('Choose which student is joining');
     }
     const joiningProfileId = student?.profileId ?? identity?.profileId;
+    if (!isHost && !isStaff)
+      await this.requireJoinCoverage(
+        session.org_id,
+        session.channel_id,
+        joiningProfileId,
+        student ? 'child' : undefined,
+      );
     if (!settings.invite.enabled && !isHost && !isStaff) {
       if (!joiningProfileId || !session.channel_id)
         throw new ForbiddenException('Shared invitations are disabled');
@@ -907,8 +959,9 @@ export class LiveSessionsService {
         : null;
     if (link?.auth_user_id && !identity?.profileId)
       throw new ForbiddenException('Meeting access has expired');
+    // People who host don't join on behalf of a child.
     const isStaff = identity?.profileId
-      ? await hasOrgStaffRole(serviceSupabase, session.org_id, [identity.profileId])
+      ? await this.canHostLiveSessions(session.org_id, identity.accountId)
       : false;
     const students = isStaff
       ? undefined
@@ -1137,6 +1190,18 @@ export class LiveSessionsService {
   }
 
   /** The caller identity is verified with auth.getUser before this authorization RPC. */
+  /** `sessions.host`: host any live session they can join. Tutors host regardless. */
+  private async canHostLiveSessions(
+    orgId: string,
+    accountId: string | null,
+  ): Promise<boolean> {
+    if (!accountId) return false;
+    const access = await resolveAccountAccess(createSupabaseServiceClient(), orgId, {
+      id: accountId,
+    });
+    return access.permissions.includes('sessions.host');
+  }
+
   private async isMeetingHost(
     sessionId: string,
     identity: { authUserId: string; profileId: string | null } | null,
@@ -1170,6 +1235,7 @@ export class LiveSessionsService {
       .from('accounts')
       .select('id')
       .eq('auth_user_id', authData.user.id)
+      .eq('org_id', orgId)
       .maybeSingle<{ id: string }>();
     if (!accountResponse.data) {
       return null;
@@ -1331,21 +1397,26 @@ export class LiveSessionsService {
     }
     if (!identity?.profileId || !(await this.isMeetingHost(session.id, identity)))
       throw new ForbiddenException('Meeting host access required');
-    const actorProfileId = identity.profileId;
-
-    const insertResponse = await serviceSupabase
-      .from('channel_live_session_audit_events')
-      .insert({
-        org_id: session.org_id,
-        live_session_id: session.id,
-        channel_id: session.channel_id,
-        actor_profile_id: actorProfileId,
-        action: input.action,
-        metadata: input.targetDisplayName
+    const context = getRequestContext();
+    // ADR-031: what a host did in a live session goes to the one audit log.
+    const insertResponse = await serviceSupabase.from('audit_events').insert({
+      org_id: session.org_id,
+      actor_kind: identity.accountId ? 'account' : 'system',
+      actor_account_id: identity.accountId,
+      action: `live_session.${input.action}`,
+      target_type: 'live_session',
+      target_id: session.id,
+      details: {
+        channelId: session.channel_id,
+        actorProfileId: identity.profileId,
+        ...(input.targetDisplayName
           ? { targetDisplayName: input.targetDisplayName }
-          : {},
-        occurred_at: input.occurredAt,
-      });
+          : {}),
+      },
+      occurred_at: input.occurredAt,
+      source: 'api',
+      request_id: context?.requestId ?? null,
+    });
 
     if (insertResponse.error) {
       throw new InternalServerErrorException(insertResponse.error.message);

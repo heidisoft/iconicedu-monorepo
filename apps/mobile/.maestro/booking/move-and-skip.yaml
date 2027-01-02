@@ -1,0 +1,56 @@
+appId: ${APP_ID}
+name: Move a booked lesson, then cancel it (#366)
+---
+# Runs at the end of pay-after-confirm.yaml, which leaves the app in the new
+# classroom of a pay-after class, or about to open it. Lessons change only in the
+# classroom's Sessions tab (ADR-041). It changes the local seed. A session's buttons
+# are named like "Reschedule, 1/5/2027, 4:00:00 PM", and a replacement time like
+# "Tue, Jan 5, 4:00 PM".
+- extendedWaitUntil:
+    visible: ^Sessions$
+    timeout: 60000
+- tapOn:
+    text: Skip tour
+    optional: true
+- tapOn: ^Sessions$
+- scrollUntilVisible:
+    element: '^Reschedule, .*'
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+- tapOn: '^Reschedule, .*'
+- extendedWaitUntil:
+    visible: Reschedule this lesson
+    timeout: 30000
+- extendedWaitUntil:
+    visible: '^\w{3}, \w{3} \d+, \d+:\d+.*'
+    timeout: 30000
+- tapOn: '^\w{3}, \w{3} \d+, \d+:\d+.*'
+- scrollUntilVisible:
+    element: Confirm new time
+    direction: DOWN
+    centerElement: true
+- tapOn: Confirm new time
+- extendedWaitUntil:
+    visible: 'Lesson moved to .*'
+    timeout: 30000
+- tapOn: ^Done$
+- scrollUntilVisible:
+    element: '^Cancel, .*'
+    direction: DOWN
+    centerElement: true
+    timeout: 30000
+- tapOn: '^Cancel, .*'
+- extendedWaitUntil:
+    visible: You will not be charged for this lesson.
+    timeout: 30000
+- tapOn: Reason \(optional\)
+- inputText: We are away that week
+- scrollUntilVisible:
+    element: ^Cancel lesson$
+    direction: DOWN
+    centerElement: true
+- tapOn: ^Cancel lesson$
+- extendedWaitUntil:
+    visible: Lesson cancelled.
+    timeout: 30000

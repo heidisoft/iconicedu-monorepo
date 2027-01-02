@@ -11,8 +11,23 @@ import type { ActivityEventRow } from '@iconicedu/shared-types';
 import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { resolveRecipientsForActivityEvent } from '@iconicedu/api/lib/activity-feed/projector/recipient-resolution';
 import { formatDateTime, resolveViewerTimezone } from '@iconicedu/utils';
+import {
+  communityNoticeCopy,
+  communityNoticePath,
+} from '@iconicedu/api/lib/community/community-notices';
+import {
+  contactChangedCopy,
+  staffAssignmentCopy,
+  staffAssignmentPath,
+} from '@iconicedu/api/lib/staff-assignments/staff-assignment-notices';
+import { teamAccessCopy } from '@iconicedu/api/lib/staff-assignments/team-access-notices';
+import {
+  supportRoutedCopy,
+  supportRoutedPath,
+} from '@iconicedu/api/lib/support/support-routed-copy';
 import { formatSessionReminderStartCopy } from '@iconicedu/api/lib/notifications/session-reminder-copy';
 import { buildSessionCompletionCopy } from '@iconicedu/api/lib/notifications/session-completion-copy';
+import { buildBillingNoticeDefinitions } from '@iconicedu/api/lib/activity-feed/definitions/billing-notice-definitions';
 
 export type ActivityRenderResult = {
   verb: ActivityVerbVM;
@@ -35,6 +50,11 @@ export type ActivityEventDefinition = {
     isCritical?: boolean;
     presenceAware?: boolean;
     prefKey?: string;
+    /**
+     * Channels that deliver even when the recipient muted this kind or chose
+     * other channels (billing records they must receive, TASK-025).
+     */
+    mandatoryChannels?: NotificationDeliveryChannel[];
   };
   resolveRecipients: (
     supabase: SupabaseServiceClient,
@@ -793,6 +813,16 @@ const DEFAULT_RECIPIENTS: ActivityEventDefinition['resolveRecipients'] = async (
   event,
 ) => resolveRecipientsForActivityEvent(supabase, event);
 
+export function messageReportedCopy(payload: Record<string, unknown>) {
+  return {
+    title:
+      payload.isChildSafety === true
+        ? 'A child-safety concern was reported'
+        : 'A message was reported',
+    summary: 'Open it on the web to see what happened and decide what to do.',
+  };
+}
+
 export const ACTIVITY_EVENT_DEFINITIONS: Record<string, ActivityEventDefinition> = {
   'message.posted': {
     eventType: 'message.posted',
@@ -838,6 +868,166 @@ export const ACTIVITY_EVENT_DEFINITIONS: Record<string, ActivityEventDefinition>
     resolveRecipients: DEFAULT_RECIPIENTS,
     render: (event) =>
       renderMessageItem(event, 'message.thread_reply.posted', 'thread_reply'),
+  },
+  'community.notice': {
+    eventType: 'community.notice',
+    tabKey: 'all',
+    importance: 'normal',
+    notification: { defaultChannels: ['push'], timing: 'standard' },
+    resolveRecipients: DEFAULT_RECIPIENTS,
+    render: (event) => {
+      const payload = asRecord(event.payload);
+      const orgSlug = asOptionalString(payload.orgSlug);
+      const { title, summary } = communityNoticeCopy(payload);
+      return {
+        verb: 'community.notice',
+        leading: { kind: 'icon', iconKey: 'MessagesSquare', tone: 'info' },
+        headline: { primary: title },
+        summary,
+        preview: { text: summary },
+        // The mobile inbox opens the channel from here.
+        metadata: { channelId: asOptionalString(payload.channelId) ?? null },
+        actionButton: orgSlug
+          ? {
+              label: 'Open',
+              variant: 'outline',
+              href: `/${orgSlug}${communityNoticePath(payload)}`,
+            }
+          : undefined,
+      } satisfies ActivityRenderResult;
+    },
+  },
+  'staff.contact.changed': {
+    eventType: 'staff.contact.changed',
+    tabKey: 'all',
+    importance: 'normal',
+    notification: { defaultChannels: ['push'], timing: 'standard' },
+    resolveRecipients: DEFAULT_RECIPIENTS,
+    render: (event) => {
+      const payload = asRecord(event.payload);
+      const orgSlug = asOptionalString(payload.orgSlug);
+      const { title, summary } = contactChangedCopy(payload);
+      return {
+        verb: 'staff.contact.changed',
+        leading: { kind: 'icon', iconKey: 'Bell', tone: 'info' },
+        headline: { primary: title },
+        summary,
+        preview: { text: summary },
+        actionButton: orgSlug
+          ? { label: 'Open Home', variant: 'outline', href: `/${orgSlug}` }
+          : undefined,
+      } satisfies ActivityRenderResult;
+    },
+  },
+  // Someone gained or lost access through a staff team (ADR-037).
+  'staff_team.access_changed': {
+    eventType: 'staff_team.access_changed',
+    tabKey: 'all',
+    importance: 'normal',
+    notification: { defaultChannels: ['push'], timing: 'standard' },
+    resolveRecipients: DEFAULT_RECIPIENTS,
+    render: (event) => {
+      const payload = asRecord(event.payload);
+      const orgSlug = asOptionalString(payload.orgSlug);
+      const { title, summary } = teamAccessCopy(payload);
+      return {
+        verb: 'staff_team.access_changed',
+        leading: { kind: 'icon', iconKey: 'Bell', tone: 'info' },
+        headline: { primary: title },
+        summary,
+        preview: { text: summary },
+        actionButton: orgSlug
+          ? { label: 'Open Home', variant: 'outline', href: `/${orgSlug}` }
+          : undefined,
+      } satisfies ActivityRenderResult;
+    },
+  },
+  'staff.assignment.added': {
+    eventType: 'staff.assignment.added',
+    tabKey: 'all',
+    importance: 'normal',
+    notification: { defaultChannels: ['push'], timing: 'standard' },
+    resolveRecipients: DEFAULT_RECIPIENTS,
+    render: (event) => {
+      const payload = asRecord(event.payload);
+      const orgSlug = asOptionalString(payload.orgSlug);
+      const { title, summary } = staffAssignmentCopy(payload);
+      return {
+        verb: 'staff.assignment.added',
+        leading: { kind: 'icon', iconKey: 'Bell', tone: 'info' },
+        headline: { primary: title },
+        summary,
+        preview: { text: summary },
+        actionButton: orgSlug
+          ? {
+              label: 'Open',
+              variant: 'outline',
+              href: `/${orgSlug}${staffAssignmentPath(payload)}`,
+            }
+          : undefined,
+      } satisfies ActivityRenderResult;
+    },
+  },
+  // A question moved into a category this person's team answers (ADR-036 §9).
+  'support.request.routed': {
+    eventType: 'support.request.routed',
+    tabKey: 'all',
+    importance: 'normal',
+    notification: { defaultChannels: ['push'], timing: 'standard' },
+    resolveRecipients: DEFAULT_RECIPIENTS,
+    render: (event) => {
+      const payload = asRecord(event.payload);
+      const orgSlug = asOptionalString(payload.orgSlug);
+      const { title, summary } = supportRoutedCopy(payload);
+      return {
+        verb: 'support.request.routed',
+        leading: { kind: 'icon', iconKey: 'MessagesSquare', tone: 'info' },
+        headline: { primary: title },
+        summary,
+        preview: { text: summary },
+        actionButton: orgSlug
+          ? {
+              label: 'Open',
+              variant: 'outline',
+              href: `/${orgSlug}${supportRoutedPath(payload)}`,
+            }
+          : undefined,
+      } satisfies ActivityRenderResult;
+    },
+  },
+  // Never says what was reported or by whom: it is shown on lock screens.
+  'message.reported': {
+    eventType: 'message.reported',
+    tabKey: 'all',
+    importance: 'important',
+    notification: {
+      defaultChannels: ['push', 'email'],
+      // A preference can't silence it: someone may need help.
+      mandatoryChannels: ['push', 'email'],
+      timing: 'immediate',
+    },
+    resolveRecipients: DEFAULT_RECIPIENTS,
+    render: (event) => {
+      const payload = asRecord(event.payload);
+      const orgSlug = asOptionalString(payload.orgSlug);
+      const reportId = asOptionalString(payload.reportId);
+      const { title, summary } = messageReportedCopy(payload);
+      return {
+        verb: 'message.reported',
+        leading: { kind: 'icon', iconKey: 'AlertCircle', tone: 'warning' },
+        headline: { primary: title },
+        summary,
+        preview: { text: summary },
+        actionButton:
+          orgSlug && reportId
+            ? {
+                label: 'Open the report',
+                variant: 'outline',
+                href: `/${orgSlug}/admin/moderation?report=${reportId}`,
+              }
+            : undefined,
+      } satisfies ActivityRenderResult;
+    },
   },
   'file.uploaded': {
     eventType: 'file.uploaded',
@@ -1120,6 +1310,7 @@ export const ACTIVITY_EVENT_DEFINITIONS: Record<string, ActivityEventDefinition>
       } satisfies ActivityRenderResult;
     },
   },
+  ...buildBillingNoticeDefinitions(),
 };
 
 export const ActivityEventCatalog = ACTIVITY_EVENT_DEFINITIONS;

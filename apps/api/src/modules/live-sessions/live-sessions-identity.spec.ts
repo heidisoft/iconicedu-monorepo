@@ -4,8 +4,8 @@ jest.mock('./meeting-browser-links', () => ({
   resolveMeetingLink: jest.fn(),
   redeemMeetingHandoff: jest.fn(),
 }));
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   evaluateApiBooleanFlag: jest.fn(),
 }));
 import { issueWhiteboardAccess } from '../whiteboards/whiteboard-access';
@@ -26,7 +26,6 @@ import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import {
   getLiveSessionProvider,
-  hasOrgStaffRole,
   verifyZoomPasscode,
 } from '@iconicedu/live-sessions-core';
 import { LiveSessionsService } from './live-sessions.service';
@@ -40,8 +39,11 @@ jest.mock('@iconicedu/api/lib/supabase/session', () => ({
 jest.mock('@iconicedu/live-sessions-core', () => ({
   getWebAppUrl: () => 'https://app.invalid',
   getLiveSessionProvider: jest.fn(),
-  hasOrgStaffRole: jest.fn(async () => false),
   verifyZoomPasscode: jest.fn(),
+}));
+const mockResolveAccountAccess = jest.fn();
+jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
+  resolveAccountAccess: (...args: unknown[]) => mockResolveAccountAccess(...args),
 }));
 
 describe('public live session identity and authorization', () => {
@@ -59,7 +61,10 @@ describe('public live session identity and authorization', () => {
   let lookupFilters: Array<{ table: string; filters: Record<string, unknown> }>;
   beforeEach(() => {
     jest.clearAllMocks();
-    jest.mocked(hasOrgStaffRole).mockResolvedValue(false);
+    // Staff hold sessions.host; everyone else here holds no admin permissions.
+    mockResolveAccountAccess.mockImplementation(async () => ({
+      permissions: isOrgStaff ? ['sessions.host'] : [],
+    }));
     jest.mocked(evaluateApiBooleanFlag).mockResolvedValue(false);
     authUserId = 'member-auth';
     hasOrgProfile = true;
@@ -326,7 +331,6 @@ describe('public live session identity and authorization', () => {
     invitesEnabled = false;
     isClassMember = false;
     isOrgStaff = true;
-    jest.mocked(hasOrgStaffRole).mockResolvedValue(true);
     const result = await new LiveSessionsService().guestJoinLiveSession(
       'session-identity',
       'staff-no-passcode',
@@ -334,9 +338,13 @@ describe('public live session identity and authorization', () => {
       'synthetic-auth',
     );
     expect(result).toHaveProperty('token');
-    expect(hasOrgStaffRole).toHaveBeenCalledWith(expect.anything(), 'session-org', [
-      'member-profile',
-    ]);
+    expect(mockResolveAccountAccess).toHaveBeenCalledWith(
+      expect.anything(),
+      'session-org',
+      {
+        id: 'member-account',
+      },
+    );
     expect(verifyZoomPasscode).not.toHaveBeenCalled();
   });
   it('still rejects anonymous visitors with an empty passcode', async () => {
@@ -471,7 +479,6 @@ describe('public live session identity and authorization', () => {
   it('issues staff host credentials without classroom membership', async () => {
     isClassMember = false;
     isOrgStaff = true;
-    jest.mocked(hasOrgStaffRole).mockResolvedValue(true);
     const result = await new LiveSessionsService().getPublicLiveSessionInfo(
       'session-identity',
       'synthetic-staff-auth',

@@ -26,6 +26,8 @@ export interface ProfileRow extends AuditRow {
   timezone?: string | null;
   locale?: string | null;
   languages_spoken?: string[] | null;
+  /** A parent's preferred currency, which starts their family's billing currency; null means the academy's. */
+  preferred_currency?: string | null;
   status?: AccountStatus | null;
   country_code?: string | null;
   country_name?: string | null;

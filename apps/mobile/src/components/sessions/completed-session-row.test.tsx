@@ -168,3 +168,36 @@ it('shows the report count on admin rows', () => {
 
   expect(screen.getByText('Reported (2)')).toBeTruthy();
 });
+
+it('gives staff the record, its reason, and what they can do next', () => {
+  const onStaffAction = jest.fn();
+  const onStaffReport = jest.fn();
+  const staffRow = row({
+    completion: null,
+    reportable: false,
+    ratable: false,
+    staff: {
+      state: 'waiting',
+      lines: ['Student did not attend'],
+      note: 'Sam: The tutor waited',
+      action: { kind: 'attendance', label: 'Review' },
+      canReportProblem: true,
+    } as unknown as Row['staff'],
+  });
+  const screen = render(
+    <CompletedSessionRow
+      row={staffRow}
+      colors={lightColors}
+      reportsEnabled
+      onStaffAction={onStaffAction}
+      onStaffReport={onStaffReport}
+    />,
+  );
+
+  expect(screen.getByText('Student did not attend')).toBeTruthy();
+  expect(screen.getByText('Sam: The tutor waited')).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Review: Algebra'));
+  expect(onStaffAction).toHaveBeenCalledWith(staffRow);
+  fireEvent.press(screen.getByLabelText('Report a problem: Algebra'));
+  expect(onStaffReport).toHaveBeenCalledWith(staffRow);
+});

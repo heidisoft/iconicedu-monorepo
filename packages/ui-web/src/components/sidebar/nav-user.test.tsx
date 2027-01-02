@@ -1,9 +1,11 @@
 import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { UserAccountVM, UserProfileVM } from '@iconicedu/shared-types';
 
 import { NavUser } from './nav-user';
+
+const { settingsDialogSpy } = vi.hoisted(() => ({ settingsDialogSpy: vi.fn() }));
 
 vi.mock('@iconicedu/ui-web/components/shared/avatar-with-status', () => ({
   AvatarWithStatus: () => <div data-testid="avatar">avatar</div>,
@@ -103,8 +105,11 @@ vi.mock('@iconicedu/ui-web/ui/sidebar', () => ({
 }));
 
 vi.mock('@iconicedu/ui-web/components/sidebar/user-settings-dialog', () => ({
-  ONBOARDING_STEP_TO_TAB: {},
-  UserSettingsDialog: () => null,
+  ONBOARDING_STEP_TO_TAB: { family: 'family', profile: 'profile' },
+  UserSettingsDialog: (props: unknown) => {
+    settingsDialogSpy(props);
+    return null;
+  },
 }));
 
 vi.mock('@iconicedu/ui-web/components/sidebar/nav-user-status.utils', () => ({
@@ -153,6 +158,70 @@ const account: UserAccountVM = {
 };
 
 describe('NavUser', () => {
+  beforeEach(() => settingsDialogSpy.mockClear());
+
+  it('forwards add-student intent directly to the child-profile dialog', async () => {
+    const openChildProfile = vi.fn();
+    window.addEventListener('iconicedu:open-add-child-profile', openChildProfile);
+    render(<NavUser profile={profile} account={account} />);
+
+    window.dispatchEvent(
+      new CustomEvent('iconicedu:open-user-settings', {
+        detail: { tab: 'family', action: 'add-child' },
+      }),
+    );
+
+    await waitFor(() => expect(openChildProfile).toHaveBeenCalledOnce());
+    window.removeEventListener('iconicedu:open-add-child-profile', openChildProfile);
+  });
+
+  it.each([
+    ['ordinary Family settings', { tab: 'family' }],
+    ['profile editing', { tab: 'profile' }],
+  ])('does not launch child creation from %s', async (_label, detail) => {
+    const openChildProfile = vi.fn();
+    window.addEventListener('iconicedu:open-add-child-profile', openChildProfile);
+    render(<NavUser profile={profile} account={account} />);
+
+    window.dispatchEvent(new CustomEvent('iconicedu:open-user-settings', { detail }));
+
+    await waitFor(() =>
+      expect(settingsDialogSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ open: true, activeTab: detail.tab }),
+      ),
+    );
+    expect(openChildProfile).not.toHaveBeenCalled();
+    window.removeEventListener('iconicedu:open-add-child-profile', openChildProfile);
+  });
+
+  it('keeps onboarding on its requested settings step without using booking return', async () => {
+    const openChildProfile = vi.fn();
+    window.addEventListener('iconicedu:open-add-child-profile', openChildProfile);
+    render(
+      <NavUser
+        profile={profile}
+        account={account}
+        onboardingStatus={{
+          id: 'onboarding-1',
+          orgId: 'org-1',
+          profileId: 'profile-1',
+          currentStep: 'family',
+          completed: false,
+          createdAt: '2026-12-12T00:00:00.000Z',
+          updatedAt: '2026-12-12T00:00:00.000Z',
+        }}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(settingsDialogSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ open: true, activeTab: 'family' }),
+      ),
+    );
+    expect(openChildProfile).not.toHaveBeenCalled();
+    window.removeEventListener('iconicedu:open-add-child-profile', openChildProfile);
+  });
+
   it('includes collapsed-state classes to center avatar and hide text affordances', () => {
     render(<NavUser profile={profile} account={account} />);
 

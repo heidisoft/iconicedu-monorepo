@@ -53,7 +53,7 @@ export class AssessmentResultsController {
     @Param('itemId') itemId: string,
     @Body() body: { score: number },
   ) {
-    await requireAssessmentSessionManager(req.user.id, sessionId);
+    await requireAssessmentSessionManager(req.user.id, sessionId, 'assessments.grade');
     return this.service.gradeItem(sessionId, itemId, body.score);
   }
 

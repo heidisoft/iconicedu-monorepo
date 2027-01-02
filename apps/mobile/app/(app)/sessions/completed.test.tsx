@@ -15,6 +15,7 @@ let mockState: {
   rows: CompletedSessionRow[];
   counts: { completed: number; pending: number } | null;
   isOrgAdminView: boolean;
+  attendanceFailed?: boolean;
   isPending: boolean;
   isError: boolean;
 };
@@ -48,8 +49,10 @@ jest.mock('@/components/sessions/completed-session-row', () => ({
     reportedLocally,
     onReport,
     onOpenClassroom,
+    onStaffAction,
   }: {
     row: CompletedSessionRow;
+    onStaffAction: (row: CompletedSessionRow) => void;
     reportsEnabled: boolean;
     reportedLocally: boolean;
     onReport: (row: CompletedSessionRow) => void;
@@ -62,6 +65,12 @@ jest.mock('@/components/sessions/completed-session-row', () => ({
         <Text>{`status:${row.statusLabel}`}</Text>
         <Text>{`reports-enabled:${String(reportsEnabled)}`}</Text>
         {reportedLocally ? <Text>{`reported:${row.id}`}</Text> : null}
+        {row.staff ? (
+          <Pressable
+            accessibilityLabel={`Staff action ${row.id}`}
+            onPress={() => onStaffAction(row)}
+          />
+        ) : null}
         <Pressable
           accessibilityLabel={`Report ${row.id}`}
           onPress={() => onReport(row)}
@@ -91,6 +100,44 @@ jest.mock('@/components/sessions/report-completion-sheet', () => ({
       >
         <Text>{`report-sheet:${completion.id}`}</Text>
       </Pressable>
+    ) : null;
+  },
+}));
+
+const mockApi = {
+  record: jest.fn(),
+  undo: jest.fn(),
+  confirm: jest.fn(),
+  undoConfirm: jest.fn(),
+};
+jest.mock('@/lib/api/attendance', () => ({
+  recordSessionAttendance: (...args: unknown[]) => mockApi.record(...args),
+  undoSessionAttendance: (...args: unknown[]) => mockApi.undo(...args),
+  confirmSessionForEveryone: (...args: unknown[]) => mockApi.confirm(...args),
+  undoSessionConfirmation: (...args: unknown[]) => mockApi.undoConfirm(...args),
+  reportSessionProblem: jest.fn(),
+}));
+
+const mockToast = { success: jest.fn(), error: jest.fn() };
+jest.mock('@/providers/toast-provider', () => ({ useToast: () => mockToast }));
+
+jest.mock('@/components/sessions/session-problem-sheet', () => ({
+  SessionProblemSheet: () => null,
+}));
+jest.mock('@/components/sessions/record-attendance-sheet', () => ({
+  RecordAttendanceSheet: ({
+    row,
+    onRecord,
+  }: {
+    row: CompletedSessionRow | null;
+    onRecord: (staff: unknown, input: unknown) => Promise<void>;
+  }) => {
+    const { Pressable } = require('react-native');
+    return row ? (
+      <Pressable
+        accessibilityLabel="Save mock attendance"
+        onPress={() => void onRecord(row.staff, { outcome: 'no_show' })}
+      />
     ) : null;
   },
 }));
@@ -449,4 +496,91 @@ it('passes the reports flag through to the rows', () => {
   const screen = render(<CompletedSessionsScreen />);
 
   expect(screen.getByText('reports-enabled:false')).toBeTruthy();
+});
+
+describe('for staff', () => {
+  const session = { id: 'row-1', orgId: 'org-1', scheduleId: 's1', occurrenceKey: 'k1' };
+  const staffRow = (kind: 'attendance' | 'confirm') =>
+    row({
+      staff: {
+        session,
+        action: { kind, label: 'Do it' },
+      } as unknown as CompletedSessionRow['staff'],
+    });
+  const press = async (screen: ReturnType<typeof render>, label: string) => {
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText(label));
+    });
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockState.isOrgAdminView = true;
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('names the second tab for what it holds and says when nothing can be recorded', () => {
+    mockState.attendanceFailed = true;
+    const screen = render(<CompletedSessionsScreen />);
+    expect(screen.getByText('Needs action (2)')).toBeTruthy();
+    expect(screen.getByText(/attendance can’t be recorded right now/)).toBeTruthy();
+  });
+
+  it('undoes a decision within the minute', async () => {
+    mockApi.record.mockResolvedValue({
+      undoable: false,
+      waitingForBilling: false,
+      undoId: 'd1',
+    });
+    mockState.rows = [staffRow('attendance')];
+    const screen = render(<CompletedSessionsScreen />);
+    await press(screen, 'Staff action row-1');
+    await press(screen, 'Save mock attendance');
+
+    expect(mockApi.record).toHaveBeenCalledWith('org-1', { outcome: 'no_show' });
+    expect(screen.queryByLabelText('Save mock attendance')).toBeNull();
+    expect(screen.getByText(/Billing follows it in about a minute/)).toBeTruthy();
+
+    await press(screen, 'Undo');
+    expect(mockApi.undo).toHaveBeenCalledWith('org-1', 'd1');
+    expect(mockToast.success).toHaveBeenCalledWith(
+      'Undone. Nothing was charged or returned.',
+    );
+    expect(screen.queryByLabelText('Undo')).toBeNull();
+  });
+
+  it('stops offering Undo after a minute', async () => {
+    mockApi.confirm.mockResolvedValue({ success: true });
+    mockState.rows = [staffRow('confirm')];
+    const screen = render(<CompletedSessionsScreen />);
+    await press(screen, 'Staff action row-1');
+    expect(mockApi.confirm).toHaveBeenCalledWith({
+      orgId: 'org-1',
+      scheduleId: 's1',
+      occurrenceKey: 'k1',
+    });
+    expect(screen.getByLabelText('Undo')).toBeTruthy();
+    act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(screen.queryByLabelText('Undo')).toBeNull();
+  });
+
+  it('offers no Undo for what was only sent for approval', async () => {
+    mockApi.record.mockResolvedValue({
+      undoable: false,
+      waitingForBilling: true,
+      undoId: null,
+    });
+    mockState.rows = [staffRow('attendance')];
+    const screen = render(<CompletedSessionsScreen />);
+    await press(screen, 'Staff action row-1');
+    await press(screen, 'Save mock attendance');
+    expect(mockToast.success).toHaveBeenCalledWith(
+      'Sent for approval. The family isn’t charged until then.',
+    );
+    expect(screen.queryByLabelText('Undo')).toBeNull();
+  });
 });

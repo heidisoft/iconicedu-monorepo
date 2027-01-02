@@ -1,4 +1,4 @@
-import { getTimezoneDisplayLabel } from '@iconicedu/utils';
+import { getTimezoneDisplayLabel, isValidTimezone } from '@iconicedu/utils';
 
 export const DEFAULT_SCHEDULE_DISPLAY_TIMEZONE = 'UTC';
 
@@ -42,17 +42,7 @@ function normalizeScheduleDisplayTimeZoneInput(input?: ScheduleDisplayTimeZoneIn
 }
 
 export function isValidScheduleDisplayTimeZone(timezone?: string | null): boolean {
-  const candidate = normalizeTimeZone(timezone);
-  if (!candidate) {
-    return false;
-  }
-
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: candidate }).format(new Date());
-    return true;
-  } catch {
-    return false;
-  }
+  return isValidTimezone(normalizeTimeZone(timezone));
 }
 
 export function getBrowserScheduleDisplayTimeZone(): string | null {

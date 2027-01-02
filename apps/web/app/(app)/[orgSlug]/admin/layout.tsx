@@ -2,8 +2,7 @@ import type { ReactNode } from 'react';
 import { notFound, redirect } from 'next/navigation';
 
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
-import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
-import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
+import { getRequestOrgBySlug } from '@iconicedu/web/lib/org/request-org.server';
 
 export default async function AdminLayout({
   children,
@@ -13,8 +12,7 @@ export default async function AdminLayout({
   params: Promise<{ orgSlug: string }>;
 }) {
   const { orgSlug } = await params;
-  const supabase = await createSupabaseServerClient();
-  const org = await buildOrgBySlug(supabase, orgSlug);
+  const org = await getRequestOrgBySlug(orgSlug);
 
   if (!org) {
     notFound();

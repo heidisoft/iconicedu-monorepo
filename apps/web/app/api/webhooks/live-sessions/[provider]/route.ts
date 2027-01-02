@@ -1,52 +1,31 @@
 import { NextResponse } from 'next/server';
 
-import type { LiveSessionProviderVM } from '@iconicedu/shared-types';
-import { handleProviderWebhookChallenge } from '@iconicedu/live-sessions-core';
-import { processLiveSessionProviderWebhook } from '@iconicedu/web/lib/live-sessions/service';
-import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
+import { relayToApi } from '@iconicedu/web/lib/api/http-client';
 
-function isSupportedProvider(value: string): value is LiveSessionProviderVM {
-  return value === 'daily' || value === 'zoom' || value === 'jitsi' || value === 'custom';
-}
-
+/**
+ * Live-session providers (Daily, Zoom) post here; apps/api checks the signature
+ * and records the events (ADR-038 phase 2). This URL stays so no provider has to
+ * be reconfigured: it relays the exact bytes and headers, and the API's answer.
+ */
 export async function POST(
   request: Request,
   context: { params: Promise<{ provider: string }> },
 ) {
   try {
     const { provider } = await context.params;
-    if (!isSupportedProvider(provider)) {
-      return NextResponse.json(
-        { success: false, error: 'Unsupported provider' },
-        { status: 404 },
-      );
-    }
-
-    const body = await request.text();
-
-    // Some providers (e.g. Zoom) send a one-time, unsigned pre-pipeline
-    // handshake before any real events — handled generically via the
-    // adapter's optional handleWebhookChallenge, not a provider name check.
-    const challenge = handleProviderWebhookChallenge(
-      provider,
-      JSON.parse(body) as Record<string, unknown>,
+    const response = await relayToApi(
+      `/live-session-webhooks/${encodeURIComponent(provider)}`,
+      { body: await request.text(), headers: request.headers },
     );
-    if (challenge) {
-      return NextResponse.json(challenge);
-    }
-
-    const result = await processLiveSessionProviderWebhook({
-      supabase: createSupabaseServiceClient(),
-      provider,
-      headers: request.headers,
-      body,
+    return new NextResponse(await response.text(), {
+      status: response.status,
+      headers: {
+        'content-type': response.headers.get('content-type') ?? 'application/json',
+      },
     });
-
-    return NextResponse.json({ success: true, ...result });
   } catch (error) {
     const message =
       error instanceof Error ? error.message : 'Failed to process live session webhook';
-    const status = message.includes('signature') ? 401 : 500;
-    return NextResponse.json({ success: false, error: message }, { status });
+    return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }

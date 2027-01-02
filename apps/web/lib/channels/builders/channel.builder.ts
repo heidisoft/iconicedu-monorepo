@@ -1,6 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ChannelVM, UserProfileVM } from '@iconicedu/shared-types';
-import type { ChannelRow, ChannelMemberRow } from '@iconicedu/shared-types';
+import type {
+  ChannelRow,
+  ChannelMemberRow,
+  ChannelRowsVM,
+} from '@iconicedu/shared-types';
 
 import {
   createDefaultChannelReadState,
@@ -8,22 +12,13 @@ import {
   mapChannelReadStateRow,
   mapChannelRowToVM,
 } from '@iconicedu/web/lib/channels/mappers/channel.mapper';
+import { getChannelRows } from '@iconicedu/web/lib/api/channel-rows';
 import {
-  getChannelByDmKey,
-  getChannelById,
-  getChannelCapabilitiesByChannelIds,
-  getChannelParticipantsByChannelIds,
-  getChannelReadStatesByAccountId,
-  getChannelsByOrg,
-} from '@iconicedu/web/lib/channels/queries/channels.query';
-import {
-  buildChannelFiles,
-  buildChannelMedia,
+  buildChannelAttachments,
   buildChannelMessages,
 } from '@iconicedu/web/lib/messages/builders/channel-messages.builder';
 import { buildThreadsByChannelId } from '@iconicedu/web/lib/messages/builders/thread.builder';
-import { buildUserProfileFromRow } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
-import { getProfilesByIds } from '@iconicedu/web/lib/profile/queries/profiles.query';
+import { buildUserProfilesByIds } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
 
 type BuildChannelOptions = {
   accountId?: string | null;
@@ -82,12 +77,16 @@ export async function buildChannelById(
   channelId: string,
   options: BuildChannelOptions = {},
 ): Promise<ChannelVM | null> {
-  const channelResponse = await getChannelById(supabase, orgId, channelId);
-  if (!channelResponse.data) {
+  const rows = await getChannelRows(supabase, orgId, {
+    channelId,
+    accountId: options.accountId,
+  });
+  const row = rows.channels[0];
+  if (!row) {
     return null;
   }
 
-  return buildChannelFromRow(supabase, orgId, channelResponse.data, options);
+  return buildChannelFromRow(supabase, orgId, row, rows, options);
 }
 
 export async function buildChannelByDmKey(
@@ -96,12 +95,16 @@ export async function buildChannelByDmKey(
   dmKey: string,
   options: BuildChannelOptions = {},
 ): Promise<ChannelVM | null> {
-  const channelResponse = await getChannelByDmKey(supabase, orgId, dmKey);
-  if (!channelResponse.data) {
+  const rows = await getChannelRows(supabase, orgId, {
+    dmKey,
+    accountId: options.accountId,
+  });
+  const row = rows.channels[0];
+  if (!row) {
     return null;
   }
 
-  return buildChannelFromRow(supabase, orgId, channelResponse.data, options);
+  return buildChannelFromRow(supabase, orgId, row, rows, options);
 }
 
 export async function buildAllChannels(
@@ -118,42 +121,31 @@ async function buildChannelsByFilter(
   options: BuildChannelOptions,
   predicate?: (row: ChannelRow) => boolean,
 ): Promise<ChannelVM[]> {
-  const response = await getChannelsByOrg(supabase, orgId);
-  const rows = response.data ?? [];
-  const filtered = predicate ? rows.filter(predicate) : rows;
+  const related = await getChannelRows(supabase, orgId, { accountId: options.accountId });
+  const filtered = predicate ? related.channels.filter(predicate) : related.channels;
 
   if (!filtered.length) {
     return [];
   }
 
-  return buildChannelsFromRows(supabase, orgId, filtered, options);
+  return buildChannelsFromRows(supabase, orgId, filtered, related, options);
 }
 
 async function buildChannelsFromRows(
   supabase: SupabaseClient,
   orgId: string,
   rows: ChannelRow[],
+  related: ChannelRowsVM,
   options: BuildChannelOptions,
 ): Promise<ChannelVM[]> {
-  const channelIds = rows.map((row) => row.id);
-  const [membersResponse, capabilitiesResponse, readStatesResponse] = await Promise.all([
-    getChannelParticipantsByChannelIds(supabase, orgId, channelIds),
-    getChannelCapabilitiesByChannelIds(supabase, orgId, channelIds),
-    options.accountId
-      ? getChannelReadStatesByAccountId(supabase, orgId, options.accountId)
-      : Promise.resolve({ data: [] }),
-  ]);
-
-  const membersByChannel = groupBy(membersResponse.data ?? [], (row) => row.channel_id);
-  const capabilitiesByChannel = groupBy(
-    capabilitiesResponse.data ?? [],
+  const channelIds = new Set(rows.map((row) => row.id));
+  const membersByChannel = groupBy(
+    related.members.filter((row) => channelIds.has(row.channel_id)),
     (row) => row.channel_id,
   );
+  const capabilitiesByChannel = groupBy(related.capabilities, (row) => row.channel_id);
   const readStateByChannel = new Map(
-    (readStatesResponse.data ?? []).map((row) => [
-      row.channel_id,
-      mapChannelReadStateRow(row),
-    ]),
+    related.readStates.map((row) => [row.channel_id, mapChannelReadStateRow(row)]),
   );
 
   const participantsByChannel = await loadParticipantsByChannel(
@@ -177,10 +169,12 @@ async function buildChannelsFromRows(
         limit: options.messagesLimit,
         profileId: options.profileId ?? undefined,
       });
-      const [media, files] = await Promise.all([
-        buildChannelMedia(supabase, orgId, row.id),
-        buildChannelFiles(supabase, orgId, row.id),
-      ]);
+      const { media, files } = await buildChannelAttachments(
+        supabase,
+        orgId,
+        row.id,
+        options.profileId,
+      );
       const capabilities = (capabilitiesByChannel.get(row.id) ?? []).map(
         mapChannelCapabilityRow,
       );
@@ -206,20 +200,13 @@ async function buildChannelFromRow(
   supabase: SupabaseClient,
   orgId: string,
   row: ChannelRow,
+  related: ChannelRowsVM,
   options: BuildChannelOptions,
 ): Promise<ChannelVM> {
-  const [membersResponse, capabilitiesResponse, readStatesResponse] = await Promise.all([
-    getChannelParticipantsByChannelIds(supabase, orgId, [row.id]),
-    getChannelCapabilitiesByChannelIds(supabase, orgId, [row.id]),
-    options.accountId
-      ? getChannelReadStatesByAccountId(supabase, orgId, options.accountId)
-      : Promise.resolve({ data: [] }),
-  ]);
-
   const participants = await loadParticipants(
     supabase,
     orgId,
-    membersResponse.data ?? [],
+    related.members.filter((member) => member.channel_id === row.id),
   );
   const threads = await buildThreadsByChannelId(supabase, orgId, row.id, {
     accountId: options.accountId ?? undefined,
@@ -234,12 +221,16 @@ async function buildChannelFromRow(
     limit: options.messagesLimit,
     profileId: options.profileId ?? undefined,
   });
-  const [media, files] = await Promise.all([
-    buildChannelMedia(supabase, orgId, row.id),
-    buildChannelFiles(supabase, orgId, row.id),
-  ]);
-  const capabilities = (capabilitiesResponse.data ?? []).map(mapChannelCapabilityRow);
-  const readStateRow = (readStatesResponse.data ?? []).find(
+  const { media, files } = await buildChannelAttachments(
+    supabase,
+    orgId,
+    row.id,
+    options.profileId,
+  );
+  const capabilities = related.capabilities
+    .filter((capability) => capability.channel_id === row.id)
+    .map(mapChannelCapabilityRow);
+  const readStateRow = related.readStates.find(
     (readState) => readState.channel_id === row.id,
   );
 
@@ -268,16 +259,7 @@ export async function loadParticipantsByChannel(
     ),
   );
 
-  const profilesResponse = await getProfilesByIds(supabase, orgId, profileIds);
-  const profileRows = profilesResponse.data ?? [];
-
-  const profileVMs: Array<[string, UserProfileVM]> = await Promise.all(
-    profileRows.map(
-      async (row) =>
-        [row.id, await buildUserProfileFromRow(supabase, row)] as [string, UserProfileVM],
-    ),
-  );
-  const profileVMMap = new Map(profileVMs);
+  const profileVMMap = await buildUserProfilesByIds(supabase, orgId, profileIds);
 
   const participantsByChannel = new Map<string, UserProfileVM[]>();
   membersByChannel.forEach((rows, channelId) => {
@@ -300,15 +282,7 @@ async function loadParticipants(
   }
 
   const profileIds = Array.from(new Set(members.map((row) => row.profile_id)));
-  const profilesResponse = await getProfilesByIds(supabase, orgId, profileIds);
-  const profileRows = profilesResponse.data ?? [];
-  const profileVMs = await Promise.all(
-    profileRows.map((row) => buildUserProfileFromRow(supabase, row)),
-  );
-
-  const profileVMMap = new Map(
-    profileRows.map((row, index) => [row.id, profileVMs[index]]),
-  );
+  const profileVMMap = await buildUserProfilesByIds(supabase, orgId, profileIds);
 
   return members
     .map((member) => profileVMMap.get(member.profile_id))

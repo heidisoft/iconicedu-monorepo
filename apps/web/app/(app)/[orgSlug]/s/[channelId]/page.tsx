@@ -1,3 +1,4 @@
+import { openingPermissions } from '@iconicedu/shared-types';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { DashboardHeader } from '@iconicedu/ui-web';
@@ -13,7 +14,7 @@ import {
   toggleHiddenMessageAction,
 } from '@iconicedu/web/app/actions/messages';
 import { buildChannelById } from '@iconicedu/web/lib/channels/builders/channel.builder';
-import { isStaffObserverReadOnlyChannel } from '@iconicedu/web/lib/channels/read-only';
+import { getConversationAccess } from '@iconicedu/web/lib/channels/conversation-access';
 import { buildLearningSpaceByChannelId } from '@iconicedu/web/lib/spaces/builders/learning-space.builder';
 import { LEARNING_SPACE_MESSAGES_SECTION_TITLE } from '@iconicedu/web/app/(app)/[orgSlug]/s/[channelId]/page.constants';
 import {
@@ -34,7 +35,10 @@ import {
   enableMessageSendReliability,
   enableChannelCommunications,
 } from '@iconicedu/web/flags';
+import { ClassroomBillingLink } from '@iconicedu/web/app/(app)/[orgSlug]/s/[channelId]/classroom-billing-link';
 import { resolveThreadReplyFocusParams } from '@iconicedu/web/lib/messages/thread-reply-focus';
+import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
+import { classroomMenuLinks } from '@iconicedu/web/app/(app)/[orgSlug]/s/[channelId]/classroom-menu-links';
 
 const INITIAL_MESSAGES_PAGE_SIZE = 40;
 
@@ -71,6 +75,12 @@ export default async function Page({
   if (!channel) {
     notFound();
   }
+  const orgAccessRequest = getOrgAccess(account.org_id);
+  const accessRequest = getConversationAccess(supabase, {
+    orgId: account.org_id,
+    channelId: channel.ids.id,
+    profileId: profileResponse.data?.id ?? null,
+  });
   const identify = { profileId: profileResponse.data?.id ?? null };
   const [
     showCreateMessageTypeButton,
@@ -99,32 +109,45 @@ export default async function Page({
     enableMessageSendReliability.run({ identify }),
     enableChannelCommunications.run({ identify }),
   ]);
-  const isStaffReadOnly = isStaffObserverReadOnlyChannel(
-    channel,
-    account.id,
-    currentUserProfile,
-  );
 
   const threadReplyFocus = resolveThreadReplyFocusParams(
     await searchParams,
     threadReplyFocusEnabled,
   );
+  const orgAccess = await orgAccessRequest;
+  // With the team permissions in use: the API checks this classroom (ADR-037).
+  const usable = orgAccess ? openingPermissions(orgAccess) : [];
+  const access = await accessRequest;
+  const headerMenuLinks = learningSpace
+    ? classroomMenuLinks(orgSlug, learningSpace.ids.id, usable)
+    : [];
   return (
     <div className="flex h-[calc(100vh-1.0rem)] flex-col">
       <DashboardHeader title={LEARNING_SPACE_MESSAGES_SECTION_TITLE} />
+      {learningSpace ? (
+        // TASK-022: a billing guardian opens Billing on this classroom.
+        <ClassroomBillingLink
+          orgId={account.org_id}
+          orgSlug={orgSlug}
+          classroomId={learningSpace.ids.id}
+        />
+      ) : null}
       <LearningSpaceShell
         orgSlug={orgSlug}
         channel={channel}
         learningSpace={learningSpace}
         currentUserId={profileResponse.data?.id ?? ''}
         currentUserProfile={currentUserProfile}
-        readOnly={isStaffReadOnly}
+        readOnly={!access}
+        access={access}
         showCreateMessageTypeButton={showCreateMessageTypeButton}
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}
         enableMessagePinning={showMessagePinning}
+        canManageSessions={usable.includes('classrooms.schedule')}
         enableMessageSearch={showMessageSearch}
         enableScheduledSend={showScheduledSend}
+        headerMenuLinks={headerMenuLinks}
         enableMessageMarkUnread={markUnreadEnabled}
         enableMessageReplyReference={replyReferenceEnabled}
         enableNotificationConversationControls={notificationConversationControlsEnabled}

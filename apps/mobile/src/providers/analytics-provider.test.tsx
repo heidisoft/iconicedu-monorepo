@@ -35,6 +35,7 @@ const mockPh = {
   screen: jest.fn(),
   reset: jest.fn(),
   flush: jest.fn(),
+  setPersonPropertiesForFlags: jest.fn(),
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -73,45 +74,20 @@ describe('AnalyticsProvider / useAnalytics', () => {
     (usePostHog as jest.Mock).mockReturnValue(mockPh);
   });
 
-  it('uses the development project only for flags and keeps analytics on its original client', () => {
+  it('answers flags from the one PostHog client and tells it the environment (ADR-034)', () => {
     process.env.EXPO_PUBLIC_POSTHOG_FLAGS_KEY = 'phc_development_flags';
-    process.env.EXPO_PUBLIC_POSTHOG_FLAGS_HOST = 'https://flags.example.com';
-    const flagClient = { identify: jest.fn(), reset: jest.fn(), shutdown: jest.fn() };
-    (PostHog as unknown as jest.Mock).mockImplementation(() => flagClient);
-    try {
-      const view = renderWrapped();
-      const [key, options] = (PostHog as unknown as jest.Mock).mock.calls[0];
-      expect(key).toBe('phc_development_flags');
-      expect(options).toMatchObject({
-        host: 'https://flags.example.com',
-        persistence: 'memory',
-        captureAppLifecycleEvents: false,
-        enableSessionReplay: false,
-        errorTracking: { autocapture: false },
-      });
-      expect(options.before_send({ event: 'analytics_event' })).toBeNull();
-      screen.getByTestId('result').props.onPress();
-      expect(mockPh.capture).toHaveBeenCalledWith('test_event', undefined);
-      expect(flagClient.identify).toHaveBeenCalledWith('user_1', undefined);
-      expect(flagClient.reset).toHaveBeenCalled();
-      view.unmount();
-      expect(flagClient.shutdown).toHaveBeenCalled();
-    } finally {
-      delete process.env.EXPO_PUBLIC_POSTHOG_FLAGS_KEY;
-      delete process.env.EXPO_PUBLIC_POSTHOG_FLAGS_HOST;
-    }
-  });
-
-  it('ignores the development flag project in release builds', () => {
-    process.env.EXPO_PUBLIC_POSTHOG_FLAGS_KEY = 'phc_development_flags';
-    const development = jest.replaceProperty(globalThis, '__DEV__', false);
     try {
       renderWrapped();
+      // No second client for a separate flags project.
       expect(PostHog).not.toHaveBeenCalled();
+      expect(mockPh.setPersonPropertiesForFlags).toHaveBeenCalledWith({
+        app_env: 'local',
+      });
       screen.getByTestId('result').props.onPress();
-      expect(mockPh.capture).toHaveBeenCalledWith('test_event', undefined);
+      // reset() clears flag properties, so the environment is sent again.
+      expect(mockPh.reset).toHaveBeenCalled();
+      expect(mockPh.setPersonPropertiesForFlags).toHaveBeenCalledTimes(2);
     } finally {
-      development.restore();
       delete process.env.EXPO_PUBLIC_POSTHOG_FLAGS_KEY;
     }
   });

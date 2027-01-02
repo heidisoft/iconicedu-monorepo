@@ -29,16 +29,20 @@ select lives_ok($$select public.screen_annotation_context('96000000-0000-4000-80
 update public.channel_members set deleted_at = now() where profile_id = '94000000-0000-4000-8000-000000000003';
 select ok(not public.live_session_can_host('96000000-0000-4000-8000-000000000001','92000000-0000-4000-8000-000000000003'), 'removed teacher loses access');
 update public.profiles set kind = 'staff' where id = '94000000-0000-4000-8000-000000000003';
-select ok(public.live_session_can_host('96000000-0000-4000-8000-000000000001','92000000-0000-4000-8000-000000000003'), 'staff can host without classroom membership');
+-- Hosting follows `sessions.host` (ADR-016): Owner, Admin and Staff roles hold it by
+-- default. A staff profile or a primary role alone does not.
+select ok(not public.live_session_can_host('96000000-0000-4000-8000-000000000001','92000000-0000-4000-8000-000000000003'), 'staff profile without a role cannot host');
+insert into public.user_roles(org_id, account_id, role_key) values ('91000000-0000-4000-8000-000000000001','93000000-0000-4000-8000-000000000003','staff');
 select is(public.screen_annotation_actor('96000000-0000-4000-8000-000000000001','92000000-0000-4000-8000-000000000003')->>'role','educator','staff host can moderate annotations without membership');
 insert into public.screen_annotation_access(id, live_session_id, token_hash, display_name, expires_at, auth_user_id) values ('97000000-0000-4000-8000-000000000001','96000000-0000-4000-8000-000000000001',repeat('b',64),'Staff browser',now() + interval '1 hour','92000000-0000-4000-8000-000000000003');
 select is(public.screen_annotation_actor('96000000-0000-4000-8000-000000000001','97000000-0000-4000-8000-000000000001')->>'role','educator','personal mobile browser retains staff annotation moderation');
 
 update public.profiles set kind = 'child' where id = '94000000-0000-4000-8000-000000000003';
+update public.user_roles set deleted_at = now() where account_id = '93000000-0000-4000-8000-000000000003';
 update public.accounts set primary_role = 'admin' where id = '93000000-0000-4000-8000-000000000003';
-select ok(public.live_session_can_host('96000000-0000-4000-8000-000000000001','92000000-0000-4000-8000-000000000003'), 'primary-role admin can host without membership');
+select ok(not public.live_session_can_host('96000000-0000-4000-8000-000000000001','92000000-0000-4000-8000-000000000003'), 'primary role without an assigned role cannot host');
 update public.accounts set primary_role = null where id = '93000000-0000-4000-8000-000000000003';
-insert into public.user_roles(org_id, account_id, role_key) values ('91000000-0000-4000-8000-000000000001','93000000-0000-4000-8000-000000000003','staff');
+update public.user_roles set deleted_at = null where account_id = '93000000-0000-4000-8000-000000000003';
 select ok(public.live_session_can_host('96000000-0000-4000-8000-000000000001','92000000-0000-4000-8000-000000000003'), 'assigned staff role can host without membership');
 update public.user_roles set deleted_at = now() where account_id = '93000000-0000-4000-8000-000000000003';
 select ok(not public.live_session_can_host('96000000-0000-4000-8000-000000000001','92000000-0000-4000-8000-000000000003'), 'removed staff role loses host eligibility');

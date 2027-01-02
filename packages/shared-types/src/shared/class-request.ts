@@ -1,3 +1,5 @@
+import { OTHER_SUBJECT_OPTION, STANDARD_SUBJECT_OPTIONS } from './subjects';
+
 export const CLASS_REQUEST_INTENT_OPTIONS = [
   {
     value: 'trial-class',
@@ -65,3 +67,21 @@ export type ClassRequestPayload = {
   preferredTutorName?: string | null;
   tutorReferredBy?: string | null;
 };
+
+/**
+ * How a subject the family picked is sent in a class request. The API accepts
+ * the standard subjects by name; any other subject, such as one an organization
+ * added to its catalog, goes as "Other" with its name.
+ */
+export function classRequestSubjectFields(subject: string): {
+  subjects: string[];
+  otherSubject: string | null;
+} {
+  const name = subject.trim();
+  const standard = STANDARD_SUBJECT_OPTIONS.find(
+    (option) => option.toLowerCase() === name.toLowerCase(),
+  );
+  return standard
+    ? { subjects: [standard], otherSubject: null }
+    : { subjects: [OTHER_SUBJECT_OPTION], otherSubject: name };
+}

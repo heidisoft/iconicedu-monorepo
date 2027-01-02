@@ -2,40 +2,16 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
   MessageVM,
   MessageRow,
+  MessageRowsVM,
   UserProfileVM,
   ThreadVM,
   ReactionVM,
 } from '@iconicedu/shared-types';
 
-import {
-  getMessagesByChannelId,
-  getMessagesPageByChannelId,
-  getMessageById,
-  getMessageReactionsByMessageIds,
-  getMessageTextByMessageIds,
-  getMessagesByThreadId,
-  getMessageImagesByMessageIds,
-  getMessageFilesByMessageIds,
-  getMessageDesignFileUpdatesByMessageIds,
-  getMessagePaymentRemindersByMessageIds,
-  getMessageEventRemindersByMessageIds,
-  getMessageFeedbackRequestsByMessageIds,
-  getMessageLessonAssignmentsByMessageIds,
-  getMessageProgressUpdatesByMessageIds,
-  getMessageSessionBookingsByMessageIds,
-  getMessageSessionCompletesByMessageIds,
-  getMessageSessionSummariesByMessageIds,
-  getMessageHomeworkSubmissionsByMessageIds,
-  getMessageLinkPreviewsByMessageIds,
-  getMessageAudioRecordingsByMessageIds,
-  getMessageLiveSessionStartedByMessageIds,
-  getMessageReactionCountsByMessageIds,
-  getMessageSavesByMessageIds,
-} from '@iconicedu/web/lib/messages/queries/messages.query';
+import { getMessageRows } from '@iconicedu/web/lib/api/message-rows';
 import { buildUserProfileById } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
 import { mapMessageRowToVM } from '@iconicedu/web/lib/messages/mappers/message.mapper';
 import { buildThreadById } from '@iconicedu/web/lib/messages/builders/thread.builder';
-import { getProfilesByAccountIds } from '@iconicedu/web/lib/profile/queries/profiles.query';
 import { listSessionCompletions } from '@iconicedu/web/lib/api/session-completions';
 
 type MessageBuildOptions = {
@@ -52,19 +28,17 @@ export async function buildMessagesByChannelId(
   channelId: string,
   options: MessageBuildOptions = {},
 ): Promise<MessageVM[]> {
-  const rows =
-    options.limit || options.beforeCreatedAt
-      ? ((
-          await getMessagesPageByChannelId(supabase, orgId, channelId, {
-            limit: options.limit ?? 50,
-            beforeCreatedAt: options.beforeCreatedAt,
-          })
-        ).data ?? [])
-      : ((await getMessagesByChannelId(supabase, orgId, channelId)).data ?? []);
-  if (!rows.length) {
+  const paged = Boolean(options.limit || options.beforeCreatedAt);
+  const related = await getMessageRows(supabase, orgId, {
+    channelId,
+    limit: paged ? (options.limit ?? 50) : undefined,
+    before: paged ? (options.beforeCreatedAt ?? undefined) : undefined,
+    profileId: options.profileId,
+  });
+  if (!related.messages.length) {
     return [];
   }
-  return mapRowsToMessages(supabase, orgId, rows, options);
+  return mapRowsToMessages(supabase, orgId, related, options);
 }
 
 export async function buildMessagesPageByChannelId(
@@ -82,12 +56,13 @@ export async function buildMessagesPageByChannelId(
   hasMore: boolean;
   nextCursor: string | null;
 }> {
-  const response = await getMessagesPageByChannelId(supabase, orgId, channelId, {
+  const related = await getMessageRows(supabase, orgId, {
+    channelId,
     limit: options.limit,
-    beforeCreatedAt: options.beforeCreatedAt,
+    before: options.beforeCreatedAt ?? undefined,
+    profileId: options.profileId,
   });
-  const rows = response.data ?? [];
-  if (!rows.length) {
+  if (!related.messages.length) {
     return {
       messages: [],
       hasMore: false,
@@ -96,9 +71,9 @@ export async function buildMessagesPageByChannelId(
   }
 
   return {
-    messages: await mapRowsToMessages(supabase, orgId, rows, options),
-    hasMore: response.hasMore,
-    nextCursor: response.nextCursor,
+    messages: await mapRowsToMessages(supabase, orgId, related, options),
+    hasMore: related.hasMore,
+    nextCursor: related.nextCursor,
   };
 }
 
@@ -108,26 +83,23 @@ export async function buildMessageById(
   messageId: string,
   options: MessageBuildOptions = {},
 ): Promise<MessageVM | null> {
-  const messageResponse = await getMessageById(supabase, orgId, messageId);
-  const row = messageResponse.data ?? null;
+  const related = await getMessageRows(supabase, orgId, {
+    messageIds: [messageId],
+    profileId: options.profileId,
+  });
+  const row = related.messages[0] ?? null;
   if (!row) {
     return null;
   }
 
-  const [payloadsById, reactionsByMessageId, sender, thread, savedMessageIds] =
-    await Promise.all([
-      loadPayloadsByMessageIds(supabase, orgId, [row]),
-      loadReactionsByMessageIds(supabase, orgId, [row.id], {
-        accountId: options.accountId,
-      }),
-      buildUserProfileById(supabase, row.sender_profile_id),
-      row.thread_id
-        ? buildThreadById(supabase, orgId, row.thread_id, {
-            accountId: options.accountId,
-          })
-        : Promise.resolve(null),
-      loadSavedMessageIds(supabase, orgId, options.profileId, [row.id]),
-    ]);
+  const [sender, thread] = await Promise.all([
+    buildUserProfileById(supabase, row.sender_profile_id),
+    row.thread_id
+      ? buildThreadById(supabase, orgId, row.thread_id, {
+          accountId: options.accountId,
+        })
+      : Promise.resolve(null),
+  ]);
 
   if (!sender) {
     return null;
@@ -136,12 +108,13 @@ export async function buildMessageById(
   return mapMessageRowToVM(
     {
       ...row,
-      is_saved: savedMessageIds.has(row.id),
+      is_saved: related.savedMessageIds.includes(row.id),
     },
     {
       sender,
-      payload: payloadsById.get(row.id) ?? null,
-      reactions: reactionsByMessageId.get(row.id) ?? [],
+      payload: payloadsByMessageId(related).get(row.id) ?? null,
+      reactions:
+        reactionsByMessageId(related, { accountId: options.accountId }).get(row.id) ?? [],
       thread:
         thread ?? (row.thread_id ? options.threadsById?.get(row.thread_id) : undefined),
     },
@@ -158,24 +131,14 @@ export async function buildMessagesByThreadId(
     parentMessageId?: string | null;
   } = {},
 ): Promise<MessageVM[]> {
-  const response = await getMessagesByThreadId(supabase, orgId, threadId, {
+  // The thread's messages, and with a parent message that message and its replies,
+  // oldest first.
+  const related = await getMessageRows(supabase, orgId, {
+    threadId,
     parentMessageId: options.parentMessageId,
+    profileId: options.profileId,
   });
-  const threadRows = response.data ?? [];
-
-  const parentRows = options.parentMessageId
-    ? [await getMessageById(supabase, orgId, options.parentMessageId)]
-    : [];
-  const parentRow = parentRows[0]?.data ?? null;
-
-  const rowsById = new Map<string, MessageRow>();
-  if (parentRow) {
-    rowsById.set(parentRow.id, parentRow);
-  }
-  threadRows.forEach((row) => rowsById.set(row.id, row));
-  const rows = Array.from(rowsById.values()).sort(
-    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
-  );
+  const rows = related.messages;
 
   if (!rows.length) return [];
 
@@ -184,7 +147,7 @@ export async function buildMessagesByThreadId(
   });
   const threadsById = thread ? new Map([[threadId, thread]]) : undefined;
 
-  const mapped = await mapRowsToMessages(supabase, orgId, rows, {
+  const mapped = await mapRowsToMessages(supabase, orgId, related, {
     threadsById,
     accountId: options.accountId,
     profileId: options.profileId,
@@ -209,40 +172,14 @@ export async function buildMessagesByThreadId(
   });
 }
 
-async function loadPayloadsByMessageIds(
-  supabase: SupabaseClient,
-  orgId: string,
-  rows: MessageRow[],
-): Promise<Map<string, Record<string, unknown>>> {
-  const idsByType = new Map<string, string[]>();
-  rows.forEach((row) => {
-    const bucket = idsByType.get(row.type) ?? [];
-    bucket.push(row.id);
-    idsByType.set(row.type, bucket);
-  });
-
-  const payloadMap = new Map<string, Record<string, unknown>>();
-
-  const loaders: Array<Promise<void>> = [
-    loadPayloads(getMessageTextByMessageIds, 'text'),
-    loadPayloads(getMessageImagesByMessageIds, 'image'),
-    loadPayloads(getMessageFilesByMessageIds, 'file'),
-    loadPayloads(getMessageDesignFileUpdatesByMessageIds, 'design-file-update'),
-    loadPayloads(getMessagePaymentRemindersByMessageIds, 'payment-reminder'),
-    loadPayloads(getMessageEventRemindersByMessageIds, 'event-reminder'),
-    loadPayloads(getMessageFeedbackRequestsByMessageIds, 'feedback-request'),
-    loadPayloads(getMessageLessonAssignmentsByMessageIds, 'lesson-assignment'),
-    loadPayloads(getMessageProgressUpdatesByMessageIds, 'progress-update'),
-    loadPayloads(getMessageSessionBookingsByMessageIds, 'session-booking'),
-    loadPayloads(getMessageSessionCompletesByMessageIds, 'session-complete'),
-    loadPayloads(getMessageSessionSummariesByMessageIds, 'session-summary'),
-    loadPayloads(getMessageHomeworkSubmissionsByMessageIds, 'homework-submission'),
-    loadPayloads(getMessageLinkPreviewsByMessageIds, 'link-preview'),
-    loadPayloads(getMessageAudioRecordingsByMessageIds, 'audio-recording'),
-    loadPayloads(getMessageLiveSessionStartedByMessageIds, 'live-session-started'),
-  ];
-
-  await Promise.all(loaders);
+/** Each message's payload, with storage paths added to files, images and recordings. */
+function payloadsByMessageId(
+  related: MessageRowsVM,
+): Map<string, Record<string, unknown>> {
+  const payloadMap = new Map<string, Record<string, unknown>>(
+    related.payloads.map((row) => [row.message_id, row.payload]),
+  );
+  const rows = related.messages;
   rows
     .filter(
       (row) =>
@@ -283,46 +220,16 @@ async function loadPayloadsByMessageIds(
     });
 
   return payloadMap;
-
-  async function loadPayloads(
-    fetcher: (
-      supabase: SupabaseClient,
-      orgId: string,
-      ids: string[],
-    ) => Promise<{
-      data: { message_id: string; payload: Record<string, unknown> }[] | null;
-    }>,
-    type: string,
-  ) {
-    const ids = idsByType.get(type) ?? [];
-    if (!ids.length) {
-      return;
-    }
-    const response = await fetcher(supabase, orgId, ids);
-    response.data?.forEach((row) => {
-      payloadMap.set(row.message_id, row.payload);
-    });
-  }
 }
 
-async function loadReactionsByMessageIds(
-  supabase: SupabaseClient,
-  orgId: string,
-  messageIds: string[],
+function reactionsByMessageId(
+  related: MessageRowsVM,
   options: Pick<MessageBuildOptions, 'accountId'> = {},
-): Promise<Map<string, ReactionVM[]>> {
-  const [countResponse, reactionResponse] = await Promise.all([
-    getMessageReactionCountsByMessageIds(supabase, orgId, messageIds),
-    getMessageReactionsByMessageIds(supabase, orgId, messageIds),
-  ]);
-  const countRows = countResponse.data ?? [];
-  const reactionRows = reactionResponse.data ?? [];
-  const accountIds = Array.from(new Set(reactionRows.map((row) => row.account_id)));
-  const profilesResponse = accountIds.length
-    ? await getProfilesByAccountIds(supabase, orgId, accountIds)
-    : { data: [] };
+): Map<string, ReactionVM[]> {
+  const countRows = related.reactionCounts;
+  const reactionRows = related.reactions;
   const profileIdByAccountId = new Map(
-    (profilesResponse.data ?? []).map((profile) => [profile.account_id, profile.id]),
+    related.reactionProfiles.map((profile) => [profile.account_id, profile.id]),
   );
   const groupedCounts = groupBy(countRows, (row) => row.message_id);
   const groupedReactions = groupBy(reactionRows, (row) => row.message_id);
@@ -376,22 +283,18 @@ async function resolveProfilesById(
 async function mapRowsToMessages(
   supabase: SupabaseClient,
   orgId: string,
-  rows: MessageRow[],
+  related: MessageRowsVM,
   options: Pick<MessageBuildOptions, 'threadsById' | 'profileId' | 'accountId'> = {},
 ) {
+  const rows = related.messages;
   const messageIds = rows.map((row) => row.id);
-  const [payloadsById, reactionsByMessageId, profilesById, savedMessageIds] =
-    await Promise.all([
-      loadPayloadsByMessageIds(supabase, orgId, rows),
-      loadReactionsByMessageIds(supabase, orgId, messageIds, {
-        accountId: options.accountId,
-      }),
-      resolveProfilesById(
-        supabase,
-        Array.from(new Set(rows.map((row) => row.sender_profile_id))),
-      ),
-      loadSavedMessageIds(supabase, orgId, options.profileId, messageIds),
-    ]);
+  const payloadsById = payloadsByMessageId(related);
+  const reactionsById = reactionsByMessageId(related, { accountId: options.accountId });
+  const savedMessageIds = new Set(related.savedMessageIds);
+  const profilesById = await resolveProfilesById(
+    supabase,
+    Array.from(new Set(rows.map((row) => row.sender_profile_id))),
+  );
   await applySessionFeedbackResponsesToPayloads(
     supabase,
     orgId,
@@ -414,7 +317,7 @@ async function mapRowsToMessages(
         {
           sender,
           payload: payloadsById.get(row.id) ?? null,
-          reactions: reactionsByMessageId.get(row.id) ?? [],
+          reactions: reactionsById.get(row.id) ?? [],
           thread: row.thread_id ? options.threadsById?.get(row.thread_id) : undefined,
         },
       );
@@ -475,25 +378,6 @@ async function applySessionFeedbackResponsesToPayloads(
       comment: completion.ratingComment ?? null,
     });
   });
-}
-
-async function loadSavedMessageIds(
-  supabase: SupabaseClient,
-  orgId: string,
-  profileId: string | undefined,
-  messageIds: string[],
-): Promise<Set<string>> {
-  if (!profileId || !messageIds.length) {
-    return new Set();
-  }
-
-  const response = await getMessageSavesByMessageIds(
-    supabase,
-    orgId,
-    profileId,
-    messageIds,
-  );
-  return new Set((response.data ?? []).map((row) => row.message_id));
 }
 
 function groupBy<T, K extends string>(rows: T[], getKey: (row: T) => K): Map<K, T[]> {

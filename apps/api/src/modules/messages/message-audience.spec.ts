@@ -3,7 +3,7 @@ import {
   resolveChannelAudienceVisibility,
   restrictMentionsToAudience,
 } from './messages.service';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { enforceMessageAudiencePolicy } from '@iconicedu/api/lib/messages/message-audience-policy';
 
 // Role rules are covered in lib/messages/message-audience-policy.spec.ts; here
@@ -13,7 +13,7 @@ jest.mock('@iconicedu/api/lib/messages/message-audience-policy', () => ({
   isMessageAudienceReviewer: jest.fn(),
 }));
 
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   apiFeatureFlagKeys: {
     enableChannelCommunications: 'enable-channel-communications',
   },

@@ -204,6 +204,12 @@ export type SendTextMessageOptions = {
   /** Id of the message this one is quoting — see MessageSendTextInput.replyToMessageId. */
   replyToMessageId?: string | null;
   audienceProfileIds?: string[];
+  /** Announcements only: reaches people who muted the channel. */
+  urgent?: boolean;
+  /** Announcements only: asks people to confirm they've read it. */
+  askAcknowledgement?: boolean;
+  /** A new question in the support channel only. */
+  confidential?: boolean;
 };
 
 export async function sendTextMessage(
@@ -235,6 +241,9 @@ export async function sendTextMessage(
     ...(options.audienceProfileIds?.length
       ? { audience: { profileIds: options.audienceProfileIds } }
       : {}),
+    ...(options.urgent ? { urgent: true } : {}),
+    ...(options.askAcknowledgement ? { askAcknowledgement: true } : {}),
+    ...(options.confidential ? { confidential: true } : {}),
   } satisfies MessageSendTextInput);
 }
 
@@ -342,6 +351,7 @@ export async function sendFileMessage(
   threadId?: string,
   clientMessageId?: string,
   audienceProfileIds?: string[],
+  confidential?: boolean,
 ) {
   const result = await apiPost<{ id: string }>('/messages/file', {
     orgId,
@@ -359,6 +369,7 @@ export async function sendFileMessage(
     ...(audienceProfileIds?.length
       ? { audience: { profileIds: audienceProfileIds } }
       : {}),
+    ...(confidential ? { confidential: true } : {}),
   } satisfies MessageSendFileInput);
 
   return { id: result.id };
@@ -374,6 +385,7 @@ export async function sendFilesMessage(
   threadId?: string,
   clientMessageId?: string,
   audienceProfileIds?: string[],
+  confidential?: boolean,
 ) {
   if (!files.length) throw new Error('No files provided');
   const result = await apiPost<{ id: string }>('/messages/files', {
@@ -393,6 +405,7 @@ export async function sendFilesMessage(
     ...(audienceProfileIds?.length
       ? { audience: { profileIds: audienceProfileIds } }
       : {}),
+    ...(confidential ? { confidential: true } : {}),
   } satisfies MessageSendFilesInput);
 
   return { id: result.id };
@@ -477,6 +490,8 @@ export async function scheduleMessage(input: {
   threadId?: string | null;
   sendAt: string;
   timezone?: string | null;
+  urgent?: boolean;
+  askAcknowledgement?: boolean;
 }): Promise<ScheduledMessage> {
   return apiPost<ScheduledMessage>('/scheduled-messages', input);
 }

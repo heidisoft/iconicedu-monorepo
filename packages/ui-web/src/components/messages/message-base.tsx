@@ -26,6 +26,7 @@ import {
   formatFeedDate,
 } from '@iconicedu/ui-web/lib/message-utils';
 import { ReactionBar } from '@iconicedu/ui-web/components/messages/shared/reaction-bar';
+import { MessageNotice } from '@iconicedu/ui-web/components/messages/shared/message-notice';
 import { ThreadIndicator } from '@iconicedu/ui-web/components/messages/shared/thread-indicator';
 import { VisibilityBadge } from '@iconicedu/ui-web/components/messages/shared/visibility-badge';
 import { HiddenMessagePlaceholder } from '@iconicedu/ui-web/components/messages/shared/hidden-message-placeholder';
@@ -144,6 +145,10 @@ export const MessageBase = memo(function MessageBase({
       viewerProfileId: currentUserId,
     });
   const isInteractionDisabled = Boolean(isReadOnly) || isStaffReview;
+  // Reactions and thread replies can each be off in a channel people still take part in.
+  const access = messagesState?.access;
+  const isReactionDisabled = isInteractionDisabled || access?.canReact === false;
+  const isReplyDisabled = isInteractionDisabled || access?.canReply === false;
   const shouldHideQuickActions = shouldHideMessageQuickActions(message);
   const pendingReactionEmojis = actionState?.pendingReactionEmojis ?? [];
   const isSaving = Boolean(actionState?.isSaving);
@@ -193,10 +198,10 @@ export const MessageBase = memo(function MessageBase({
 
   const handleToggleReaction = useCallback(
     (emoji: string, source: 'bar' | 'picker' = 'bar') => {
-      if (isInteractionDisabled) return;
+      if (isReactionDisabled) return;
       onToggleReaction?.(emoji, source);
     },
-    [isInteractionDisabled, onToggleReaction],
+    [isReactionDisabled, onToggleReaction],
   );
 
   const handleThreadClick = useCallback(() => {
@@ -207,7 +212,7 @@ export const MessageBase = memo(function MessageBase({
           await Promise.resolve(onOpenThread(message.social.thread, message));
           return;
         }
-        if (isInteractionDisabled) return;
+        if (isReplyDisabled) return;
 
         const snippet =
           'content' in message && message.content?.text ? message.content.text : null;
@@ -233,12 +238,12 @@ export const MessageBase = memo(function MessageBase({
     };
 
     void openThread();
-  }, [isInteractionDisabled, message, onOpenThread, senderName]);
+  }, [isReplyDisabled, message, onOpenThread, senderName]);
 
   const managementProps = {
     message,
     currentUserId,
-    canDeleteAnyMessages,
+    canDeleteAnyMessages: canDeleteAnyMessages && !isStaffReview,
     isReadOnly: isInteractionDisabled,
     actionState,
     onToggleSaved,
@@ -246,7 +251,7 @@ export const MessageBase = memo(function MessageBase({
     onDelete,
     onEdit,
     feed: isFeedTheme,
-    canPinMessages,
+    canPinMessages: canPinMessages && !isStaffReview,
     isPinned,
     isPinning,
     onTogglePinned,
@@ -254,7 +259,7 @@ export const MessageBase = memo(function MessageBase({
   const actionsMenu = <MessageManagementMenu {...managementProps} />;
   const quickActionControls = shouldShowQuickActionControls ? (
     <>
-      {isInteractionDisabled ? (
+      {isReactionDisabled ? (
         <Button
           variant="ghost"
           size="icon"
@@ -299,7 +304,7 @@ export const MessageBase = memo(function MessageBase({
             variant="ghost"
             size={isFeedTheme ? 'sm' : 'icon'}
             onClick={handleThreadClick}
-            disabled={isInteractionDisabled || isThreadActionPending}
+            disabled={isReplyDisabled || isThreadActionPending}
             className={cn(
               'rounded-full border border-border bg-background text-muted-foreground shadow-sm hover:bg-muted hover:text-foreground',
               isFeedTheme ? 'h-6 gap-1 px-2 text-xs' : 'h-7 w-7',
@@ -685,6 +690,8 @@ export const MessageBase = memo(function MessageBase({
             ) : null}
           </div>
 
+          {message.notice ? <MessageNotice message={message} /> : null}
+
           {shouldShowActionsRow || (isFeedTheme && quickActionControls) ? (
             <div
               className={cn(
@@ -697,14 +704,10 @@ export const MessageBase = memo(function MessageBase({
               )}
             >
               {isFeedTheme && quickActionControls}
-              <div
-                className={cn(isInteractionDisabled && 'pointer-events-none opacity-60')}
-              >
+              <div className={cn(isReactionDisabled && 'pointer-events-none opacity-60')}>
                 <ReactionBar
                   reactions={message.social.reactions}
-                  onToggleReaction={
-                    isInteractionDisabled ? undefined : handleToggleReaction
-                  }
+                  onToggleReaction={isReactionDisabled ? undefined : handleToggleReaction}
                   pendingEmojis={pendingReactionEmojis}
                   size={isFeedTheme ? 'compact' : 'default'}
                 />
@@ -726,7 +729,7 @@ export const MessageBase = memo(function MessageBase({
                         message.social.thread &&
                         onReplyInThread(message.social.thread, message)
                       }
-                      disabled={isInteractionDisabled}
+                      disabled={isReplyDisabled}
                       className="h-7 w-7 self-center rounded-full"
                       aria-label="Reply in thread"
                     >

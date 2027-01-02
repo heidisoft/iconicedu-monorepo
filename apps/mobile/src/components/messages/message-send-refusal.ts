@@ -8,3 +8,17 @@ import { ApiError } from '@/lib/api/http-client';
 export function getMessageSendRefusal(error: unknown): string | null {
   return error instanceof ApiError && error.status === 403 ? error.message : null;
 }
+
+/**
+ * The post is with a moderator, who shows it to everyone once approved (ADR-028 §10).
+ * Nothing failed, so the text is cleared like a sent message.
+ */
+export function isHeldPost(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 403 &&
+    (error.body as { reason?: unknown } | undefined)?.reason === 'held'
+  );
+}
+
+export const HELD_POST_TITLE = 'Waiting for a moderator';

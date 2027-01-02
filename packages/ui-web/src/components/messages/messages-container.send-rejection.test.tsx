@@ -12,13 +12,17 @@ const addMessage = vi.fn();
 const updateMessage = vi.fn();
 const deleteMessage = vi.fn();
 const clearReplyTo = vi.fn();
+const latestMessageListProps: { current: any | null } = { current: null };
 const latestMessageInputProps: { current: any | null } = { current: null };
-const { toastError, reportObservedError } = vi.hoisted(() => ({
+const { toastError, toastInfo, reportObservedError } = vi.hoisted(() => ({
   toastError: vi.fn(),
+  toastInfo: vi.fn(),
   reportObservedError: vi.fn(),
 }));
 
-vi.mock('sonner', () => ({ toast: { error: toastError, success: vi.fn() } }));
+vi.mock('sonner', () => ({
+  toast: { error: toastError, info: toastInfo, success: vi.fn() },
+}));
 vi.mock('@iconicedu/utils', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   reportObservedError: (...args: unknown[]) => reportObservedError(...args),
@@ -71,7 +75,10 @@ vi.mock('./context/messages-state-provider', () => ({
 }));
 
 vi.mock('./message-list', () => ({
-  MessageList: () => <div />,
+  MessageList: (props: any) => {
+    latestMessageListProps.current = props;
+    return <div />;
+  },
 }));
 
 vi.mock('./message-input', () => ({
@@ -168,6 +175,38 @@ describe('MessagesContainer refused sends', () => {
     const optimisticId = addMessage.mock.calls[0][0].ids.id;
     expect(deleteMessage).toHaveBeenCalledWith(optimisticId);
     expect(reportObservedError).not.toHaveBeenCalled();
+  });
+
+  it('clears the composer when a moderator has the post, in the channel and a thread', async () => {
+    const waiting = new MessageSendRejectedError('A moderator will look at it.', 'held');
+    renderWith(vi.fn().mockRejectedValue(waiting));
+
+    // Resolving is what clears the composer.
+    await latestMessageInputProps.current.onSend('Hi', [], null, 'client-1');
+    expect(toastInfo).toHaveBeenCalledWith('A moderator will look at it.');
+    expect(toastError).not.toHaveBeenCalled();
+    expect(deleteMessage).toHaveBeenCalledTimes(1);
+    expect(clearReplyTo).not.toHaveBeenCalled();
+
+    const parent = { ids: { id: 'message-1' }, social: { reactions: [] } };
+    const thread = { ids: { id: 'thread-1' }, parent: { messageId: 'message-1' } };
+    await expect(
+      latestMessageListProps.current.onSendThreadReply(parent, thread, 'A reply'),
+    ).resolves.toBeUndefined();
+    expect(toastInfo).toHaveBeenCalledTimes(2);
+    expect(addMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the text of a refused thread reply', async () => {
+    renderWith(
+      vi.fn().mockRejectedValue(new MessageSendRejectedError('Slow mode is on')),
+    );
+    const parent = { ids: { id: 'message-1' }, social: { reactions: [] } };
+    const thread = { ids: { id: 'thread-1' }, parent: { messageId: 'message-1' } };
+    await expect(
+      latestMessageListProps.current.onSendThreadReply(parent, thread, 'A reply'),
+    ).resolves.toBe(false);
+    expect(toastError).toHaveBeenCalledWith('Slow mode is on');
   });
 
   it('keeps ordinary failures retryable without a refusal toast', async () => {

@@ -109,6 +109,10 @@ widths, foreground/device-list refresh, offline/online transitions and identity
 recovery after the **Rejoin class** action. These are browser automation profiles,
 not physical tablet or Expo browser-surface tests.
 
+### Tutoring booking
+
+`tutoring-booking.local.spec.ts` covers Explore Classes (book or request), the subject link, holding and releasing a prepaid time, and (with `BOOKING_E2E_CONFIRM=1`) confirming a pay-after booking, against the local seed. Run `pnpm --filter web test:e2e:booking`; see [End-To-End Flows](../../../docs/operations/tutoring-booking-billing.md#end-to-end-flows).
+
 ### Message delivery by role
 
 Run `pnpm --filter web test:e2e:audiences` for the self-contained local role matrix (owner/admin/staff/parent/student/tutor, each person and everyone). It provisions synthetic users, runs real browser/API delivery and exclusion checks, and cleans up. Start local Supabase with branch migrations applied and install Chromium first. See [the audience guide](../../../docs/getting-started/message-audience-testing.md#self-contained-local-role-matrix). The dedicated GitHub workflow runs this against an ephemeral database.

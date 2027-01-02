@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { getAdminFamilyRows } from '@iconicedu/web/lib/admin/families';
+import { withStaffSummaries } from '@iconicedu/web/lib/admin/staff-summaries.server';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
@@ -13,6 +14,7 @@ export async function GET(request: Request) {
   const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
   const search = url.searchParams.get('search')?.trim() ?? '';
   const invites = url.searchParams.get('invites') ?? 'all';
+  const status = url.searchParams.get('status') === 'archived' ? 'archived' : 'active';
 
   if (!orgSlug) {
     return NextResponse.json(
@@ -32,7 +34,12 @@ export async function GET(request: Request) {
       );
     }
 
-    const authContext = await requireAdminOrgContext(org.id);
+    // The families' rows are read with the person's session, so the database shows a
+    // team member only the families their teams look after (ADR-037).
+    const authContext = await requireAdminOrgContext(org.id, {
+      permission: 'users.view',
+      teams: true,
+    });
     if (!authContext.ok) {
       return NextResponse.json(
         { success: false, message: authContext.message },
@@ -40,7 +47,14 @@ export async function GET(request: Request) {
       );
     }
 
-    const allRows = await getAdminFamilyRows(org.id);
+    const allRows = await withStaffSummaries(
+      supabase,
+      org.id,
+      'family',
+      url.searchParams.get('staff'),
+      await getAdminFamilyRows(org.id, status),
+      (row) => row.familyId,
+    );
 
     const normalizedSearch = search.toLowerCase();
     const filtered = allRows.filter((row) => {

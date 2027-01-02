@@ -399,6 +399,88 @@ describe('API activity definitions context rendering', () => {
     expect(rendered.summary).toContain('Did not happen');
   });
 
+  it('says a message was reported without saying what or by whom', () => {
+    const definition = getActivityEventDefinition('message.reported')!;
+    const rendered = definition.render(
+      makeEvent('message.reported', {
+        orgSlug: 'academy',
+        reportId: 'report-1',
+        isChildSafety: true,
+      }),
+    );
+    expect(rendered.headline.primary).toBe('A child-safety concern was reported');
+    expect(rendered.actionButton?.href).toBe('/academy/admin/moderation?report=report-1');
+    // A muted preference must not lose a safety report.
+    expect(definition.notification?.mandatoryChannels).toEqual(['push', 'email']);
+  });
+
+  it.each([
+    ['held', 'A post is waiting for a moderator', '/academy/admin/community'],
+    ['approved', 'Your post is up', '/academy/c/channel-1'],
+    ['returned', 'Your post was not published', '/academy/community'],
+    ['publish_request', 'May we publish what you wrote?', '/academy/community'],
+  ])('leads a %s community notice to the right place', (kind, title, href) => {
+    const rendered = getActivityEventDefinition('community.notice')!.render(
+      makeEvent('community.notice', {
+        orgSlug: 'academy',
+        kind,
+        channelTopic: 'Grade 6 maths',
+        response: kind === 'returned' ? 'Please leave out the phone number.' : undefined,
+      }),
+    );
+    expect(rendered.headline.primary).toBe(title);
+    expect(rendered.metadata).toEqual({ channelId: 'channel-1' });
+    expect(rendered.actionButton?.href).toBe(href);
+    if (kind === 'returned')
+      expect(rendered.summary).toBe('Please leave out the phone number.');
+  });
+
+  it('leads a new assignment to the family or classroom', () => {
+    const render = (payload: Record<string, unknown>) =>
+      getActivityEventDefinition('staff.assignment.added')!.render(
+        makeEvent('staff.assignment.added', { orgSlug: 'academy', ...payload }),
+      );
+    const family = render({
+      role: 'lead',
+      targetName: 'Rivera family',
+      familyId: 'f1',
+      learningSpaceId: undefined,
+    });
+    expect(family.headline.primary).toBe('You are now the lead for Rivera family');
+    expect(family.actionButton?.href).toBe('/academy/admin/users/families');
+    const classroom = render({
+      role: 'team',
+      targetName: 'Maths',
+      learningSpaceId: 's1',
+    });
+    expect(classroom.actionButton?.href).toBe('/academy/admin/classrooms/s1');
+  });
+
+  it('tells a team a question moved to it, and leads to the request', () => {
+    const rendered = getActivityEventDefinition('support.request.routed')!.render(
+      makeEvent('support.request.routed', {
+        orgSlug: 'academy',
+        supportRequestId: 'r1',
+        category: 'billing',
+        teamName: 'Billing',
+        requesterName: 'Pat',
+      }),
+    );
+    expect(rendered.headline.primary).toBe('A question moved to Billing');
+    expect(rendered.summary).toBe(
+      'Pat’s question about Payments and invoices is now with Billing, with nobody picked to answer it.',
+    );
+    expect(rendered.actionButton?.href).toBe('/academy/admin/support/r1');
+  });
+
+  it('tells a parent who their contact is, and leads them Home', () => {
+    const rendered = getActivityEventDefinition('staff.contact.changed')!.render(
+      makeEvent('staff.contact.changed', { orgSlug: 'academy', contactName: 'Lee' }),
+    );
+    expect(rendered.headline.primary).toBe('Lee is now your contact');
+    expect(rendered.actionButton?.href).toBe('/academy');
+  });
+
   it('only sets session expanded content when payload content exists', () => {
     const reminderDefinition = getActivityEventDefinition('session.reminder.sent');
     const feedbackDefinition = getActivityEventDefinition(

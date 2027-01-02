@@ -95,7 +95,7 @@ test.describe('local parent invitation lifecycle', () => {
         'ON_ERROR_STOP=1',
       ],
       {
-        input: `delete from public.profiles where org_id='${orgId}'; delete from public.parent_referral_events where org_id='${orgId}'; delete from public.parent_referrals where org_id='${orgId}'; delete from public.parent_referral_links where org_id='${orgId}'; delete from public.profile_change_events where org_id='${orgId}'; delete from public.orgs where id='${orgId}';`,
+        input: `delete from public.profiles where org_id='${orgId}'; delete from public.parent_referral_events where org_id='${orgId}'; delete from public.parent_referrals where org_id='${orgId}'; delete from public.parent_referral_links where org_id='${orgId}'; delete from public.orgs where id='${orgId}';`,
         stdio: ['pipe', 'ignore', 'pipe'],
       },
     );

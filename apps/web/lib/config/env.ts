@@ -25,10 +25,6 @@ function getPublicSupabaseUrl(source: EnvSource): string {
   return requireUrlEnvValue(url, 'NEXT_PUBLIC_SUPABASE_URL');
 }
 
-function getServiceRoleKey(source: EnvSource): string {
-  return requireEnvValue(source.SUPABASE_SERVICE_ROLE_KEY, 'SUPABASE_SERVICE_ROLE_KEY');
-}
-
 function getTurnstileSiteKey(source: EnvSource): string | null {
   // NEXT_PUBLIC_TURNSTILE_SITE_KEY — Cloudflare Turnstile public site key.
   // Optional: when unset the auth forms render no widget and send no
@@ -64,13 +60,6 @@ export function getPublicWebEnv(source?: EnvSource) {
     supabaseUrl: getPublicSupabaseUrl(s),
     supabasePublishableKey: getPublishableKey(s),
     turnstileSiteKey: getTurnstileSiteKey(s),
-  };
-}
-
-export function getServiceWebEnv(source: EnvSource = process.env) {
-  return {
-    ...getPublicWebEnv(source),
-    supabaseServiceRoleKey: getServiceRoleKey(source),
   };
 }
 

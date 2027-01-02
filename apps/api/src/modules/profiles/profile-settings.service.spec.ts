@@ -28,11 +28,12 @@ const rpc = jest.fn();
 const serviceRpc = jest.fn();
 const getUser = jest.fn();
 const single = jest.fn();
+const eq = jest.fn();
 beforeEach(() => {
   jest.clearAllMocks();
   const query = {
     select: jest.fn().mockReturnThis(),
-    eq: jest.fn().mockReturnThis(),
+    eq: eq.mockReturnThis(),
     is: jest.fn().mockReturnThis(),
     single,
   };
@@ -63,6 +64,10 @@ it('uses the authenticated actor, ignoring a supplied actor field', async () => 
     expect.objectContaining({ actor_id: 'verified-account', target_id: 'profile' }),
   );
   expect(serviceRpc.mock.calls[0][1].changes).not.toHaveProperty('actor_id');
+});
+it("acts as the account in the profile's own workspace", async () => {
+  await service.save('session', 'profile', valid);
+  expect(eq).toHaveBeenCalledWith('org_id', 'org');
 });
 it('cannot write without a verified session', async () => {
   getUser.mockResolvedValue({ data: { user: null }, error: null });

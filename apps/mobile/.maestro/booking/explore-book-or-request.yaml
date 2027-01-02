@@ -1,0 +1,23 @@
+appId: ${APP_ID}
+name: Explore Classes opens booking, which books tutor subjects and requests the rest
+tags:
+  - booking
+---
+- runFlow: sign-in-guardian.yaml
+- runFlow: open-explore-classes.yaml
+- assertVisible: Book a class
+- assertVisible: Math
+- assertVisible: Science
+- assertVisible: English Language Arts
+- assertVisible: Study Skills
+# Subjects without a tutor are offered as requests, never as bookings.
+- scrollUntilVisible:
+    element: Social Studies
+    direction: DOWN
+    centerElement: true
+- tapOn: Social Studies
+- assertVisible: Request Social Studies
+- assertNotVisible: Find times
+# Leave without sending, so the seed gets no request conversation.
+- tapOn: Cancel request
+- assertVisible: Find times

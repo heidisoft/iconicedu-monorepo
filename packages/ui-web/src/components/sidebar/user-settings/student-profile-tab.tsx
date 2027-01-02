@@ -42,7 +42,7 @@ export const BIRTH_YEAR_OPTIONS = (() => {
   }
   return years;
 })();
-const INTEREST_OPTIONS = [
+export const INTEREST_OPTIONS = [
   'STEM & science',
   'Creative arts',
   'Coding & robotics',
@@ -53,7 +53,7 @@ const INTEREST_OPTIONS = [
   'Music & performance',
   'History & culture',
 ];
-const STRENGTH_OPTIONS = [
+export const STRENGTH_OPTIONS = [
   'Problem solving',
   'Creativity',
   'Empathy',
@@ -63,7 +63,7 @@ const STRENGTH_OPTIONS = [
   'Focus',
   'Leadership',
 ];
-const LEARNING_PREFERENCES_OPTIONS = [
+export const LEARNING_PREFERENCES_OPTIONS = [
   'Hands-on learning',
   'Project-based',
   'Independent study',
@@ -72,7 +72,7 @@ const LEARNING_PREFERENCES_OPTIONS = [
   'Story-driven lessons',
   'Game-based challenges',
 ];
-const MOTIVATION_STYLE_OPTIONS = [
+export const MOTIVATION_STYLE_OPTIONS = [
   'Goal-oriented',
   'Rewards & recognition',
   'Collaborative energy',
@@ -80,7 +80,7 @@ const MOTIVATION_STYLE_OPTIONS = [
   'Personal mastery',
   'Positive reinforcement',
 ];
-const COMMUNICATION_STYLE_OPTIONS = [
+export const COMMUNICATION_STYLE_OPTIONS = [
   'Reflective',
   'Chatty',
   'Direct',

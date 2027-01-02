@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { getAccountByAuthUserIdInOrg } from '@iconicedu/web/lib/accounts/queries/accounts.query';
+import { mayUseOnSomeRecord } from '@iconicedu/web/lib/admin/org-access.server';
 
 export type CancelClassScheduleSessionActionInput = {
   orgSlug: string;
@@ -12,6 +13,8 @@ export type CancelClassScheduleSessionActionInput = {
   occurrenceKey: string;
   reason?: string | null;
   suppressNotifications?: boolean;
+  /** Omitted for just this session. */
+  scope?: 'occurrence' | 'thisAndFollowing' | 'all';
 };
 
 export type CancelClassScheduleSessionActionResult = {
@@ -44,10 +47,9 @@ export async function cancelClassScheduleSessionAction(
     throw new Error('Account record not found');
   }
 
-  const canManageSessions =
-    account.primary_role === 'staff' || account.primary_role === 'owner';
-  if (!canManageSessions) {
-    throw new Error('Only staff or owner users can cancel sessions.');
+  // The class-schedule permission, as the API checks it again.
+  if ((await mayUseOnSomeRecord(org.id, 'classrooms.schedule')) === false) {
+    throw new Error('Your role can’t cancel class sessions.');
   }
 
   const reason = normalizeReason(input.reason);
@@ -61,6 +63,7 @@ export async function cancelClassScheduleSessionAction(
       occurrenceKey: input.occurrenceKey ?? null,
       reason,
       suppressNotifications: input.suppressNotifications === true,
+      scope: input.scope ?? 'occurrence',
     },
   );
 

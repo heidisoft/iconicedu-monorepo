@@ -1,6 +1,8 @@
 import { saveClassroomMeetingSettings } from '@iconicedu/web/lib/admin/save-classroom-meeting-settings';
 import { NextResponse } from 'next/server';
 
+import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
+
 import { ParentModeRequiredError } from '@iconicedu/web/lib/family-view/actor-context';
 import { createLearningSpaceFromPayload } from '@iconicedu/web/lib/admin/learning-space-create';
 import type { LearningSpaceCreatePayload } from '@iconicedu/shared-types';
@@ -65,6 +67,14 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { success: false, message: error.message },
         { status: 403 },
+      );
+    }
+    // apps/api refuses with its own status, e.g. 403 when the role lacks
+    // classrooms.create, or classrooms.schedule for a schedule change.
+    if (error instanceof ApiHttpError) {
+      return NextResponse.json(
+        { success: false, message: error.message },
+        { status: error.status },
       );
     }
     return NextResponse.json(

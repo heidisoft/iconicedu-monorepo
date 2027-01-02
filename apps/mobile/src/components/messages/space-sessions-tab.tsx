@@ -1,14 +1,9 @@
 import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  ScrollView,
-  ActivityIndicator,
-} from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
 import { CalendarDays, ChevronDown, CheckCircle2 } from 'lucide-react-native';
+import { SessionHistorySkeleton } from '@/components/skeletons';
 import { useTheme } from '@/providers/theme-provider';
+import { lessonRefOfSchedule } from '@/lib/lesson-ref';
 import type { AppColors } from '@/lib/theme';
 import type {
   ArchiveAwareClassScheduleVM,
@@ -92,25 +87,6 @@ function occurrenceIdentity(schedule: DisplaySchedule): string {
   return `${baseId}|${schedule.startAt}`;
 }
 
-/**
- * `${baseScheduleId}|${epochMs}` key for one occurrence — the instant is
- * normalised through Date so a Postgres `timestamptz` and a JS `.toISOString()`
- * for the same moment collide. Mirrors the web tab's key shape.
- */
-function completionKeyForSchedule(schedule: DisplaySchedule): string | null {
-  const baseId = schedule.ids.id.includes('__')
-    ? schedule.ids.id.slice(0, schedule.ids.id.indexOf('__'))
-    : schedule.ids.id;
-  const rawInstant =
-    schedule.uiState?.originalStartAt ??
-    (schedule.ids.id.includes('__')
-      ? (schedule.ids.id.split('__')[1] ?? schedule.startAt)
-      : schedule.startAt);
-  const epochMs = new Date(rawInstant).getTime();
-  if (!Number.isFinite(epochMs)) return null;
-  return `${baseId}|${epochMs}`;
-}
-
 export function buildCompletionLookup(
   completions: ChannelSessionCompletionVM[] | undefined,
 ): Set<string> {
@@ -125,7 +101,7 @@ export function buildCompletionLookup(
 
 function matchesLookup(schedule: DisplaySchedule, lookup: Set<string>): boolean {
   if (!lookup.size) return false;
-  const key = completionKeyForSchedule(schedule);
+  const key = lessonRefOfSchedule(schedule);
   return key ? lookup.has(key) : false;
 }
 
@@ -387,6 +363,7 @@ function splitAndGroupSessions(
         const isPast = endMs < nowMs;
         return {
           id: s.ids.id,
+          lessonRef: lessonRefOfSchedule(s),
           label: `${monthLabel} · Week ${weekNumber} · Session ${nextSessionNumber}`,
           time: formatTimeBadge(s.startAt),
           dayName: start.toLocaleDateString('en-US', { weekday: 'short' }),
@@ -446,6 +423,9 @@ export function SpaceSessionsTab({
   error,
   contentInsetTop,
   collapsibleHeader,
+  extras,
+  actionsFor,
+  menuFor,
 }: {
   schedules: ClassScheduleVM[];
   sessionCompletions?: ChannelSessionCompletionVM[];
@@ -459,6 +439,12 @@ export function SpaceSessionsTab({
   contentInsetTop?: number;
   /** Collapsible overlay header this tab drives while scrolling (see useCollapsibleHeaderScroll). */
   collapsibleHeader?: CollapsibleHeaderController;
+  /** Above the upcoming sessions, also when there are none. */
+  extras?: React.ReactNode;
+  /** Under an upcoming session: what the person may change about it (ADR-041). */
+  actionsFor?: (session: ClassSession) => React.ReactNode;
+  /** Opens an upcoming session's ⋯ menu; undefined when there is nothing in it. */
+  menuFor?: (session: ClassSession) => (() => void) | undefined;
 }) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
@@ -546,9 +532,8 @@ export function SpaceSessionsTab({
 
   if (isLoading) {
     return (
-      <View style={[s.emptyState, underHeader && { paddingTop: contentInsetTop }]}>
-        <ActivityIndicator size="large" color={colors.teal} />
-        <Text style={s.emptySubtitle}>Loading sessions…</Text>
+      <View style={{ flex: 1, paddingTop: underHeader ? contentInsetTop : 0 }}>
+        <SessionHistorySkeleton tabs />
       </View>
     );
   }
@@ -668,21 +653,28 @@ export function SpaceSessionsTab({
             {/* Session cards */}
             {isOpen &&
               group.sessions.map((session) => (
-                <SessionCard
-                  key={session.id}
-                  session={session}
-                  style={s.sessionCardItem}
-                  enableCardPress={false}
-                  showJoinButton={
-                    activeSubTab === 'past' || session.id === activeJoinSession?.id
-                  }
-                />
+                <React.Fragment key={session.id}>
+                  <SessionCard
+                    session={session}
+                    style={s.sessionCardItem}
+                    enableCardPress={false}
+                    onOpenMenu={
+                      activeSubTab === 'upcoming' ? menuFor?.(session) : undefined
+                    }
+                    showJoinButton={
+                      activeSubTab === 'past' || session.id === activeJoinSession?.id
+                    }
+                  />
+                  {activeSubTab === 'upcoming' ? actionsFor?.(session) : null}
+                </React.Fragment>
               ))}
           </View>
         );
       })}
     </>
   );
+
+  const above = activeSubTab === 'upcoming' ? extras : null;
 
   if (underHeader) {
     return (
@@ -699,6 +691,7 @@ export function SpaceSessionsTab({
         scrollEventThrottle={16}
       >
         {subTabBar}
+        {above}
         {groups.length === 0 ? (
           emptyState
         ) : (
@@ -712,14 +705,15 @@ export function SpaceSessionsTab({
     <View style={s.container}>
       {/* Sub-tabs: Upcoming | Past */}
       {subTabBar}
-      {groups.length === 0 ? (
+      {groups.length === 0 && !above ? (
         emptyState
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingVertical: 12 }}
+          contentContainerStyle={{ paddingBottom: 12, paddingTop: above ? 0 : 12 }}
         >
-          {sessionGroups}
+          {above}
+          {groups.length === 0 ? emptyState : sessionGroups}
         </ScrollView>
       )}
     </View>

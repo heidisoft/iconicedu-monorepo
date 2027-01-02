@@ -6,7 +6,11 @@ import { vi } from 'vitest';
 import { toast } from 'sonner';
 
 import { MessagesContainer } from './messages-container';
-import type { ChannelVM, UserProfileVM } from '@iconicedu/shared-types';
+import {
+  NO_CONVERSATION_ACCESS,
+  type ChannelVM,
+  type UserProfileVM,
+} from '@iconicedu/shared-types';
 
 vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
@@ -209,6 +213,52 @@ describe('MessagesContainer pinning', () => {
       expect(latestMessageListProps.current).not.toBeNull();
     });
     expect(latestMessageListProps.current?.currentUserCanPinMessages).toBe(false);
+  });
+
+  it('follows the access the API returns, even for staff who only watch', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, json: async () => ({ success: true, data: [] }) })),
+    );
+
+    const { unmount } = render(
+      <MessagesContainer
+        channel={channel}
+        currentUserId="profile-1"
+        currentUserProfile={makeParticipant('profile-1', 'staff')}
+        enableMessagePinning
+        access={{ ...NO_CONVERSATION_ACCESS, mode: 'member', isMember: true }}
+      />,
+    );
+    await waitFor(() => {
+      expect(latestMessageListProps.current).not.toBeNull();
+    });
+    // A staff profile whose role lacks the permission gets neither control.
+    expect(latestMessageListProps.current?.currentUserCanPinMessages).toBe(false);
+    expect(latestMessageListProps.current?.currentUserCanDeleteAnyMessages).toBe(false);
+    unmount();
+
+    latestMessageListProps.current = null;
+    render(
+      <MessagesContainer
+        channel={channel}
+        currentUserId="profile-3"
+        currentUserProfile={makeParticipant('profile-3', 'guardian')}
+        enableMessagePinning
+        access={{
+          ...NO_CONVERSATION_ACCESS,
+          mode: 'observer',
+          reason: 'observer',
+          canPin: true,
+          canModerate: true,
+        }}
+      />,
+    );
+    await waitFor(() => {
+      expect(latestMessageListProps.current).not.toBeNull();
+    });
+    expect(latestMessageListProps.current?.currentUserCanPinMessages).toBe(true);
+    expect(latestMessageListProps.current?.currentUserCanDeleteAnyMessages).toBe(true);
   });
 
   it('optimistically pins, then rolls back and surfaces the error when the API rejects (e.g. the 25-pin cap)', async () => {

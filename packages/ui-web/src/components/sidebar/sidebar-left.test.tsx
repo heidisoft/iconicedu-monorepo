@@ -85,7 +85,6 @@ function makeData() {
   return {
     navigation: {
       navMain: [{ title: 'Home', url: '/d', icon: 'home' }],
-      navSecondary: [],
     },
     user: {
       profile: {
@@ -169,7 +168,6 @@ function makeGuardianData() {
   return {
     navigation: {
       navMain: [{ title: 'Home', url: '/d', icon: 'home' }],
-      navSecondary: [],
     },
     user: {
       profile: {
@@ -352,7 +350,6 @@ function makeStudentData() {
   return {
     navigation: {
       navMain: [{ title: 'Home', url: '/d', icon: 'home' }],
-      navSecondary: [],
     },
     user: {
       profile: {
@@ -443,7 +440,6 @@ function makeEducatorWithoutLearningSpacesData() {
   return {
     navigation: {
       navMain: [{ title: 'Home', url: '/d', icon: 'home' }],
-      navSecondary: [],
     },
     user: {
       profile: {
@@ -488,36 +484,6 @@ function makeEducatorWithoutLearningSpacesData() {
 }
 
 describe('SidebarLeft', () => {
-  it('shows an organization switcher below the header when user belongs to multiple orgs', () => {
-    const data = makeData();
-    data.organizations = [
-      {
-        id: 'org-1',
-        name: 'ICONIC Academy',
-        slug: 'iconic-academy',
-        url: '/iconic-academy',
-        isCurrent: true,
-      },
-      {
-        id: 'org-2',
-        name: 'Second Campus',
-        slug: 'second-campus',
-        url: '/second-campus',
-        isCurrent: false,
-      },
-    ];
-
-    render(
-      <SidebarProvider>
-        <SidebarLeft data={data} />
-      </SidebarProvider>,
-    );
-
-    expect(screen.getByText('Organization')).toBeInTheDocument();
-    expect(screen.getAllByText('ICONIC Academy').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Second Campus').length).toBeGreaterThan(0);
-  });
-
   it('shows educator classes on the sidebar', () => {
     render(
       <SidebarProvider>

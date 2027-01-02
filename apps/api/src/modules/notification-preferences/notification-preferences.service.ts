@@ -46,6 +46,8 @@ export class NotificationPreferencesService {
     { prefKey: 'session.feedback_request.sent', channels: ['email'] },
     { prefKey: 'session.completion_check.sent', channels: ['email'] },
     { prefKey: 'session.completion.dispute_reported', channels: ['push', 'email'] },
+    // Billing notices (TASK-025); bills, receipts and failures email regardless.
+    { prefKey: 'billing', channels: ['push', 'email'] },
   ] as const;
 
   private normalizeChannels(channels: string[]) {

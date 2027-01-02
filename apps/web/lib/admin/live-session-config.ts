@@ -53,22 +53,4 @@ export function getAdminLiveSessionConfig(value: unknown): ChannelLiveSessionCon
   return parseAdminLiveSessionConfig(value) ?? DEFAULT_ADMIN_LIVE_SESSION_CONFIG;
 }
 
-export function toStoredLiveSessionConfig(
-  value: ChannelLiveSessionConfigVM | null | undefined,
-): ChannelLiveSessionConfigVM | null {
-  if (!value?.enabled) {
-    return null;
-  }
-
-  return {
-    enabled: true,
-    provider: value.provider,
-    mode: value.mode ?? 'video',
-    joinUrl:
-      value.provider === 'custom' &&
-      typeof value.joinUrl === 'string' &&
-      value.joinUrl.trim().length > 0
-        ? value.joinUrl.trim()
-        : null,
-  };
-}
+export { toStoredLiveSessionConfig } from '@iconicedu/utils';

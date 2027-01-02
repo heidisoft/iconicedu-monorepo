@@ -1,52 +1,38 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import type {
-  AccountRow,
   ProfileRow,
   SidebarLeftDataVM,
   SidebarOrganizationSwitchItemVM,
+  SignedInSidebarUserVM,
   UserAccountVM,
   UserOnboardingStatusVM,
   UserProfileVM,
 } from '@iconicedu/shared-types';
-import type { FamilyLinkInviteRow } from '@iconicedu/shared-types';
 
-import { acceptFamilyInvite } from '@iconicedu/web/lib/family/queries/invite.query';
-import { buildSidebarUser } from '@iconicedu/web/lib/sidebar/user/buildSidebarUser';
-import {
-  getAccountById,
-  getAccountsByAuthUserId,
-} from '@iconicedu/web/lib/accounts/queries/accounts.query';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { getMyAccounts } from '@iconicedu/web/lib/accounts/queries/accounts.query';
 import { determineOnboardingStep } from '@iconicedu/web/lib/onboarding/determineOnboardingStep';
 import {
-  getUserOnboardingStatusByProfileId,
-  upsertUserOnboardingStatus,
-} from '@iconicedu/web/lib/onboarding/queries/status.query';
-import { mapUserOnboardingStatusRowToVM } from '@iconicedu/web/lib/onboarding/mappers';
+  getProfileOnboardingStatus,
+  saveProfileOnboardingStatus,
+} from '@iconicedu/web/lib/api/onboarding-status';
 import {
   buildChannelsSidebarProjection,
   getLatestMessagesByChannelId,
   withLatestMessagePreview,
 } from '@iconicedu/web/lib/channels/builders/channel-sidebar.builder';
-import { getChannelReadStatesByAccountIds } from '@iconicedu/web/lib/channels/queries/channels.query';
-import { getThreadReadStatesByAccountIds } from '@iconicedu/web/lib/messages/queries/messages.query';
-import { getOrgsByIds } from '@iconicedu/web/lib/org/queries/org.query';
+import { getChannelReadStates } from '@iconicedu/web/lib/api/channel-rows';
 import { reportWebObservedError } from '@iconicedu/web/lib/analytics/report-error';
 
 export async function loadSidebarContext(
   supabase: SupabaseClient,
   input: {
-    authUser: {
-      id: string;
-      email?: string | null;
-      user_metadata?: Record<string, unknown>;
-      app_metadata?: Record<string, unknown>;
-    };
+    authUser: { id: string };
     account: { id: string; org_id: string };
     baseSidebarData: Omit<SidebarLeftDataVM, 'user'>;
-    familyInvite?: FamilyLinkInviteRow | null;
-    profileKindOverride?: UserProfileVM['kind'];
-    effectiveProfileRow?: ProfileRow | null;
+    /** The profile being shown: the person's own, or a child they are viewing as. */
+    effectiveProfileRow: Pick<ProfileRow, 'id'>;
     familySwitchOptions?: SidebarLeftDataVM['user']['familySwitchOptions'];
     isViewingAsChild?: boolean;
     viewingAsProfileId?: string | null;
@@ -57,16 +43,12 @@ export async function loadSidebarContext(
   profileVM: UserProfileVM;
   onboardingStatus: UserOnboardingStatusVM | null;
 }> {
-  await autoAcceptPendingInvites(supabase, input.account.id);
+  await autoAcceptPendingInvites(supabase, input.account);
 
   const { accountVM, profileVM, availablePersonas, addablePersonas } =
-    await buildSidebarUser(
-      supabase,
-      input.authUser,
-      input.account,
-      input.familyInvite ?? null,
-      input.profileKindOverride,
-      input.effectiveProfileRow ?? null,
+    await createApiClient(supabase).get<SignedInSidebarUserVM>(
+      `/accounts/${input.account.id}/sidebar-user`,
+      { profileId: input.effectiveProfileRow.id },
     );
 
   const directMessages =
@@ -89,22 +71,14 @@ export async function loadSidebarContext(
       ]),
     ).values(),
   );
-  const organizations = await resolveSidebarOrganizations(
-    supabase,
-    input.authUser.id,
-    input.account.org_id,
-  );
+  const organizations = await resolveSidebarOrganizations(supabase, input.account.org_id);
 
   const computedStep = determineOnboardingStep(profileVM, accountVM);
-  const statusResponse = await getUserOnboardingStatusByProfileId(
+  // The sidebar still loads when the status cannot be read, as it did before.
+  let onboardingStatus: UserOnboardingStatusVM | null = await getProfileOnboardingStatus(
     supabase,
     profileVM.ids.id,
-  );
-
-  let onboardingStatus: UserOnboardingStatusVM | null = null;
-  if (statusResponse.data) {
-    onboardingStatus = mapUserOnboardingStatusRowToVM(statusResponse.data);
-  }
+  ).catch(() => null);
 
   const shouldSyncOnboardingStatus =
     (computedStep &&
@@ -114,16 +88,16 @@ export async function loadSidebarContext(
     (!computedStep && onboardingStatus && !onboardingStatus.completed);
 
   if (shouldSyncOnboardingStatus) {
-    const { data } = await upsertUserOnboardingStatus(supabase, {
+    const saved = await saveProfileOnboardingStatus(supabase, {
       profileId: profileVM.ids.id,
       orgId: profileVM.ids.orgId,
       currentStep: computedStep,
       lastCompletedStep: onboardingStatus?.currentStep ?? null,
       completed: !computedStep,
-    });
+    }).catch(() => null);
 
-    if (data) {
-      onboardingStatus = mapUserOnboardingStatusRowToVM(data);
+    if (saved) {
+      onboardingStatus = saved;
     }
   }
 
@@ -154,27 +128,12 @@ export async function loadSidebarContext(
 
 async function resolveSidebarOrganizations(
   supabase: SupabaseClient,
-  authUserId: string,
   currentOrgId: string,
 ): Promise<SidebarOrganizationSwitchItemVM[]> {
-  const accountsResponse = await getAccountsByAuthUserId(supabase, authUserId);
-  if (!accountsResponse.data?.length) {
-    return [];
-  }
-
-  const uniqueOrgIds = Array.from(
-    new Set(accountsResponse.data.map((account) => account.org_id).filter(Boolean)),
-  );
-  if (!uniqueOrgIds.length) {
-    return [];
-  }
-
-  const orgsResponse = await getOrgsByIds(supabase, uniqueOrgIds);
-  const orgById = new Map((orgsResponse.data ?? []).map((org) => [org.id, org]));
-
+  // The person's accounts and their workspaces come from apps/api (ADR-038 phase 4d).
+  const { data: mine } = await getMyAccounts(supabase);
   const dedupedByOrg = new Map<string, SidebarOrganizationSwitchItemVM>();
-  for (const account of accountsResponse.data) {
-    const org = orgById.get(account.org_id);
+  for (const { org } of mine ?? []) {
     if (!org || dedupedByOrg.has(org.id)) {
       continue;
     }
@@ -220,14 +179,12 @@ async function resolveGuardianDirectMessages(
     return guardianChannels;
   }
 
-  const [allChannels, childChannelReadStatesResponse, childThreadReadStatesResponse] =
-    await Promise.all([
-      buildChannelsSidebarProjection(supabase, input.account.org_id, {
-        accountId: input.account.id,
-      }),
-      getChannelReadStatesByAccountIds(supabase, input.account.org_id, childAccountIds),
-      getThreadReadStatesByAccountIds(supabase, input.account.org_id, childAccountIds),
-    ]);
+  const [allChannels, childReadStates] = await Promise.all([
+    buildChannelsSidebarProjection(supabase, input.account.org_id, {
+      accountId: input.account.id,
+    }),
+    getChannelReadStates(supabase, input.account.org_id, childAccountIds),
+  ]);
 
   const childDirectMessageChannels = allChannels.filter(
     (channel) =>
@@ -240,7 +197,7 @@ async function resolveGuardianDirectMessages(
   );
 
   const childUnreadByChannel = new Map<string, number>();
-  (childChannelReadStatesResponse.data ?? []).forEach((row) => {
+  childReadStates.channels.forEach((row) => {
     const current = childUnreadByChannel.get(row.channel_id) ?? 0;
     childUnreadByChannel.set(
       row.channel_id,
@@ -248,7 +205,7 @@ async function resolveGuardianDirectMessages(
     );
   });
   const childThreadUnreadByChannel = new Map<string, number>();
-  (childThreadReadStatesResponse.data ?? []).forEach((row) => {
+  childReadStates.threads.forEach((row) => {
     if (!row.channel_id) {
       return;
     }
@@ -302,54 +259,27 @@ async function resolveGuardianDirectMessages(
   return Array.from(merged.values());
 }
 
-async function autoAcceptPendingInvites(supabase: SupabaseClient, accountId: string) {
-  const accountResponse = await getAccountById(supabase, accountId);
-  const account = accountResponse.data as AccountRow | null;
-  if (!account) {
-    return;
-  }
-
-  const { data: pendingInvitesResponse, error } = await supabase
-    .from('family_link_invites')
-    .select('id, invited_email, invited_phone_e164')
-    .eq('org_id', account.org_id)
-    .eq('status', 'pending')
-    .is('deleted_at', null);
-
-  if (error || !pendingInvitesResponse) {
-    return;
-  }
-
-  const normalizedEmail = account.email?.trim().toLowerCase();
-  const normalizedPhone = account.phone_e164?.trim();
-
-  const matches = pendingInvitesResponse.filter((invite) => {
-    const inviteEmail = invite.invited_email?.trim().toLowerCase() ?? null;
-    const invitePhone = invite.invited_phone_e164?.trim() ?? null;
-    return (
-      (normalizedEmail && inviteEmail && inviteEmail === normalizedEmail) ||
-      (normalizedPhone && invitePhone && invitePhone === normalizedPhone)
-    );
-  });
-
-  for (const invite of matches) {
-    try {
-      await acceptFamilyInvite({
-        inviteId: invite.id,
-        account,
-        relation: 'guardian',
-      });
-    } catch (error) {
-      reportWebObservedError({
-        error,
-        source: 'web.sidebar.auto_accept_family_invite',
-        message: 'Failed to auto-accept family invite during sidebar load',
-        context: {
-          inviteId: invite.id,
-          accountId,
-          orgId: account.org_id,
-        },
-      });
-    }
+/**
+ * apps/api accepts the pending family invites sent to this account's email or
+ * phone. Loading the sidebar never fails because of it.
+ */
+async function autoAcceptPendingInvites(
+  supabase: SupabaseClient,
+  account: {
+    id: string;
+    org_id: string;
+  },
+) {
+  try {
+    await createApiClient(supabase).post('/family-invites/auto-accept', {
+      orgId: account.org_id,
+    });
+  } catch (error) {
+    reportWebObservedError({
+      error,
+      source: 'web.sidebar.auto_accept_family_invite',
+      message: 'Failed to auto-accept family invites during sidebar load',
+      context: { accountId: account.id, orgId: account.org_id },
+    });
   }
 }

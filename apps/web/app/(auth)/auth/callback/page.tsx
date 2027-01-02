@@ -9,6 +9,11 @@ import { shouldSkipCallbackRun } from '@iconicedu/web/app/(auth)/auth/callback/c
 import { shouldShowRoleOnboardingDialog } from '@iconicedu/web/app/(auth)/auth/callback/page.utils';
 import { RoleOnboardingModal } from '@iconicedu/web/app/(auth)/auth/callback/role-onboarding-modal';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import {
+  signupRoleChoices,
+  type SignupOptions,
+} from '@iconicedu/web/app/(auth)/auth/callback/signup-role-choices';
 import { reportWebObservedError } from '@iconicedu/web/lib/analytics/report-error';
 
 type SupportedOtpType = 'email' | 'invite';
@@ -40,6 +45,25 @@ export default function CallbackPage() {
     fallbackDestination: string;
     intent: 'login' | 'get-started' | null;
   } | null>(null);
+  // The organization's sign-up rules; until they load (or if they can't), every
+  // role is offered and the API still refuses a closed one.
+  const [signupOptions, setSignupOptions] = React.useState<SignupOptions | null>(null);
+  const onboardingOrgSlug = roleOnboardingState?.orgSlug;
+  const showingRolePicker = Boolean(roleOnboardingState);
+
+  React.useEffect(() => {
+    if (!showingRolePicker) return;
+    let cancelled = false;
+    createApiClient(supabase)
+      .get<SignupOptions>('/onboarding/signup-options', { org: onboardingOrgSlug })
+      .then((options) => {
+        if (!cancelled) setSignupOptions(options);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [onboardingOrgSlug, showingRolePicker, supabase]);
 
   React.useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
@@ -223,6 +247,10 @@ export default function CallbackPage() {
         <RoleOnboardingModal
           open
           referralsEnabled={referral.enabled}
+          {...signupRoleChoices(signupOptions, {
+            hasParentInvitation:
+              referral.enabled && isParentReferralCode(roleOnboardingState.referralCode),
+          })}
           linkedReferrerName={
             referral.referrerName ||
             (isParentReferralCode(roleOnboardingState.referralCode)

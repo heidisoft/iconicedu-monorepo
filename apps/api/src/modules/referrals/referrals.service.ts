@@ -14,7 +14,8 @@ import type {
 import { platformFeatureFlagKeys } from '@iconicedu/shared-types';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
+import { loadEnabledAddOns } from '@iconicedu/api/lib/org/add-ons';
 
 const CODE = /^[a-f0-9]{48}$/;
 export function normalizeReferralInput(input: ParentReferralInput) {
@@ -50,15 +51,39 @@ export const PARENT_REFERRAL_OFFER: ParentReferralOffer = {
 };
 @Injectable()
 export class ReferralsService {
-  private async enabled() {
+  /**
+   * The platform flag says whether referrals are released; with an organization, its
+   * Parent referrals add-on says whether it uses them. Both must be on (ADR-040 §8).
+   */
+  private async enabled(orgId?: string) {
     if (
       !(await evaluateApiBooleanFlag({
         flagKey: platformFeatureFlagKeys.enableParentReferrals,
         distinctId: 'anonymous',
-        allowLocalOverride: false,
-      }))
+      })) ||
+      (orgId !== undefined && !(await this.addOnOn(orgId)))
     )
       throw new NotFoundException('Parent referrals are not available yet.');
+  }
+  private async addOnOn(orgId: string) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId))
+      return false;
+    return (await loadEnabledAddOns(createSupabaseServiceClient(), orgId)).includes(
+      'parent_referrals',
+    );
+  }
+  /** The organization a referral link or referral belongs to, or null. */
+  private async orgOf(
+    table: 'parent_referral_links' | 'parent_referrals',
+    column: string,
+    value: string,
+  ) {
+    const { data } = await createSupabaseServiceClient()
+      .from(table)
+      .select('org_id')
+      .eq(column, value)
+      .maybeSingle<{ org_id: string }>();
+    return data?.org_id ?? null;
   }
   async offer() {
     await this.enabled();
@@ -70,7 +95,7 @@ export class ReferralsService {
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orgId)
     )
       throw new BadRequestException('Invalid organization.');
-    await this.enabled();
+    await this.enabled(orgId);
     const {
       data: { user },
       error,
@@ -110,6 +135,9 @@ export class ReferralsService {
     await this.enabled();
     if (!CODE.test(code))
       throw new NotFoundException('This referral link is unavailable.');
+    const linkOrg = await this.orgOf('parent_referral_links', 'code', code);
+    if (!linkOrg || !(await this.addOnOn(linkOrg)))
+      throw new NotFoundException('This referral link is unavailable.');
     const { data, error } = await createSupabaseServiceClient().rpc(
       'resolve_parent_referral',
       { code_value: code },
@@ -123,6 +151,9 @@ export class ReferralsService {
     const { code, name } = normalizeReferralInput(input);
     if (!code && !name) return;
     await this.enabled();
+    // A parent signing up can't see the academy's add-ons, so a referral to an academy
+    // without Parent referrals is dropped instead of failing the sign-up (ADR-040 §8).
+    if (!(await this.addOnOn(orgId))) return;
     const { error } = await createSupabaseServiceClient().rpc('record_parent_referral', {
       actor_auth_id: actorId,
       target_org_id: orgId,
@@ -208,7 +239,7 @@ export class ReferralsService {
       error,
     } = await createSupabaseSessionClient(token).auth.getUser();
     if (error || !user) throw new ForbiddenException();
-    await this.enabled();
+    await this.enabled((await this.orgOf('parent_referrals', 'id', id)) ?? undefined);
     const result = await createSupabaseServiceClient().rpc('review_parent_referral', {
       reviewer_auth_id: user.id,
       referral_id_value: id,
@@ -227,7 +258,7 @@ export class ReferralsService {
     return { success: true };
   }
   async list(token: string, orgId: string) {
-    await this.enabled();
+    await this.enabled(orgId);
     const session = createSupabaseSessionClient(token);
     const {
       data: { user },

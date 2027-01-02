@@ -34,6 +34,7 @@ import Animated, {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { FamilyContactRows } from '@/components/home/family-contacts-card';
 import {
   BookOpenCheck,
   MessageSquare,
@@ -45,6 +46,7 @@ import {
 } from 'lucide-react-native';
 import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { useDirectMessages } from '@/hooks/use-direct-messages';
 import { useLearningSpaceChannels } from '@/hooks/use-learning-space-channels';
 import {
@@ -983,7 +985,8 @@ function ChannelRow({
   s: ReturnType<typeof makeStyles>;
   colors: AppColors;
 }) {
-  const isDm = item.kind === 'dm';
+  // Group messages open, read and are named like direct messages.
+  const isDm = item.kind === 'dm' || item.kind === 'group_dm';
   const participants = item.participants ?? [];
 
   // For supervised DMs, show both names and inject a synthetic child participant for the avatar
@@ -1710,7 +1713,9 @@ export default function MessagesScreen() {
   const isEmpty =
     visibleData.length === 0 ||
     visibleData.every((row) => '_type' in row && row._type === 'section-header');
-  const isStaffOrAdmin = profileKind === 'staff';
+  // Archiving is the channels.archive permission, which the API checks too.
+  const { can } = useOrgPermissions();
+  const canArchive = can('channels.archive');
 
   // ── Tile actions (swipe, long-press, "More") ─────────────────────────────
   const queryClient = useQueryClient();
@@ -1733,8 +1738,8 @@ export default function MessagesScreen() {
   );
   const canArchiveConversation = useCallback(
     (channel: ChannelListItem) =>
-      isStaffOrAdmin && (channel.kind === 'dm' || Boolean(channel.is_learning_space)),
-    [isStaffOrAdmin],
+      canArchive && (channel.kind === 'dm' || Boolean(channel.is_learning_space)),
+    [canArchive],
   );
   const confirmArchive = useCallback(
     (channel: ChannelListItem) => {
@@ -1915,7 +1920,7 @@ export default function MessagesScreen() {
       }
       const channel = item as ChannelListItem;
       const isHidden = hiddenChannelIds.has(channel.id);
-      const isDm = channel.kind === 'dm';
+      const isDm = channel.kind === 'dm' || channel.kind === 'group_dm';
       const participants = channel.participants ?? [];
       // For supervised DMs, topic = the partner's name (child is excluded from participants).
       // The DM screen will build "ChildName <> PartnerName" from these two values.
@@ -2133,24 +2138,34 @@ export default function MessagesScreen() {
             snapToEnd={false}
             decelerationRate="normal"
             ListHeaderComponent={
-              <View style={s.listSearch}>
-                <ConversationSearchBar
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  onFocusChange={setSearchFocused}
-                  onCancel={() => {
-                    hideSearchAfterCancel.current = true;
-                  }}
-                  colors={colors}
-                  accessibilityLabel={
-                    activeTab === 'dms'
-                      ? 'Search parents, tutors and direct messages'
-                      : activeTab === 'channels'
-                        ? 'Search classrooms and participants'
-                        : 'Search conversations and participants'
-                  }
-                />
-              </View>
+              <>
+                <View style={s.listSearch}>
+                  <ConversationSearchBar
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
+                    onFocusChange={setSearchFocused}
+                    onCancel={() => {
+                      hideSearchAfterCancel.current = true;
+                    }}
+                    colors={colors}
+                    accessibilityLabel={
+                      activeTab === 'dms'
+                        ? 'Search parents, tutors and direct messages'
+                        : activeTab === 'channels'
+                          ? 'Search classrooms and participants'
+                          : 'Search conversations and participants'
+                    }
+                  />
+                </View>
+                {/* A parent's contact, pinned to the top of All only (ADR-042 §8). */}
+                {activeTab === 'all' &&
+                !searchQuery.trim() &&
+                profileKind === 'guardian' &&
+                orgId &&
+                myProfileId ? (
+                  <FamilyContactRows orgId={orgId} profileId={myProfileId} />
+                ) : null}
+              </>
             }
             ListEmptyComponent={
               <View style={s.emptyWrap}>

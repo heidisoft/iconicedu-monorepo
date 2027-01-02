@@ -1,11 +1,16 @@
-import { DEFAULT_LIVE_SESSION_SETTINGS } from '@iconicedu/shared-types';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import {
+  DEFAULT_LIVE_SESSION_SETTINGS,
+  resolveOrgPermissions,
+  type RoleKey,
+} from '@iconicedu/shared-types';
+import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { loadAndAuthorizeProfile } from '@iconicedu/api/lib/actor/resolve-actor-profile';
 import { ClassroomMeetingSettingsService } from './classroom-meeting-settings.service';
 
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   evaluateApiBooleanFlag: jest.fn(),
 }));
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
@@ -13,6 +18,11 @@ jest.mock('@iconicedu/api/lib/supabase/service', () => ({
 }));
 jest.mock('@iconicedu/api/lib/supabase/session', () => ({
   createSupabaseSessionClient: jest.fn(),
+}));
+jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
+  resolveAccountAccess: jest.fn(),
+  // Nobody here is on a team.
+  loadOrgAccess: jest.fn(async () => ({ permissions: [], teamPermissions: [] })),
 }));
 jest.mock('@iconicedu/api/lib/actor/resolve-actor-profile', () => ({
   loadAndAuthorizeProfile: jest.fn(),
@@ -34,6 +44,14 @@ describe('Classroom meeting settings authorization and storage', () => {
       live_session_config: { enabled: true, provider: 'zoom', mode: 'video' },
     };
     jest.mocked(evaluateApiBooleanFlag).mockResolvedValue(true);
+    jest.mocked(resolveAccountAccess).mockImplementation(async () => ({
+      orgId: 'org',
+      accountId: 'account',
+      roles: [role as RoleKey],
+      isPrimaryOwner: false,
+      customRole: null,
+      permissions: resolveOrgPermissions({ roles: [role as RoleKey] }),
+    }));
     jest.mocked(loadAndAuthorizeProfile).mockResolvedValue({
       profile: { id: 'profile', account_id: 'account' } as never,
       account: { id: 'account', org_id: 'org' },
@@ -86,9 +104,11 @@ describe('Classroom meeting settings authorization and storage', () => {
     await expect(service.save('token', input)).rejects.toThrow('not enabled');
     expect(update).not.toHaveBeenCalled();
   });
-  it('rejects non-manager roles', async () => {
-    role = 'student';
-    await expect(service.save('token', input)).rejects.toThrow('manager access');
+  it('rejects roles without the edit classrooms permission', async () => {
+    role = 'educator';
+    await expect(service.save('token', input)).rejects.toThrow(
+      'Edit classrooms permission required',
+    );
     expect(update).not.toHaveBeenCalled();
   });
   it('rejects delegated profiles belonging to a different account', async () => {

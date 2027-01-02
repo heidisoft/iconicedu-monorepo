@@ -7,6 +7,13 @@ import type { ClassScheduleVM } from '@iconicedu/shared-types';
 
 import ClassSchedulePage from './page';
 
+const { hasOrgPermissionMock } = vi.hoisted(() => ({
+  hasOrgPermissionMock: vi.fn(async () => false as boolean | null),
+}));
+vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
+  mayUseOnSomeRecord: (...args: unknown[]) => hasOrgPermissionMock(...args),
+}));
+
 const buildClassSchedulesByOrgMock = vi.fn();
 const getDashboardAccountContextMock = vi.fn();
 const getDashboardProfileContextMock = vi.fn();
@@ -169,7 +176,8 @@ describe('class schedule page viewer scoping', () => {
     );
   });
 
-  it('enables session management for owners by role only', async () => {
+  it('enables session management for owners whose role allows class schedules', async () => {
+    hasOrgPermissionMock.mockResolvedValueOnce(true);
     getDashboardAccountContextMock.mockResolvedValue({
       supabase: {},
       account: { id: 'account-1', org_id: 'org-1', primary_role: 'owner' },
@@ -206,7 +214,47 @@ describe('class schedule page viewer scoping', () => {
     );
   });
 
-  it('enables session management for staff by role only', async () => {
+  it('enables session management for admins too, which the old owner-or-staff check missed', async () => {
+    hasOrgPermissionMock.mockResolvedValueOnce(true);
+    getDashboardAccountContextMock.mockResolvedValue({
+      supabase: {},
+      account: { id: 'account-1', org_id: 'org-1', primary_role: 'admin' },
+    });
+    buildClassSchedulesByOrgMock.mockResolvedValue([
+      createSchedule({
+        id: 'schedule-staff-visible',
+        participants: [{ profileId: 'child-1', role: 'child' }],
+      }),
+    ]);
+    getDashboardProfileContextMock.mockResolvedValue({
+      currentUserProfile: {
+        kind: 'system',
+        ids: { id: 'staff-1', orgId: 'org-1', accountId: 'account-staff-1' },
+        prefs: { timezone: 'America/New_York' },
+      },
+    });
+
+    const element = await ClassSchedulePage({
+      params: Promise.resolve({ orgSlug: 'iconic-academy' }),
+    });
+    render(element as React.ReactElement);
+
+    await waitFor(() => {
+      expect(classScheduleClientMock).toHaveBeenCalled();
+    });
+
+    expect(classScheduleClientMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        canCancelSessions: true,
+        canEditSessions: true,
+        orgSlug: 'iconic-academy',
+      }),
+    );
+    expect(hasOrgPermissionMock).toHaveBeenCalledWith('org-1', 'classrooms.schedule');
+  });
+
+  it('enables session management for staff whose role allows class schedules', async () => {
+    hasOrgPermissionMock.mockResolvedValueOnce(true);
     getDashboardAccountContextMock.mockResolvedValue({
       supabase: {},
       account: { id: 'account-1', org_id: 'org-1', primary_role: 'staff' },

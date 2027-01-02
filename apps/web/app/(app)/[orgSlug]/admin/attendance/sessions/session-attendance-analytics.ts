@@ -1,6 +1,7 @@
-import type {
-  AdminSessionCompletionParticipantVM,
-  AdminSessionCompletionVM,
+import {
+  getCompletionParticipants,
+  type AdminSessionCompletionVM,
+  type SessionAttendanceBillingVM,
 } from '@iconicedu/shared-types';
 
 export type CompletionFilters = {
@@ -49,6 +50,50 @@ export function buildRecentCompletionMonthKeys(count = 4, reference: Date = new 
   return keys;
 }
 
+const RECENT_MONTHS = 3;
+
+/** Whether a session ended before the three months everyone sees; the API's own rule. */
+export function isOlderSession(sessionEndAt: string, now: Date = new Date()) {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth() - RECENT_MONTHS;
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const start = new Date(now);
+  start.setUTCFullYear(year, month, Math.min(now.getUTCDate(), lastDay));
+  return new Date(sessionEndAt) < start;
+}
+
+/**
+ * The months to choose for one class: back to its first lesson, at least a year, since
+ * a class's schedule can be replaced and leave its older sessions behind.
+ */
+export function buildClassMonthKeys(
+  firstLessonAt: string | null,
+  reference: Date = new Date(),
+) {
+  const first = firstLessonAt ? new Date(firstLessonAt) : reference;
+  const months =
+    (reference.getUTCFullYear() - first.getUTCFullYear()) * 12 +
+    reference.getUTCMonth() -
+    first.getUTCMonth() +
+    1;
+  return buildRecentCompletionMonthKeys(
+    Math.min(120, Math.max(12, Number.isFinite(months) ? months : 12)),
+    reference,
+  );
+}
+
+/** Status filter value for sessions attendance staff sent for approval. */
+export const WAITING_FOR_APPROVAL = 'waiting';
+
+const sessionKey = (row: { scheduleId: string; occurrenceKey: string }) =>
+  `${row.scheduleId}|${Date.parse(row.occurrenceKey)}`;
+
+export function waitingSessionKeys(
+  billing: SessionAttendanceBillingVM | null,
+): ReadonlySet<string> {
+  return new Set((billing?.proposals ?? []).map(sessionKey));
+}
+
 /**
  * `[since, until)` ISO bounds on `session_end_at` for a month key, or null for
  * `ALL_COMPLETION_MONTHS` / an unparseable key (API uses its three-month window).
@@ -60,6 +105,24 @@ export function completionMonthKeyToUtcRange(key: string) {
     since: new Date(Date.UTC(year, month - 1, 1)).toISOString(),
     until: new Date(Date.UTC(year, month, 1)).toISOString(),
   };
+}
+
+/**
+ * Choosing a class reloads the page for it, which offers its older months. Another
+ * class starts from the usual three months, where it surely has something to show.
+ */
+export function buildClassroomFilterHref(
+  pathname: string,
+  currentSearch: string,
+  classroomId: string,
+) {
+  const params = new URLSearchParams(currentSearch);
+  const month = params.get('month');
+  if (month && !buildRecentCompletionMonthKeys().includes(month)) params.delete('month');
+  if (classroomId === 'all') params.delete('classroom');
+  else params.set('classroom', classroomId);
+  const query = params.toString();
+  return query ? `${pathname}?${query}` : pathname;
 }
 
 /** Keep the default three-month window implicit in shared URLs. */
@@ -91,6 +154,7 @@ export function formatCompletionMonth(key: string) {
 export function filterCompletions(
   rows: AdminSessionCompletionVM[],
   filters: CompletionFilters,
+  waiting: ReadonlySet<string> = new Set(),
 ) {
   const search = filters.search.trim().toLocaleLowerCase();
   return rows.filter((row) => {
@@ -118,7 +182,10 @@ export function filterCompletions(
       return false;
     if (filters.studentName !== 'all' && !row.studentNames.includes(filters.studentName))
       return false;
-    if (filters.method !== 'all' && row.completionMethod !== filters.method) return false;
+    if (filters.method === WAITING_FOR_APPROVAL) {
+      if (!waiting.has(sessionKey(row))) return false;
+    } else if (filters.method !== 'all' && row.completionMethod !== filters.method)
+      return false;
     if (!search) return true;
     return [
       row.sessionTitle,
@@ -227,31 +294,6 @@ export function buildWeeklySessionTrend(
     }).format(new Date(key)),
     ...buckets.get(key)!,
   }));
-}
-
-/** Compatibility fallback for a web deployment preceding the API update. */
-export function getCompletionParticipants(
-  row: AdminSessionCompletionVM,
-): AdminSessionCompletionParticipantVM[] {
-  if (row.participants) return row.participants;
-  const people = new Map<string, AdminSessionCompletionParticipantVM>();
-  (row.guardians ?? []).forEach((person) => {
-    people.set(`guardian|${person.profileId}`, {
-      ...person,
-      role: 'guardian',
-      status: 'pending',
-      rating: null,
-    });
-  });
-  row.confirmedBy.forEach((actor) => {
-    if (actor.role !== 'educator' && actor.role !== 'guardian') return;
-    people.set(`${actor.role}|${actor.profileId}`, {
-      ...actor,
-      role: actor.role,
-      rating: null,
-    });
-  });
-  return [...people.values()];
 }
 
 export function buildConfirmerBreakdown(

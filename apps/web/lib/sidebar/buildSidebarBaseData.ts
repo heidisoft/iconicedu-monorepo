@@ -11,6 +11,7 @@ import {
   getLatestMessagesByChannelId,
   withLatestMessagePreview,
 } from '../channels/builders/channel-sidebar.builder';
+import { listSidebarChannels } from './sidebar-channels';
 import { syncClassRequestUnreadCount } from './class-request-unread';
 
 type SidebarBaseData = Omit<SidebarLeftDataVM, 'user'>;
@@ -83,19 +84,6 @@ export async function buildSidebarBaseData(
     },
   });
 
-  const supportChannelId =
-    allChannels.find((channel) => channel.basics.purpose === 'support')?.ids.id ?? null;
-
-  const navSecondary = supportChannelId
-    ? [
-        {
-          title: 'Live Support',
-          url: `${dashboardBasePath}/c/${supportChannelId}`,
-          icon: 'life-buoy' as const,
-        },
-      ]
-    : [];
-
   return syncClassRequestUnreadCount({
     navigation: {
       navMain: [
@@ -124,13 +112,13 @@ export async function buildSidebarBaseData(
             ]
           : []),
       ],
-      navSecondary,
     },
     collections: {
       learningSpaces: activeLearningSpaces.map(withSpacePreview),
       directMessages: directMessages.map(withPreview),
       classRequestChannels: classRequestChannels.map(withPreview),
       alertChannels: alertChannels.map(withPreview),
+      channels: listSidebarChannels(allChannels, accountId),
     },
   });
 }

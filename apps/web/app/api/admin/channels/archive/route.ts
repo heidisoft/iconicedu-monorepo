@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
-import { archiveChannel } from '@iconicedu/web/lib/admin/channel-archive';
+import { adminErrorStatus } from '@iconicedu/web/lib/admin/org-permission.server';
+import { archiveAdminChannel } from '@iconicedu/web/lib/admin/channel-writes';
 
 type ArchiveChannelRequest = {
   channelId?: string;
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    await archiveChannel(channelId);
+    await archiveAdminChannel(channelId);
     return NextResponse.json({ success: true });
   } catch (error) {
     return NextResponse.json(
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
         success: false,
         message: error instanceof Error ? error.message : 'Unknown error',
       },
-      { status: 500 },
+      { status: adminErrorStatus(error) },
     );
   }
 }

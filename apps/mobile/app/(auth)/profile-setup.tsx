@@ -47,20 +47,34 @@ import { useAuth } from '@/providers/auth-provider';
 import { useTheme } from '@/providers/theme-provider';
 import { useAnalytics } from '@/providers/analytics-provider';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
+import { loadSignupBookingOptions } from '@/lib/billing/signup-booking';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { queryKeys } from '@/lib/api/query-keys';
 import { forgetOnboardingStatus } from '@/lib/onboarding/onboarding-status-cache';
 import {
   AnalyticsEvent,
+  currencyForCountry,
+  formatMinorMoney,
   getTimezoneLocationHint,
+  majorToMinor,
   normalizeTimezone,
   timezoneForCountry,
 } from '@iconicedu/utils';
+import { fetchOwnPayOptions, submitOwnPayRequest } from '@/lib/api/tutor-booking';
+import { fetchFamilyCurrencyChoices, savePreferredCurrency } from '@/lib/api/billing';
+import { FamilyCurrencyField } from '@/components/auth/family-currency-field';
 import {
+  buildPayRequest,
   getCountryAddressFields,
+  gradeChoices,
   normalizeCountryCode,
   optionsForCountry,
+  type GradeChoice,
+  type PayAskDraft,
+  type FamilyCurrencyChoicesVM,
+  type TutorPayOptionsVM,
 } from '@iconicedu/shared-types';
+import { EducatorPayFields } from '@/components/auth/educator-pay-fields';
 import type { AppColors } from '@/lib/theme';
 import {
   fetchOnboardingStatus,
@@ -1269,11 +1283,15 @@ function StudentProfileStep({
   );
 }
 
-function EducatorProfileStep({
+export function EducatorProfileStep({
   subjects,
   setSubjects,
   gradeLevels,
   setGradeLevels,
+  pay,
+  setPay,
+  payOptions,
+  payChoices,
   s,
   colors,
 }: {
@@ -1281,6 +1299,10 @@ function EducatorProfileStep({
   setSubjects: (v: string[]) => void;
   gradeLevels: string[];
   setGradeLevels: (v: string[]) => void;
+  pay: PayAskDraft;
+  setPay: (v: PayAskDraft) => void;
+  payOptions: TutorPayOptionsVM | null;
+  payChoices: readonly GradeChoice[];
   s: S;
   colors: AppColors;
 }) {
@@ -1355,8 +1377,15 @@ function EducatorProfileStep({
           </TouchableOpacity>
         );
       })}
+      <EducatorPayFields
+        draft={pay}
+        options={payOptions}
+        subjects={subjects}
+        choices={payChoices}
+        onChange={setPay}
+      />
       <Text style={s.inputHint}>
-        At least one subject and one grade level are required.
+        At least one subject and one grade level, and your pay, are required.
       </Text>
     </>
   );
@@ -1569,6 +1598,26 @@ export default function ProfileSetupScreen() {
   // Educator-specific
   const [subjects, setSubjects] = useState<string[]>([]);
   const [gradeLevels, setGradeLevels] = useState<string[]>([]);
+  // ADR-043 §2: the pay the tutor asks for, checked against the academy's range.
+  const [pay, setPay] = useState<PayAskDraft>({ currency: '', rate: '', lines: [] });
+  const [payOptions, setPayOptions] = useState<TutorPayOptionsVM | null>(null);
+  const payChoices = useMemo(
+    () => gradeChoices(gradeLevels, normalizeCountryCode(countryCode)),
+    [gradeLevels, countryCode],
+  );
+  const asked = useMemo(
+    () =>
+      buildPayRequest(
+        { ...pay, lines: pay.lines.filter((line) => subjects.includes(line.subject)) },
+        {
+          options: payOptions,
+          choices: payChoices,
+          toMinor: majorToMinor,
+          money: formatMinorMoney,
+        },
+      ),
+    [pay, payOptions, payChoices, subjects],
+  );
   const [classTypes, setClassTypes] = useState<string[]>([]);
   const [weeklyHours, setWeeklyHours] = useState('');
   const [daySlots, setDaySlots] = useState<
@@ -1742,6 +1791,46 @@ export default function ProfileSetupScreen() {
     [prefillLocation],
   );
   const currentStep = steps[stepIdx] as WizardStepId | undefined;
+
+  useEffect(() => {
+    if (currentStep === 'educator-profile' && !pay.currency) {
+      const currency = currencyForCountry(countryCode);
+      if (currency) setPay((current) => ({ ...current, currency }));
+    }
+  }, [currentStep, countryCode, pay.currency]);
+  const payOrgId = onboarding?.orgId;
+  // ADR-043 §3: a parent's currency. It follows their country until they choose, and
+  // isn't asked for when the list can't be read or billing isn't set up.
+  const [currencyChoices, setCurrencyChoices] = useState<FamilyCurrencyChoicesVM | null>(
+    null,
+  );
+  const [chosenCurrency, setChosenCurrency] = useState('');
+  const familyCurrency = currencyChoices?.academyCurrency
+    ? chosenCurrency || currencyForCountry(countryCode) || currencyChoices.academyCurrency
+    : '';
+  useEffect(() => {
+    if (currentStep !== 'location' || kind !== 'guardian' || !payOrgId) return;
+    let live = true;
+    fetchFamilyCurrencyChoices(payOrgId).then(
+      (choices) => live && setCurrencyChoices(choices),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [currentStep, kind, payOrgId]);
+  useEffect(() => {
+    if (currentStep !== 'educator-profile' || !payOrgId) return;
+    let current = true;
+    // Without the range the server still checks the rate.
+    fetchOwnPayOptions(payOrgId).then(
+      (options) => current && setPayOptions(options),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [currentStep, payOrgId]);
   useEffect(() => {
     if (currentStep !== 'location' || city.trim()) return;
     handleTimezoneLocation(timezone);
@@ -1836,7 +1925,8 @@ export default function ProfileSetupScreen() {
           await saveNameStep(onboarding.profileId, firstName, lastName, displayName);
         } else if (currentStep === 'phone') {
           const rawPhone = phone.replace(/[\s()-]/g, '');
-          if (rawPhone.trim()) await savePhoneStep(onboarding.accountId, rawPhone);
+          if (rawPhone.trim())
+            await savePhoneStep(onboarding.accountId, onboarding.orgId ?? '', rawPhone);
         } else if (currentStep === 'location') {
           await saveTimezoneStep(onboarding.profileId, timezone);
           await saveLocationStep(
@@ -1846,6 +1936,8 @@ export default function ProfileSetupScreen() {
             postalCode,
             countryCode,
           );
+          if (familyCurrency)
+            await savePreferredCurrency(onboarding.profileId, familyCurrency);
         } else if (currentStep === 'student-profile') {
           await saveStudentStep(
             onboarding.profileId,
@@ -1860,6 +1952,8 @@ export default function ProfileSetupScreen() {
             subjects,
             gradeLevels,
           );
+          if (onboarding.orgId && 'payRequest' in asked)
+            await submitOwnPayRequest(onboarding.orgId, asked.payRequest);
         } else if (currentStep === 'educator-availability') {
           const availability: Record<string, Array<{ start: string; end: string }>> = {};
           Object.entries(daySlots).forEach(([day, slot]) => {
@@ -1921,14 +2015,20 @@ export default function ProfileSetupScreen() {
         analytics.capture(AnalyticsEvent.ONBOARDING_COMPLETED, { role: kind });
       }
     },
-    onSuccess: (_, { isLast }) => {
+    onSuccess: async (_, { isLast }) => {
       setError(null);
       if (isLast) {
         if (onboardingStatusQueryKey) {
           queryClient.invalidateQueries({ queryKey: onboardingStatusQueryKey });
         }
         queryClient.invalidateQueries({ queryKey: ['account-base', sessionUserId] });
-        router.replace('/(app)/(tabs)');
+        const orgId = onboarding?.orgId ?? null;
+        const bookingOptions = await loadSignupBookingOptions(kind, orgId);
+        if (bookingOptions && orgId) {
+          router.replace({ pathname: '/(app)/billing/book', params: { from: 'signup' } });
+        } else {
+          router.replace('/(app)/(tabs)');
+        }
       } else {
         // The saved step changed the server's progress; a remount must not
         // resume from the status cached before it.
@@ -1976,7 +2076,7 @@ export default function ProfileSetupScreen() {
       case 'student-profile':
         return !!grade;
       case 'educator-profile':
-        return subjects.length > 0 && gradeLevels.length > 0;
+        return subjects.length > 0 && gradeLevels.length > 0 && Boolean(pay.rate.trim());
       case 'educator-availability':
         return classTypes.length > 0 && Object.keys(daySlots).length > 0;
       case 'first-child':
@@ -1995,6 +2095,7 @@ export default function ProfileSetupScreen() {
     }
   }, [
     saving,
+    pay.rate,
     currentStep,
     firstName,
     lastName,
@@ -2077,6 +2178,10 @@ export default function ProfileSetupScreen() {
           setError('Please select at least one grade level.');
           return;
         }
+        if ('error' in asked) {
+          setError(asked.error);
+          return;
+        }
         break;
       case 'educator-availability':
         if (classTypes.length === 0) {
@@ -2107,6 +2212,7 @@ export default function ProfileSetupScreen() {
     }
     advance({ isSkip: false, isLast: isLastStep });
   }, [
+    asked,
     currentStep,
     firstName,
     lastName,
@@ -2337,6 +2443,14 @@ export default function ProfileSetupScreen() {
                 onTimezoneChange={setTimezone}
               />
             )}
+            {currentStep === 'location' && currencyChoices && familyCurrency ? (
+              <FamilyCurrencyField
+                choices={currencyChoices}
+                currency={familyCurrency}
+                onChange={setChosenCurrency}
+                s={s}
+              />
+            ) : null}
             {currentStep === 'student-profile' && (
               <StudentProfileStep
                 birthYear={birthYear}
@@ -2354,6 +2468,10 @@ export default function ProfileSetupScreen() {
                 setSubjects={setSubjects}
                 gradeLevels={gradeLevels}
                 setGradeLevels={setGradeLevels}
+                pay={pay}
+                setPay={setPay}
+                payOptions={payOptions}
+                payChoices={payChoices}
                 s={s}
                 colors={colors}
               />

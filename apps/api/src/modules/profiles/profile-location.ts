@@ -42,8 +42,10 @@ export function normalizeProfileLocation(input: ProfileLocationInput) {
   const error = profileLocationError(input);
   if (error) throw new BadRequestException(error);
   const config = getCountryAddressFields(input.countryCode)!;
+  const countryCode = input.countryCode.toUpperCase();
   return {
-    country_code: input.countryCode.toUpperCase(),
+    country_code: countryCode,
+    country_name: countryDisplayName(countryCode),
     city: config.city.visible ? input.city?.trim() || null : null,
     region: config.region.visible
       ? (findCountryRegion(input.countryCode, input.region ?? '')?.label ??
@@ -54,4 +56,14 @@ export function normalizeProfileLocation(input: ProfileLocationInput) {
       ? input.postalCode?.trim().toUpperCase() || null
       : null,
   };
+}
+
+/** The country's English name, as the web's country picker shows it. */
+export function countryDisplayName(countryCode: string): string | null {
+  try {
+    const name = new Intl.DisplayNames(['en'], { type: 'region' }).of(countryCode);
+    return name && name !== countryCode ? name : null;
+  } catch {
+    return null;
+  }
 }

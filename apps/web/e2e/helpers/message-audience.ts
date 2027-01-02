@@ -69,9 +69,8 @@ export async function createAudienceFixture() {
   const users: string[] = [];
   const members: Persona[] = [];
   const cleanup = async () => {
-    // Profile audit triggers write profile_change_events (which references orgs
-    // without cascading) on every profile/account delete, so a plain org delete
-    // fails. Remove audited rows while the org exists, then the events, then the org.
+    // Remove the org's rows, then the org. Profile changes are recorded in
+    // audit_events, which keeps no foreign key to the org (ADR-031).
     const orgs = `('${org}','${otherOrg}')`;
     sql(`begin;
       update public.messages set thread_id = null where org_id in ${orgs};
@@ -82,7 +81,6 @@ export async function createAudienceFixture() {
       delete from public.family_link_invites where org_id in ${orgs};
       delete from public.family_links where org_id in ${orgs};
       delete from public.accounts where org_id in ${orgs};
-      delete from public.profile_change_events where org_id in ${orgs};
       delete from public.orgs where id in ${orgs};
       commit;`);
     for (const id of users) {
@@ -124,7 +122,8 @@ export async function createAudienceFixture() {
       sql(`delete from public.accounts where auth_user_id='${data.user.id}';
         insert into public.accounts(id,org_id,auth_user_id,email,email_verified,phone_e164,phone_verified,onboarding_completed_at) values ('${account}','${orgId}','${data.user.id}','${email}',true,'+1202555010${index}',true,now());
         insert into public.user_roles(org_id,account_id,role_key) values ('${orgId}','${account}','${role}');
-        insert into public.profiles(id,org_id,account_id,kind,display_name,first_name,last_name,avatar_source,timezone,city,region,country_code,postal_code) values ('${profile}','${orgId}','${account}','${kind}','${name}','E2E','${role}','seed','America/New_York','New York','New York','US','10001');
+        insert into public.profiles(id,org_id,account_id,kind,display_name,first_name,last_name,avatar_source,timezone,region,country_code) values ('${profile}','${orgId}','${account}','${kind}','${name}','E2E','${role}','seed','America/New_York','New York','US');
+        insert into public.profile_private_details(profile_id,org_id,city,postal_code) values ('${profile}','${orgId}','New York','10001');
         ${index < 7 ? `insert into public.channel_members(org_id,channel_id,profile_id) values ('${org}','${channel}','${profile}');` : ''}`);
       if (kind === 'staff')
         sql(

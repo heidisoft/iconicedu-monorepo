@@ -30,6 +30,13 @@ vi.mock('next/cache', () => ({
 
 import { cancelClassScheduleSessionAction } from './cancel-class-schedule-session';
 
+const { hasOrgPermissionMock } = vi.hoisted(() => ({
+  hasOrgPermissionMock: vi.fn(async () => true as boolean | null),
+}));
+vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
+  mayUseOnSomeRecord: (...args: unknown[]) => hasOrgPermissionMock(...args),
+}));
+
 function createServerSupabase() {
   return {
     auth: {
@@ -72,6 +79,7 @@ describe('cancelClassScheduleSessionAction', () => {
       occurrenceKey: '2026-03-21T10:00:00.000Z',
       reason: 'Tutor unavailable',
       suppressNotifications: false,
+      scope: 'occurrence',
     });
     expect(revalidatePathMock).toHaveBeenCalledWith('/iconic-academy/class-schedule');
     expect(result).toEqual({
@@ -99,6 +107,7 @@ describe('cancelClassScheduleSessionAction', () => {
       occurrenceKey: '2026-03-21T10:00:00.000Z',
       reason: null,
       suppressNotifications: false,
+      scope: 'occurrence',
     });
     expect(revalidatePathMock).toHaveBeenCalledWith('/iconic-academy/class-schedule');
     expect(result).toEqual({
@@ -109,10 +118,8 @@ describe('cancelClassScheduleSessionAction', () => {
     });
   });
 
-  it('rejects non-staff non-owner profiles', async () => {
-    getAccountByAuthUserIdInOrgMock.mockResolvedValue({
-      data: { id: 'account-1', org_id: 'org-1', primary_role: 'guardian' },
-    });
+  it('rejects a role without the class-schedule permission', async () => {
+    hasOrgPermissionMock.mockResolvedValueOnce(false);
 
     await expect(
       cancelClassScheduleSessionAction({
@@ -120,7 +127,7 @@ describe('cancelClassScheduleSessionAction', () => {
         scheduleId: 'schedule-1',
         occurrenceKey: '2026-03-21T10:00:00.000Z',
       }),
-    ).rejects.toThrow('Only staff or owner users can cancel sessions.');
+    ).rejects.toThrow('Your role can’t cancel class sessions.');
   });
 
   it('passes silent cancellation intent to the API', async () => {
@@ -139,7 +146,22 @@ describe('cancelClassScheduleSessionAction', () => {
       occurrenceKey: '2026-03-21T10:00:00.000Z',
       reason: null,
       suppressNotifications: true,
+      scope: 'occurrence',
     });
+  });
+
+  it('tells the API when later sessions are cancelled too', async () => {
+    apiPostMock.mockResolvedValue({ mode: 'recurring' });
+    await cancelClassScheduleSessionAction({
+      orgSlug: 'iconic-academy',
+      scheduleId: 'schedule-1',
+      occurrenceKey: '2026-03-21T10:00:00.000Z',
+      scope: 'thisAndFollowing',
+    });
+    expect(apiPostMock).toHaveBeenCalledWith(
+      '/schedules/session/cancel',
+      expect.objectContaining({ scope: 'thisAndFollowing' }),
+    );
   });
 
   it('surfaces the API archived-classroom rejection and does not revalidate', async () => {

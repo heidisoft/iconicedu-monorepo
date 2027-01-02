@@ -3,6 +3,12 @@ import { MessagesService } from '@iconicedu/api/modules/messages/messages.servic
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 
+import {
+  accessRpc,
+  ARCHIVED_ACCESS,
+} from '@iconicedu/api/lib/conversations/conversation-access.fake';
+import type { ConversationAccessVM } from '@iconicedu/shared-types';
+
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
 }));
@@ -46,6 +52,20 @@ const BASE_ROW = {
   last_error: null,
 };
 
+const SENDER = {
+  account_id: 'account-1',
+  accounts: { auth_user_id: 'auth-1', status: 'active' },
+};
+
+/** Answers the claim with `row`, and the access check with `access`. */
+function dispatchRpc(row: unknown, access: Partial<ConversationAccessVM> = {}) {
+  return jest.fn(async (name: string, _args?: Record<string, unknown>) =>
+    name === 'claim_due_scheduled_messages'
+      ? { data: [row], error: null }
+      : accessRpc(access)(),
+  );
+}
+
 describe('ScheduledMessagesService.dispatchDueScheduledMessages', () => {
   const messagesService = {
     resolveWritableProfile: jest.fn(),
@@ -58,8 +78,8 @@ describe('ScheduledMessagesService.dispatchDueScheduledMessages', () => {
   });
 
   it('sends a claimed message when the sender still has channel access', async () => {
-    const profileChain = makeChain({ data: { id: 'profile-1' }, error: null });
-    const membershipChain = makeChain({ data: { id: 'member-1' }, error: null });
+    const profileChain = makeChain({ data: SENDER, error: null });
+    const channelChain = makeChain({ data: { purpose: 'general' }, error: null });
     const messagesInsertChain = makeChain({ data: { id: 'message-new-1' }, error: null });
     const messageTextInsertChain = makeChain({ data: null, error: null });
     const scheduledUpdateChain = makeChain({
@@ -69,13 +89,13 @@ describe('ScheduledMessagesService.dispatchDueScheduledMessages', () => {
 
     const from = jest.fn((table: string) => {
       if (table === 'profiles') return profileChain;
-      if (table === 'channel_members') return membershipChain;
+      if (table === 'channels') return channelChain;
       if (table === 'messages') return messagesInsertChain;
       if (table === 'message_text') return messageTextInsertChain;
       if (table === 'scheduled_messages') return scheduledUpdateChain;
       throw new Error(`unexpected table ${table}`);
     });
-    const rpc = jest.fn(async () => ({ data: [BASE_ROW], error: null }));
+    const rpc = dispatchRpc(BASE_ROW);
     jest.mocked(createSupabaseServiceClient).mockReturnValue({ from, rpc } as never);
 
     const result = await service.dispatchDueScheduledMessages({ leaseOwner: 'test' });
@@ -87,17 +107,15 @@ describe('ScheduledMessagesService.dispatchDueScheduledMessages', () => {
   });
 
   it('re-checks authorization at delivery time and fails a row whose sender lost channel access', async () => {
-    const profileChain = makeChain({ data: { id: 'profile-1' }, error: null });
-    const membershipChain = makeChain({ data: null, error: null }); // no longer a member
+    const profileChain = makeChain({ data: SENDER, error: null });
     const scheduledFailChain = makeChain({ data: null, error: null });
 
     const from = jest.fn((table: string) => {
       if (table === 'profiles') return profileChain;
-      if (table === 'channel_members') return membershipChain;
       if (table === 'scheduled_messages') return scheduledFailChain;
       throw new Error(`unexpected table ${table} should not be reached`);
     });
-    const rpc = jest.fn(async () => ({ data: [BASE_ROW], error: null }));
+    const rpc = dispatchRpc(BASE_ROW, ARCHIVED_ACCESS);
     jest.mocked(createSupabaseServiceClient).mockReturnValue({ from, rpc } as never);
 
     const result = await service.dispatchDueScheduledMessages({ leaseOwner: 'test' });
@@ -124,7 +142,7 @@ describe('ScheduledMessagesService.dispatchDueScheduledMessages', () => {
       if (table === 'scheduled_messages') return scheduledFailChain;
       throw new Error(`unexpected table ${table} should not be reached`);
     });
-    const rpc = jest.fn(async () => ({ data: [BASE_ROW], error: null }));
+    const rpc = dispatchRpc(BASE_ROW);
     jest.mocked(createSupabaseServiceClient).mockReturnValue({ from, rpc } as never);
 
     const result = await service.dispatchDueScheduledMessages({ leaseOwner: 'test' });
@@ -141,7 +159,7 @@ describe('ScheduledMessagesService.dispatchDueScheduledMessages', () => {
       if (table === 'scheduled_messages') return scheduledFailChain;
       throw new Error(`unexpected table ${table}`);
     });
-    const rpc = jest.fn(async () => ({ data: [exhaustedRow], error: null }));
+    const rpc = dispatchRpc(exhaustedRow);
     jest.mocked(createSupabaseServiceClient).mockReturnValue({ from, rpc } as never);
 
     await service.dispatchDueScheduledMessages({ leaseOwner: 'test' });
@@ -149,6 +167,69 @@ describe('ScheduledMessagesService.dispatchDueScheduledMessages', () => {
     expect(scheduledFailChain.update).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'failed', attempt_count: 5 }),
     );
+  });
+});
+
+describe('who may still send at delivery time', () => {
+  const service = new ScheduledMessagesService({} as unknown as MessagesService);
+
+  async function dispatch(options: {
+    sender?: unknown;
+    purpose?: string;
+    access?: Partial<ConversationAccessVM>;
+  }) {
+    const chains: Record<string, ReturnType<typeof makeChain>> = {
+      profiles: makeChain({ data: options.sender ?? SENDER, error: null }),
+      family_links: makeChain({
+        data: [{ guardian: { auth_user_id: 'auth-guardian' } }],
+        error: null,
+      }),
+      channels: makeChain({
+        data: { purpose: options.purpose ?? 'general' },
+        error: null,
+      }),
+      messages: makeChain({ data: { id: 'message-new-1' }, error: null }),
+      message_text: makeChain({ data: null, error: null }),
+      scheduled_messages: makeChain({ data: BASE_ROW, error: null }),
+    };
+    chains.family_links!.returns = jest.fn(() => chains.family_links);
+    const rpc = dispatchRpc(BASE_ROW, options.access);
+    jest
+      .mocked(createSupabaseServiceClient)
+      .mockReturnValue({ from: (table: string) => chains[table], rpc } as never);
+    const result = await service.dispatchDueScheduledMessages({ leaseOwner: 'test' });
+    return { result, rpc, chains };
+  }
+
+  it('asks as the guardian for a child who has not accepted their invitation', async () => {
+    const { result, rpc } = await dispatch({
+      sender: {
+        account_id: 'child',
+        accounts: { auth_user_id: null, status: 'invited' },
+      },
+    });
+    expect(result.sent).toBe(1);
+    expect(rpc).toHaveBeenCalledWith(
+      'resolve_conversation_access',
+      expect.objectContaining({
+        _auth_user_id: 'auth-guardian',
+        _profile_id: 'profile-1',
+      }),
+    );
+  });
+
+  it('never sends in a support channel, where it would have no private audience', async () => {
+    const { result, chains } = await dispatch({ purpose: 'support' });
+    expect(result.failed).toBe(1);
+    expect(chains.messages!.insert).not.toHaveBeenCalled();
+  });
+
+  it('does not send once posting is closed to the sender', async () => {
+    const { result, chains } = await dispatch({
+      access: { canPost: false, reason: 'staff_only' },
+    });
+    expect(result.failed).toBe(1);
+    expect(chains.messages!.insert).not.toHaveBeenCalled();
   });
 });
 
@@ -188,5 +269,27 @@ describe('ScheduledMessagesService.create', () => {
         sendAt: new Date(Date.now() + 60_000).toISOString(),
       }),
     ).rejects.toThrow('Message text is required');
+  });
+
+  it('refuses a conversation the sender cannot post in, support, and a community', async () => {
+    const schedule = () =>
+      service.create('auth-user-1', 'token', {
+        orgId: 'org-1',
+        channelId: 'chan-1',
+        senderProfileId: 'profile-1',
+        content: 'hi',
+        sendAt: new Date(Date.now() + 60_000).toISOString(),
+      });
+    const client = (access: Partial<ConversationAccessVM>, purpose = 'support') =>
+      jest.mocked(createSupabaseServiceClient).mockReturnValue({
+        from: () => makeChain({ data: { purpose }, error: null }),
+        rpc: accessRpc(access),
+      } as never);
+    client(ARCHIVED_ACCESS);
+    await expect(schedule()).rejects.toThrow('archived');
+    client({});
+    await expect(schedule()).rejects.toThrow('Support messages can’t be scheduled');
+    client({}, 'community');
+    await expect(schedule()).rejects.toThrow('Posts in a community can’t be scheduled');
   });
 });

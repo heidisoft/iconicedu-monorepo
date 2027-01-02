@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, MapPin } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { SettingsRow } from '@iconicedu/ui-native';
+import { SettingsRowsSkeleton } from '@/components/skeletons';
 import { useSettingsProfile } from '@/hooks/use-settings-profile';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
@@ -93,7 +94,7 @@ export default function LocationScreen() {
 
       <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
         {isPending ? (
-          <Text style={s.emptyValue}>Loading…</Text>
+          <SettingsRowsSkeleton label="Loading location" groups={[4]} />
         ) : isError ? (
           <TouchableOpacity accessibilityRole="button" onPress={() => void refetch()}>
             <Text style={s.emptyValue}>Unable to load details. Tap to retry.</Text>

@@ -7,6 +7,7 @@ import {
 import { SessionCompletionsService } from '@iconicedu/api/modules/session-completions/session-completions.service';
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import { requireOrgPermissionOn } from '@iconicedu/api/lib/auth/team-access';
 
 jest.mock('@iconicedu/api/lib/activity-feed/activity-publisher', () => ({
   publishActivityEvent: jest.fn(async () => ({ id: 'activity-event-1' })),
@@ -14,6 +15,11 @@ jest.mock('@iconicedu/api/lib/activity-feed/activity-publisher', () => ({
 
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
+}));
+
+jest.mock('@iconicedu/api/lib/auth/team-access', () => ({
+  requireOrgPermissionOn: jest.fn(async () => ({})),
+  requireOrgPermissionScope: jest.fn(async () => ({ access: {}, scope: { all: true } })),
 }));
 
 const ORG_ID = '00000000-0000-4000-8000-000000000001';
@@ -701,6 +707,35 @@ describe('SessionCompletionsService', () => {
       );
     });
 
+    it('goes back further for one class, a month at a time', async () => {
+      const older = {
+        orgId: ORG_ID,
+        learningSpaceId: '99999999-9999-4999-8999-999999999999',
+        completedSince: '2020-01-01T00:00:00.000Z',
+      };
+      const { completions } = setup([]);
+      await new SessionCompletionsService().listForAdmin(AUTH_USER_ID, {
+        ...older,
+        completedUntil: '2020-02-01T00:00:00.000Z',
+      });
+      expect(completions.eq).toHaveBeenCalledWith(
+        'learning_space_id',
+        older.learningSpaceId,
+      );
+      expect(completions.gte).toHaveBeenLastCalledWith(
+        'session_end_at',
+        older.completedSince,
+      );
+      await new SessionCompletionsService().listForAdmin(AUTH_USER_ID, {
+        ...older,
+        completedUntil: '2026-05-01T00:00:00.000Z',
+      });
+      expect(completions.gte).toHaveBeenLastCalledWith(
+        'session_end_at',
+        '2026-02-28T12:00:00.000Z',
+      );
+    });
+
     it('returns no rows for a month entirely outside the allowed window', async () => {
       const { completions } = setup([]);
       expect(
@@ -947,7 +982,8 @@ describe('SessionCompletionsService', () => {
       expect(updateChain.in).toHaveBeenCalledWith('id', [COMPLETION_ID]);
     });
 
-    it('rejects a non-admin caller', async () => {
+    it('rejects a caller without the attendance permission', async () => {
+      jest.mocked(requireOrgPermissionOn).mockRejectedValueOnce(new ForbiddenException());
       setup({ rows: [], roleRow: null, primaryRoleRow: null });
 
       await expect(
@@ -957,6 +993,12 @@ describe('SessionCompletionsService', () => {
           occurrenceKey: OCCURRENCE_KEY,
         }),
       ).rejects.toThrow(ForbiddenException);
+      expect(requireOrgPermissionOn).toHaveBeenCalledWith(
+        AUTH_USER_ID,
+        ORG_ID,
+        'classrooms.attendance',
+        { scheduleId: SCHEDULE_ID },
+      );
     });
 
     it('rejects when the occurrence has no completion rows', async () => {
@@ -1190,7 +1232,8 @@ describe('SessionCompletionsService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('rejects a non-admin caller', async () => {
+    it('rejects a caller without the attendance permission', async () => {
+      jest.mocked(requireOrgPermissionOn).mockRejectedValueOnce(new ForbiddenException());
       setup({ rows: [], roleRow: null, primaryRoleRow: null });
 
       await expect(
@@ -1225,6 +1268,62 @@ describe('SessionCompletionsService', () => {
         }),
       ).rejects.toThrow(BadRequestException);
       expect(from).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('adminDeleteSubmission', () => {
+    const occurrenceKey = new Date(Date.now() - 86_400_000).toISOString();
+    function setup({ decided = true, billed = true, permissions = [] as string[] }) {
+      jest.mocked(requireOrgPermissionOn).mockResolvedValueOnce({ permissions } as never);
+      const completions = {
+        ...makeChain({ data: [{ id: COMPLETION_ID }] }),
+      } as Record<string, jest.Mock>;
+      completions.update = jest.fn(() => completions);
+      for (const key of ['eq', 'is', 'select'])
+        completions[key] = jest.fn(() => completions);
+      const tables: Record<string, unknown> = {
+        accounts: makeChain({ data: { id: ACCOUNT_ID, org_id: ORG_ID } }),
+        profiles: makeChain({ data: { id: PROFILE_ID } }),
+        class_schedules: makeChain({ data: { source_learning_space_id: CHANNEL_ID } }),
+        tutoring_enrollments: makeChain({ data: billed ? [{ id: 'enrollment' }] : [] }),
+        lesson_billing_resolutions: makeChain({ data: decided ? { id: 'd' } : null }),
+        class_session_completions: completions,
+      };
+      createSupabaseServiceClientMock.mockReturnValue({
+        from: jest.fn((table: string) => tables[table]),
+      } as never);
+      const remove = (profileId?: string) =>
+        new SessionCompletionsService().adminDeleteSubmission(AUTH_USER_ID, {
+          orgId: ORG_ID,
+          scheduleId: SCHEDULE_ID,
+          occurrenceKey,
+          profileId,
+        });
+      return { remove, completions, tables };
+    }
+
+    it.each([
+      ['the whole session', undefined],
+      ['one answer', PROFILE_ID],
+    ])('keeps %s once decided, without Approve attendance', async (_, profileId) => {
+      const { remove, completions, tables } = setup({
+        permissions: ['classrooms.attendance'],
+      });
+      await expect(remove(profileId)).rejects.toThrow(ForbiddenException);
+      expect(completions.update).not.toHaveBeenCalled();
+      expect(
+        (tables.lesson_billing_resolutions as Record<string, jest.Mock>).eq,
+      ).toHaveBeenCalledWith('occurrence_key', occurrenceKey);
+    });
+
+    it.each([
+      ['by an approver', { permissions: ['classrooms.approve_attendance'] }],
+      ['before anyone decided', { decided: false }],
+      ['when nobody is billed', { billed: false }],
+    ])('deletes %s', async (_, state) => {
+      const { remove, completions } = setup(state);
+      await expect(remove()).resolves.toEqual({ success: true, deletedCount: 1 });
+      expect(completions.update).toHaveBeenCalled();
     });
   });
 

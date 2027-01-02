@@ -6,6 +6,8 @@ import type {
   ChildProfileVM,
   EducatorAvailabilityInput,
   EducatorProfileSaveInput,
+  TutorPayOptionsVM,
+  FamilyCurrencyChoicesVM,
   FamilyLinkInviteRole,
   FamilyLinkInviteVM,
   StaffProfileSaveInput,
@@ -72,6 +74,11 @@ type UserSettingsDialogProps = {
     languagesSpoken?: string[] | null;
     themeKey?: string | null;
   }) => Promise<void> | void;
+  onPreferredCurrencySave?: (input: {
+    profileId: string;
+    orgId: string;
+    currency: string | null;
+  }) => Promise<void> | void;
   onChildThemeSave?: (input: {
     profileId: string;
     orgId: string;
@@ -113,6 +120,8 @@ type UserSettingsDialogProps = {
     postalCode: string;
     countryCode?: string | null;
     countryName?: string | null;
+    /** A parent's answer at sign-up (ADR-043 §3). */
+    currency?: string;
   }) => Promise<void> | void;
   onAvatarUpload?: (input: ProfileAvatarInput) => Promise<void> | void;
   onAvatarRemove?: (input: ProfileAvatarRemoveInput) => Promise<void> | void;
@@ -133,10 +142,16 @@ type UserSettingsDialogProps = {
   }) => Promise<ChildProfileVM> | void;
   onFamilyMemberRemove?: (input: { childAccountId: string }) => Promise<void> | void;
   onEducatorProfileSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
+  loadTutorPayOptions?: () => Promise<TutorPayOptionsVM>;
+  loadCurrencyChoices?: () => Promise<FamilyCurrencyChoicesVM>;
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
+  educatorRatesContent?: React.ReactNode;
+  /** Your activity (ADR-031), rendered by the app; the Activity tab shows only when given. */
+  activityContent?: React.ReactNode;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onboardingStep?: OnboardingStep | null;
-  onOnboardingComplete?: () => void;
+  /** Return true to close the dialog when onboarding continues on another page. */
+  onOnboardingComplete?: () => boolean | void;
   isViewingAsChild?: boolean;
   viewingAsProfileId?: string | null;
   childHasAuthAccount?: boolean;
@@ -155,6 +170,7 @@ export function UserSettingsDialog({
   onChildProfileSave,
   onAccountUpdate,
   onPrefsSave,
+  onPreferredCurrencySave,
   onChildThemeSave,
   onNotificationPreferenceSave,
   onNotificationPreferenceScopeDelete,
@@ -168,7 +184,11 @@ export function UserSettingsDialog({
   onChildProfileCreate,
   onFamilyMemberRemove,
   onEducatorProfileSave,
+  loadTutorPayOptions,
+  loadCurrencyChoices,
   onEducatorAvailabilitySave,
+  educatorRatesContent,
+  activityContent,
   onStaffProfileSave,
   onboardingStep,
   onOnboardingComplete,
@@ -183,6 +203,7 @@ export function UserSettingsDialog({
       postalCode: string;
       countryCode?: string | null;
       countryName?: string | null;
+      currency?: string;
     }) => {
       if (!onLocationSave) {
         return;
@@ -224,9 +245,9 @@ export function UserSettingsDialog({
     }
     if (!onboardingStep) {
       const stayOpenOnFamilyTab = activeTab === 'family';
-      onOnboardingComplete?.();
+      const closeAfterNavigation = onOnboardingComplete?.() === true;
       onboardingStartedRef.current = false;
-      if (stayOpenOnFamilyTab) {
+      if (stayOpenOnFamilyTab && !closeAfterNavigation) {
         return;
       }
       onOpenChange(false);
@@ -267,6 +288,7 @@ export function UserSettingsDialog({
       onAvatarUpload={onAvatarUpload}
       onAvatarRemove={onAvatarRemove}
       onPrefsSave={onPrefsSave}
+      onPreferredCurrencySave={onPreferredCurrencySave}
       onChildThemeSave={onChildThemeSave}
       onNotificationPreferenceSave={onNotificationPreferenceSave}
       onNotificationPreferenceScopeDelete={onNotificationPreferenceScopeDelete}
@@ -279,7 +301,11 @@ export function UserSettingsDialog({
       onChildProfileCreate={onChildProfileCreate}
       onFamilyMemberRemove={onFamilyMemberRemove}
       onEducatorProfileSave={onEducatorProfileSave}
+      loadTutorPayOptions={loadTutorPayOptions}
+      loadCurrencyChoices={loadCurrencyChoices}
       onEducatorAvailabilitySave={onEducatorAvailabilitySave}
+      educatorRatesContent={educatorRatesContent}
+      activityContent={activityContent}
       onStaffProfileSave={onStaffProfileSave}
       onboardingStep={onboardingStep}
       scrollToken={scrollToken}

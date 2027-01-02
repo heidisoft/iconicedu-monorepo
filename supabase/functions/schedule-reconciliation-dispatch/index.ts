@@ -1,7 +1,10 @@
 /* global Deno, Response */
 
+import { startRun } from '../_shared/request-log.ts';
+
 // Thin bridge: queue claiming and all domain behavior are owned by apps/api.
 Deno.serve(async () => {
+  const run = startRun('schedule-reconciliation-dispatch');
   try {
     const apiUrl = Deno.env.get('EVENTS_DISPATCH_URL')?.trim();
     const token = Deno.env.get('INTERNAL_EVENTS_TOKEN')?.trim();
@@ -13,7 +16,11 @@ Deno.serve(async () => {
     };
     const response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        'x-request-id': run.requestId,
+      },
       body: JSON.stringify({
         limit: positiveInt('SCHEDULE_RECONCILIATION_DISPATCH_LIMIT', 100),
         leaseSeconds: positiveInt('SCHEDULE_RECONCILIATION_DISPATCH_LEASE_SECONDS', 120),
@@ -21,16 +28,17 @@ Deno.serve(async () => {
       }),
     });
     if (!response.ok) {
-      console.error('schedule-reconciliation_dispatch.failed', {
+      run.log('error', 'schedule-reconciliation_dispatch.failed', {
         status: response.status,
       });
       return Response.json({ ok: false, status: response.status }, { status: 502 });
     }
     const result = await response.json();
-    console.log('schedule-reconciliation_dispatch.completed', result);
+    run.log('info', 'schedule-reconciliation_dispatch.completed', result);
     return Response.json({ ok: true, result });
   } catch (error) {
-    console.error(
+    run.log(
+      'error',
       'schedule-reconciliation_dispatch.failed',
       error instanceof Error ? error.message : String(error),
     );

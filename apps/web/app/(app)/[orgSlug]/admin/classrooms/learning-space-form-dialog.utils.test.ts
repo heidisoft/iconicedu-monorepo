@@ -34,6 +34,7 @@ describe('learning-space-form-dialog schedule utils', () => {
 
     expect(mapSchedulesToPayload(schedules)).toEqual([
       {
+        id: 'schedule-1',
         startDate: '2026-03-10T12:00:00.000Z',
         timezone: 'UTC',
         rule: {

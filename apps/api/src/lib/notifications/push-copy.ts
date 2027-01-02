@@ -1,6 +1,19 @@
 import { formatDateTime, formatTime, resolveViewerTimezone } from '@iconicedu/utils';
 import { formatSessionReminderStartCopy } from '@iconicedu/api/lib/notifications/session-reminder-copy';
 import { buildSessionCompletionCopy } from '@iconicedu/api/lib/notifications/session-completion-copy';
+import { communityNoticeCopy } from '@iconicedu/api/lib/community/community-notices';
+import {
+  contactChangedCopy,
+  staffAssignmentCopy,
+} from '@iconicedu/api/lib/staff-assignments/staff-assignment-notices';
+import { teamAccessCopy } from '@iconicedu/api/lib/staff-assignments/team-access-notices';
+import { supportRoutedCopy } from '@iconicedu/api/lib/support/support-routed-copy';
+import { messageReportedCopy } from '@iconicedu/api/lib/activity-feed/definitions/activity-definitions';
+import {
+  BILLING_NOTICE_SPECS,
+  billingNoticeCopy,
+  isBillingNoticeVerb,
+} from '@iconicedu/api/lib/activity-feed/definitions/billing-notice-definitions';
 
 type SessionMember = Record<string, unknown> & {
   profileId?: string;
@@ -317,6 +330,12 @@ export function buildPersonalizedSessionCopy(
   recipientProfileId: string,
 ): PersonalizedCopy | null {
   const payload = asRecord(eventPayload);
+  // Billing notices (TASK-025) carry their own copy: amount, bill, due date.
+  if (isBillingNoticeVerb(eventType)) {
+    const spec = BILLING_NOTICE_SPECS[eventType];
+    const copy = billingNoticeCopy(payload);
+    return { title: spec.headline(copy), summary: spec.summary(copy) };
+  }
   const members = normalizeMembers(payload.members);
   const recipient = members.find(
     (member) => asString(member.profileId) === recipientProfileId,
@@ -553,6 +572,30 @@ export function buildPersonalizedSessionCopy(
       title: `${sessionCount} classes ended — how did they go?`,
       summary: 'Tap to confirm whether each class took place',
     };
+  }
+
+  if (eventType === 'community.notice') {
+    return communityNoticeCopy(payload);
+  }
+
+  if (eventType === 'staff.assignment.added') {
+    return staffAssignmentCopy(payload);
+  }
+
+  if (eventType === 'support.request.routed') {
+    return supportRoutedCopy(payload);
+  }
+
+  if (eventType === 'staff.contact.changed') {
+    return contactChangedCopy(payload);
+  }
+
+  if (eventType === 'staff_team.access_changed') {
+    return teamAccessCopy(payload);
+  }
+
+  if (eventType === 'message.reported') {
+    return messageReportedCopy(payload);
   }
 
   if (eventType === 'session.completion.dispute_reported') {

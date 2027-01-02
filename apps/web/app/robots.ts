@@ -39,6 +39,7 @@ export default function robots(): MetadataRoute.Robots {
           '/*/notifications',
           '/*/live-sessions/',
           '/*/inbox',
+          '/*/community$',
         ],
       },
       {
@@ -73,6 +74,7 @@ export default function robots(): MetadataRoute.Robots {
           '/*/notifications',
           '/*/live-sessions/',
           '/*/inbox',
+          '/*/community$',
         ],
       },
     ],

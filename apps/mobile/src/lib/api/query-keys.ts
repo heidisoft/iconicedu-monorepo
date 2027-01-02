@@ -1,4 +1,5 @@
 export const queryKeys = {
+  orgAccess: (orgId: string) => ['orgAccess', orgId] as const,
   directMessageContacts: (orgId: string, profileId: string) =>
     ['directMessageContacts', orgId, profileId] as const,
   parentReferralOffer: () => ['parent-referral-offer'] as const,
@@ -17,6 +18,8 @@ export const queryKeys = {
     ['messages', channelId, profileId] as const,
   channelReadState: (channelId: string, accountId: string) =>
     ['channelReadState', channelId, accountId] as const,
+  conversationAccess: (channelId: string, profileId: string) =>
+    ['conversationAccess', channelId, profileId] as const,
   channelMembership: (orgId: string, channelId: string, profileId: string) =>
     ['channelMembership', orgId, channelId, profileId] as const,
   learningSpaces: (orgId: string) => ['learningSpaces', orgId] as const,
@@ -49,6 +52,8 @@ export const queryKeys = {
   ) => ['session-completions', 'history', orgId, profileId, status, monthKey] as const,
   adminSessionCompletions: (orgId: string, monthKey: string) =>
     ['session-completions', 'admin', orgId, monthKey] as const,
+  sessionAttendanceBilling: (orgId: string) =>
+    ['session-completions', 'attendance-billing', orgId] as const,
   supervisedDirectMessages: (orgId: string, accountId: string) =>
     ['supervisedDirectMessages', orgId, accountId] as const,
 } as const;

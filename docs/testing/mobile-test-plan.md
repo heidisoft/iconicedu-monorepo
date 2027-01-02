@@ -23,6 +23,8 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Session expiry message is shown after returning to login with an expired session
 - [ ] Successful OTP routes to Profile Setup if onboarding is incomplete
 - [ ] Successful OTP routes directly to Home if onboarding is already complete
+- [ ] Complete guardian profile setup and add a learner. An organization with bookable subjects and tutoring booking enabled opens **Book a class**. Choose a subject, hold a time, accept the pay-after terms or complete a test-mode checkout, and open the classroom once it is ready.
+- [ ] **Skip for now** on that booking screen opens Home. With the flag off or no eligible offerings, completed signup goes straight to Home.
 - [ ] Profile Setup shows editable Display Name alongside First Name and Last Name; Jane Smith defaults to Jane S, name edits update the suggestion, and a custom display name is preserved and saved. Blank display names cannot continue.
 
 ### 1.2 Google OAuth
@@ -58,6 +60,7 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Messages tab shows channel list
 - [ ] Notifications (Inbox) tab shows activity feed
 - [ ] Account tab shows profile and settings
+- [ ] Account tab opens Support requests, and Browse channels when Community channels is on; neither is in Messages
 - [ ] Unread badge appears on Messages tab when there are unread channels
 - [ ] Unread badge appears on Notifications tab when there are unread activities
 - [ ] Badges clear after viewing the relevant screen / marking as read
@@ -71,6 +74,8 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Past sessions are shown separately (or collapsed)
 - [ ] Pull-to-refresh updates the session list
 - [ ] Overview row: with more than one completed session, **Sessions completed** comes before **Upcoming Sessions**; with zero or one, Upcoming comes first
+- [ ] Staff with **Attendance**: **Sessions completed → Needs action** lists unanswered, reported and waiting sessions; an absence shows **Send for approval**, and **Review** (with the answer filled in) for staff with **Approve attendance**
+- [ ] After recording or confirming attendance, **Undo** shows for a minute and puts the session back
 - [ ] Learning spaces quick-access row loads
 - [ ] Support channel link is visible in the footer
 - [ ] Family switcher (parent/guardian only) appears and works — see §10

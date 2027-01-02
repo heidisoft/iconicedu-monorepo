@@ -12,7 +12,6 @@ import {
   ScrollView,
   StyleSheet,
   TouchableOpacity,
-  ActivityIndicator,
   Alert,
   Pressable,
 } from 'react-native';
@@ -20,6 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, CirclePlus, Users, Mail } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { SettingsRow } from '@iconicedu/ui-native';
+import { SettingsRowsSkeleton } from '@/components/skeletons';
 import { useFamilyLinks } from '@/hooks/use-family-links';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
@@ -65,7 +65,6 @@ function makeStyles(C: AppColors) {
     },
     divider: { height: 1, backgroundColor: C.border, marginLeft: 60 },
     valueText: { fontSize: 14, color: C.textMuted, maxWidth: 140, textAlign: 'right' },
-    loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     emptyCard: { padding: 28, alignItems: 'center', gap: 10 },
     emptyIconWrap: {
       width: 60,
@@ -143,8 +142,8 @@ export default function FamilyScreen() {
           </TouchableOpacity>
           <Text style={s.navTitle}>Family</Text>
         </View>
-        <View style={s.loading}>
-          <ActivityIndicator color={colors.teal} size="large" />
+        <View style={s.scroll}>
+          <SettingsRowsSkeleton label="Loading family" groups={[2, 2]} avatars />
         </View>
       </SafeAreaView>
     );

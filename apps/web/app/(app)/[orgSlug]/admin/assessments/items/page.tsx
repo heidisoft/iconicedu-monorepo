@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
@@ -12,6 +13,7 @@ import {
   AdminPageHeading,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = { title: 'Admin · Item Bank' };
 
@@ -75,6 +77,7 @@ export default async function ItemBankPage({
   const { supabase } = await getDashboardAccountContext(orgSlug);
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  const actions = (await getAdminActions(org.id)).assessments;
 
   const api = createAssessmentApiClient(supabase);
   function parseParam(v?: string): string[] {
@@ -111,16 +114,18 @@ export default async function ItemBankPage({
   );
 
   return (
-    <AdminPageShell title="Item Bank">
+    <AdminPageShell title="Item Bank" menu={<AdminAreaMenu area="assessments" />}>
       <AdminPageHeading
         title="Item Bank"
         description="Questions tagged to skills and difficulty levels, ready to be assembled into tests."
         actions={
-          <Button asChild size="sm">
-            <Link href={`/${orgSlug}/admin/assessments/items/new`}>
-              <Plus className="mr-1.5 h-3.5 w-3.5" /> New Question
-            </Link>
-          </Button>
+          actions.author ? (
+            <Button asChild size="sm">
+              <Link href={`/${orgSlug}/admin/assessments/items/new`}>
+                <Plus className="mr-1.5 h-3.5 w-3.5" /> New Question
+              </Link>
+            </Button>
+          ) : undefined
         }
       />
 
@@ -151,7 +156,7 @@ export default async function ItemBankPage({
               </>
             )}
           </div>
-          {!hasActiveFilters && (
+          {!hasActiveFilters && actions.author && (
             <Button asChild size="sm">
               <Link href={`/${orgSlug}/admin/assessments/items/new`}>
                 <Plus className="mr-1.5 h-3.5 w-3.5" /> New Question

@@ -52,6 +52,9 @@ export function determineOnboardingStep(
       );
 
     if (!hasAvailability) {
+      // The rate is asked with the teaching details, which come before availability.
+      // Tutors who finished sign-up before it was asked aren't sent back.
+      if (profile.payAsked === false) return 'educator-profile';
       return 'educator-availability';
     }
   }

@@ -85,7 +85,13 @@ export function useMessageP2Features(input: {
   }, []);
 
   const scheduleSend = useCallback(
-    async (message: { content: string; sendAt: string; timezone: string | null }) => {
+    async (message: {
+      content: string;
+      sendAt: string;
+      timezone: string | null;
+      urgent?: boolean;
+      askAcknowledgement?: boolean;
+    }) => {
       await scheduleMessage({
         orgId,
         channelId,
@@ -93,6 +99,8 @@ export function useMessageP2Features(input: {
         content: message.content,
         sendAt: message.sendAt,
         timezone: message.timezone,
+        ...(message.urgent ? { urgent: true } : {}),
+        ...(message.askAcknowledgement ? { askAcknowledgement: true } : {}),
       });
       Alert.alert('Message scheduled', "It'll send automatically at the scheduled time.");
     },

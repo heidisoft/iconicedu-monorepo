@@ -1,10 +1,13 @@
 import { cache } from 'react';
 import { resolveOrgDashboardPath } from '@iconicedu/web/lib/org/resolve-dashboard-path';
-import { getOrCreateAccount } from '@iconicedu/web/lib/accounts/getOrCreateAccount';
+import type {
+  AccountRow,
+  FamilyLinkInviteRow,
+  ProfileRow,
+} from '@iconicedu/shared-types';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { requireAuthedUser } from '@iconicedu/web/lib/auth/requireAuthedUser';
 import { buildUserProfileById } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
-import { getProfileByAccountId } from '@iconicedu/web/lib/profile/queries/profiles.query';
-import { getAccountById } from '@iconicedu/web/lib/accounts/queries/accounts.query';
 import {
   resolveEffectiveProfileForAccountInOrg,
   type EffectiveProfileResolution,
@@ -28,11 +31,11 @@ export const getDashboardAccountContext = cache(async (orgSlug: string) => {
     notFound();
   }
 
-  const { account, invite } = await getOrCreateAccount(supabase, {
-    orgId: requestedOrg.id,
-    authUserId: authUser.id,
-    authEmail: authUser.email ?? null,
-  });
+  // apps/api finds, links or makes the account (ADR-038 phase 4a).
+  const { account, invite } = await createApiClient(supabase).post<{
+    account: AccountRow;
+    invite: FamilyLinkInviteRow | null;
+  }>('/accounts/enter', { orgId: requestedOrg.id });
 
   if (account.org_id !== requestedOrg.id) {
     const destination = await resolveOrgDashboardPath(supabase, account.org_id);
@@ -50,40 +53,23 @@ export const getDashboardAccountContext = cache(async (orgSlug: string) => {
   };
 });
 
-// `resolveEffectiveProfileForAccountInOrg` itself isn't cache()-friendly to call
-// directly from two places: it takes a full `account` object, and a fresh
-// `{ account, authUserId }` literal at each call site defeats `cache()`'s
-// argument-identity dedup. This wrapper narrows the cache key to a primitive
-// `accountId` (re-fetching the account row itself, then reading its own
-// `auth_user_id`) so `layout.tsx` and `getDashboardProfileContext` — which both need
-// the same account's family-view resolution — collapse to one call per request, as
-// long as they share the `supabase` instance from `getDashboardAccountContext`.
-// Scoped to this dashboard module rather than added to `resolveEffectiveProfileForAccountInOrg`
-// itself, since that function is also called from non-dashboard paths (e.g. message
-// actions) that already have their own account row and shouldn't gain an extra DB
-// round trip or a new caching behavior they didn't ask for.
+// Keyed by the primitive `accountId` so `layout.tsx` and `getDashboardProfileContext`
+// collapse to one family-view call per request through `cache()`, as long as they share
+// the `supabase` instance from `getDashboardAccountContext`. apps/api checks the account
+// is the signed-in person's own (ADR-038 phase 4d).
 export const getDashboardFamilyViewResolution = cache(
   async (
     supabase: SupabaseClient,
     accountId: string,
-  ): Promise<EffectiveProfileResolution | null> => {
-    const accountResponse = await getAccountById(supabase, accountId);
-    const account = accountResponse.data;
-    if (!account?.auth_user_id) {
-      return null;
-    }
-    return resolveEffectiveProfileForAccountInOrg(supabase, {
-      account,
-      authUserId: account.auth_user_id,
-    });
-  },
+  ): Promise<EffectiveProfileResolution | null> =>
+    resolveEffectiveProfileForAccountInOrg(supabase, { account: { id: accountId } }),
 );
 
 export const getDashboardProfileContext = cache(async function getDashboardProfileContext(
   supabase: SupabaseClient,
   accountId: string,
 ): Promise<{
-  profileResponse: Awaited<ReturnType<typeof getProfileByAccountId>>;
+  profileResponse: { data: ProfileRow | null; error: null };
   currentUserProfile: Awaited<ReturnType<typeof buildUserProfileById>> | null;
 }> {
   const familyViewResolution = await getDashboardFamilyViewResolution(
@@ -91,13 +77,10 @@ export const getDashboardProfileContext = cache(async function getDashboardProfi
     accountId,
   );
 
-  const profileResponse: Awaited<ReturnType<typeof getProfileByAccountId>> =
-    familyViewResolution
-      ? ({
-          data: familyViewResolution.effectiveProfile,
-          error: null,
-        } as Awaited<ReturnType<typeof getProfileByAccountId>>)
-      : await getProfileByAccountId(supabase, accountId);
+  const profileResponse: { data: ProfileRow | null; error: null } = {
+    data: familyViewResolution?.effectiveProfile ?? null,
+    error: null,
+  };
 
   const currentUserProfile = profileResponse.data
     ? await buildUserProfileById(supabase, profileResponse.data.id)

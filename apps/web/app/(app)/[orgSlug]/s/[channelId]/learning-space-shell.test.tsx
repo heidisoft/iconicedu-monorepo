@@ -14,6 +14,21 @@ vi.mock('@iconicedu/web/app/(app)/[orgSlug]/messages/messages-shell-client', () 
   MessagesShellClient: (props: unknown) => messagesShellMock(props),
 }));
 
+const lessonActionsProviderMock = vi.fn();
+
+vi.mock('@iconicedu/web/components/lessons/my-lesson-actions-provider', () => ({
+  MyLessonActionsProvider: ({
+    children,
+    ...props
+  }: {
+    children: React.ReactNode;
+    orgId: string;
+  }) => {
+    lessonActionsProviderMock(props);
+    return <>{children}</>;
+  },
+}));
+
 describe('LearningSpaceShell', () => {
   it('forwards currentUserId and message actions to MessagesShell', async () => {
     const sendTextMessage = vi.fn();
@@ -90,5 +105,9 @@ describe('LearningSpaceShell', () => {
         }),
       );
     });
+    // The classroom is where its family and tutor change lessons (ADR-041).
+    expect(lessonActionsProviderMock).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: 'org-1', classroomChannelId: 'channel-1' }),
+    );
   });
 });

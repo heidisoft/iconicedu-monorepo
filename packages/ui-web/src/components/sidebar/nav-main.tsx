@@ -1,5 +1,6 @@
 'use client';
 
+import { AppLink } from '@iconicedu/ui-web/providers/app-link';
 import type { SidebarNavItem } from '@iconicedu/shared-types';
 
 import {
@@ -18,10 +19,10 @@ export function NavMain({ items }: { items: SidebarNavItem[] }) {
         {items.map((item) => (
           <SidebarMenuItem key={item.title}>
             <SidebarMenuButton asChild isActive={item.isActive}>
-              <a href={item.url}>
+              <AppLink href={item.url}>
                 <item.icon className={cn(item.color)} />
                 <span>{item.title}</span>
-              </a>
+              </AppLink>
             </SidebarMenuButton>
             {item.count && (
               <SidebarMenuBadge className="px-1.5 text-[10px] bg-destructive text-white peer-hover/menu-button:text-white peer-data-active/menu-button:text-white">

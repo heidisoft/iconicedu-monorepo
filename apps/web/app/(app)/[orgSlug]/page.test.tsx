@@ -1,53 +1,27 @@
 // @vitest-environment jsdom
 
 import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
-import { render, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { render } from '@testing-library/react';
 
 import { HomePageContent } from './home-page-content';
 
-const dashboardHomeInfographicSectionMock = vi.fn(() => null);
 const buildDashboardHomeInfographicMetricsMock = vi.fn();
 const getDashboardAccountContextMock = vi.fn(async () => ({
   supabase: { key: 'supabase-client' },
   account: { id: 'account-1', org_id: 'org-1' },
 }));
-const getDashboardProfileContextMock = vi.fn(async () => ({
-  currentUserProfile: {
-    kind: 'guardian',
-    ids: { id: 'guardian-1', orgId: 'org-1', accountId: 'account-1' },
-    profile: { displayName: 'Riley Morgan' },
-    prefs: { timezone: 'America/New_York' },
-    children: {
-      items: [
-        {
-          ids: { id: 'child-1' },
-          profile: { displayName: 'Maya Morgan' },
-        },
-      ],
-    },
+const guardianProfile = {
+  kind: 'guardian',
+  ids: { id: 'guardian-1', orgId: 'org-1', accountId: 'account-1' },
+  profile: { displayName: 'Riley Morgan' },
+  prefs: { timezone: 'America/New_York' },
+  children: {
+    items: [{ ids: { id: 'child-1' }, profile: { displayName: 'Maya Morgan' } }],
   },
-}));
-
-vi.mock('@iconicedu/ui-web', () => ({
-  DashboardHeader: () => null,
-  DashboardHomeSkeleton: () => null,
-  DashboardHomeInfographicSection: (props: unknown) =>
-    dashboardHomeInfographicSectionMock(props),
-}));
-
-vi.mock('@iconicedu/web/lib/supabase/client', () => ({
-  createSupabaseBrowserClient: () => ({}),
-}));
-
-vi.mock('../../../lib/subjects/queries/org-subject-catalog.query', () => ({
-  listActiveOrgSubjectCatalog: vi.fn(async () => ({
-    data: [{ subject: 'Math' }, { subject: 'Science' }],
-    error: null,
-  })),
-  mapOrgSubjectRowsToOptions: vi.fn((rows?: Array<{ subject: string }>) =>
-    (rows ?? []).map((row) => row.subject),
-  ),
+};
+const getDashboardProfileContextMock = vi.fn(async () => ({
+  currentUserProfile: guardianProfile,
 }));
 
 vi.mock('./_shared/dashboard-auth', () => ({
@@ -62,82 +36,44 @@ vi.mock('../../../lib/dashboard/home-infographic-metrics', () => ({
     buildDashboardHomeInfographicMetricsMock(...args),
 }));
 
+const staffHomeContentMock = vi.fn(() => null);
+vi.mock('./staff-home/staff-home-content', () => ({
+  StaffHomeContent: (props: unknown) => staffHomeContentMock(props),
+}));
+
+const memberHomeContentMock = vi.fn(() => null);
+vi.mock('./member-home/member-home-content', () => ({
+  MemberHomeContent: (props: unknown) => memberHomeContentMock(props),
+}));
+
 const getUserRolesMock = vi.fn(async () => ({ data: [], error: null }));
+vi.mock('@iconicedu/web/lib/api/family-contacts.server', () => ({
+  loadFamilyContacts: vi.fn(async () => []),
+}));
 vi.mock('@iconicedu/web/lib/profile/queries/roles.query', () => ({
   getUserRoles: (...args: unknown[]) => getUserRolesMock(...args),
 }));
 
-describe('d home page', () => {
-  it('loads dashboard infographic metrics and renders infographic component', async () => {
+async function renderHome() {
+  render((await HomePageContent({ orgSlug: 'iconic-academy' })) as React.ReactElement);
+}
+
+describe('Home page', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('loads the viewer’s metrics in their timezone', async () => {
     buildDashboardHomeInfographicMetricsMock.mockResolvedValueOnce({
       activeRole: 'parents',
       isStaffView: false,
-      browseHref: '/iconic-academy/s',
-      calendarHref: '/iconic-academy/class-schedule',
-      notificationsHref: '/iconic-academy/notifications',
-      upcomingSessionsPage: {
-        thisWeek: { items: [], total: 0, pageSize: 6, totalPages: 1 },
-        nextWeek: { items: [], total: 0, pageSize: 6, totalPages: 1 },
-      },
-      metricsByRole: {
-        parents: {
-          upcomingSessionsThisWeek: 4,
-          completedClassesThisMonth: 10,
-          activeSubjectsCount: 3,
-          activeSubjectsLabel: 'Math, ELA, Science',
-        },
-        students: {
-          upcomingSessionsThisWeek: 0,
-          completedClassesThisMonth: 0,
-          activeSubjectsCount: 0,
-          activeSubjectsLabel: 'No active subjects yet',
-        },
-        tutors: {
-          upcomingSessionsThisWeek: 0,
-          completedClassesThisMonth: 0,
-          activeSubjectsCount: 0,
-          activeSubjectsLabel: 'No active subjects yet',
-        },
-      },
     });
-
-    const element = await HomePageContent({ orgSlug: 'iconic-academy' });
-    render(element as React.ReactElement);
-
-    await waitFor(() => {
-      expect(buildDashboardHomeInfographicMetricsMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          orgId: 'org-1',
-          orgSlug: 'iconic-academy',
-          currentUserProfile: expect.objectContaining({ kind: 'guardian' }),
-        }),
-      );
-    });
-
-    expect(dashboardHomeInfographicSectionMock).toHaveBeenCalledWith(
+    await renderHome();
+    expect(buildDashboardHomeInfographicMetricsMock).toHaveBeenCalledWith(
       expect.objectContaining({
+        orgId: 'org-1',
         orgSlug: 'iconic-academy',
-        isStaffView: false,
-        isParentView: true,
-        topMetrics: expect.objectContaining({
-          upcomingSessionsThisWeek: 4,
-        }),
-        upcomingSessionsPage: expect.objectContaining({
-          thisWeek: expect.objectContaining({ pageSize: 6 }),
-          nextWeek: expect.objectContaining({ pageSize: 6 }),
-        }),
-        calendarHref: '/iconic-academy/class-schedule',
-        notificationsHref: '/iconic-academy/notifications',
-        browseHref: '/iconic-academy/s',
-        canRequestClasses: true,
-        requestRole: 'parents',
-        requestableStudents: [
-          {
-            profileId: 'child-1',
-            displayName: 'Maya Morgan',
-          },
-        ],
-        subjectOptions: ['Math', 'Science'],
+        timezone: 'America/New_York',
+        isOrgAdminView: false,
+        currentUserProfile: expect.objectContaining({ kind: 'guardian' }),
       }),
     );
   });
@@ -150,120 +86,31 @@ describe('d home page', () => {
     buildDashboardHomeInfographicMetricsMock.mockResolvedValueOnce({
       activeRole: 'tutors',
       isStaffView: false,
-      browseHref: '/iconic-academy/s',
-      calendarHref: '/iconic-academy/class-schedule',
-      notificationsHref: '/iconic-academy/notifications',
-      upcomingSessionsPage: {
-        thisWeek: { items: [], total: 0, pageSize: 6, totalPages: 1 },
-        nextWeek: { items: [], total: 0, pageSize: 6, totalPages: 1 },
-      },
-      metricsByRole: {
-        parents: {
-          upcomingSessionsThisWeek: 0,
-          completedClassesThisMonth: 0,
-          activeSubjectsCount: 0,
-          activeSubjectsLabel: 'No active subjects yet',
-        },
-        students: {
-          upcomingSessionsThisWeek: 0,
-          completedClassesThisMonth: 0,
-          activeSubjectsCount: 0,
-          activeSubjectsLabel: 'No active subjects yet',
-        },
-        tutors: {
-          upcomingSessionsThisWeek: 0,
-          completedClassesThisMonth: 0,
-          activeSubjectsCount: 0,
-          activeSubjectsLabel: 'No active subjects yet',
-        },
-      },
     });
-
-    const element = await HomePageContent({ orgSlug: 'iconic-academy' });
-    render(element as React.ReactElement);
-
-    await waitFor(() => {
-      expect(buildDashboardHomeInfographicMetricsMock).toHaveBeenCalledWith(
-        expect.objectContaining({ isOrgAdminView: true }),
-      );
-    });
+    await renderHome();
+    expect(buildDashboardHomeInfographicMetricsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ isOrgAdminView: true }),
+    );
+    expect(memberHomeContentMock).toHaveBeenCalledWith(
+      expect.objectContaining({ isOrgAdmin: true }),
+    );
   });
 
-  it('keeps guardian home metrics when account has multiple personas', async () => {
-    getDashboardProfileContextMock.mockResolvedValueOnce({
-      currentUserProfile: {
-        kind: 'guardian',
-        ids: { id: 'guardian-1', orgId: 'org-1', accountId: 'account-1' },
-        profile: { displayName: 'Riley Morgan' },
-        prefs: { timezone: 'America/New_York' },
-        children: {
-          items: [
-            {
-              ids: { id: 'child-1' },
-              profile: { displayName: 'Maya Morgan' },
-            },
-          ],
-        },
-      },
-      availablePersonas: [
-        { profileId: 'guardian-1', kind: 'guardian', isActive: true },
-        { profileId: 'educator-2', kind: 'educator', isActive: false },
-      ],
-    });
-    buildDashboardHomeInfographicMetricsMock.mockResolvedValueOnce({
-      activeRole: 'parents',
-      isStaffView: false,
-      browseHref: '/iconic-academy/s',
-      calendarHref: '/iconic-academy/class-schedule',
-      notificationsHref: '/iconic-academy/notifications',
-      upcomingSessionsPage: {
-        thisWeek: { items: [], total: 0, pageSize: 6, totalPages: 1 },
-        nextWeek: { items: [], total: 0, pageSize: 6, totalPages: 1 },
-      },
-      metricsByRole: {
-        parents: {
-          upcomingSessionsThisWeek: 7,
-          completedClassesThisMonth: 12,
-          activeSubjectsCount: 2,
-          activeSubjectsLabel: 'Math, Science',
-        },
-        students: {
-          upcomingSessionsThisWeek: 0,
-          completedClassesThisMonth: 0,
-          activeSubjectsCount: 0,
-          activeSubjectsLabel: 'No active subjects yet',
-        },
-        tutors: {
-          upcomingSessionsThisWeek: 0,
-          completedClassesThisMonth: 0,
-          activeSubjectsCount: 0,
-          activeSubjectsLabel: 'No active subjects yet',
-        },
-      },
-    });
-
-    const element = await HomePageContent({ orgSlug: 'iconic-academy' });
-    render(element as React.ReactElement);
-
-    await waitFor(() => {
-      expect(buildDashboardHomeInfographicMetricsMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          currentUserProfile: expect.objectContaining({
-            kind: 'guardian',
-            ids: expect.objectContaining({ id: 'guardian-1' }),
-          }),
-        }),
-      );
-    });
-
-    expect(dashboardHomeInfographicSectionMock).toHaveBeenCalledWith(
+  it.each([
+    ['staff', true, staffHomeContentMock, memberHomeContentMock],
+    ['everyone else', false, memberHomeContentMock, staffHomeContentMock],
+  ])('gives %s their own Home', async (_who, isStaffView, shown, other) => {
+    const metrics = { activeRole: 'parents', isStaffView };
+    buildDashboardHomeInfographicMetricsMock.mockResolvedValueOnce(metrics);
+    await renderHome();
+    expect(shown).toHaveBeenCalledWith(
       expect.objectContaining({
-        isParentView: true,
-        topMetrics: expect.objectContaining({
-          upcomingSessionsThisWeek: 7,
-          completedClassesThisMonth: 12,
-        }),
+        orgId: 'org-1',
+        orgSlug: 'iconic-academy',
+        metrics,
+        profile: guardianProfile,
       }),
     );
+    expect(other).not.toHaveBeenCalled();
   });
 });

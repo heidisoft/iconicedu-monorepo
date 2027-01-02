@@ -13,14 +13,9 @@ import type {
 import { groupBy } from '@iconicedu/utils';
 
 import {
-  getLearningSpaceById,
-  getLearningSpacesByOrg,
-} from '@iconicedu/web/lib/spaces/queries/learning-spaces.query';
-import {
-  getLearningSpaceChannelsByLearningSpaceIds,
-  getLearningSpaceChannelByChannelId,
-  getLearningSpaceParticipantsByLearningSpaceIds,
-} from '@iconicedu/web/lib/spaces/queries/learning-space-relations.query';
+  getLearningSpaceByChannel,
+  getLearningSpaceRelations,
+} from '@iconicedu/web/lib/api/learning-spaces';
 import { mapLearningSpaceRowToVM } from '@iconicedu/web/lib/spaces/mappers/learning-space.mapper';
 import { buildChannelById } from '@iconicedu/web/lib/channels/builders/channel.builder';
 import { buildUserProfilesByIds } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
@@ -87,27 +82,7 @@ async function resolveSchedule(
   return scheduleId ? buildClassScheduleById(supabase, orgId, scheduleId) : null;
 }
 
-async function resolveNextScheduleId(
-  supabase: SupabaseClient,
-  orgId: string,
-  learningSpaceId: string,
-): Promise<string | null> {
-  const nowIso = new Date().toISOString();
-  const { data } = await supabase
-    .from('class_schedules')
-    .select('id, start_at')
-    .eq('org_id', orgId)
-    .eq('source_learning_space_id', learningSpaceId)
-    .is('deleted_at', null)
-    .gte('start_at', nowIso)
-    .order('start_at', { ascending: true })
-    .limit(1)
-    .maybeSingle<{ id: string }>();
-
-  return data?.id ?? null;
-}
-
-export async function buildLearningSpaceFromRow(
+async function buildLearningSpaceFromRow(
   supabase: SupabaseClient,
   row: LearningSpaceRow,
   relations: LearningSpaceRelations,
@@ -142,112 +117,35 @@ export async function buildLearningSpaceFromRow(
   });
 }
 
-export async function buildLearningSpaceById(
-  supabase: SupabaseClient,
-  orgId: string,
-  learningSpaceId: string,
-  scheduleId?: string | null,
-  options: BuildLearningSpaceOptions = {},
-): Promise<LearningSpaceVM | null> {
-  const { data: learningSpace } = await getLearningSpaceById(supabase, learningSpaceId);
-
-  if (!learningSpace || learningSpace.org_id !== orgId) {
-    return null;
-  }
-
-  const [channels, participants] = await Promise.all([
-    getLearningSpaceChannelsByLearningSpaceIds(supabase, orgId, [learningSpaceId]),
-    getLearningSpaceParticipantsByLearningSpaceIds(supabase, orgId, [learningSpaceId]),
-  ]);
-
-  return buildLearningSpaceFromRow(
-    supabase,
-    learningSpace,
-    {
-      channels: channels.data ?? [],
-      participants: participants.data ?? [],
-    },
-    scheduleId,
-    options,
-  );
-}
-
-export async function buildLearningSpacesByOrg(
-  supabase: SupabaseClient,
-  orgId: string,
-  options: BuildLearningSpaceOptions = {},
-): Promise<LearningSpaceVM[]> {
-  const { data: learningSpaces } = await getLearningSpacesByOrg(supabase, orgId);
-  if (!learningSpaces?.length) {
-    return [];
-  }
-
-  const learningSpaceIds = learningSpaces.map((space) => space.id);
-
-  const [channels, participants] = await Promise.all([
-    getLearningSpaceChannelsByLearningSpaceIds(supabase, orgId, learningSpaceIds),
-    getLearningSpaceParticipantsByLearningSpaceIds(supabase, orgId, learningSpaceIds),
-  ]);
-
-  const channelsBySpace = groupBy(channels.data ?? [], (row) => row.learning_space_id);
-  const participantsBySpace = groupBy(
-    participants.data ?? [],
-    (row) => row.learning_space_id,
-  );
-
-  const results = await Promise.all(
-    learningSpaces.map((space) =>
-      buildLearningSpaceFromRow(
-        supabase,
-        space,
-        {
-          channels: channelsBySpace.get(space.id) ?? [],
-          participants: participantsBySpace.get(space.id) ?? [],
-        },
-        undefined,
-        options,
-      ),
-    ),
-  );
-
-  return results.filter((space): space is LearningSpaceVM => Boolean(space));
-}
-
-// Sidebar-only variant of `buildLearningSpacesByOrg`: instead of resolving each
+// Sidebar-only classroom list: instead of resolving each
 // learning space's channels via `buildChannelById` (one query set per channel, plus a
 // full thread/message/media/file rebuild each caller already paid for once via
 // `buildChannelsSidebarProjection`), it looks channels up from a shared map built by
 // the caller. It also batches participant profile hydration across every space in one
 // call instead of once per space. No schedule series is resolved (sidebar rendering
-// doesn't need it, matching `buildLearningSpacesByOrg`'s existing `undefined` default).
+// doesn't need it).
 export async function buildLearningSpacesSidebarProjection(
   supabase: SupabaseClient,
   orgId: string,
   channelsById: Map<string, ChannelVM>,
 ): Promise<LearningSpaceVM[]> {
-  const { data: learningSpaces } = await getLearningSpacesByOrg(supabase, orgId);
-  if (!learningSpaces?.length) {
+  const {
+    spaces: learningSpaces,
+    channels: channelRelations,
+    participants: participantRelations,
+  } = await getLearningSpaceRelations(supabase, orgId);
+  if (!learningSpaces.length) {
     return [];
   }
 
-  const learningSpaceIds = learningSpaces.map((space) => space.id);
-
-  const [channelRelations, participantRelations] = await Promise.all([
-    getLearningSpaceChannelsByLearningSpaceIds(supabase, orgId, learningSpaceIds),
-    getLearningSpaceParticipantsByLearningSpaceIds(supabase, orgId, learningSpaceIds),
-  ]);
-
-  const channelRowsBySpace = groupBy(
-    channelRelations.data ?? [],
-    (row) => row.learning_space_id,
-  );
+  const channelRowsBySpace = groupBy(channelRelations, (row) => row.learning_space_id);
   const participantRowsBySpace = groupBy(
-    participantRelations.data ?? [],
+    participantRelations,
     (row) => row.learning_space_id,
   );
 
   const allParticipantProfileIds = Array.from(
-    new Set((participantRelations.data ?? []).map((row) => row.profile_id)),
+    new Set(participantRelations.map((row) => row.profile_id)),
   );
   const profilesById = await buildUserProfilesByIds(
     supabase,
@@ -296,28 +194,16 @@ export async function buildLearningSpaceByChannelId(
   channelId: string,
   options: BuildLearningSpaceOptions = {},
 ): Promise<LearningSpaceVM | null> {
-  const channelResponse = await getLearningSpaceChannelByChannelId(
-    supabase,
-    orgId,
-    channelId,
-  );
-
-  const channelRow = channelResponse.data;
-  if (!channelRow) {
+  const found = await getLearningSpaceByChannel(supabase, orgId, channelId);
+  if (!found) {
     return null;
   }
 
-  const scheduleId = await resolveNextScheduleId(
+  return buildLearningSpaceFromRow(
     supabase,
-    orgId,
-    channelRow.learning_space_id,
-  );
-
-  return buildLearningSpaceById(
-    supabase,
-    orgId,
-    channelRow.learning_space_id,
-    scheduleId,
+    found.space,
+    { channels: found.channels, participants: found.participants },
+    found.nextScheduleId,
     options,
   );
 }

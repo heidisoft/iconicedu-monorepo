@@ -12,6 +12,9 @@ import { MESSAGE_EDIT_WINDOW_MINUTES, type MessageVM } from '@iconicedu/shared-t
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 import { EmojiPicker, QUICK_EMOJIS } from './emoji-picker';
+import { ReportMessageForm } from './report-message-form';
+import type { BlockMemberHandler } from '@/hooks/use-block-member';
+import type { ReportMessageHandler } from '@/hooks/use-report-message';
 import { NativeSheet } from '@/components/sheets/native-sheet';
 import {
   OptionIcon,
@@ -24,6 +27,8 @@ import {
   Copy,
   Forward,
   EyeOff,
+  Flag,
+  Ban,
   Trash2,
   SmilePlus,
   Pin,
@@ -60,6 +65,9 @@ type MessageActionsSheetProps = {
   isOwn: boolean;
   /** When true, hides reactions, thread reply, and destructive actions (supervised read-only mode). */
   isReadOnly?: boolean;
+  /** Reactions and thread replies can each be off in a channel people take part in. */
+  canReact?: boolean;
+  canReply?: boolean;
   onClose: () => void;
   onReact: (messageId: string, emoji: string) => void;
   onThread: (message: MessageVM) => void;
@@ -67,16 +75,14 @@ type MessageActionsSheetProps = {
   onSave?: (messageId: string, saved: boolean) => void;
   onHide?: (messageId: string) => void;
   /**
-   * Gated by `enableMessagePinning`. Pinning is authorization-restricted
-   * server-side (staff/educators/org admins who can manage *this specific*
-   * channel, plus a 25-active-pins-per-channel cap) — a client-side kind
-   * check (e.g. profile.kind === 'staff') can't reliably predict that, since
-   * an educator's kind doesn't tell us whether they're assigned to this
-   * channel. So we show the action to everyone when the flag is on, and
-   * surface a 403/cap error from `onTogglePin` via `Alert` instead of
-   * hiding the row for users who might actually be authorized.
+   * Gated by `enableMessagePinning` and decided by the caller: people with
+   * `messages.moderate`, and educators, who may pin in channels they belong to.
+   * The API checks again and enforces the 25-active-pins cap; its errors surface
+   * from `onTogglePin` via `Alert`.
    */
   enablePinning?: boolean;
+  /** `messages.moderate`: may delete other people's messages. The API checks again. */
+  canModerate?: boolean;
   isPinned?: boolean;
   onTogglePin?: (messageId: string, nextPinned: boolean) => Promise<void> | void;
   /** When provided (feature-flag gated by the caller), shows a "Quote reply" row. */
@@ -86,6 +92,10 @@ type MessageActionsSheetProps = {
   /** Hides the "Mark unread" row when the channel is already showing as unread. */
   isChannelUnread?: boolean;
   onEdit?: (message: MessageVM) => void;
+  /** When provided (feature-flag gated by the caller), shows a "Report message" row. */
+  onReport?: ReportMessageHandler;
+  /** When provided, offers to block a parent or tutor; staff and students can't be. */
+  onBlock?: BlockMemberHandler;
 };
 
 // ─── Animated reaction bubble (Facebook Messenger style) ──────────────────────
@@ -180,6 +190,8 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
   message,
   isOwn,
   isReadOnly = false,
+  canReact = true,
+  canReply = true,
   onClose,
   onReact,
   onThread,
@@ -187,18 +199,23 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
   onSave,
   onHide,
   enablePinning = false,
+  canModerate = false,
   isPinned = false,
   onTogglePin,
   onQuoteReply,
   onMarkUnread,
   isChannelUnread = false,
   onEdit,
+  onReport,
+  onBlock,
 }) => {
   const { colors } = useTheme();
   const s = React.useMemo(() => makeStyles(colors), [colors]);
   const [emojiPickerVisible, setEmojiPickerVisible] = useState(false);
+  const [reporting, setReporting] = useState(false);
   useEffect(() => {
     setEmojiPickerVisible(false);
+    setReporting(false);
   }, [visible, message?.ids.id]);
   const [saved, setSaved] = useState(false);
   const [pinning, setPinning] = useState(false);
@@ -318,6 +335,36 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
     );
   }, [message, onDelete, onClose]);
 
+  const sender = message?.core.sender;
+  const canBlock =
+    !isOwn && !!onBlock && (sender?.kind === 'guardian' || sender?.kind === 'educator');
+  const senderName = sender?.profile.displayName || 'this person';
+  const handleBlock = () => {
+    if (!sender || !onBlock) return;
+    Alert.alert(
+      `Block ${senderName}?`,
+      'You won’t see what they post in the community, and neither of you can message the other directly. Class channels stay as they are. They aren’t told. You can undo this in Your community.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Block',
+          style: 'destructive',
+          onPress: () => {
+            onClose();
+            onBlock(sender.ids.id).catch((error: unknown) =>
+              Alert.alert(
+                'Could not block them',
+                error instanceof Error
+                  ? error.message
+                  : 'Something went wrong. Please try again.',
+              ),
+            );
+          },
+        },
+      ],
+    );
+  };
+
   const textContent = (message as { content?: { text?: string } })?.content?.text ?? '';
   const canEdit = !isReadOnly && !!message && isMessageEditEligible(message, isOwn);
 
@@ -335,10 +382,17 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
             onClose={() => setEmojiPickerVisible(false)}
             onEmojiSelect={handleReact}
           />
+        ) : reporting && onReport ? (
+          <ReportMessageForm
+            colors={colors}
+            onSend={(reason, note) => onReport(message.ids.id, reason, note)}
+            onBack={() => setReporting(false)}
+            onDone={onClose}
+          />
         ) : (
           <>
             {/* Quick reactions — hidden in read-only mode */}
-            {!isReadOnly && (
+            {!isReadOnly && canReact && (
               <View style={s.reactionsRow}>
                 {QUICK_REACTIONS.map((e) => (
                   <ReactionBubble
@@ -360,7 +414,7 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
             )}
 
             <View style={optionSheetStyles.body}>
-              {!isReadOnly && (
+              {!isReadOnly && canReply && (
                 <OptionRow
                   leading={
                     <OptionIcon Icon={MessageCircle} tone="periwinkle" colors={colors} />
@@ -402,7 +456,7 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
                 onPress={handleSave}
                 colors={colors}
               />
-              {!isReadOnly && enablePinning && (
+              {enablePinning && (
                 <OptionRow
                   leading={
                     <OptionIcon
@@ -444,26 +498,39 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
                   />
                 </>
               )}
-              {!isReadOnly && isOwn && (
-                <>
-                  {!!onHide && (
-                    <OptionRow
-                      leading={
-                        <OptionIcon Icon={EyeOff} tone="neutral" colors={colors} />
-                      }
-                      label="Hide message"
-                      onPress={handleHide}
-                      colors={colors}
-                    />
-                  )}
-                  <OptionRow
-                    leading={<OptionIcon Icon={Trash2} tone="danger" colors={colors} />}
-                    label="Delete message"
-                    destructive
-                    onPress={handleDelete}
-                    colors={colors}
-                  />
-                </>
+              {!isReadOnly && isOwn && !!onHide && (
+                <OptionRow
+                  leading={<OptionIcon Icon={EyeOff} tone="neutral" colors={colors} />}
+                  label="Hide message"
+                  onPress={handleHide}
+                  colors={colors}
+                />
+              )}
+              {/* Offered even in a conversation they can only read. */}
+              {!isOwn && !!onReport && (
+                <OptionRow
+                  leading={<OptionIcon Icon={Flag} tone="danger" colors={colors} />}
+                  label="Report message"
+                  onPress={() => setReporting(true)}
+                  colors={colors}
+                />
+              )}
+              {canBlock && (
+                <OptionRow
+                  leading={<OptionIcon Icon={Ban} tone="danger" colors={colors} />}
+                  label={`Block ${senderName}`}
+                  onPress={handleBlock}
+                  colors={colors}
+                />
+              )}
+              {((isOwn && !isReadOnly) || canModerate) && (
+                <OptionRow
+                  leading={<OptionIcon Icon={Trash2} tone="danger" colors={colors} />}
+                  label="Delete message"
+                  destructive
+                  onPress={handleDelete}
+                  colors={colors}
+                />
               )}
             </View>
           </>

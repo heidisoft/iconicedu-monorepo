@@ -4,23 +4,16 @@ import { GET } from '@iconicedu/web/app/api/messages/file-download/route';
 
 const APP_URL = 'https://app.iconicedu.test';
 const requireEffectiveActorContext = vi.fn();
-const maybeSingle = vi.fn(async () => ({ data: { id: 'member-1' } }));
-const limit = vi.fn(() => ({ maybeSingle }));
-const is = vi.fn(() => ({ limit }));
-const eqProfileId = vi.fn(() => ({ is }));
-const eqChannelId = vi.fn(() => ({ eq: eqProfileId }));
-const eqOrgId = vi.fn(() => ({ eq: eqChannelId }));
-const select = vi.fn(() => ({ eq: eqOrgId }));
+const getMembership = vi.fn();
+const supabase = { from: vi.fn() };
 
 vi.mock('@iconicedu/web/lib/supabase/server', () => ({
-  createSupabaseServerClient: vi.fn(async () => ({
-    from: vi.fn((table: string) => {
-      if (table === 'channel_members') {
-        return { select };
-      }
-      throw new Error(`Unexpected table ${table}`);
-    }),
-  })),
+  createSupabaseServerClient: vi.fn(async () => supabase),
+}));
+
+// Membership comes from apps/api (ADR-038 phase 5a).
+vi.mock('@iconicedu/web/lib/api/http-client', () => ({
+  createApiClient: () => ({ get: (...args: unknown[]) => getMembership(...args) }),
 }));
 
 vi.mock('@iconicedu/web/lib/family-view/actor-context', () => ({
@@ -39,7 +32,7 @@ describe('GET /api/messages/file-download', () => {
       account: { id: 'account-1', org_id: 'org-1' },
       profile: { id: 'profile-1', org_id: 'org-1' },
     });
-    maybeSingle.mockResolvedValue({ data: { id: 'member-1' } });
+    getMembership.mockResolvedValue({ isMember: true });
   });
 
   it('returns 400 when path is missing', async () => {
@@ -67,10 +60,16 @@ describe('GET /api/messages/file-download', () => {
 
     expect(response.status).toBe(307);
     expect(response.headers.get('location')).toBe('https://signed.example.com/file.pdf');
+    expect(getMembership).toHaveBeenCalledWith(
+      '/channels/channel-1/membership',
+      { orgId: 'org-1', profileId: 'profile-1' },
+      { cache: 'no-store' },
+    );
+    expect(supabase.from).not.toHaveBeenCalled();
   });
 
   it('returns 403 when the user is not a member of the channel in the file path', async () => {
-    maybeSingle.mockResolvedValueOnce({ data: null });
+    getMembership.mockResolvedValueOnce({ isMember: false });
 
     const response = await GET(
       new Request(

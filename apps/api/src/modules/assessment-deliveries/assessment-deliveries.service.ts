@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { randomBytes } from 'crypto';
+import { requireAddOn } from '@iconicedu/api/lib/org/add-ons';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import type {
   AssessmentDeliveryVM,
@@ -16,8 +17,17 @@ import type {
 export class AssessmentDeliveriesService {
   async listDeliveries(
     orgId: string,
-    filters?: { search?: string; accessType?: string; page?: number; limit?: number },
+    filters?: {
+      /** Only those sent to these channels (a team's classrooms); null for all. */
+      channelIds?: string[] | null;
+      search?: string;
+      accessType?: string;
+      page?: number;
+      limit?: number;
+    },
   ): Promise<{ deliveries: AssessmentDeliveryListVM[]; total: number }> {
+    if (filters?.channelIds && !filters.channelIds.length)
+      return { deliveries: [], total: 0 };
     const supabase = createSupabaseServiceClient();
     const page = Math.max(1, filters?.page ?? 1);
     const limit = filters?.limit ?? 20;
@@ -31,6 +41,7 @@ export class AssessmentDeliveriesService {
       .order('created_at', { ascending: false })
       .range(from, from + limit - 1);
 
+    if (filters?.channelIds) q = q.in('channel_id', filters.channelIds);
     if (filters?.search) q = q.ilike('title', `%${filters.search}%`);
     if (filters?.accessType) q = q.eq('access_type', filters.accessType);
 
@@ -87,6 +98,8 @@ export class AssessmentDeliveriesService {
       .single();
 
     if (error || !data) throw new NotFoundException('Delivery not found');
+    // A public link stops working while Assessments is off (ADR-040 §8).
+    await requireAddOn(data.org_id as string, 'assessments', supabase);
     const test = data.assessment_tests as {
       title?: string;
       mode?: string;

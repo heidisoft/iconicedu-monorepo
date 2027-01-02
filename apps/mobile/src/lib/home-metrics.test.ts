@@ -413,6 +413,24 @@ describe('buildHomeMetricSummary', () => {
 });
 
 describe('buildHomeUpcomingSessions', () => {
+  it('names each session so its booked lesson can be found (ADR-042 §6)', () => {
+    const [session] = buildHomeUpcomingSessions({
+      schedules: [
+        makeSchedule({
+          id: 'weekly__2026-03-24T14:00:00.000Z',
+          learningSpaceId: 'space-math',
+          startAt: '2026-03-24T14:00:00Z',
+          endAt: '2026-03-24T15:00:00Z',
+          participants: [{ id: 'child-1', role: 'child' }],
+        }),
+      ],
+      profileKind: 'child',
+      profileId: 'child-1',
+      now: BASE_NOW,
+    });
+    expect(session?.lessonRef).toBe(`weekly|${Date.parse('2026-03-24T14:00:00Z')}`);
+  });
+
   it('includes both tutor and student names for child homepage session tiles', () => {
     const result = buildHomeUpcomingSessions({
       schedules: [
